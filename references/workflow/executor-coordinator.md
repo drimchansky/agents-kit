@@ -47,7 +47,7 @@ Record proof ownership by check, distinguishing assigned coordinator checks from
 One plan step from a task folder.
 
 - **Unit:** the step, verified against its Verify line.
-- **Segment bound:** full-plan segments span consecutive dependency-ordered steps between checkpoints or a plan edge and checkpoint. A single step is a segment of one. Parallel-eligible steps leave the segment for a batch; step-by-step mode launches separately.
+- **Segment bound:** each full-plan segment takes the next two eligible consecutive serial steps in dependency order, or the shorter remainder, and never spans a checkpoint. A lettered step such as `3a` counts as one step, and plans without checkpoints follow the same two-step cap. § *Segment launches* can end a segment earlier. Launch a later serial segment only after intake of the previous segment's report. Parallel-eligible steps leave the segment for a batch; step-by-step mode launches separately.
 - **Packet:** What/Verify text, cited goals in full, edit surface, relevant context, and absolute task-folder path. Include applicable GROUP_CONTEXT sources identified by selected root and root-relative path (`./task-store.md` § *Shared group context*); supply outside-root content verbatim. Domain comes from CONTEXT's Domain header, default engineering.
 - **Edit surface:** the `implement-task` entry in `./executor-contract.md` § *Consumers*.
 - **Fallback:** inline for serial steps; serial re-execution for batch steps.

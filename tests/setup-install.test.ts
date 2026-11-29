@@ -1132,6 +1132,15 @@ describe("a clean install into an empty home", () => {
     }
   });
 
+  test("the installed Codex executor definition turns off the automatic skills listing", () => {
+    const adapter = readFileSync(join(scenario.codex, "agents", "executor.toml"), "utf8");
+    assert.match(
+      adapter,
+      /^skills\.include_instructions = false$/m,
+      "the installed Codex executor must set skills.include_instructions = false so its launch carries no skills listing",
+    );
+  });
+
   test("installed Codex agent TOML definitions parse without permission overrides", (t: TestContext) => {
     const probe = observeTomlParse(scenario.codex);
     if (probe.interpreter === null) {
