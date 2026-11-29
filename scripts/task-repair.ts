@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, closeSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeSync, type Dirent } from "node:fs";
 import { join, relative } from "node:path";
-import { holdsRoleFile, WALK_SKIP_DIRS } from "./lifecycle-constants.ts";
-import { adjacentGoalMentions, anchorLines, fieldGoalTokens, indentedBlockLines, parseGoalDefinitions, sameDiagnostic, scanGoalReferences, validateGoalStructure, type StructureDiagnostic, type StructureReport } from "./goal-structure.ts";
+import { holdsRoleFile, skipsTaskMarkdown, TASK_HISTORY_FILE, WALK_SKIP_DIRS } from "./lifecycle-constants.ts";
+import { adjacentGoalMentions, anchorLines, carriesStatusHeader, fieldGoalTokens, indentedBlockLines, parseGoalDefinitions, sameDiagnostic, scanGoalReferences, validateGoalStructure, type StructureDiagnostic, type StructureReport } from "./goal-structure.ts";
 
 interface Snapshot {
   readonly bytes: Buffer;
@@ -161,6 +161,8 @@ function snapshotTask(taskDir: string): TaskSnapshot {
       const name = prefix ? `${prefix}/${entry.name}` : entry.name;
       const path = join(dir, entry.name);
       if (entry.name.startsWith(".") || WALK_SKIP_DIRS.has(entry.name)) continue;
+      const headerOnly = name === TASK_HISTORY_FILE && entry.isFile();
+      if (!entry.isDirectory() && !headerOnly && skipsTaskMarkdown(name)) continue;
       if (entry.isSymbolicLink()) {
         if (entry.name.endsWith(".md") || targetsDirectory(path)) gaps.push(name);
         continue;
@@ -186,6 +188,10 @@ function snapshotTask(taskDir: string): TaskSnapshot {
       }
       const text = bytes.toString("utf8");
       if (!Buffer.from(text, "utf8").equals(bytes)) { gaps.push(name); continue; }
+      if (headerOnly) {
+        if (carriesStatusHeader(text)) gaps.push(name);
+        continue;
+      }
       files.set(name, { bytes, text, dev: after.dev, ino: after.ino, mode: after.mode });
     }
     const afterDir = lstatSync(dir);
