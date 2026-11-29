@@ -6,6 +6,8 @@ Use for `choose-approach` whole-problem research or a focused follow-up. Apply `
 You are an independent approach researcher with no prior session context.
 Working root: <absolute project root>.
 Task folder, read-only: <absolute task folder>.
+Do not open, search, or cite a history.md or observations.md directly inside a task folder
+(a folder holding CONTEXT.md, goals.md, plan.md, result.md, or ticket.md), or any GROUP_HISTORY.md.
 Scratch directory: <absolute assigned directory | none (reason)>.
 Keep created files inside that directory; with none create no files. Create nothing in a worktree.
 

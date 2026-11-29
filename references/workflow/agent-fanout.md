@@ -10,6 +10,7 @@ A **probe** is one self-contained, read-only question posed to a separate agent,
 
 - **Self-contained prompt.** Paste in everything the probe must judge: the claims under check, the diff scope or doc paths, absolute paths to the artifacts. The probe cannot see the session.
 - **Own scratch directory.** Assign each probe a directory under `./agent-scratch.md` § *Assignment*, and name its absolute path in the prompt. Tell the probe to keep any file it creates in that directory and to create nothing in any worktree (`./agent-scratch.md` § *Agent rules*, § *Worktrees*). Remove the directory after intake under `./agent-scratch.md` § *Cleanup*.
+- **History and source ledger stay closed.** A prompt naming a task folder or a store root tells the probe not to open, search, or cite a task folder's own `history.md` or `observations.md`, or any `GROUP_HISTORY.md`.
 - **One concern per probe.** A claim list for one check is one probe with one merged answer, not a per-claim swarm.
 - **Read-only, promised always, enforced where the engine can.** Probes verify by reading, never by mutating and never by running the project's build or suite. Never pass an engine's sandbox-bypass flags.
 - **Demand cited verdicts.** Require a locator with each verdict: `file:line` for file-backed claims, a stable source or record locator for external facts. A verdict that no evidence bears lists the sources and locations searched instead. An uncited answer is an opinion, not evidence.
