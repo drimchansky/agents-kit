@@ -45,6 +45,8 @@ At a checkpoint, run its assertions after every batch step finishes, then one he
 - Take unresolved impactful revisions through `./execution-recovery.md` § *Scope changes mid-execution* in either mode before dependent writes.
 - Before a revision removes, defers, or renumbers a step, apply `./task-siblings.md` § *Revising a cited plan*.
 - Revise affected scope/steps in place, adding needed units or removing obsolete ones. Keep numbers stable where possible; insert `Step 3a`/`Step 3b`.
+- Keep the plan's layout, and its phases aligned with revised steps and checkpoints, under `plan-task` § *8. Add Checkpoints* and § *Output*.
+- When a revision changes a checkpoint's bullets after its outcome was recorded, mark that checkpoint pending. Move its `**Asserted:**`, `**Health:**`, `**Outcome:**`, and `**Commit:**` values into its `**Notes:**` as prior evidence. Leave no `**Outcome:**` or `**Commit:**` line until the merged gate runs, since `task-state` reads any `**Outcome:**` line as the current result. Run the merged gate and any authorized commit under `./task-delivery.md` § *Checkpoint and final commits* before later steps or acceptance.
 - Record what changed and why in the affected step's Deviations from plan, naming each citing step raised.
 - Abandonment requires explicit confirmation before setting skipped (`./task-lifecycle.md`). Put the reason in Current state if a result exists and append the decision under `./task-history.md`.
 

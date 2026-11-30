@@ -42,6 +42,8 @@ Extract the goal, ordered steps, scope, integration points, and implicit assumpt
 
 Read each `### Checkpoint after Step N` and its assertions. Engineering checkpoint assertions follow `./references/engineering/planning.md` § *Checkpoints*; health commands belong at their adjacent boundary.
 
+When the plan has `## Phase N — <title>` sections, read each plan phase's header and the description sentence under it. Note which steps and checkpoint each plan phase holds.
+
 Restate the intent in your own words. Identify ambiguous steps without silently selecting an interpretation.
 
 ### 2. Ground in the Domain's Reality
@@ -111,6 +113,8 @@ Check failure modes and boundaries, actor transitions, required inputs, dependen
 For Due/Lead time, confirm each lead time fits its own and dependent deadlines, including early starts for long-lead work. For Touches, verify coverage and claimed disjointness against actual edits; engineering traps are in `./references/engineering/planning.md` (Declaring edit surfaces).
 
 Check cadence against `plan-task` § *8. Add Checkpoints*. Flag missing, misplaced, vague, or health-shaped assertions. Each engineering checkpoint names an end-to-end outcome; integrated health checks belong at the adjacent health boundary (`./references/engineering/planning.md` § *Checkpoints*).
+
+A plan is phased when it has a `## Phase` heading. In a phased plan, flag each step without a plan phase header of its own: a step before the first header, or a step after a checkpoint with no header between them. Flag a plan phase header with no description sentence. Flag a description that restates a bullet of its phase's checkpoint, verbatim or reworded (`plan-task` § *Output*). Flag a plan phase before the last that holds fewer than two or more than three steps (`plan-task` § *8. Add Checkpoints*). Exempt a one-step Phase 1 when every other step forms a last phase that documents, registers, or verifies the whole plan. Flag a phased plan with no checkpoint and point it back to `## Steps` (`plan-task` § *Output*). In a phased plan with a checkpoint, flag a plan phase before the last that does not end with a `### Checkpoint after Step N` heading. A plan under `## Steps` draws no plan phase finding. Report plan phase findings apart from cadence findings.
 
 For an engineering plan, assess `## Live verification` against `./references/engineering/acceptance-gate.md` § *Resolve live targets*. Trace frontend, backend, and deployed library consumers independently; check preprod/prod dispositions, expected-release identity, workload health, live behavior, and browser journeys where applicable. Flag unknown targets, missing access, or an unsupported `not applicable` disposition as pending, even if no live goal is cited.
 
