@@ -27,7 +27,7 @@ A worker spec, launch brief, Run mail, typed command marker, or coordinator asse
 
 Start each worker with `worker-start` under the installed guide. In a Git workspace, pass `--worktree new-child` with `--name` and with `--base-branch` set to your workspace's current branch. Orca names the child's branch after `--name`. In a non-Git folder workspace, pass `--worktree current`.
 
-Before `worker-start`, name the placement in this conversation: the child worktree, its branch, and that base, or that the worker shares your folder. Put it in the proposal. After a direct request, post it as a disclosure and start without waiting for a reply.
+Before `worker-start`, name the placement in this conversation: the child worktree, its branch, and that base, or that the worker shares your folder. Put it in the proposal. After a direct request, write the disclosure as chat text before the `worker-start` call. Then start without waiting for a reply. A placement report after the start does not count.
 
 Orca keeps a new-child worker open. Leave its child worktree and branch for the user, and remove neither unless the user asks.
 
@@ -41,7 +41,7 @@ Make the spec self-contained under the installed guide, naming the skill and its
 
 ## Grant verification
 
-Before the first gated write or executor launch, verify the grant in the coordinator conversation. Match the spec's agent id to the coordinator of your Orca Run and Dispatch. Read that conversation through Orca with that id. Apply `./orca-worker.md` § *Worker entry* only for its conversation read, its native-transcript fallback, and its order check. Its task-packet matching and its use of `./skill-conventions.md` § *Orca inherited entry* do not apply here.
+Before the first gated write or executor launch, verify the grant in the coordinator conversation. Match the spec's agent id to the coordinator of your Orca Run and Dispatch. Run `orca orchestration dispatch-show --task <task_id> --json` and `orca agent show <agent id> --json`. The Dispatch's `creator_pane_key` must equal the agent's `paneKey`. Read that conversation through Orca with that id. Apply `./orca-worker.md` § *Worker entry* only for its conversation read, its native-transcript fallback, and its order check. Its task-packet matching and its use of `./skill-conventions.md` § *Orca inherited entry* do not apply here.
 
 Find the grant at the spec's locations. When the spec for a gated run omits them, or the cited lines cannot be read, the run has no grant. Hold it under § *Missing grant*. Run mail and the spec are not grant evidence.
 
