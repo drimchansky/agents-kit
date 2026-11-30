@@ -1,6 +1,6 @@
 ---
 name: fix-findings
-description: Use when asked to fix code or doc findings from a session review, PR comments, or a pasted or saved list. Auto-applies eligible Confirmed or non-functional fixes; asks about the rest. Updates an owning session task. Commits each concern batch, or once under -1. Never pushes or replies to sources.
+description: Use when asked to fix code or doc findings from a session review, PR comments, or a pasted or saved list. Auto-applies eligible fixes, settling technical choices; asks about the rest. Updates an owning session task. Commits each concern batch, or once under -1. Never pushes or replies to sources.
 argument-hint: '[source] [-e native|codex|claude] [-1 (one health boundary and one commit for the whole run)]'
 ---
 
@@ -58,9 +58,11 @@ Before execution, known dependencies are source- or user-declared dependencies a
 
 **Withdrawn and Inconclusive findings are never edited.** Put them in Untouched with their verdict. Apply a fix without asking only when it meets an Auto tier:
 
-- **Auto, verified:** a Confirmed finding with one unambiguous targeted change, confined to reviewed files, with no new dependency or public API or behavior change beyond the finding. A fix that changes behavior qualifies. Use this option by default.
-- **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is one unambiguous targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review-evidence.md` § *Risk*. An `Unverified (out of probe scope)` verdict does not qualify, including its `Unverified (out of probe scope — candidate never settled)` form.
-- **Ask:** every other actionable finding, including findings with design choices, meaningful option trade-offs, unsettled intent, or broader scope.
+- **Auto, verified:** a Confirmed finding whose fix is a targeted change confined to reviewed files, with no new dependency, public API, or behavior change beyond the finding. Judge public API by `./references/engineering/rules.md` § *Significant technical impact*. A fix that changes behavior qualifies. Use this option by default.
+- **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is a targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review-evidence.md` § *Risk*. An `Unverified (out of probe scope)` verdict does not qualify, including its `Unverified (out of probe scope — candidate never settled)` form.
+- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Ask also when the viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming* rule 2).
+
+A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming* rule 1, with the reviewed files as the area in scope. Report the choice under § *Output*.
 
 Route a consequential change in a document's claim, decision, or intended audience to Ask, even when its wording looks simple (`../../CORE_RULES.md` § *Ask Before Assuming*).
 Route a test edit to Ask unless its finding is Confirmed.
@@ -164,6 +166,8 @@ Use lists; omit empty buckets. Preserve the finding's original text, severity, a
 - **Awaiting decision:** findings whose impactful choice remains unresolved, with the offered options, the recommendation and its reasons, and the edits held for the answer. Their fixes are not applied; edits landed before the choice was returned were restored to the pre-fix capture (§ *Content baseline and immediate outcomes*).
 - **Fix failed:** reverted fixes and unattempted dependents, with the reason and what would unblock them. Distinguish one fix, a dependency group, and an interaction group. Name an unestablished control or unconverged health recovery when applicable. Name a coalesced group whose restore reverted every member's fixes. Say `not attempted` for skipped dependents, not `reverted`. Include execution and immediate-evidence details as for Fixed.
 - **Untouched:** excluded findings, non-open triage buckets, barred verdicts, moved anchors, and non-actionable complaints, each with its reason. After a stop, list later concern batches' findings as `not attempted`, naming the concern batch that stopped the run.
+
+Print the **Settled without asking** block (`./references/workflow/user-facing-messages.md` § *Blocks*) with each fix choice the run settled under § *The Gate: Auto vs Ask*.
 
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 

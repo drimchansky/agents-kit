@@ -24,7 +24,7 @@ The user's request with any constraints or prior discussion; a slug or destinati
 ## Invariants
 
 - **One folder, fixed names.** `goals.md` and `plan.md` land beside `CONTEXT.md` in the folder Step 2 resolves, one plan per folder, no slug prefix.
-- **Slug.** The folder name is 2–5 lowercase kebab-case words capturing the gist (`add-csv-export`). Derive it; do not ask. Pick a more specific one when it collides with a different effort's folder.
+- **Slug.** The folder name is the user's bare kebab-case token when they give one. Otherwise derive 2–5 lowercase kebab-case words capturing the gist (`add-csv-export`). Do not ask. Pick a more specific one when it collides with a different effort's folder.
 - **Multi-part efforts.** Assess independently useful, verifiable delivery seams before drafting steps (`./references/workflow/task-siblings.md`). Apply `./references/workflow/decomposition.md`'s one-task boundary when deciding whether to propose siblings through `decompose-task`; materialize a confirmed cut only after its proposal.
 - **Existing content.** Keep `approaches.md` byte-for-byte unchanged throughout this run. Preserve existing context apart from settled answers at their home and proven identifier repairs. Preserve hand-authored goal acceptance wording, allowing only the loader's proven identifier repair (`./references/workflow/task-authorship.md`). `ticket.md` is `/prepare-ticket`'s. Refine `plan.md` through conversation and write it once, unless the user asks for revisions in place. A requested in-place revision applies `./references/workflow/task-siblings.md` § *Revising a cited plan* before it removes, defers, or renumbers a step.
 - **One home per fact.** Cite what the folder already records; the plan carries only this pass's deltas (`./references/workflow/one-home.md` § *One home per fact*).
@@ -39,7 +39,7 @@ Restate the task, separating explicit requirements from assumptions. Ask about c
 
 ### 2. Resolve the Task Folder and Read CONTEXT.md
 
-Resolve under `./references/workflow/task-layout.md` § *Discovery rules for skills*, using **resolve-or-create** and its session-task rule. Ask when the request may continue an established task or several matches are plausible. Confirm a slug only when it differs meaningfully from the user's token. Place new work under `./references/workflow/task-destinations.md`, but create nothing until Step 7 retains one task.
+Resolve under `./references/workflow/task-layout.md` § *Discovery rules for skills*, using **resolve-or-create** and its session-task rule. Ask when the request may continue an established task or several matches are plausible. Use the user's token as the slug when it is a bare kebab-case token, which that section treats as a slug; otherwise derive one under § *Invariants* and state it in chat. Place new work under `./references/workflow/task-destinations.md`, but create nothing until Step 7 retains one task.
 
 For existing folders, apply `./references/workflow/task-layout.md` § *Reading a resolved folder*, including pre-plan and explicit read-only handling. Report repair before drafting; ambiguous identities or failed repair cannot establish valid intake.
 
@@ -80,7 +80,7 @@ A pending comparison, an open approach-wait entry in `CONTEXT.md` (`./references
 
 Without a comparison record, compare viable approaches, including ones the user may not have considered, and recommend one with its reasons. Weigh alignment with existing patterns, minimum complexity, risk and reversibility, and effort, a line per axis.
 
-Take unresolved impactful approach choices through `../../CORE_RULES.md` § *Ask Before Assuming*, even when goals are clear.
+Settle each approach choice yourself and record it in `## Approach` with a one-line reason (§ *Output*). Ask only about an impactful choice, as `../../CORE_RULES.md` § *Ask Before Assuming* defines it.
 Without a comparison record, when an approach decision is needed, `## Approach` cites CONTEXT's `## Recommended Direction` if present and records only plan-time refinements.
 
 ### 6. Define Scope
@@ -125,9 +125,9 @@ Only risks specific to this task: the concrete scenario, its likelihood given ex
 
 ## Scaling Plan Depth
 
-Step 3 and Step 5's unresolved-choice gate run at every depth. So does Step 5's `approaches.md` handling: citing a selected decision and holding the run on a pending comparison, an open approach-wait entry, or a contradicted selection.
+Step 3 and Step 5's approach-choice gate run at every depth. So does Step 5's `approaches.md` handling: citing a selected decision and holding the run on a pending comparison, an open approach-wait entry, or a contradicted selection.
 
-- **Medium** (small, clear pattern): Steps 1–4 and 6–10, with Step 5 reduced to its gate: no comparison, but an impactful approach choice the exploration surfaces is still asked; explore only the touched files; scope as the partition plus boundaries; risks only where a step carries the mitigation; open questions only where one gates a step.
+- **Medium** (small, clear pattern): Steps 1–4 and 6–10, with Step 5 reduced to its gate: no comparison, but each approach choice the exploration surfaces is still settled and recorded, or asked when impactful; explore only the touched files; scope as the partition plus boundaries; risks only where a step carries the mitigation; open questions only where one gates a step.
 - **Large** (bigger, some ambiguity): all steps, moderate detail.
 - **Complex** (cross-cutting, structural): all steps, deep exploration, several approaches compared.
 

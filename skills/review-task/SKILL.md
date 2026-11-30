@@ -137,16 +137,16 @@ Launch as soon as Step 7 closes, while Step 8 runs. Use one read-only native pro
 Re-check each classification before adopting it:
 
 - **ANSWERED**: reject the classification when it cites a task folder's own `history.md` or `observations.md`, or a `GROUP_HISTORY.md`. Otherwise verify the citation settles the question. Move it to Answered by research. Clear its originating finding only if that same re-check disproves the finding. When the answer supplies repair content, retain the finding and cite the answered entry.
-- **OPTIONS**: verify every citation and trade-off; attach 2–3 grounded options and a reasoned recommendation to the surviving question.
+- **OPTIONS**: verify every citation and trade-off; attach 2–3 grounded options and a reasoned recommendation to the surviving candidate. Settle a choice outside the rule 2 classes of `../../CORE_RULES.md` § *Ask Before Assuming* with its recommendation. A choice in a rule 2 class stays a question.
 - **NO-EVIDENCE**: repeat the named source-and-location search enough to support absence. Mark a genuine preference question; invent no options.
 
-Promote surviving candidates into numbered Questions. Their originating sections retain the finding and cite its question number.
+Promote only the unsettled OPTIONS and NO-EVIDENCE candidates into numbered Questions. Their originating sections retain the finding and cite its question number. A settled candidate's originating section retains the finding and names the recommendation it adopts. Settled candidates still count as optioned on the outcome line.
 
 Research inline when an engine is unavailable, a probe dies, or a question arrives after launch, including Step 8 candidates. Count these under the outcome line's skipped segment, with reasons. Research rejected classifications inline too, counting them in the separate rejected-classification segment. A probe does not block the assessment; research remains required for every candidate. Use the exact outcome grammar in `./references/workflow/probe-shape-options-research.md`.
 
 ### 10. Apply the assessment
 
-Print every applicable section through Confirmed before changing any file. Include `## References` from the source check only with `-s`. Preserve the pre-edit assessment. On an explicit read-only request or skipped plan, end with its Handoff.
+Print every applicable section through Confirmed before changing any file. Include `## References` from the source check only with `-s`. Preserve the pre-edit assessment. On an explicit read-only request or skipped plan, end with its Handoff. A read-only run lists settled candidates and applies none.
 
 For a writable run, use `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md`. On a model-invoked run, ask before applying corrections and wait. Ask independent corrections together under `../../CORE_RULES.md` § *Ask Before Assuming*. Name the affected files, history entries and Current state refresh. Ask approval for an identifier repair as one unit, showing the read-only diagnostics it would fix. Afterward, report its applied mappings under `./references/workflow/task-writes.md` § *Change list*.
 
@@ -154,6 +154,7 @@ For a writable run, use `./references/workflow/task-writes.md` and `./references
 - Repoint stale or missing step citations to the goal the step delivers. Use the infrastructure escape when it applies, or add a warranted goal. Send step removal to plan-task.
 - Apply the assessment's concrete rewrite of a vague Verify criterion. Record its prior and new wording in task history. A settled clarification can correct What, Verify, or Scope within the finding. Apply supported goal-quality rewrites and clear settled unresolved markers. Route an unsettled redesign to plan-task.
 - Resolve contradictory grounding with its current evidence, preserving the superseded wording in history. Replace repeated plan grounding with a citation and retain plan-specific refinements. Refer approach selection to choose-approach and infeasible or conflicting steps requiring redesign to plan-task.
+- Apply each settled candidate's recommendation at its owning context or plan section, within the limits above. It is a correction for the model-invoked approval. Record it under `./references/workflow/task-writes.md` § *Result and open findings*. Route a recommendation that needs redesign to plan-task with its settled choice.
 - Route each numbered question to its owning context or plan section. Reuse the assessment's research, trade-offs and recommendation. Record confirmed answers and declined options. Keep unanswered choices with their options under Open Questions and name the owner. A disproved finding needs no edit.
 - Repair unbacked step, goal and lifecycle claims. Re-prove every marker advanced in this run using the progress gate. Refresh Current state and Open findings, then print the files and sections changed, with their evidence.
 
@@ -187,7 +188,9 @@ Group missing execution details by category. Include delivery-boundary candidate
 
 When research answered candidates, open with **Answered by research**: question, verified answer, and evidence locator. Retained originating findings cite these entries as repair evidence.
 
-Then number surviving questions. Each names its plan location and the implementation decision it affects. A question with researched options also carries their trade-offs and a reasoned recommendation. For a genuine preference, explicitly mark that no available source bears on it.
+When § 9 settled candidates, follow with the **Settled without asking** block in `./references/workflow/user-facing-messages.md` § *Blocks*, one line per settled candidate.
+
+Then number the questions § 9 promoted. Each names its plan location and the implementation decision it affects. A question with researched options also carries their trade-offs and a reasoned recommendation. For a genuine preference, explicitly mark that no available source bears on it.
 
 Close with `Question research:` per `./references/workflow/probe-shape-options-research.md` whenever any candidates existed, even if research answered them all.
 
