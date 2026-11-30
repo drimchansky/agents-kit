@@ -15,7 +15,9 @@
 
 - <target / environment> — <preprod or prod disposition>; <expected-release evidence>; <workload and health checks>; <live functional check or browser journey>; verifier <who>; next <action>
 
-## Steps
+## Phase 1 — <what this phase's steps share>
+
+<one sentence: what this phase builds and why its steps belong together>
 
 ### Step 1 — <short title>
 
@@ -23,3 +25,7 @@
 - **Verify:** <how to confirm>
 - **Goal:** <goal ID(s) this step delivers, or `none (infra/refactor)`>
 - **Depends on:** <prior step numbers, a sibling task or one of its steps that this step waits on, named by the sibling's folder name as `<folder>` or `<folder> Step <n>`, or "none">
+
+### Checkpoint after Step N
+
+- <end-to-end outcome>

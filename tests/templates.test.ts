@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { TaskState } from "../scripts/task-state.ts";
@@ -17,7 +17,9 @@ const TEST_ROOT = mkdtempSync(join(tmpdir(), "agents-kit-templates-"));
 const TASK_DIR = join(TEST_ROOT, "csv-export");
 const MINIMAL_DIR = join(TEST_ROOT, "cache-repair");
 const REVIEW_DIR = mkdtempSync(join(tmpdir(), "agents-kit-templates-review-"));
+const PARITY_ROOT = mkdtempSync(join(tmpdir(), "agents-kit-templates-parity-"));
 const AWAITED = "https://example.invalid/release/1";
+const STEP_SOURCE = "https://example.invalid/export-sample";
 const PLACEHOLDER = /<[^<>\n]*>/g;
 const FILLER = "filled in";
 const DATE = "2026-01-05";
@@ -30,6 +32,7 @@ const STEP_GOALS = [
 after(() => {
   rmSync(TEST_ROOT, { recursive: true, force: true });
   rmSync(REVIEW_DIR, { recursive: true, force: true });
+  rmSync(PARITY_ROOT, { recursive: true, force: true });
 });
 
 interface HealthReport {
@@ -76,7 +79,11 @@ function planText(): string {
       "## Scope",
       "## Exploration Findings\n\nThe export has an existing download path.\n\n## Approach\n\nReuse that path.\n\n## Scope",
     );
-  return `${base}\n### Step 2 — Check downloaded rows\n\n- [ ] **What:** Check the export against the active filter\n- **Verify:** Compare the downloaded rows with the visible count\n- **Goal:** ${STEP_GOALS[1].join(", ")}\n- **Depends on:** Step 1\n\n## Risks\n\n- The active filter may change during export.\n\n## Open Questions\n\n- Does the filter retain archived rows? [Decision](https://docs.example.invalid/export)\n`;
+  const phased = base.replace(
+    "### Checkpoint after Step N",
+    `### Step 2 — Check downloaded rows\n\n- [ ] **What:** Check the export against the active filter\n- **Verify:** Compare the downloaded rows with the visible count and the [sample](${STEP_SOURCE})\n- **Goal:** ${STEP_GOALS[1].join(", ")}\n- **Depends on:** Step 1\n\n### Checkpoint after Step 2`,
+  );
+  return `${phased}\n## Risks\n\n- The active filter may change during export.\n\n## Open Questions\n\n- Does the filter retain archived rows? [Decision](https://docs.example.invalid/export)\n`;
 }
 
 function build(): void {
@@ -103,7 +110,9 @@ function buildMinimal(): void {
   writeFileSync(join(MINIMAL_DIR, "plan.md"), fill(template("plan.md")
     .replace(/- \*\*In scope:\*\*.*/, "- **In scope:** G1 · repair the cache")
     .replace(/- \*\*Out of scope:\*\*.*/, "- **Out of scope:** none")
-    .replace(/- \*\*Goal:\*\*.*/, "- **Goal:** G1")));
+    .replace(/- \*\*Goal:\*\*.*/, "- **Goal:** G1")
+    .replace(/^## Phase 1 — .*\n\n.*\n/m, "## Steps\n")
+    .replace(/\n### Checkpoint after Step N\n[\s\S]*$/, "")));
 }
 
 function buildInReview(): void {
@@ -162,11 +171,47 @@ test("a task created without refinement keeps only filled, required sections", (
   assert.deepEqual(sweep.citations, []);
 });
 
-test("populated optional sections remain readable and swept", () => {
+test("a phased plan keeps its steps and checkpoint readable", () => {
+  assert.match(readFileSync(join(TASK_DIR, "plan.md"), "utf8"), /^## Phase 1 — /m);
   const state = run<TaskState>(TASK_STATE, TASK_DIR);
-  assert.equal(state.steps.length, 2);
+  assert.deepEqual(state.steps.map((step) => step.number), ["1", "2"]);
+  assert.deepEqual(state.checkpoints.map((checkpoint) => checkpoint.afterStep), ["2"]);
+});
+
+test("health-check reports the same dead anchors for checked steps under a phase as under ## Steps", () => {
+  const phased = planText()
+    .replace("- [ ] **What:** filled in", "- [x] **What:** filled in ([result](./result.md#missing-step-record))")
+    .replace("- [ ] **What:** Check the export", "- [x] **What:** Check the export");
+  const flat = phased.replace(/^## Phase 1 — .*\n\n.*\n/m, "## Steps\n");
+  assert.match(phased, /^## Phase 1 — /m);
+  assert.match(flat, /^## Steps$/m);
+  for (const [name, plan] of [["phased", phased], ["flat", flat]]) {
+    const dir = join(PARITY_ROOT, name);
+    mkdirSync(dir);
+    for (const file of ["ticket.md", "CONTEXT.md", "goals.md", "history.md", "result.md"]) {
+      writeFileSync(join(dir, file), readFileSync(join(TASK_DIR, file)));
+    }
+    writeFileSync(join(dir, "plan.md"), plan);
+  }
+  const report = run<HealthReport>(HEALTH_CHECK, PARITY_ROOT);
+  const details = (name: string) => report.findings
+    .filter((finding) => finding.check === "dead-anchor" && basename(finding.path) === name)
+    .map((finding) => finding.detail);
+  const expected = [
+    "Step 1: anchor not found: #missing-step-record in ./result.md",
+    "Step 2: checked step missing result link",
+  ];
+  assert.deepEqual(details("flat"), expected);
+  assert.deepEqual(details("phased"), details("flat"));
+});
+
+test("populated optional sections and phased step citations remain swept", () => {
   const sweep = run<SweepReport>(SWEEP_SCOPE, TASK_DIR);
   assert.equal(sweep.planStatus, "executing");
+  assert.deepEqual(
+    sweep.citations.find((citation) => citation.url === STEP_SOURCE)?.occurrences.map((item) => item.surface),
+    ["plan-step"],
+  );
   assert.deepEqual(
     sweep.citations.find((citation) => citation.url === "https://docs.example.invalid/export")?.occurrences.map((item) => item.surface),
     ["context-references", "plan-open-questions"],
