@@ -111,7 +111,7 @@ Write nothing while any affected hold is unproven. When `start-group` rebuilds t
 
 ## Handle questions and record answers
 
-Apply Core Rules § *Ask Before Assuming*. Workers decide routine details within their scope. The coordinator resolves questions answered by verified records and coordinates affected tasks. Bring unresolved consequential choices, missing permissions, and actions only the user can take to this conversation. Use `./references/workflow/user-facing-messages.md` § *Coordinator attention requests*. Keep independent authorized work moving.
+Apply Core Rules § *Ask Before Assuming*. Workers settle within their scope the choices that section leaves to agents. The coordinator resolves questions answered by verified records and coordinates affected tasks. Bring to this conversation only unresolved choices that section's rule 2 still sends to the user, missing permissions, and actions only the user can take. Use `./references/workflow/user-facing-messages.md` § *Coordinator attention requests*. Keep independent authorized work moving.
 
 Match a worker question to its live Run, Task, Dispatch, and pending question identity. Read the current decision at its live home and the applicable group context. When they already settle the question, use that decision and its location without asking again.
 

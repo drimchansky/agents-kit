@@ -197,6 +197,16 @@ test("result shape reports unsupported headings and repeated section keys", () =
   assert.strictEqual(state.structure.reliable, false);
 });
 
+test("result shape recognizes one Settled choices section", () => {
+  const settled = "## Open findings\n\n## Settled choices\n\n- Batching: stream, not pages; pages rescan rows\n";
+  const state = parse(MIXED_PLAN, `${MIXED_RESULT}\n${settled}`, GOALS);
+  assert.deepStrictEqual(state.structure, { reliable: true, diagnostics: [] });
+  const repeated = parse(MIXED_PLAN, `${MIXED_RESULT}\n${settled}\n## Settled choices\n`, GOALS);
+  assert.deepStrictEqual(repeated.structure.diagnostics.map(({ code, detail }) => [code, detail]), [
+    ["duplicate-result-record", "Settled choices"],
+  ]);
+});
+
 test("result shape checks required sections without requiring Current state or Completed", () => {
   const result = MIXED_RESULT.replace(/## Current state[\s\S]*?(?=## Step 1)/, "");
   for (const [status, detail] of [["done", "Acceptance"], ["in-review", "In review"], ["blocked", "Blocked"]]) {

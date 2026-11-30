@@ -102,4 +102,10 @@ _Updated: YYYY-MM-DD_
 
 ---
 
+## Settled choices
+
+- <choice>: <option taken>, not <main rejected alternative>; <reason>
+
+---
+
 **Completed:** YYYY-MM-DD

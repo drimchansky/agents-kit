@@ -46,6 +46,8 @@ If observed requester wording changes an ask, apply the ticket terms. If a sourc
 
 Use [Task result](./task-result.md) for each live record. Create a result when the lifecycle requires one or execution evidence warrants one. Keep a decision about unstarted work in its live file and task history. A loader repair alone creates no result.
 
+When a result exists, record there each choice the run settled without asking. A choice made inside a plan step goes in that step's record. A choice with no step record goes in the result's Settled choices section. The settling run also appends each choice to task history at that time, under [Task history](./task-history.md). A settled choice alone creates no result. With no result, as on a `to-do` plan, or on a `done` plan, keep the choice at its live home and in task history only.
+
 Refresh Current state at the end of task writes from verified facts and the resulting plan status. Include confirmed delivery changes after completion and keep them distinct from accepted scope. Record the next action that remains or `none`. Follow [Task progress](./task-progress.md) for each checkbox, goal verdict, status, or verification change.
 
 Record open findings in the result when it exists. Name each finding or goal, its evidence, its owner, and the next action. Keep unresolved choices with their options at their live home. Re-report flag-only findings and unanswered choices while they remain open. Name the missing check or capability if verification cannot run. Remove an entry when the owner resolves it or evidence disproves it.

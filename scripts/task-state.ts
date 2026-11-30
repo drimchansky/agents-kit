@@ -27,6 +27,7 @@ const RESULT_SECTION_TITLES = new Set([
   "Blocked",
   "Live verification",
   "Open findings",
+  "Settled choices",
 ]);
 const RESULT_WAIT_TITLES: ReadonlySet<string> = new Set(["In review", "Blocked"]);
 const RESULT_WAIT_KEY = "pending wait";
