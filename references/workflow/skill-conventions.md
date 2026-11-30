@@ -81,7 +81,7 @@ Two doors establish a **user-invoked** run, the first a typed command and the se
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
 - **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed. An Orca worker may hold a proposal confirmed in its coordinator's conversation, with any later confirmation given there, under `./orca-orchestration.md` § *Grant verification*.
 
-Outside § *Orca inherited entry*, every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
+Outside § *Orca inherited entry* and § *Orca verified request*, every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
 
 Silence or replies without a pending question grant nothing. Confirm omitted writes separately; the run remains user-invoked. Assigned scratch-directory creation and removal need no naming in a proposal and no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run; later runs propose again.
 
@@ -136,6 +136,12 @@ Only an authorized `start-orca` conversation can pass authority to a named lifec
 - **Worker stages.** Apply only to a matching current assignment under `./orca-worker.md` § *Worker entry*. Verify the Run, coordinator, packet, and source grants before using them. A changed assignment or ownership invalidates the entry until revalidated.
 
 Missing authority holds the affected stage or write. The coordinator requests only the missing grant and verifies it before releasing dependent work. Keep each skill's payload-specific consent and consequential-choice gates. Retained decisions guide work but cannot authorize a new invocation or renew expired authority.
+
+### Orca verified request
+
+An Orca worker may run a task-free kit skill (`./orca-orchestration.md` § *Task boundary*) on the user's explicit request in its coordinator's conversation. The request is the user's own chat turn there, naming the skill and its intended work. A request for an outcome that selects no kit skill grants no invocation. The worker verifies the request under `./orca-orchestration.md` § *Grant verification* before any gated write or executor launch.
+
+Treat one verified run as user-invoked within the requested skill, target, and work. It carries the first door's permissions and sanctions, minus each operation the user excluded, such as a commit. It grants no other skill, target, or run. A worker spec, launch brief, Run mail, or coordinator assertion grants nothing. The explicit-request rule for `commit`, `rebase`, and `squash-push` still applies. Keep each skill's payload previews, payload-specific consents, and consequential-choice gates.
 
 ## Cold citations
 
