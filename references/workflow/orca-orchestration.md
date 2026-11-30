@@ -27,7 +27,7 @@ A worker spec, launch brief, Run mail, typed command marker, or coordinator asse
 
 Start each worker with `worker-start` under the installed guide. In a Git workspace, pass `--worktree new-child` with `--name` and with `--base-branch` set to your workspace's current branch. Orca names the child's branch after `--name`. In a non-Git folder workspace, pass `--worktree current`.
 
-Before `worker-start`, name the placement in this conversation: the child worktree, its branch, and that base, or that the worker shares your folder. Put it in the proposal. After a direct request, write the disclosure as chat text before the `worker-start` call. Then start without waiting for a reply. A placement report after the start does not count.
+Name the placement in this conversation: the child worktree, its branch, and that base, or that the worker shares your folder. Put it in the proposal, before `worker-start`. After a direct request, start without waiting for a reply, and name the placement in your report of the start.
 
 Orca keeps a new-child worker open. Leave its child worktree and branch for the user, and remove neither unless the user asks.
 
