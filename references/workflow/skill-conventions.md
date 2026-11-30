@@ -79,7 +79,7 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 Two doors establish a **user-invoked** run, the first a typed command and the second a confirmed proposal:
 
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
-- **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed.
+- **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed. An Orca worker may hold a proposal confirmed in its coordinator's conversation, with any later confirmation given there, under `./orca-orchestration.md` § *Grant verification*.
 
 Outside § *Orca inherited entry*, every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
 

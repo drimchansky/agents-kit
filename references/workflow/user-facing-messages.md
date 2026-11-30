@@ -70,9 +70,9 @@ Example, closing an implementation run:
 
 ## Coordinator attention requests
 
-In `start-orca`, use `⏸️ Awaiting you: <affected task or group>` when the user must decide, grant permission, or take an action. State the exact decision or action, what waits, what independent work can continue, and how to answer here. Apply existing consent and evidence gates to the content.
+In `start-orca`, and in an Orca coordinator that starts workers under `./orca-orchestration.md`, use `⏸️ Awaiting you: <affected task, group, or worker Task>` when the user must decide, grant permission, or take an action. State the exact decision or action, what waits, what independent work can continue, and how to answer here. Apply existing consent and evidence gates to the content.
 
-An attention request is chat text in the coordinator conversation, posted as soon as the decision or action is needed. It opens no question dialog. It is exempt from three parts of `../../CORE_RULES.md` § *Ask Before Assuming*: the question-tool channel, finishing independent work before asking, and the closing question dialog. The section's other rules still govern the request's content. This applies to every user question in the coordinator conversation. That includes a question from a skill the coordinator runs inline, such as `refine-idea`, `review-task`, or `plan-task`.
+An attention request is chat text in the coordinator conversation, posted as soon as the decision or action is needed. It opens no question dialog. It is exempt from three parts of `../../CORE_RULES.md` § *Ask Before Assuming*: the question-tool channel, finishing independent work before asking, and the closing question dialog. The section's other rules still govern the request's content. This applies to every user question in either coordinator's conversation. That includes a question from a skill the coordinator runs inline, such as `refine-idea`, `review-task`, or `plan-task`.
 
 Use the progress and outcome markers under § *Markers* for running work and collected returns. Name what finished. A collected worker result does not assert task acceptance. Report waits on workers, CI, or other dependencies as status unless the user has an action to take.
 

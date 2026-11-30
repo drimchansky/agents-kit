@@ -39,6 +39,7 @@ When the work has a domain, such as engineering for code changes, layer that dom
 - When acting in a browser UI: read `references/workflow/browser-tools.md`. Apply its shared sections and the current host's notes.
 - When stored personal or work knowledge is relevant: consult `references/workflow/runbook.md`.
 - When a skill requires delegation: follow its fan-out contracts, prompts, engines, and executor rules.
+- When starting an Orca worker for a kit skill, or working as an Orca worker given one: read `references/workflow/orca-orchestration.md` before the worker starts or the skill loads.
 - When independent investigations justify coordination: run them as parallel agents, defining each investigation and how their results merge.
 - When edits depend on each other or touch the same artifact: make them sequentially.
 - When related changes touch the same surface: batch them instead of editing once per message.
