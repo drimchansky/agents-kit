@@ -21,7 +21,7 @@ Selection changes neither the consumer's authorization nor its delegation eligib
 
 ## Write-mode engine registry
 
-- **`native`**: Claude Code's native subagents on Claude, Codex multi-agent on Codex. The coordinator launches the named `executor` adapter and supplies its effective root under `./executor-contract.md` § *Execution boundaries*. The adapter loads its installed copy of that contract.
+- **`native`**: Claude Code's native subagents on Claude, Codex multi-agent on Codex. The coordinator launches the named `executor` adapter and supplies its effective root under `./executor-contract.md` § *Execution boundaries*. On Codex, call `spawn_agent` with `agent_type` set to `executor` and `fork_turns` set to `"none"`, so the executor starts without parent history. The adapter loads its installed copy of that contract.
 
   **Adapter defaults.** Claude's adapter is `agents/executor.md` under the install root (`./reviewer-session.md` § *Adapter defaults*), launched as `agents-kit:executor` from the plugin; Codex installs `~/.codex/agents/executor.toml`. Both inherit parent permissions; the Codex definition omits sandbox, approval, and network overrides. Managed security policy remains authoritative. Each carries its own model and effort pins. Where a pin does not resolve, or the coordinator is below it, retune a `setup.ts` install's definition and remove its sibling `.agents-kit-executor` marker, or the next `setup.ts` run restores the kit copy. A plugin install cannot be retuned durably (`./reviewer-session.md` § *Adapter defaults*); take **Degradation** below.
 

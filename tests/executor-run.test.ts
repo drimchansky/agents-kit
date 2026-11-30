@@ -688,6 +688,12 @@ test("Claude refuses missing role definitions, unresolved settings and unsupport
   }
 });
 
+test("the native Claude adapter denies exactly Skill and Agent and keeps every other inherited tool", () => {
+  const [header] = readFileSync(join(REPO, "agents/executor.md"), "utf8").split("\n---\n");
+  assert.match(header, /^disallowedTools: Skill, Agent$/m, "the native executor denies exactly Skill and Agent");
+  assert.doesNotMatch(header, /^tools:/m, "an allowlist would drop the MCP tools the native executor inherits");
+});
+
 test("Claude request validation rejects unscoped shell allowances and names each one", () => {
   const f = fixture("claude");
   if (f.request.engine !== "claude") assert.fail("Claude fixture required");
