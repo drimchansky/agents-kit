@@ -1,6 +1,6 @@
 ---
 name: run-knowledge-session
-description: Conduct a learning session scoped by the user's requested number of notes to revisit and new topics to explore. Select and fact-check notes, help update them, and suggest additional topics when requested. Use for recurring knowledge upkeep and guided study; a single-note audit belongs to review-note.
+description: Use for knowledge or learning sessions, recurring knowledge upkeep, or guided study. Fact-checks a requested number of notes, applies accepted edits, explores requested topics, and suggests topics when asked. Single-note audits belong to review-note.
 ---
 
 ## Core Rules

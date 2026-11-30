@@ -1,6 +1,6 @@
 ---
 name: review-task
-description: Use when asked to review, validate, or sanity-check a task's plan — confirms the direction is right and still in sync with CONTEXT.md, the goals, and current reality, and surfaces any drift between task artifacts (ticket, CONTEXT, goals, plan, result) and the work itself. Prints the assessment, then writes its settled corrections to the task. Read-only requests leave all files untouched.
+description: Use when asked to review, check, validate, or sanity-check a task's plan. Checks it against CONTEXT.md, goals, other task files, and current reality. Prints the assessment, then writes settled corrections to the task. Read-only requests edit nothing.
 argument-hint: "[task slug or path; defaults to the session's task] [-x (cross-vendor grounding probe)] [-s]"
 ---
 

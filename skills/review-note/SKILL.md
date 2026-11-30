@@ -1,6 +1,6 @@
 ---
 name: review-note
-description: Use when asked to review, validate, check, expand, or improve a personal knowledge base note on any subject. Surfaces inaccuracies, gaps, and clarifications that deepen the author's understanding of the topic. Proposes fixes; does not edit the note.
+description: Use when asked to review, validate, check, expand, or improve a personal knowledge base note on any subject. Finds inaccuracies, gaps, and clarifications that deepen understanding. Proposes fixes. Edits the note only when you ask after the findings.
 argument-hint: '[note file path or pasted text]'
 ---
 

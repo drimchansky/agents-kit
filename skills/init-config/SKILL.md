@@ -1,6 +1,6 @@
 ---
 name: init-config
-description: Use when asked to create, update, or repair this machine's agents-kit config — discovers task roots, or configures a requested runbook directory, meeting-notes folder, and their secretary intervals, compares against `~/.config/agents-kit/config.json`, and previews the delta for confirmation before writing. Never writes unasked, never discards a hand-authored entry.
+description: Use when asked to create, update, or repair agents-kit config or its task roots, runbook directory, meeting folder, or secretary intervals. Writes `~/.config/agents-kit/config.json` only after you confirm. Never drops a hand-authored entry unasked.
 argument-hint: '[search directories — defaults to the usual project parents; or runbook, meeting-folder, or duty setup]'
 ---
 

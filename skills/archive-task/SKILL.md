@@ -1,6 +1,6 @@
 ---
 name: archive-task
-description: Use when asked to archive a finished task — move a completed (`done`) or abandoned (`skipped`) task folder into its parent's `Archive/` (canonically `.agents/tasks/Archive/`) to keep the active list short.
+description: Use when asked to archive a finished task. Moves a completed (`done`) or abandoned (`skipped`) task folder into `Archive/`, canonically `.agents/tasks/Archive/`, to keep the active list short.
 argument-hint: "[task slug or path; defaults to the session's task]"
 ---
 

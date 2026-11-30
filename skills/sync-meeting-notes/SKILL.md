@@ -1,6 +1,6 @@
 ---
 name: sync-meeting-notes
-description: Sync a meeting-notes folder with Granola and Calendar. Archives past meetings with their Granola summaries and creates prep notes for upcoming ones. Use when asked to sync, update, or refresh meeting notes.
+description: Use when asked to sync, update, or refresh meeting notes. Syncs a meeting-notes folder with Granola and Calendar. Archives past meetings with their Granola summaries and creates prep notes for upcoming ones.
 argument-hint: '[meetings folder]'
 ---
 

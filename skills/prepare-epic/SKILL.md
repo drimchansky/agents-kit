@@ -1,6 +1,6 @@
 ---
 name: prepare-epic
-description: Use when asked to prepare, draft, or write up an epic or its description — drafts it to a file in the kit's default epic shape from a raw description, a PRD or ADR, or task folders. Creates the tracker epic only on an explicit request.
+description: Use when asked to prepare, draft, or write up an epic or its description. Drafts it to a file from a raw description, a PRD or ADR, or task folders. Creates the tracker epic only on an explicit request.
 argument-hint: '[epic description and/or sources: PRD or ADR path/URL, task folders or slugs] [optional target file path]'
 ---
 

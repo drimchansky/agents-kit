@@ -1,6 +1,6 @@
 ---
 name: rebase
-description: Rebase the current Git branch onto a confirmed base, or resume its paused rebase, preserving intended commits and configured signing. Use when the user asks to rebase or continue a rebase; never push as part of this skill.
+description: Rebase the current Git branch onto an established base, or resume its paused rebase, preserving intended commits and configured signing. Use when asked to rebase or continue a rebase. Never push as part of this skill.
 ---
 
 ## Core Rules

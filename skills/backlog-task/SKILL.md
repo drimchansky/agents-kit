@@ -1,6 +1,6 @@
 ---
 name: backlog-task
-description: Use when asked to backlog or park an unstarted task — move a task with no plan yet (or a plan still at `to-do`) into its parent's `Backlog/` (canonically `.agents/tasks/Backlog/`) to keep the active list to work in flight.
+description: Use when asked to backlog or park an unstarted task. Moves a task with no plan yet, or a plan still at `to-do`, into its parent's `Backlog/`, canonically `.agents/tasks/Backlog/`, to keep the active list to work in flight.
 argument-hint: "[task slug or path; defaults to the session's task]"
 ---
 

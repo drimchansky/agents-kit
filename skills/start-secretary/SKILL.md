@@ -1,6 +1,6 @@
 ---
 name: start-secretary
-description: Use when asked to start the secretary — starts configured runbook maintenance and meeting sync through one native secretary, and reports each duty in this conversation. Reviews on demand, with automatic wakes at the configured interval when this session supports them, until asked to stop or the session ends. Applies a proposal only after you accept its exact revision in this conversation.
+description: Use when asked to start the secretary. Runs configured runbook maintenance and meeting sync on demand or on automatic wakes until you stop it or the session ends. Applies a proposal only after you accept its exact revision in this conversation.
 ---
 
 ## Core Rules

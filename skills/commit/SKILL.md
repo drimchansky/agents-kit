@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Commit staged changes, or amend the latest commit when explicitly requested, after inspecting the change and running applicable checks. Never stage or push; ordinary commit requests do not authorize amendment.
+description: Commit staged changes after applicable checks pass. Amend the latest commit only when explicitly asked; an ordinary commit request does not authorize amendment. Never stage or push.
 argument-hint: '[--amend] [why or requested message change — optional]'
 effort: high
 ---

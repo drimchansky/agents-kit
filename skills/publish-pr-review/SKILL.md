@@ -1,6 +1,6 @@
 ---
 name: publish-pr-review
-description: Use when asked to publish this session's code review to GitHub. Offers counted finding tiers and posts the selection; approval requires the current evidence and engineer sign-off the change's risk and visibility call for. Can attach captured evidence for the PR author, uploading its screenshots through the browser integration. Follows review-code or review-code-triage-verify; the user provides no findings.
+description: Use when asked to publish or post this session's code review to GitHub. Posts only the selected finding tiers. Approval may need current evidence and engineer sign-off. Can upload evidence screenshots to GitHub through the browser integration.
 ---
 
 ## Core Rules

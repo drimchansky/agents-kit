@@ -1,6 +1,6 @@
 ---
 name: triage-findings-verify
-description: Use when asked for a verified triage of findings you already have. One command gathers findings from a source (a PR's review comments, a saved or pasted list, or this session's review), batches them by concern, verifies each open batch in an isolated read-only probe, and displays one verdict per finding. Reads and displays only; never edits code or posts anywhere.
+description: Use when asked to verify findings you already have, or for a verified triage, from this session's review, a PR's comments, or a pasted or saved list. Gives one verdict per open finding. Reads and displays only; never edits code or posts anywhere.
 argument-hint: '[source: PR number/URL, file path, or pasted findings; defaults to session findings]'
 ---
 

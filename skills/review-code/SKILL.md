@@ -1,6 +1,6 @@
 ---
 name: review-code
-description: "Use when asked to review or give feedback on code: a PR or branch diff, a commit range, or files at one commit. Classifies change risk, captures evidence for user-visible changes (it may build and start the app in a disposable checkout and drive a browser), and requests engineer sign-off where risk or evidence requires it before approval."
+description: "Use when asked to review or give feedback on code: a PR or branch diff, a commit range, or files at one commit. Evidence capture may build and start the app in a disposable checkout and drive a browser. Approval may need engineer sign-off."
 argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the current branch against its base] [-n N (independent reviewers, default 1)] [-x [N] (cross-vendor second reviews, default 1)] [-d (draft PR description)] [-i (delta: only commits after your last published review)]'
 ---
 

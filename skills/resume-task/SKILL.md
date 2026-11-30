@@ -1,6 +1,6 @@
 ---
 name: resume-task
-description: Use when asked to resume, catch up on, brief, hand off, status of, or check progress on a task folder (canonically under `.agents/tasks/`) — prints a brief, then writes its settled corrections to the task. A read-only request produces the brief without edits.
+description: Use when asked to resume, catch up on, brief, hand off, or check status or progress on a task folder, canonically under `.agents/tasks/`. Prints a brief, then writes settled corrections to the task. A read-only request gets the brief and no edits.
 argument-hint: "[task slug or path; defaults to the session's task] [-s]"
 ---
 

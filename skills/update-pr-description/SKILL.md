@@ -1,6 +1,6 @@
 ---
 name: update-pr-description
-description: Use when asked to update a PR's title and description on GitHub. Applies the draft from /review-code -d or /review-code-triage-verify -d; when the conversation holds no -d draft, drafts them from the current branch's open PR. The user provides neither a title nor a description.
+description: Use when asked to update a PR's title and description on GitHub. Applies this session's /review-code -d or /review-code-triage-verify -d draft. Without one, drafts them from the current branch's open PR. The user supplies no title or description.
 ---
 
 ## Core Rules
