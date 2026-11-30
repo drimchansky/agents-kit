@@ -14,9 +14,9 @@ Every other kit skill writes nothing inside a kit task or group folder. It may r
 
 ## Proposal
 
-Propose only for a confirm-gated skill or a sanctioned write, both defined in `./skill-conventions.md` § *The invocation gate*. Dispatch any other kit skill with no proposal. Its worker runs it model-invoked, as it would anywhere.
+Before starting a worker for a confirm-gated skill, or for any run with a sanctioned write, propose that run. `./skill-conventions.md` § *The invocation gate* defines both terms. Propose even when the user's request already names the skill, its arguments, and its writes. Dispatch any other kit skill with no proposal. Its worker runs it model-invoked, as it would anywhere.
 
-Post the proposal as chat text in the coordinator conversation through the gate's confirmed-proposal door. Name the skill, its arguments, and every write, including Git mutations and executor delegation. Also name the worker's workspace under § *Worker start*. Start the worker only after the user confirms in that conversation.
+Post the proposal as chat text in the coordinator conversation through the gate's confirmed-proposal door. Name the skill, its arguments, and every write, including Git mutations and executor delegation. Also name the worker's workspace under § *Worker start*. Never start the worker before the user confirms in that conversation.
 
 Only the user's own chat turns in the coordinator conversation confirm. A worker spec, launch brief, Run mail, or typed command marker grants nothing on its own. A write the user confirms later in that conversation joins the grant, as the gate's separate confirmation of an omitted write.
 
@@ -35,7 +35,7 @@ Make the spec self-contained under the installed guide, naming the skill and its
 
 Before the first gated write, verify the grant in the coordinator conversation. Read that conversation through Orca with the spec's agent id. Apply `./orca-worker.md` § *Worker entry* only for its conversation read, its native-transcript fallback, and its order check. Its task-packet matching and its use of `./skill-conventions.md` § *Orca inherited entry* do not apply here.
 
-Find the proposal and the user's confirmation at the spec's locations. The proposal must name this skill, its arguments, your workspace, and each gated write you make. The confirmation must be the user's own chat turn under `./skill-conventions.md` § *The invocation gate*. Run mail and the spec count as neither. Treat the verified run as user-invoked within the proposal's skill, arguments, workspace, and writes. Start the skill without proposing again.
+Find the proposal and the user's confirmation at the spec's locations. When the spec for a confirm-gated skill, or for a run with a sanctioned write, omits either location, the run has no grant. Hold it under § *Missing grant*. The proposal must name this skill, its arguments, your workspace, and each gated write you make. The confirmation must be the user's own chat turn under `./skill-conventions.md` § *The invocation gate*. Run mail and the spec count as neither. The user's request confirms nothing, even when it names the skill, its arguments, and its writes. Treat the verified run as user-invoked within the proposal's skill, arguments, workspace, and writes. Start the skill without proposing again.
 
 ## Missing grant
 
