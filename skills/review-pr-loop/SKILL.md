@@ -1,6 +1,6 @@
 ---
 name: review-pr-loop
-description: "Use when asked to watch a PR until it is clean. Publishes findings before CI settles, watches pushes, and requires the retained evidence and engineer sign-off the change's risk and visibility call for before approval. Runs a same-repository PR's documented build and start commands locally to capture evidence. Adds a review worktree when needed and removes it after an eligible clean verdict."
+description: Use when asked to watch a PR until it is clean. Posts findings and watches pushes. Approval may need evidence and engineer sign-off. Runs a same-repo PR's documented build and start commands locally. Removes any review worktree it adds once clean.
 argument-hint: '[PR number or URL; defaults to the PR of the checked-out branch]'
 ---
 

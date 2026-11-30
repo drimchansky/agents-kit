@@ -1,6 +1,6 @@
 ---
 name: prepare-release-announcement
-description: Draft a production release announcement from task folders, Jira tickets, or supplied release context. Use for internal Slack release announcements; post or revise a Slack message only when requested.
+description: Use when asked to draft a production release announcement for internal Slack. Reads task folders, Jira tickets, or supplied release context. Posts or revises a Slack message only on request.
 ---
 
 ## Core Rules

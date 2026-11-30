@@ -1,6 +1,6 @@
 ---
 name: review-code-triage-verify
-description: Use when asked for a verified review of a PR, branch, range, or file set. Reviews, batches, and verifies findings; classifies change risk, retains evidence for user-visible changes, and requests engineer sign-off where risk or evidence requires it before approval. Capture may build and start the app in a disposable checkout and drive a browser. Edits no code and posts nowhere.
+description: Use when asked for a verified review of a PR, branch, range, or file set. Retains evidence. Capture may build and start the app in a disposable checkout and drive a browser. Approval may need engineer sign-off. Edits no code and posts nowhere.
 argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the current branch against its base] [-n N (independent reviewers, default 1)] [-x [N] (cross-vendor second reviews, default 1)] [-d (draft PR description)] [-i (delta: only commits after your last published review)]'
 ---
 

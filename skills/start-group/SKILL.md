@@ -1,6 +1,6 @@
 ---
 name: start-group
-description: Use when asked to start, open, create, or manage a task group — opens a read/write session on one group. Prints a brief of the group's status, blockers, and ready work. Drafts a team status in chat on request, without posting it. Drafts group questions for the people you name, saves a Slack draft only on request, records what you report as sent or answered, and sends no messages. Applies each instruction as one change set across the group file and its tasks' context, tickets, and decision history. Leaves plan.md, goals.md, and creating, parking, or archiving tasks to their skills. Compacts, restructures, or creates a group file only after you confirm.
+description: Use when asked to open, create, or manage a task group. Drafts team status in chat, and questions with a Slack draft only on request. Never sends. Records reported sends and answers. Edits group and task context, tickets, and history. Leaves plans, goals, and task create, park, or archive to their skills. Compacts, restructures, or creates group files only on confirmation.
 argument-hint: "[group path or name]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Use when asked to implement, build, fix, or change something directly — described in the session or pointing at a file, issue, or diff — with no task folder or plan.
+description: Use when asked to implement, build, fix, or change something directly, with no task folder or plan. Takes a request described in the session or pointing at a file, issue, or diff.
 argument-hint: '[what to implement] [-e native|codex|claude]'
 ---
 

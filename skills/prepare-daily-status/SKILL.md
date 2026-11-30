@@ -1,6 +1,6 @@
 ---
 name: prepare-daily-status
-description: Prepare or refresh a personal daily work status from the user's daily doc, enriched with Slack, Jira, Granola, GitHub, Notion, Calendar, and an incident tracker. Use for daily updates and stand-up reports; send or edit a Slack message only when requested.
+description: Use when asked to prepare or refresh a personal daily status or stand-up report. Enriches the user's daily doc from Slack, Jira, Granola, GitHub, Notion, Calendar, and an incident tracker. Sends or edits a Slack message only on request.
 ---
 
 ## Core Rules

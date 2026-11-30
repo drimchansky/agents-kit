@@ -1,6 +1,6 @@
 ---
 name: squash-push
-description: Squash all commits belonging to the current Git branch into one commit and push it with an explicit force-with-lease. Use when the user asks to squash a branch and force-push its replacement history.
+description: Squash the current Git branch's commits into one commit and push it with an explicit force-with-lease. Use when the user asks to squash a branch and force-push its replacement history.
 ---
 
 ## Core Rules

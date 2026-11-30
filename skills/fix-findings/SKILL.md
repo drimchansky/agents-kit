@@ -1,6 +1,6 @@
 ---
 name: fix-findings
-description: Use when asked to fix code or documentation findings from a session review, PR comments, or a pasted or saved list. Applies eligible Confirmed and non-functional fixes automatically; other actionable fixes ask the user to pick from analyzed options with a recommendation. Records the outcome in an established task when the reviewed work belongs to it. Commits each concern batch through the commit skill, or the whole run as one commit under -1; never pushes or replies to sources.
+description: Use when asked to fix code or doc findings from a session review, PR comments, or a pasted or saved list. Auto-applies eligible Confirmed or non-functional fixes; asks about the rest. Updates an owning session task. Commits each concern batch, or once under -1. Never pushes or replies to sources.
 argument-hint: '[source] [-e native|codex|claude] [-1 (one health boundary and one commit for the whole run)]'
 ---
 

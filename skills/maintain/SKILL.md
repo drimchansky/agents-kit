@@ -1,6 +1,6 @@
 ---
 name: maintain
-description: Use when asked to maintain agents-kit and its task store. Reports format, health, install drift, uncommitted work, leftover worktrees, and recent session misbehavior across registered roots. Auto-applies only its run marker; every other change requires confirmation. Never commits.
+description: Use when asked to maintain agents-kit and its task store. Reports kit format, health across registered roots, install drift, uncommitted work, leftover worktrees, and session misbehavior. Confirms every change but its run marker. Never commits.
 argument-hint: '[kit path and/or task-root path — defaults to the registered roots]'
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: start-orca
-description: Start or resume an Orca coordinator for one existing kit task or group. Advance its lifecycle through kit skills and bring decisions to the coordinator conversation.
+description: Use when asked to start or resume an Orca coordinator for one existing kit task or group. Advances its lifecycle through kit skills and brings decisions to the coordinator conversation.
 argument-hint: "[task slug, group name, or path]"
 ---
 

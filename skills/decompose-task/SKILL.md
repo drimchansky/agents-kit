@@ -1,6 +1,6 @@
 ---
 name: decompose-task
-description: Use when an approved design doc (ADR, accepted RFC, epic-scale ask) should become several tickets and task folders — proposes the decomposition into ordered sibling parts (cut-line alternatives, Jira mapping), and on the user's confirmation materializes each part's ticket.md plus a seeded CONTEXT.md via prepare-ticket. Proposes first; writes nothing before confirmation.
+description: Use when an approved ADR, accepted RFC, or epic-scale ask should split into several tickets and task folders. Proposes the split and writes nothing until the user confirms. Then creates each part's folder with ticket.md and a seeded CONTEXT.md.
 argument-hint: '[source: task-folder doc path, file path, URL, or pasted text] [optional: parent dir, existing Jira keys]'
 ---
 
