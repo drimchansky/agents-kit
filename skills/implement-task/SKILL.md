@@ -63,7 +63,7 @@ A folder under `Backlog/` takes the activation offer in `./references/workflow/i
 
 ### 2. Decide Execution Mode
 
-Ask the user, or infer from the request:
+Infer the mode from the request and the plan, and state it before the first step. An explicit request for either mode wins; otherwise apply these defaults:
 
 - **Step-by-step**: one step, update both files, pause. Default for risky or large plans.
 - **Full plan**: every step end-to-end, recording each outcome (§5). Default for plans of three steps or fewer, or an explicit "run the whole thing".

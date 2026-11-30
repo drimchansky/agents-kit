@@ -15,7 +15,7 @@ Every consumer answers these in its own bindings section:
 
 ## Ground truth before work
 
-Identify the target and authoritative sources; verify potentially stale or uncertain facts rather than relying on memory. Ask about missing or ambiguous versions/facts. Use the domain's `execution.md` (`../engineering/execution.md` § *Detect stack and sources* for code). Record sources and unresolved uncertainty under the consumer's **Record** binding, never in code comments.
+Identify the target and authoritative sources; verify potentially stale or uncertain facts rather than relying on memory. Settle missing or ambiguous versions and facts from evidence by the domain's `execution.md` (`../engineering/execution.md` § *Detect stack and sources* for code), and ask only when evidence leaves them open. Record sources and unresolved uncertainty under the consumer's **Record** binding, never in code comments.
 
 ## The loop
 

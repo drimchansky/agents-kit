@@ -28,9 +28,14 @@ A read of the branches or commits an externally stored task records needs a repo
 
 **Resolving `<default-branch>`.** Read `git symbolic-ref --short refs/remotes/origin/HEAD` and strip `origin/`. If unset, use `git remote show origin`'s HEAD branch. Without a remote, use the main checkout's current branch; ask if ambiguous. Removal uses this same resolution.
 
-With no recorded branch pointer, check whether the intended branch already exists. If so, ask whether to reuse it, continue on the current checkout, or stop.
+With no recorded branch pointer, check whether the intended branch already exists. Reuse an existing branch without asking when both of these hold:
 
-On confirmed reuse, locate its worktree by branch identity and re-enter it when present. Otherwise run `git worktree add <main-checkout-path>.worktrees/<slug> <branch>` without `-b`; apply the refusal handling below.
+- `git rev-parse <branch>` prints the same commit as `git rev-parse <default-branch>`, so the branch has no commits of its own and is not behind.
+- No `git worktree list --porcelain` entry holds `branch refs/heads/<branch>`, or a linked worktree other than the main checkout holds it. In that linked worktree, `git status --porcelain --untracked-files=all` exits 0 and prints nothing.
+
+Otherwise ask whether to reuse it, continue on the current checkout, or stop.
+
+On settled or confirmed reuse, locate its worktree by branch identity and re-enter it when present. Otherwise run `git worktree add <main-checkout-path>.worktrees/<slug> <branch>` without `-b`; apply the refusal handling below. Announce a settled reuse with its branch, path, and base, as creation is announced.
 
 Before failed recovery falls back onto `<default-branch>`, apply the continue-or-stop gate below. Record the branch pointer only after successful re-entry or recreation.
 

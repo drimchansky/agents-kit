@@ -83,7 +83,7 @@ Propose a prefix only when at least three branches carry it and it leads the run
 
 Offer two choices, naming the observed convention and the exact branches each choice produces: adopt and record it, or use the kit default. Do not offer unrecorded one-time use.
 
-On explicit confirmation, write `Task branches follow <observed>/<slug>.` with the pattern in backticks into the repository's AGENTS or CLAUDE. If both exist, ask which before writing. Use its branching/delivery section or append a short section. State what was written. This confirmation authorizes the rule-file edit; branch creation alone does not.
+On explicit confirmation, write `Task branches follow <observed>/<slug>.` with the pattern in backticks. Put it in the branching or delivery section of the repository's `AGENTS.md`, or of its `CLAUDE.md` when only that file holds such a section. Otherwise append a short section to `AGENTS.md` when it exists, else to `CLAUDE.md`. State which file received the line and what was written. This confirmation authorizes the rule-file edit; branch creation alone does not.
 
 ## The live-verification gate
 
