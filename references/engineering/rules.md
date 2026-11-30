@@ -8,6 +8,19 @@ Apply on top of the core rules for engineering tasks and engineering-only skills
 - Don't remove or rename public APIs without checking all consumers
 - Mutate Git only on explicit request, including staging and commits. Task lifecycle and implementation-commit sanctions: `../workflow/task-delivery.md`; fix batch commits: `skills/fix-findings/SKILL.md` § *Batch commits*.
 
+## Significant technical impact
+
+A choice with any of these effects falls in the significant technical impact class of `../../CORE_RULES.md` § *Ask Before Assuming*:
+
+- Public API: exports, types, entry points, or documented CLI and file contracts that code or people outside the changed package rely on.
+- Data, file, or config formats that other code or people read.
+- Adding, removing, or upgrading a dependency.
+- The sensitive paths in `./review-evidence.md` § *Risk*.
+- Hard-to-reverse effects, such as published packages, history rewrites, or data loss.
+- New module or package boundaries.
+
+Exports that only the same package's own code and tests import are internal structure.
+
 ## Before presenting changes
 
 - Prove current health for the final changed surface under `./verification.md` § *Two verification tiers*. Run at declared boundaries (`../workflow/execution-loop.md` § *Health boundaries*), or presentation when no consumer declares them. Never narrow that file's scope.

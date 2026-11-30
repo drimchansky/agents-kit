@@ -18,6 +18,10 @@ Edit the authoritative owner: skills own protocols; workflow/domain references o
 
 Detailed installer, helper, suite, plugin, and mirror ownership is in `references/maintenance/repository.md` § *Ownership*. Read that section when changing those boundaries.
 
+## User-facing changes
+
+In kit work, the user-facing class in `CORE_RULES.md` § *Ask Before Assuming* covers what a skill prints, asks, or writes for the user. It also covers what a skill does on the user's behalf, such as commits, pushes, posts, and spend. Rule placement, helper structure, and coordination between coordinators, executors, and reviewers are technical.
+
 ## The `.ts` sources are unchecked by design
 
 `setup.ts`, `scripts/`, and `tests/` use zero dependencies and direct Node type stripping. **Node 23.6 or newer is the supported floor for every `.ts` source.** State that floor only here.
