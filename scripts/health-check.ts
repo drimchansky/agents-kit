@@ -49,7 +49,25 @@ const CORE_RULES_MARKER = ".agents-kit-core-rules";
 const AGENT_MARKER_PREFIX = ".agents-kit-";
 const CLAUDE_HOME_NAME = ".claude";
 const CODEX_HOME_NAME = ".codex";
-const AGENT_EXTENSIONS = new Map([[CLAUDE_HOME_NAME, "md"], [CODEX_HOME_NAME, "toml"]]);
+const ANTIGRAVITY_PARENT_NAME = ".gemini";
+const ANTIGRAVITY_HOME_NAME = "config";
+const ANTIGRAVITY_DISPLAY_NAME = join(ANTIGRAVITY_PARENT_NAME, ANTIGRAVITY_HOME_NAME);
+const ANTIGRAVITY_SHARED_SEGMENTS: readonly string[] = [".local", "share", "agents-kit"];
+const ANTIGRAVITY_SHARED_DISPLAY = join(...ANTIGRAVITY_SHARED_SEGMENTS);
+const REPO_REFERENCES_TARGET = "../../references";
+const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
+const ANTIGRAVITY_RULE_FRONTMATTER =
+  "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
+type HomeKind = "claude" | "codex" | "antigravity";
+interface AgentSpec {
+  readonly dir: readonly string[];
+  readonly extension: string;
+}
+const AGENT_SPECS: Readonly<Record<HomeKind, AgentSpec>> = {
+  claude: { dir: ["agents"], extension: "md" },
+  codex: { dir: ["agents"], extension: "toml" },
+  antigravity: { dir: ["antigravity", "agents"], extension: "md" },
+};
 const RULE_NAME = "agents-kit-core-rules";
 const RULE_FILE = join("rules", `${RULE_NAME}.md`);
 const RULE_MARKER = join("rules", CORE_RULES_MARKER);
@@ -1041,7 +1059,14 @@ function unionNames(kitPath: string, installPath: string, display: string): stri
   return [...names].sort((a, b) => a.localeCompare(b, "en"));
 }
 
-function comparePath(kitPath: string, installPath: string, display: string, out: InstallFinding[]): void {
+function comparePath(
+  kitPath: string,
+  installPath: string,
+  display: string,
+  out: InstallFinding[],
+  rewriteLink?: (kitLink: string, rel: string) => string,
+  rel = "",
+): void {
   const drift = (path: string, detail: string) => out.push({ check: "install-drift", path, detail });
   const kitKind = kindOf(kitPath, kitPath);
   const installKind = kindOf(installPath, display);
@@ -1059,7 +1084,8 @@ function comparePath(kitPath: string, installPath: string, display: string, out:
     const kitLink = linkTarget(kitPath, kitPath);
     const installLink = linkTarget(installPath, display);
     if (kitLink == null || installLink == null) return;
-    if (kitLink !== installLink) drift(display, "differs from kit source");
+    const expectedLink = rewriteLink ? rewriteLink(kitLink, rel) : kitLink;
+    if (expectedLink !== installLink) drift(display, "differs from kit source");
     return;
   }
   if (kitKind === "link" || installKind === "link") {
@@ -1069,7 +1095,14 @@ function comparePath(kitPath: string, installPath: string, display: string, out:
   if (kitKind === "dir" && installKind === "dir") {
     for (const name of unionNames(kitPath, installPath, display)) {
       if (skipInInstalls(name)) continue;
-      comparePath(join(kitPath, name), join(installPath, name), join(display, name), out);
+      comparePath(
+        join(kitPath, name),
+        join(installPath, name),
+        join(display, name),
+        out,
+        rewriteLink,
+        rel === "" ? name : join(rel, name),
+      );
     }
     return;
   }
@@ -1149,7 +1182,21 @@ function isNonDirectory(path: string): boolean {
   }
 }
 
-function ruleFileFindings(kitRoot: string, home: string, display: string, marker: MarkerState): InstallFinding[] {
+function homeKind(home: string): HomeKind | null {
+  const name = basename(home);
+  if (name === CLAUDE_HOME_NAME) return "claude";
+  if (name === CODEX_HOME_NAME) return "codex";
+  if (name === ANTIGRAVITY_HOME_NAME && basename(dirname(home)) === ANTIGRAVITY_PARENT_NAME) return "antigravity";
+  return null;
+}
+
+function ruleFileFindings(
+  kitRoot: string,
+  home: string,
+  display: string,
+  marker: MarkerState,
+  frontmatter = "",
+): InstallFinding[] {
   const shown = join(display, RULE_FILE);
   const rulesDir = dirname(RULE_FILE);
   if (isDanglingLink(join(home, rulesDir), join(display, rulesDir))) return [installDrift(join(display, rulesDir), DANGLING_LINK)];
@@ -1164,9 +1211,20 @@ function ruleFileFindings(kitRoot: string, home: string, display: string, marker
     if (kind === "link") {
       return [installDrift(shown, "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts")];
     }
-    const out: InstallFinding[] = [];
-    comparePath(join(kitRoot, "CORE_RULES.md"), join(home, RULE_FILE), shown, out);
-    return out;
+    if (frontmatter === "") {
+      const out: InstallFinding[] = [];
+      comparePath(join(kitRoot, "CORE_RULES.md"), join(home, RULE_FILE), shown, out);
+      return out;
+    }
+    if (kind === "unreadable") return [];
+    if (kind === "missing") return [installDrift(shown, "missing in install")];
+    if (kind !== "file") return [installDrift(shown, "differs from kit source")];
+    const kitRules = join(kitRoot, "CORE_RULES.md");
+    const kitBytes = bytesOf(kitRules, kitRules);
+    const installBytes = bytesOf(join(home, RULE_FILE), shown);
+    if (kitBytes == null || installBytes == null) return [];
+    const expected = Buffer.concat([Buffer.from(frontmatter, "utf8"), kitBytes]);
+    return expected.equals(installBytes) ? [] : [installDrift(shown, "differs from kit source")];
   }
   const kind = kindOf(join(home, RULE_FILE), shown);
   if (kind === "unreadable") return [];
@@ -1246,13 +1304,21 @@ function overrideFindings(home: string, display: string): InstallFinding[] {
   return [installDrift(shown, "non-empty — Codex reads it in place of AGENTS.md, hiding the core-rules block; empty or remove it")];
 }
 
-function coreRulesDeliveryFindings(kitRoot: string, home: string, display: string, ruleMarker: MarkerState): InstallFinding[] {
-  const name = basename(home);
-  if (name === CLAUDE_HOME_NAME) {
+function coreRulesDeliveryFindings(
+  kitRoot: string,
+  home: string,
+  display: string,
+  kind: HomeKind | null,
+  ruleMarker: MarkerState,
+): InstallFinding[] {
+  if (kind === "claude") {
     return [...ruleFileFindings(kitRoot, home, display, ruleMarker), ...hookFindings(home, display)];
   }
-  if (name === CODEX_HOME_NAME) {
+  if (kind === "codex") {
     return [...codexBlockFindings(kitRoot, home, display), ...overrideFindings(home, display)];
+  }
+  if (kind === "antigravity") {
+    return ruleFileFindings(kitRoot, home, display, ruleMarker, ANTIGRAVITY_RULE_FRONTMATTER);
   }
   return [];
 }
@@ -1262,14 +1328,57 @@ interface InstallResult {
   readonly items: number;
 }
 
+interface MissingKitItem {
+  readonly kitPath: string;
+  readonly displayPath: string;
+}
+
+interface SharedRoot {
+  readonly root: string;
+  readonly display: string;
+}
+
+function sharedRootFor(home: string, display: string, kind: HomeKind | null): SharedRoot {
+  if (kind !== "antigravity") return { root: home, display };
+  return { root: join(dirname(dirname(home)), ...ANTIGRAVITY_SHARED_SEGMENTS), display: ANTIGRAVITY_SHARED_DISPLAY };
+}
+
 function installFindings(kitRoot: string, homeArg: string): InstallResult {
   const home = resolve(homeArg);
-  const display = basename(home) || homeArg;
+  const kind = homeKind(home);
+  const display = kind === "antigravity" ? ANTIGRAVITY_DISPLAY_NAME : (basename(home) || homeArg);
+  const shared = sharedRootFor(home, display, kind);
+  const skillLinkRewrite = kind === "antigravity"
+    ? (target: string, rel: string): string =>
+        rel === "references" && target === REPO_REFERENCES_TARGET ? ANTIGRAVITY_REFERENCES_TARGET : target
+    : undefined;
   const findings: InstallFinding[] = [];
   let items = 0;
 
   const compared = new Set<string>();
   const conflicts: InstallFinding[] = [];
+  let probeShared = true;
+  let sharedRootConflict: InstallFinding | null = null;
+  if (shared.root !== home) {
+    const sharedKind = kindOf(shared.root, shared.display);
+    if (sharedKind === "link") {
+      sharedRootConflict = installDrift(
+        shared.display,
+        "a symlink — setup.ts requires a real directory; move it aside and rerun setup.ts",
+      );
+      conflicts.push(sharedRootConflict);
+      probeShared = false;
+    } else if (sharedKind === "file" || sharedKind === "other") {
+      sharedRootConflict = installDrift(
+        shared.display,
+        "not a directory — setup.ts requires a directory; move it aside and rerun setup.ts",
+      );
+      conflicts.push(sharedRootConflict);
+      probeShared = false;
+    } else if (sharedKind === "unreadable") {
+      probeShared = false;
+    }
+  }
 
   for (const entry of listEntriesIfPresent(join(home, "skills"), join(display, "skills"))) {
     if (!entry.isDirectory() || entry.name.startsWith(STAGING_PREFIX)) continue;
@@ -1277,82 +1386,96 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
     if (markerState(join(home, "skills", entry.name, MARKER), join(skillDisplay, MARKER)) === "unowned") continue;
     items++;
     compared.add(join("skills", entry.name));
-    comparePath(join(kitRoot, "skills", entry.name), join(home, "skills", entry.name), skillDisplay, findings);
+    comparePath(join(kitRoot, "skills", entry.name), join(home, "skills", entry.name), skillDisplay, findings, skillLinkRewrite);
   }
 
-  if (markerState(join(home, "references", MARKER), join(display, "references", MARKER)) === "unowned") {
-    const conflict = sharedPayloadConflict(home, display, "references");
-    if (conflict) conflicts.push(conflict);
-  } else {
-    items++;
-    compared.add("references");
-    comparePath(join(kitRoot, "references"), join(home, "references"), join(display, "references"), findings);
-  }
+  if (probeShared) {
+    if (markerState(join(shared.root, "references", MARKER), join(shared.display, "references", MARKER)) === "unowned") {
+      const conflict = sharedPayloadConflict(shared.root, shared.display, "references");
+      if (conflict) conflicts.push(conflict);
+    } else {
+      items++;
+      compared.add("references");
+      comparePath(join(kitRoot, "references"), join(shared.root, "references"), join(shared.display, "references"), findings);
+    }
 
-  if (markerState(join(home, CORE_RULES_MARKER), join(display, CORE_RULES_MARKER)) === "unowned") {
-    const conflict = sharedPayloadConflict(home, display, "CORE_RULES.md");
-    if (conflict) conflicts.push(conflict);
-  } else {
-    items++;
-    compared.add("CORE_RULES.md");
-    comparePath(join(kitRoot, "CORE_RULES.md"), join(home, "CORE_RULES.md"), join(display, "CORE_RULES.md"), findings);
+    if (markerState(join(shared.root, CORE_RULES_MARKER), join(shared.display, CORE_RULES_MARKER)) === "unowned") {
+      const conflict = sharedPayloadConflict(shared.root, shared.display, "CORE_RULES.md");
+      if (conflict) conflicts.push(conflict);
+    } else {
+      items++;
+      compared.add("CORE_RULES.md");
+      comparePath(join(kitRoot, "CORE_RULES.md"), join(shared.root, "CORE_RULES.md"), join(shared.display, "CORE_RULES.md"), findings);
+    }
   }
 
   const markers = listEntriesIfPresent(join(home, "agents"), join(display, "agents"))
     .filter((entry) => entry.isFile() && entry.name.startsWith(AGENT_MARKER_PREFIX));
-  const extension = AGENT_EXTENSIONS.get(basename(home));
-  if (markers.length > 0 && !extension) {
+  const agentSpec = kind === null ? undefined : AGENT_SPECS[kind];
+  if (markers.length > 0 && !agentSpec) {
     warnings.push(`${display}: kit agent markers found but the home name matches no known agent format; skipping agents/`);
-  } else {
+  } else if (agentSpec) {
+    const kitAgents = join(kitRoot, ...agentSpec.dir);
     for (const marker of markers) {
-      const file = `${marker.name.slice(AGENT_MARKER_PREFIX.length)}.${extension}`;
+      const file = `${marker.name.slice(AGENT_MARKER_PREFIX.length)}.${agentSpec.extension}`;
       items++;
       compared.add(join("agents", file));
-      comparePath(join(kitRoot, "agents", file), join(home, "agents", file), join(display, "agents", file), findings);
+      comparePath(join(kitAgents, file), join(home, "agents", file), join(display, "agents", file), findings);
     }
   }
 
-  const ruleMarker = basename(home) === CLAUDE_HOME_NAME && !isNonDirectory(join(home, dirname(RULE_MARKER)))
+  const hasRuleFile = kind === "claude" || kind === "antigravity";
+  const ruleMarker = hasRuleFile && !isNonDirectory(join(home, dirname(RULE_MARKER)))
     ? markerState(join(home, RULE_MARKER), join(display, RULE_MARKER))
     : "unowned";
   if (ruleMarker !== "unowned") items++;
 
   if (items === 0) {
-    const named = conflicts.map((conflict) => basename(conflict.path)).join(" and ");
-    findings.push({
-      check: "install-drift",
-      path: display,
-      detail: named
-        ? `no kit markers — never installed; ${named} present but not kit-owned — move aside and rerun setup.ts`
-        : "no kit markers — never installed",
-    });
+    let detail = "no kit markers — never installed";
+    if (sharedRootConflict) {
+      detail = `${detail}; ${sharedRootConflict.path} is ${sharedRootConflict.detail}`;
+    } else if (conflicts.length > 0) {
+      const named = conflicts
+        .map((conflict) => (shared.root === home ? basename(conflict.path) : conflict.path))
+        .join(" and ");
+      detail = `${detail}; ${named} present but not kit-owned — move aside and rerun setup.ts`;
+    }
+    findings.push({ check: "install-drift", path: display, detail });
     return { findings, items };
   }
   findings.push(...conflicts);
 
-  const absent = (rel: string) => !compared.has(rel) && kindOf(join(home, rel), join(display, rel)) === "missing";
-  const kitOnly: string[] = [];
-  if (absent("CORE_RULES.md")) kitOnly.push("CORE_RULES.md");
-  if (absent("references")) kitOnly.push("references");
+  const absentIn = (root: string, rootDisplay: string, rel: string) =>
+    !compared.has(rel) && kindOf(join(root, rel), join(rootDisplay, rel)) === "missing";
+  const kitOnly: MissingKitItem[] = [];
+  if (probeShared) {
+    if (absentIn(shared.root, shared.display, "CORE_RULES.md")) {
+      kitOnly.push({ kitPath: join(kitRoot, "CORE_RULES.md"), displayPath: join(shared.display, "CORE_RULES.md") });
+    }
+    if (absentIn(shared.root, shared.display, "references")) {
+      kitOnly.push({ kitPath: join(kitRoot, "references"), displayPath: join(shared.display, "references") });
+    }
+  }
   const kitSkills = join(kitRoot, "skills");
   for (const entry of listEntriesIfPresent(kitSkills, kitSkills)) {
-    if (entry.isDirectory() && absent(join("skills", entry.name))) kitOnly.push(join("skills", entry.name));
+    if (entry.isDirectory() && absentIn(home, display, join("skills", entry.name))) {
+      kitOnly.push({ kitPath: join(kitSkills, entry.name), displayPath: join(display, "skills", entry.name) });
+    }
   }
-  if (extension) {
-    const kitAgents = join(kitRoot, "agents");
+  if (agentSpec) {
+    const kitAgents = join(kitRoot, ...agentSpec.dir);
     for (const entry of listEntriesIfPresent(kitAgents, kitAgents)) {
-      if (entry.isFile() && entry.name.endsWith(`.${extension}`) && absent(join("agents", entry.name))) {
-        kitOnly.push(join("agents", entry.name));
+      if (entry.isFile() && entry.name.endsWith(`.${agentSpec.extension}`) && absentIn(home, display, join("agents", entry.name))) {
+        kitOnly.push({ kitPath: join(kitAgents, entry.name), displayPath: join(display, "agents", entry.name) });
       }
     }
   }
-  for (const rel of kitOnly) {
-    const kitPath = join(kitRoot, rel);
-    for (const path of filesUnder(kitPath, join(display, rel), kindOf(kitPath, kitPath))) {
+  for (const { kitPath, displayPath } of kitOnly) {
+    for (const path of filesUnder(kitPath, displayPath, kindOf(kitPath, kitPath))) {
       findings.push({ check: "install-drift", path, detail: "missing in install" });
     }
   }
-  findings.push(...coreRulesDeliveryFindings(kitRoot, home, display, ruleMarker));
+  findings.push(...coreRulesDeliveryFindings(kitRoot, home, display, kind, ruleMarker));
   return { findings, items };
 }
 
