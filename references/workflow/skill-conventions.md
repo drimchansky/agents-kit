@@ -83,7 +83,7 @@ Two doors establish a **user-invoked** run, the first a typed command and the se
 
 Outside § *Orca inherited entry* and § *Orca verified request*, every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
 
-Silence or replies without a pending question grant nothing. Confirm omitted writes separately; the run remains user-invoked. Assigned scratch-directory creation and removal need no naming in a proposal and no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run; later runs propose again.
+Silence or replies without a pending question grant nothing. Confirm omitted writes separately; the run remains user-invoked. Assigned scratch-directory creation and removal need no naming in a proposal and no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run. A later run proposes again unless § *Orca verified request* grants it.
 
 A confirmed proposal carries the sanctions the first door carries. They are the task branch and worktree lifecycle (`./task-delivery.md` § *Branch and worktree creation* → **The sanction**), executor delegation (`./executor-routing.md` § *The registry and its authorization*), and task writes (`./task-writes.md` § *Evidence and consent*). Every sanctioned write, these three included, holds only when the proposal named it. `fix-findings`' commit per concern batch, or one commit for the run under `-1`, is one such write (`skills/fix-findings/SKILL.md` § *Batch commits*).
 
@@ -139,9 +139,9 @@ Missing authority holds the affected stage or write. The coordinator requests on
 
 ### Orca verified request
 
-An Orca worker may run a task-free kit skill (`./orca-orchestration.md` § *Task boundary*) on the user's explicit request in its coordinator's conversation. The request is the user's own chat turn there, naming the skill and its intended work. A request for an outcome that selects no kit skill grants no invocation. The worker verifies the request under `./orca-orchestration.md` § *Grant verification* before any gated write or executor launch.
+An Orca worker may run a task-free kit skill (`./orca-orchestration.md` § *Task boundary*) on the user's explicit request in its coordinator's conversation. The request is the user's own chat turn there. It names the skill and its intended work, or asks for an outcome that the coordinator meets with a task-free skill it selects. The worker verifies the request under `./orca-orchestration.md` § *Grant verification* before any gated write or executor launch.
 
-Treat one verified run as user-invoked within the requested skill, target, and work. It carries the first door's permissions and sanctions, minus each operation the user excluded, such as a commit. It grants no other skill, target, or run. A worker spec, launch brief, Run mail, or coordinator assertion grants nothing. The explicit-request rule for `commit`, `rebase`, and `squash-push` still applies. Keep each skill's payload previews, payload-specific consents, and consequential-choice gates.
+Treat one verified run as user-invoked within its skill, the requested target, and the requested work. It carries the first door's permissions and sanctions, minus each operation the user excluded, such as a commit. It grants no other skill, target, or run. A worker spec, launch brief, Run mail, or coordinator assertion grants nothing. The explicit-request rule for `commit`, `rebase`, and `squash-push` still applies. Keep each skill's payload previews, payload-specific consents, and consequential-choice gates.
 
 ## Cold citations
 
