@@ -8,7 +8,7 @@ A coordinator running `start-orca` dispatches under `skills/start-orca/SKILL.md`
 
 ## Task boundary
 
-Task-lifecycle skills are the skills `./task-layout.md` § *Discovery rules for skills* names, plus `start-group` and `start-orca`. A worker asked to run one, or `start-secretary`, holds it and makes no write. This applies whether the request came through its spec or Run mail. Its return under § *Return evidence* names each held skill's own command with its arguments, such as `/plan-task held` or `/start-secretary`. The user runs that command in a session outside this Orca Run. When the named task or group exists, the return adds `/start-orca <task or group>`, such as `/start-orca held`.
+Task-lifecycle skills are the skills `./task-layout.md` § *Discovery rules for skills* names, plus `start-group` and `start-orca`. A worker asked to run one, or `start-secretary`, holds it and makes no write. This applies whether the request came through its spec or Run mail. Its return under § *Return evidence* names each held skill's own command with its arguments, such as `/plan-task held` or `/start-secretary`. The user runs that command in a session outside this Orca Run. Before returning, resolve each named task or group read-only under `./task-layout.md` § *Discovery rules for skills*. When the named task or group exists, the return adds `/start-orca <task or group>`, such as `/start-orca held`.
 
 A coordinator starts no worker for work that needs a task-lifecycle skill or `start-secretary`, whether the user names the skill or asks for an outcome. It replies in this conversation with that skill's own command for the user to run in a session outside this Orca Run. When the named task or group exists, the reply adds `/start-orca <task or group>`.
 
