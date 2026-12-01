@@ -30,7 +30,7 @@ A read of the branches or commits an externally stored task records needs a repo
 
 With no recorded branch pointer, check whether the intended branch already exists. Reuse an existing branch without asking when both of these hold:
 
-- `git rev-parse <branch>` prints the same commit as `git rev-parse <default-branch>`, so the branch has no commits of its own and is not behind.
+- `git rev-parse --verify --quiet refs/heads/<branch>` prints the same commit as `git rev-parse <default-branch>`, with any base the user directed in place of `<default-branch>`, so the branch has no commits of its own and is not behind.
 - No `git worktree list --porcelain` entry holds `branch refs/heads/<branch>`, or a linked worktree other than the main checkout holds it. In that linked worktree, `git status --porcelain --untracked-files=all` exits 0 and prints nothing.
 
 Otherwise ask whether to reuse it, continue on the current checkout, or stop.
