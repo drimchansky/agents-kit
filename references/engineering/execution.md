@@ -7,11 +7,10 @@ The recipe `implement-task`, `implement`, and `fix-findings` load when carrying 
 - Read the project's dependency manifest (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, …) and state versions explicitly: _"React 19.1.0, Vite 6.2.0, Tailwind 4.0.3; fetching docs for relevant patterns."_
 - For framework-specific code (hooks, routing primitives, ORM calls, framework-blessed patterns), fetch the matching version's official docs before writing it. Do not write from memory.
 - Source hierarchy: official docs → official changelog/blog → web standards (MDN, web.dev) → runtime/browser compatibility (caniuse, node.green). Stack Overflow, blog posts, and training data are not primary sources.
-- If versions are missing or ambiguous, ask the user.
+- When the manifest leaves a version missing or ambiguous, read it from the lockfile (`package-lock.json`, `pnpm-lock.yaml`, `poetry.lock`, `go.sum`, `Cargo.lock`, …). Ask the user only when neither settles the version.
 - A unit whose ask cites a design source (a Figma node, a mockup, a prototype) reads it before any UI code: `design-to-code.md`.
 - Record sources for non-obvious framework decisions per the consumer's **Record** binding (`../workflow/execution-bindings.md`), with full URLs and deep links. Provenance stays in the record, never in code comments (`code-style.md` → Comments).
-- With no authoritative source, record uncertainty per **Record** and default to asking before shipping the pattern.
-  Routine local details within agreed scope may proceed. Unresolved impactful workarounds take `../../CORE_RULES.md` § *Ask Before Assuming*, including reversible ones.
+- With no authoritative source, record the uncertainty per **Record**. Settle the pattern yourself unless it falls in a rule 2 class of `../../CORE_RULES.md` § *Ask Before Assuming*, such as significant technical impact (`./rules.md` § *Significant technical impact*); then ask.
 
 Read any per-surface checklist the step touches (`backend.md`, `react.md`, `security.md`, …) before writing. `code-style.md` → Comments governs every code-writing step: validate the comments this unit added or edited when proving its outcome, never as a repo-wide audit.
 

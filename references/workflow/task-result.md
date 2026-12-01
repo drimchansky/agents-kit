@@ -15,6 +15,7 @@ Write the applicable level-2 sections in template order. Rewrite the matching re
 - **Blocked**: one section while the plan is blocked. Record the cause, what ran, what would clear it, and the last passing health boundary with its coverage or `none`. Remove the section on exit from blocked.
 - **Live verification**: one section for each applicable check's latest observed outcome or supported not-applicable reason. Use the [engineering gate](../engineering/acceptance-gate.md) for release evidence. Keep pending checks in In review.
 - **Open findings**: one section for open findings, decisions still needed, and work the run could not do. Name each item's owner and remove its entry when resolved.
+- **Settled choices**: one section for choices a run settled without asking that no step record holds. Record a choice made inside a plan step in that step's Settled choices field instead. Write one line per choice in the shape of the **Settled without asking** block in [User-facing messages](./user-facing-messages.md#blocks). Keep each entry while the task runs. Remove a reversed choice's entry when the reversal lands. Remove the section in the done write. Task history already holds each choice, so the removal adds no history entry. [Task writes](./task-writes.md#result-and-open-findings) covers a task without a result.
 
 A checkpoint or final commit gate records its landed SHA on the covered step records. If migration grouped earlier copies under one heading, use the last statement for each key, including each goal verdict, Outcome, and Commit.
 

@@ -34,6 +34,8 @@ _Updated: YYYY-MM-DD_
 
 **Deviations from plan:** <if any — what differed and why; otherwise omit>
 
+**Settled choices:** <one line per choice this step settled without asking, as `- <choice>: <option taken>, not <main rejected alternative>; <reason>`; otherwise omit>
+
 **Grounding corrected:** <surface (a group file or ticket.md by its path from the selected root), prior wording, new wording, and the evidence that disproved it; otherwise omit>
 
 **Notes:** <surprises, gotchas, follow-ups, anything important; otherwise omit>
@@ -99,6 +101,12 @@ _Updated: YYYY-MM-DD_
 ## Open findings
 
 - <finding, pending decision, or unfinished work> — <owner>; <evidence and next action>
+
+---
+
+## Settled choices
+
+- <choice>: <option taken>, not <main rejected alternative>; <reason>
 
 ---
 

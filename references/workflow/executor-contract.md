@@ -8,6 +8,7 @@ The coordinator supplies:
 
 - Unit text, verify criterion, and the full text of cited completion contracts.
 - Exact edit paths, or the unit's stated scope.
+- The area in scope for `../../CORE_RULES.md` § *Ask Before Assuming* rule 1.
 - Context unavailable to the executor, with absolute paths. For reachable files, give paths and non-obvious facts; otherwise provide verbatim content.
 - Prior user decisions and agreed boundaries.
 - The `../../CORE_RULES.md` excerpts below, verbatim, only when the coordinator's session did not start with the always-on core rules. Those rules come from the `setup.ts` Claude Code rule file `~/.claude/rules/agents-kit-core-rules.md` or the marked core-rules block in `~/.codex/AGENTS.md`. Reading `CORE_RULES.md` during the session does not count.
@@ -29,9 +30,10 @@ Report missing/ambiguous items or unregistered packets (§ *Consumers*) without 
 Placement is independent of engine. Serial units use the shared tree; eligible parallel units use coordinator-managed worktrees (`./parallel-batch.md`).
 
 - Work within the effective root; creating, switching, or substituting worktrees is coordinator-only. Outside that root, keep any file you create yourself in the assigned scratch directory.
-- Edit only the packet's surface. Report a needed outside edit as an attempted scope escape. Writes in the assigned scratch directory are not scope escapes. Neither is output that required checks and their tools write outside the root, such as temp directories and runner or package caches.
+- Edit only the packet's surface. Apart from the complete-fix need below, report a needed outside edit as an attempted scope escape. Writes in the assigned scratch directory are not scope escapes. Neither is output that required checks and their tools write outside the root, such as temp directories and runner or package caches.
 - Change work products only; records, statuses, and completion verdicts remain with the coordinator.
-- Apply the effective root's instruction hierarchy and packet guidance before editing. Exclude adjacent cleanup and unlisted units; execute segment units in packet order.
+- Apply the effective root's instruction hierarchy and packet guidance before editing. Make the cleanup `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside the packet's surface. Exclude other cleanup and unlisted units; execute segment units in packet order.
+- Use the packet's area in scope as your rule 1 area. When the complete fix needs an edit outside the packet's surface, make no outside edit. Return a pending choice that names the outside part and says whether it lies inside the packet's area. Give extending the surface and deferring that part as its options. Leave the decision to extend to the coordinator. That need is not an attempted scope escape.
 - Take `../../CORE_RULES.md` § *Ask Before Assuming* and § *NOTICED BUT NOT TOUCHING* from your context or the packet. When neither holds them, read `../../CORE_RULES.md` before editing. Their absence from the packet is then not a missing item.
 - Return unresolved impactful choices to the coordinator before dependent edits. Continue independent authorized work under `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Live sandbox, approval, and managed security policies override adapter defaults and this contract. Preserve those boundaries. On denied writing or verification, stop and report a blocker without requesting or assuming broader access.
@@ -56,8 +58,9 @@ Use the same report for native and external execution. Report each unit in packe
 - `Verification`: retain each required check's packet definition and identify its proof owner. Executed checks give the exact command/procedure, its output or evidence, exit status or pass/fail result, and absolute execution root. All four are required evidence. A command gives its raw output verbatim. Past 50 lines, a whole-line verbatim excerpt may stand in when it keeps the command's result and summary lines and every failure diagnostic. The excerpt marks each elision with its line count. A procedure gives the observable evidence its domain's `verification.md` names. Anything else in place of a command's raw output counts as a missing field, including a summary, paraphrase, or unmarked elision. Label assigned coordinator checks `pending`; checks unavailable to both parties remain `open`, naming the missing capability.
 - `Sources consulted`: external sources, linked where available.
 - `Dependency problems`: material out-of-scope dependency problems met during the unit, including those a rerun cleared or a recovered incident overcame. Use the entry shape in `../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*.
-- `Blockers or attempted scope escapes`: active denials, missing capabilities, host failures, outstanding required-check failures, and outside edits considered or made.
+- `Blockers or attempted scope escapes`: active denials, missing capabilities, host failures, outstanding required-check failures, and outside edits considered or made. A complete-fix need returned under `Pending choices` (§ *Execution boundaries*) does not belong here.
 - `Pending choices`: researched viable options, material trade-offs, any user preference already supplied, a recommendation with its reasons, and the held dependent work.
+- `Settled choices`: each choice between viable alternatives that the unit settled without asking, one line each in the shape of `./user-facing-messages.md` § *Blocks* → **Settled without asking**.
 - `Recovered incidents`: failures of a tool or step that no required check names, overcome within the authorized packet, with successful replacement evidence under `Verification`. A required check stays under `Blockers or attempted scope escapes` while the latest run of its unchanged packet definition fails. A failure that rerun cleared needs no entry beyond `Commands run` and the passing run under `Verification`. A dependency problem behind it still takes a `Dependency problems` entry.
 
 Keep security denials, scope concerns, pending choices, and outstanding required-check failures in their active fields, and dependency problems under `Dependency problems`. A recovered incident cannot conceal them.
