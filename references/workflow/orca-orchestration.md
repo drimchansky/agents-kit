@@ -14,6 +14,8 @@ A coordinator starts no worker for work that needs a task-lifecycle skill or `st
 
 Every other kit skill is task-free and writes nothing inside a kit task or group folder. It may read them. Recognize a kit task folder under `./task-layout.md` § *One task, one flat folder*, and a group folder by its `GROUP_CONTEXT.md` (`./task-store.md` § *Shared group context*). Load each task folder as an explicit read-only request under `./task-layout.md` § *Reading a resolved folder* step 2. Return any write the skill would make inside either folder as held.
 
+A coordinator starts no worker for a skill run that targets its own branch, its index, or that branch's PR. Such runs include `commit` of its staged changes, `rebase` or `squash-push` of its branch, and `update-pr-description`. They also include PR-mode `triage-findings`, `triage-findings-verify`, or `fix-findings` with no PR argument. The coordinator runs that skill in this conversation and its own checkout, under the skill's own gate in `./skill-conventions.md` § *The invocation gate*. It still starts a worker whose skill commits, rebases, or describes work on that worker's own child branch.
+
 ## Grant
 
 A gated run is a confirm-gated skill's run, or any run with a sanctioned write. `./skill-conventions.md` § *The invocation gate* defines both terms. Start a worker for a gated run only on one of two grants from the user's own chat turns in this conversation:
