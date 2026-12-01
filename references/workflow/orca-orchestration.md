@@ -37,12 +37,15 @@ Orca keeps a new-child worker open. Leave its child worktree and branch for the 
 
 Make the spec self-contained under the installed guide, naming the skill and its arguments. When the skill delegates to write-mode executors, the spec asks the worker to launch them inside its worktree under `./executor-routing.md`. Leave that request out when the user excluded delegation.
 
+Every spec also includes:
+
+- The coordinator's Orca agent id, the `orca_session_id:` value that Orca's conversation read takes.
+- The location of your host's native session transcript, confirmed by content to hold this conversation. When you cannot locate it, say so in the spec.
+
 For a gated run, also include:
 
 - The grant form: direct request or confirmed proposal.
-- The coordinator's Orca agent id, the `orca_session_id:` value that Orca's conversation read takes.
 - Where the user's request sits in the coordinator conversation, or where the proposal, the user's confirmation, and any later confirmation sit.
-- The location of your host's native session transcript, confirmed by content to hold this conversation. When you cannot locate it, say so in the spec.
 - The target, the placement, and each exclusion the user stated. For a proposal, also every confirmed write.
 
 ## Grant verification
