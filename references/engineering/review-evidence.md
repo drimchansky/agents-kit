@@ -143,14 +143,19 @@ Request sign-off only for `required` evidence or `none` at risk `high`, and only
 `unknown` reports its gaps without asking, since no confirmation makes it eligible.
 For a required review, present the index, artifact links, object identity, and evidence fingerprint before requesting confirmation.
 For `none` at risk `high`, present the object identity, the risk reason, and the code assessment instead.
-The outermost workflow owns the final evidence presentation and sign-off request. Inner review phases capture and forward evidence without asking.
+The outermost workflow owns the final evidence presentation and sign-off request. Inner review phases capture and forward evidence without asking. `../workflow/orca-orchestration.md` § *Question routing* names the outermost workflow on both Orca paths.
 
 Ask whether the engineer signs off on the demonstrated changes for that object and fingerprint in this session.
 For `none` at risk `high`, ask whether the engineer signs off on the reviewed object in this session instead.
 Accept only the engineer's explicit answer to that presentation; invocation, standing publishing consent, silence, CI, GitHub approval, and saved metadata supply no sign-off.
 An approval-capable publication choice may combine sign-off and posting permission when its question explicitly names both actions and that evidence or object.
 Reuse matching confirmation already given in this session without asking again.
-Record confirmation separately from the immutable capture index; a record or another session's reply grants no current consent.
+For an adapter worker's review under `../workflow/orca-orchestration.md`, the engineer's explicit answer in the Orca coordinator's conversation counts as this session's answer.
+It counts only when it answers a presentation the coordinator posted from that worker, naming the same object and, for required evidence, the same fingerprint.
+The worker verifies that answer under `../workflow/orca-orchestration.md` § *Grant verification* before accepting it.
+Every recheck in this section still applies.
+Record confirmation separately from the immutable capture index.
+A record or another session's reply grants no current consent, except the coordinator-conversation answer this Orca clause accepts.
 
 Before accepting a reply and immediately before publication, recheck repository, review kind, head, and merge-base.
 When Reviewed names `in <host>/<owner>/<repo>#<n>` (the PR form), this recheck covers repository, review kind, PR state, and head.

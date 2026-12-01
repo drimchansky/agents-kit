@@ -68,7 +68,9 @@ When the skill reaches a user decision, consent request, or payload preview, sen
 
 The coordinator posts each one in its conversation as `⏸️ Awaiting you` chat text under `./user-facing-messages.md` § *Coordinator attention requests*. After the user answers there, it replies with where the user's answer sits.
 
-The worker verifies that answer under § *Grant verification* before applying it. A consent, or a choice the skill reserves for the user, applies only from the user's own words in the coordinator conversation. A coordinator reply without those words grants nothing.
+The worker verifies that answer under § *Grant verification* before applying it. A consent, or a choice the skill reserves for the user, applies only from the user's own words in the coordinator conversation. Evidence sign-off also meets the Orca clause in `../engineering/review-evidence.md` § *Presentation and sign-off*. A coordinator reply without those words grants nothing.
+
+A review skill you run as a worker is the outermost workflow under `../engineering/review-evidence.md` § *Presentation and sign-off*. Send its sign-off request with `ask`, carrying the presentation that section requires. The coordinator posts that presentation unchanged in its `⏸️ Awaiting you` request. On the `start-orca` path, the coordinator is the outermost workflow instead, under `./orca-worker.md` § *Return evidence*.
 
 ## Return evidence
 
