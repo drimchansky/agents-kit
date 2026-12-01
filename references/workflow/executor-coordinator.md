@@ -28,6 +28,8 @@ Registered `./executor-routing.md` consumers delegate unless an announced, recor
 
 A pending choice does not excuse an independent failed required check, active blocker, or scope escape.
 
+A pending choice that returns a complete fix's outside part (`./executor-contract.md` § *Execution boundaries*) takes this third outcome, not the scope-escape failure. The resume above still applies. An "extend" answer relaunches the unit with its surface widened to the outside part. A "defer" answer records the outside part as an Open findings entry under `./task-writes.md`, or in the run's report when no task exists.
+
 **Placement decides whose proof counts.** Shared-tree units, serial or segment on any selected engine, supply executor-owned check proof when all four evidence fields (`./executor-contract.md` § *Evidence report*) exist, roots match the packet, and the surface check passes. Accept that proof without rerunning except in the closed set below. Assigned coordinator checks still run before advancement. Worktree proof predates incorporation and requires full integrated re-proof at parallel-batch gate 3.
 
 **Re-prove shared-tree outcomes only when:** an executed check lacks any required field (`./executor-contract.md` § *Evidence report*); its command or procedure differs from its packet definition; its reported status contradicts its output or observations; its root differs; the surface check is unavailable; or this is the run's first delegated unit on its engine. Run the full outcome tier (`./execution-loop.md` § *Two verification tiers*) and record that proof instead. A first delegated unit in a worktree pays this calibration through its integrated re-proof; the subsequent first shared-tree unit on that engine needs no extra calibration. Invisible changes have not landed.
@@ -48,7 +50,7 @@ One plan step from a task folder.
 
 - **Unit:** the step, verified against its Verify line.
 - **Segment bound:** each full-plan segment takes the next two eligible consecutive serial steps in dependency order, or the shorter remainder, and never spans a checkpoint. A lettered step such as `3a` counts as one step, and plans without checkpoints follow the same two-step cap. § *Segment launches* can end a segment earlier. Launch a later serial segment only after intake of the previous segment's report. Parallel-eligible steps leave the segment for a batch; step-by-step mode launches separately.
-- **Packet:** What/Verify text, cited goals in full, edit surface, relevant context, and absolute task-folder path. Include applicable GROUP_CONTEXT sources identified by selected root and root-relative path (`./task-store.md` § *Shared group context*); supply outside-root content verbatim. Domain comes from CONTEXT's Domain header, default engineering.
+- **Packet:** What/Verify text, cited goals in full, edit surface, the plan's Scope as the area in scope, relevant context, and absolute task-folder path. Include applicable GROUP_CONTEXT sources identified by selected root and root-relative path (`./task-store.md` § *Shared group context*); supply outside-root content verbatim. Domain comes from CONTEXT's Domain header, default engineering.
 - **Edit surface:** the `implement-task` entry in `./executor-contract.md` § *Consumers*.
 - **Fallback:** inline for serial steps; serial re-execution for batch steps.
 - **Merge order:** plan order.
@@ -58,7 +60,7 @@ One plan step from a task folder.
 One session-framed item; no task folder exists.
 
 - **Unit:** the item and criterion framed by implement §1.
-- **Packet:** item, criterion, edit surface, original user ask, and session grounding unavailable to the executor. Use the session's inferred domain.
+- **Packet:** item, criterion, edit surface, original user ask with its scope as the area in scope, and session grounding unavailable to the executor. Use the session's inferred domain.
 - **Edit surface:** the `implement` entry in `./executor-contract.md` § *Consumers*.
 - **Fallback:** inline execution.
 - **Merge order:** frame order.
@@ -68,7 +70,7 @@ One session-framed item; no task folder exists.
 One selected finding's immediate working-tree fix, delegated once its change is settled: an Auto fix, or an Ask fix after the user picks its option.
 
 - **Unit:** the fix, verified by the reported problem no longer reproducing. § *Write-mode routing* decides immediate proof ownership. The coordinator re-proves the retained findings each concern batch's final sweep selects, plus any deferred finding its boundary did not certify, on its final tree (`fix-findings` § *Content baseline and immediate outcomes*) and owns that batch's health and commit, or its coalesced group's.
-- **Packet:** finding verbatim with source severity/file:line, root cause, chosen fix, expected surface from its blast radius, processing order, and dependencies. A picked option takes the same packet as an Auto fix: the picked option is the chosen fix, and the prior-decisions item carries the user's pick. Supply engineering, documentation, or both domain recipes according to the chosen edit surface, not the finding anchor.
+- **Packet:** finding verbatim with source severity/file:line, root cause, chosen fix, expected surface from its blast radius, the reviewed files as the area in scope, processing order, and dependencies. A picked option takes the same packet as an Auto fix: the picked option is the chosen fix, and the prior-decisions item carries the user's pick. Every fix's prior-decisions item also names the `Pre-existing` findings the user excluded, whose code stays untouched. Supply engineering, documentation, or both domain recipes according to the chosen edit surface, not the finding anchor.
 - **Edit surface:** the `fix-findings` entry in `./executor-contract.md` § *Consumers*.
 - **Picked-option intake:** before recording a picked option's change set, compare the report's `Changes` with the picked option. On a mismatch, restore the pre-fix capture and take the pending-choice path in `fix-findings` § *Content baseline and immediate outcomes*.
 - **Fallback:** serial re-execution for batch fixes, inline for serial delegates. Report failed executors, discard their worktrees, and re-execute on the integrated tree. Recovery baselines, captures, restoration, ordered changes, and rebuilds follow `./fix-findings-recovery.md` and `fix-findings` § *Content baseline and immediate outcomes*. Exclude Git reset, checkout, and reverse-patch recovery. Independent survivors continue after one failure.

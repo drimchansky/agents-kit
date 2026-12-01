@@ -34,7 +34,7 @@ An existing task uses `implement-task`. Use `plan-task` for an item when the pla
 State each requested item and its verify criterion before implementation. The frame supplies both execution and acceptance contracts.
 
 - Optionally declare per-item file/directory surfaces when independent parallel work is plausible. Undeclared items delegate serially.
-- Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*).
+- Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*). Cleanup that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside an item's area belongs to that item.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
 - Escalate to plan-task when the planning test requires it (§ *When to Use*) or the frame exceeds a handful of items.
 
