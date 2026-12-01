@@ -66,7 +66,7 @@ A delta review carries forward the authenticated login's earlier Critical/Major 
 - **Set.** Take each thread whose first comment the login wrote and each entry in a body of the login's reviews. Keep those that open with the GitHub marker for Critical or Major (`./user-facing-messages.md` § *Surface adapters*). Drop entries labeled `(Pre-existing)` after the marker. Drop CI entries, whose locator is a check name rather than a `file:line` or tracked path.
 - **Supersede.** When a later review of the login's posted the same finding again, the earlier copy is superseded. Match copies as `../../skills/review-pr-loop/SKILL.md` § *The pass* step 5 **Dedupe** matches entries. Send only the latest copy, so the run lists each finding once.
 - **Send.** On every delta pass, send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line. Send each one whether or not its thread is resolved or its anchored lines changed.
-- **Verify.** The reviewer returns each sent finding as fixed, still present, or not a defect. The session checks each `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`, a single reviewer included. Every other sent finding counts as still present, including one a return omits or marks any other way.
+- **Verify.** The reviewer returns each sent finding as fixed, still present, or not a defect. The session checks each `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`, a single reviewer included. Every other sent finding counts as still present, including one a return omits or marks any other way.
 - **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread.
 - **Approval.** While **Still open** lists an entry or **Findings** holds a finding still present, the review recommends no approval.
 
@@ -74,10 +74,11 @@ A delta review carries forward the authenticated login's earlier Critical/Major 
 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
-- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Three kinds are whole-object findings:
+- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Four kinds are whole-object findings:
   - A re-entered finding: an earlier finding that § *Earlier findings* **Place** returns to **Findings**, one still present whose thread is resolved.
   - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
   - A defect that **Capture evidence** observed (`../../skills/review-code/SKILL.md` § *Review pass*).
-- A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are the reviewers' findings and the `-x` probes' findings.
+  - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). The session recognizes it as a finding that cites the base tip's changes, the test the verify shape's base-tip sentences use (`./probe-shape-verify.md`).
+- A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.
 
 Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both. Each probe then names the diff its findings came from (`./probe-shape-verify.md`). **Still open** entries take no batch and no verdict.

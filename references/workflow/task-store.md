@@ -37,6 +37,8 @@ A task store groups folders under a directory tree. Detect optional files by exi
 - `openStore` in `scripts/secretary-state.ts` preserves these `runbookRoot` rules, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 - `secretary.duties["runbook-maintenance"].intervalMinutes` configures the runbook duty under `../secretary/runbook-maintenance.md` § *Configuration*. Preserve unrelated and future settings.
 - `secretary.duties["meeting-sync"].folder` and `.intervalMinutes` configure the meeting duty under `../secretary/meeting-sync.md` § *Configuration*.
+- `review.ignoredChecks` configures the review default under `../engineering/review.md` § *Stored defaults*.
+- A valid `review.ignoredChecks` is an array of nonempty strings. One empty or non-string name makes the whole list invalid. A run compares each string to a PR's check names by exact match. A string that names no check on the PR matches nothing.
 - Every key is optional. Missing/empty taskRoots means canonical-only discovery; absent kitRoot means no registered source checkout. A file with none of these keys is inert. Omit derivable defaults.
 
 `WALK_SKIP_DIRS`, `TASK_STORE_DIR`, and `classifyWalkEntry` in `scripts/lifecycle-constants.ts` preserve the prunes and their ordering, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
