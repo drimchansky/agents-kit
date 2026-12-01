@@ -1,8 +1,8 @@
 # Code Review
 
-Lenses, calibration, and discipline for any code review. Orchestration and the review objects live in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and two branch-and-range rules: § *Pre-existing findings* and the evidence step of § *Approval Bar*.
+Lenses, calibration, and discipline for any code review. Orchestration and the review objects live in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and three branch-and-range rules: the base-tip read of § *Impact on Existing Code*, § *Pre-existing findings*, and the evidence step of § *Approval Bar*.
 
-Per-surface checklists sit beside this file (`accessibility.md`, `css.md`, `security.md`, `react.md`, …); consult the ones the reviewed set's domains trigger.
+Per-surface checklists sit beside this file (`accessibility.md`, `backend.md`, `css.md`, `security.md`, `react.md`, …); consult the ones the reviewed set's domains trigger.
 
 ## What to Look For
 
@@ -10,9 +10,11 @@ Per-surface checklists sit beside this file (`accessibility.md`, `css.md`, `secu
 
 For every change to shared code, grep every modified export and verify callers still work; check behavioral changes (a renamed prop, a changed default, a new required field); trace data-shape changes through to the UI; catch breaking changes to interfaces and public APIs.
 
+When the review names a base tip, read what the base tip changed since the merge-base in the files the reviewed object changes and in their blast radius. A delegated pass takes the base tip from its packet's `base tip:` line (`../workflow/reviewer-contract.md` § *Launch packet*). The inline pass takes the same SHA: the base SHA the session resolved, or on a range the SHA `a` resolved to. Read that change with `git diff <merge-base> <base-tip>`. Look for renamed or removed symbols the change still uses, tests or types the base changed, and migrations that now sort after the change's own. Settle a candidate this read raises by reading or by the verify route (§ *Verification Scripts*). Every finding this read raises cites the base tip's changes it depends on, naming the base-tip commit or the `git diff <merge-base> <base-tip>` hunk. This read covers the base tip as of review time. A review reused after the base advances, with the merge-base unchanged, has not read the later base commits. A path set has no base tip and skips this read.
+
 ### Problem Verification
 
-Does the fix address the root cause or the symptom? For bug fixes, is there now a test that would have caught the regression? Search for the same pattern elsewhere; a fix in one place often applies to siblings.
+Does the fix address the root cause or the symptom? For bug fixes, is there now a test that would have caught the regression? Search for the same pattern elsewhere; a fix in one place often applies to siblings. After each fix commit, also look for defects in the code the fix added.
 
 ### Touched Comments
 
@@ -101,7 +103,7 @@ On a branch or range, a finding carries the `Pre-existing` label when its defect
 
 ## Findings output shape
 
-One entry per issue, each carrying its severity, `file:line`, the recommendation, and the impact, the list ordered by severity. Each entry also carries the `Pre-existing` label where § *Pre-existing findings* assigns it. Minor findings take the same shape, listed individually and never collapsed, and the list is never capped, so `/fix-findings` can take findings one at a time. Each citing skill's Output says where the list sits and renders it as the finding entry `../workflow/user-facing-messages.md` § *Blocks* fixes; a reviewer's return keeps this abstract shape (`../workflow/reviewer-contract.md` § *The return*).
+One entry per issue, each carrying its severity, `file:line`, the recommendation, and the impact, the list ordered by severity. Each entry also carries the `Pre-existing` label where § *Pre-existing findings* assigns it, and its base change where § *Impact on Existing Code* requires one. Minor findings take the same shape, listed individually and never collapsed, and the list is never capped, so `/fix-findings` can take findings one at a time. Each citing skill's Output says where the list sits and renders it as the finding entry `../workflow/user-facing-messages.md` § *Blocks* fixes; a reviewer's return keeps this abstract shape (`../workflow/reviewer-contract.md` § *The return*).
 
 ## Approval Bar
 
@@ -129,13 +131,35 @@ For large diffs (20+ files): review types and interfaces first, then group remai
 - **Run them in the background where the host supports it**, waiting per `../workflow/delegated-waiting.md` § *How to wait* (a foreground `sleep` is not a wait, per its § *What is not a wait*); otherwise in the foreground at that same early point.
 - **Collect before output:** merge failures and warnings into the findings, each with file location and severity.
 
-**A PR's checks stand in for the scripts** on `review-code`'s PR form and in `review-pr-loop`. Read them with one `gh pr checks <n> --json name,state,bucket,link,description` call that does not wait for pending checks. Use its valid JSON whatever the exit status. A non-zero exit with no JSON and gh's `no checks reported` error is an empty check list. Any other read without valid JSON is a failed read. Each check in bucket `fail` or `cancel` whose `state` is not `ACTION_REQUIRED` becomes a Major finding, with its name as locator, its description as text, and its link as evidence. Lacking a `file:line`, it rides in the review body (`../../skills/publish-pr-review/SKILL.md` step 3). Checks in bucket `pending`, checks whose `state` is `ACTION_REQUIRED`, an empty check list, and a failed read leave CI unknown. Unknown CI is not a finding and keeps approval pending.
+**A PR's checks stand in for the scripts** on `review-code`'s PR form and in `review-pr-loop`. Read them with one `gh pr checks <n> --json name,state,bucket,link,description` call that does not wait for pending checks. Use its valid JSON whatever the exit status. A non-zero exit with no JSON and gh's `no checks reported` error is an empty check list. Any other read without valid JSON is a failed read. Before anything classifies the read, take each check the run's `review.ignoredChecks` names (§ *Stored defaults*) as a skipped check. It reads as bucket `skipping` with `state` `SKIPPED`, whatever bucket and state gh reports. Every later use of the read sees that skipped check. Keep each ignored check's reported bucket for the run's closing output. Each check in bucket `fail` or `cancel` whose `state` is not `ACTION_REQUIRED` becomes a Major finding, with its name as locator, its description as text, and its link as evidence. Lacking a `file:line`, it rides in the review body (`../../skills/publish-pr-review/SKILL.md` step 3). Checks in bucket `pending`, checks whose `state` is `ACTION_REQUIRED`, an empty check list, and a failed read leave CI unknown. Unknown CI is not a finding and keeps approval pending.
 
 Beyond these scripts, the reproduction below, and session-owned capture under `./review-evidence.md` § *Capture*, a review executes nothing. `security.md` § *Review Validation Boundaries* draws the line between reading and active validation. The session or its delegated reviewer (`../workflow/reviewer-contract.md`) runs scripts and reproductions; a read-only probe runs neither (`../workflow/agent-fanout.md`).
 
 **Both execute-only actions exercise what is on disk, never the review object.** A script failure or reproduced failure at a reviewed path where the tree diverges from the object (an uncommitted change on either side of the index, or an untracked file in a tracked path's place) is **context, never an adopted finding**: report it as such and settle the candidate by the verify route in `../workflow/agent-fanout.md`. The runner records every such path, the reviewer under its return's `Divergence` heading (`../workflow/reviewer-contract.md` § *The return*) and the session on its inline pass; a matching tree records `None`. The review never requires the tree to match.
 
 **Reproduce before adopting.** A safely reproducible failure mode is reproduced before adoption, as one isolated invocation (a crafted input, a minimal script), and the finding carries the observed output as evidence. The runner reproduces in its scratch directory under `../workflow/agent-scratch.md`: a delegated reviewer's assigned directory, or the session's scratch area on the inline pass. The project's build and suite stay out of bounds, and a probe never runs it. On a detected fork PR, as defined above, no reproduction loads or runs a file from the effective root or the reviewed object. Such a candidate settles by the verify route. On `review-code`'s PR form, a candidate whose reproduction would load a file through a committed symlink or a filtered path settles by the verify route too. A file loads through a committed symlink when `git ls-tree <head-sha>` lists its path or an ancestor directory with mode `120000`. A filtered path is one for which `git check-attr --source=<head-sha> filter -- <path>` names a filter driver. A candidate at a diverging path, or one that does not reproduce (infrastructure, unsafe, not executable), settles by the verify route; security candidates also follow `security.md` § *Review Validation Boundaries*.
+
+## Published tier
+
+The run's tier is one cumulative tier from `../../skills/publish-pr-review/SKILL.md` step 3. It sets what `review-pr-loop` publishes and which options a standalone `publish-pr-review` picker offers. It also sets which findings `review-code-triage-verify`'s verify probes take (`../workflow/verify-pipeline.md` § *Fan-out and probes*). Only the coordinating session applies it.
+
+The user's instruction for the run sets the tier it names, such as "publish all tiers", "include minors", "verify all tiers", or "only major+". Without such an instruction, the run's tier is `Critical/Major only`. An instruction changes that run only and writes no config.
+
+When `review-pr-loop` supplies tiers to `publish-pr-review`, publication uses those tiers in place of a run's tier of its own.
+
+The tier leaves a delegated reviewer's return (`../workflow/reviewer-contract.md` § *The return*) and the review's Findings list unchanged. Findings below the tier stay in `review-code`'s own Findings list. `review-pr-loop` reports only their counts (`../../skills/review-pr-loop/SKILL.md` § *Output*). The tier narrows the options the `publish-pr-review` picker offers. It never replaces the picker's selection, which authorizes each post (`../workflow/skill-conventions.md` § *The invocation gate*).
+
+## Stored defaults
+
+`review.ignoredChecks` in `../workflow/task-store.md` § *The root registry* holds this machine's review default. One value applies in every repository. Only the coordinating session reads and applies it. It applies where § *Verification Scripts* reads a PR's checks.
+
+For each run, resolve `review.ignoredChecks` in this order:
+
+1. The user's instruction about ignored checks for the run applies. It changes that run only and leaves the config file unchanged.
+2. Without such an instruction, a valid stored `review.ignoredChecks` applies. An instruction about the run's tier (§ *Published tier*) does not change how it resolves.
+3. Otherwise no check is ignored.
+
+A stored value outside its registry entry is invalid. A run that finds an invalid stored `review.ignoredChecks` names the key and the value. It does not apply that value. The run takes its instruction, else ignores no check.
 
 ## Standard Verification Checklist
 

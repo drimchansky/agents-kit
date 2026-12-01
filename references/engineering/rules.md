@@ -43,7 +43,9 @@ For signed commits/rebases, use `git-hardware-signing.md` for signer discovery, 
 Select checklists for the changed surface:
 
 - `accessibility.md`: semantics, keyboard, targets, error announcement, native dialogs and overlays, live regions, motion
+- `backend.md`: queries, loops over stored rows, locks, workers, migrations, rollout, retries, caches, external data
 - `code-style.md`: functions, parameter limits, comments, scoped validation, public-API docs.
+- `contracts.md`: status codes, error codes, response shapes, id rules, documented contract rows, client parsers
 - `css.md`: native-first features, responsive floor, Tailwind, tokens, cascade layers, color
 - `design-to-code.md`: UI from Figma nodes, mockups, or prototypes, with or without design tools.
 - `forms.md`: control choice, hints, autocomplete, validation timing, tap sizing, submission

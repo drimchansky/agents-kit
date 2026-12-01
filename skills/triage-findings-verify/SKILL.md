@@ -38,7 +38,7 @@ Fan out under `./references/workflow/agent-fanout.md`, `./references/workflow/pr
 The **review object** depends on the source:
 
 - **PR mode:** the PR's diff (`gh pr diff <number>`).
-- **This session's review findings:** the reviewed diff `<merge-base>...<head-sha>`, both SHAs taken from a branch, range, or PR-form **Reviewed** line; for a `paths` review, the reviewed path set and the head from `review-code`'s **Reviewed** line. When `HEAD` differs from a branch, range, or PR-form reviewed head, the probe prompt's working-root line names that head as one `HEAD` has moved past. `./references/workflow/probe-shape-verify.md` sets how the probe establishes each defect and when it checks the working tree.
+- **This session's review findings:** the reviewed diff `<merge-base>...<head-sha>`, both SHAs taken from a branch, range, or PR-form **Reviewed** line; for a `paths` review, the reviewed path set and the head from `review-code`'s **Reviewed** line. On a branch, range, or PR-form review, the probe prompt also carries the base tip that review resolved. When this conversation no longer holds that SHA, or `HEAD` descends from a reviewed head it differs from, the prompt names no base tip (`./references/workflow/probe-shape-verify.md`). When `HEAD` differs from a branch, range, or PR-form reviewed head, the probe prompt's working-root line names that head as one `HEAD` has moved past. `./references/workflow/probe-shape-verify.md` sets how the probe establishes each defect and when it checks the working tree.
 - **A file, pasted text, or any standalone finding:** no diff. Say so in the prompt; the probe verifies each finding as a claim against current code.
 
 A batch spanning change-based and standalone findings is split along that line.

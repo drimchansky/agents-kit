@@ -13,7 +13,7 @@ The recipe `implement-task`, `implement`, and `fix-findings` load when carrying 
 - With no authoritative source, record uncertainty per **Record** and default to asking before shipping the pattern.
   Routine local details within agreed scope may proceed. Unresolved impactful workarounds take `../../CORE_RULES.md` § *Ask Before Assuming*, including reversible ones.
 
-Read any per-surface checklist the step touches (`react.md`, `security.md`, …) before writing. `code-style.md` → Comments governs every code-writing step: validate the comments this unit added or edited when proving its outcome, never as a repo-wide audit.
+Read any per-surface checklist the step touches (`backend.md`, `react.md`, `security.md`, …) before writing. `code-style.md` → Comments governs every code-writing step: validate the comments this unit added or edited when proving its outcome, never as a repo-wide audit.
 
 ## Verification cadence
 

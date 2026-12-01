@@ -59,7 +59,7 @@ Before execution, known dependencies are source- or user-declared dependencies a
 **Withdrawn and Inconclusive findings are never edited.** Put them in Untouched with their verdict. Apply a fix without asking only when it meets an Auto tier:
 
 - **Auto, verified:** a Confirmed finding with one unambiguous targeted change, confined to reviewed files, with no new dependency or public API or behavior change beyond the finding. A fix that changes behavior qualifies. Use this option by default.
-- **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is one unambiguous targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review-evidence.md` § *Risk*.
+- **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is one unambiguous targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review-evidence.md` § *Risk*. An `Unverified (out of probe scope)` verdict does not qualify, including its `Unverified (out of probe scope — candidate never settled)` form.
 - **Ask:** every other actionable finding, including findings with design choices, meaningful option trade-offs, unsettled intent, or broader scope.
 
 Route a consequential change in a document's claim, decision, or intended audience to Ask, even when its wording looks simple (`../../CORE_RULES.md` § *Ask Before Assuming*).

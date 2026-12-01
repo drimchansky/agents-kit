@@ -7,6 +7,7 @@
 ## Isolation
 
 - [ ] Mock external dependencies, excluding internal modules; 5+ mocks signals coupling. Snapshot only stable serialization.
+- [ ] For each module option or port, check what the production module binds, beyond the test's no-op default, throwing stub, or empty list.
 
 ## Structure
 
@@ -16,3 +17,4 @@
 ## Common Mistakes
 
 - [ ] Wrong behavior fails tests; no internal-state/call-order assertions, overmocking, or copied setup.
+- [ ] For each new test or runtime check, ask what change would make it fail.
