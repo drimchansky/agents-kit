@@ -1,7 +1,7 @@
 ---
 name: review-code-triage-verify
 description: Use when asked for a verified review of a PR, branch, range, or file set. Retains evidence. Capture may build and start the app in a disposable checkout and drive a browser. Approval may need engineer sign-off. Edits no code and posts nowhere.
-argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the current branch against its base] [-n N (independent reviewers, default 1)] [-x [N] (cross-vendor second reviews, default 1)] [-d (draft PR description)] [-i (delta: only commits after your last published review)]'
+argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the current branch against its base] [-n N (independent reviewers, default 1)] [-x [N] (cross-vendor second reviews, default 1)] [-d (draft PR description)] [-s (with -d: draft from the review summary, not the whole diff)] [-i (delta: only commits after your last published review)]'
 ---
 
 ## Core Rules
@@ -19,7 +19,7 @@ The pipeline reads and displays findings and retains local review evidence. The 
 
 `-n N` passes through to the review phase. The standing returns pool by location inside phase 1 (`./references/workflow/verify-pipeline.md` § *The review phase*), so phase 2 batches one candidate per distinct claim with its `cited by k/N` marker.
 
-`-x`, with its count when given, and `-d` pass through to the review phase (`../review-code/SKILL.md`; `./references/workflow/verify-pipeline.md` § *Flags through the review phase*). The review phase pools the `-x` probes' novel candidates, one per distinct claim, without verifying them (`./references/workflow/verify-pipeline.md` § *The review phase*). Phase 3 verifies each, and one it scopes out takes `Unverified (out of probe scope — candidate never settled)`.
+`-x`, with its count when given, `-d`, and `-s` pass through to the review phase (`../review-code/SKILL.md`; `./references/workflow/verify-pipeline.md` § *Flags through the review phase*). The review phase pools the `-x` probes' novel candidates, one per distinct claim, without verifying them (`./references/workflow/verify-pipeline.md` § *The review phase*). Phase 3 verifies each, and one it scopes out takes `Unverified (out of probe scope — candidate never settled)`.
 
 `-i` passes through to the review phase (`../review-code/SKILL.md` § *Flags*). Phase 1 prints the review skill's `delta from <prev-head>` or `full review (<reason>)` announcement. A refused `-i` reaches Output through the forwarded **Delta refused** slot. Under a resolved delta, phases 2 and 3 batch and verify per `./references/workflow/review-delta.md` § *Verify probes*. The review phase's **Still open** entries skip both phases and reach Output unverified.
 
