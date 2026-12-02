@@ -143,6 +143,7 @@ const USER_ANTIGRAVITY_CORE_RULES = "user-owned Antigravity core rules\n";
 const USER_ANTIGRAVITY_SHARED_FILE = "user-owned file at Antigravity shared root\n";
 const USER_ANTIGRAVITY_SHARED_TARGET = "user-owned file inside linked Antigravity shared root\n";
 const USER_ANTIGRAVITY_LEGACY_REFERENCE = "user-owned legacy Antigravity reference\n";
+const USER_ANTIGRAVITY_LEGACY_CORE_RULES_DIR_FILE = "user-owned file inside legacy CORE_RULES.md directory\n";
 type PathKind = "absent" | "directory" | "file" | "symlink" | "other";
 
 interface Scenario {
@@ -239,6 +240,11 @@ interface RefusedRun extends SetupRun {
 }
 
 interface UnmarkedAntigravityLegacy extends SetupRun {
+  readonly legacy: readonly string[];
+  readonly installed: readonly string[];
+}
+
+interface AntigravityLegacyCoreRulesDir extends SetupRun {
   readonly legacy: readonly string[];
   readonly installed: readonly string[];
 }
@@ -976,6 +982,33 @@ function observeUnmarkedAntigravityLegacy(scenario: Scenario): UnmarkedAntigravi
   };
 }
 
+function observeAntigravityLegacyCoreRulesDir(scenario: Scenario): AntigravityLegacyCoreRulesDir {
+  const legacyCoreRules = join(scenario.antigravity, "CORE_RULES.md");
+  const legacyCoreRulesFile = join(legacyCoreRules, "user.md");
+  const legacyCoreRulesMarker = join(scenario.antigravity, CORE_RULES_MARKER);
+  mkdirSync(legacyCoreRules, { recursive: true });
+  writeFileSync(legacyCoreRulesFile, USER_ANTIGRAVITY_LEGACY_CORE_RULES_DIR_FILE);
+  writeFileSync(legacyCoreRulesMarker, "");
+  const run = spawnSetup(scenario.home);
+  return {
+    ...run,
+    legacy: [
+      pathKind(legacyCoreRules) === "directory"
+        ? []
+        : [`expected a preserved directory at ${legacyCoreRules} (found ${pathKind(legacyCoreRules)})`],
+      contentProblems(legacyCoreRulesFile, USER_ANTIGRAVITY_LEGACY_CORE_RULES_DIR_FILE),
+      unchangedTreeProblems(legacyCoreRules, ["user.md"]),
+      markerProblems(legacyCoreRulesMarker),
+    ].flat(),
+    installed: [
+      ...sharedRootPayloadProblems(scenario.antigravityShared),
+      ...installedSkillsProblems(scenario.antigravity, scenario.antigravityShared, antigravitySkillLinkRewrite),
+      ...agentProblems(scenario.antigravity, "md", ANTIGRAVITY_AGENTS_DIR),
+      ...ruleFileProblems(scenario.antigravity, ANTIGRAVITY_RULE_FRONTMATTER),
+    ],
+  };
+}
+
 function linkSkills(scenario: Scenario, target: string): void {
   mkdirSync(scenario.claude, { recursive: true });
   symlinkSync(target, join(scenario.claude, "skills"));
@@ -1564,8 +1597,8 @@ describe("a regular file where the Antigravity shared root belongs", () => {
       `setup.ts must exit 1 when the Antigravity shared root is a regular file:\n${refused.log}`,
     );
     assert.ok(
-      refused.stderr.includes(`Skipping ${scenario.antigravity}: ${scenario.antigravityShared}`),
-      `stderr must name ${scenario.antigravity} and ${scenario.antigravityShared}:\n${refused.stderr}`,
+      refused.stderr.includes(`Skipping ${scenario.antigravity}: ${scenario.antigravityShared} exists and is not a directory`),
+      `stderr must report ${scenario.antigravityShared} as not a directory for ${scenario.antigravity}:\n${refused.stderr}`,
     );
     assertNoProblems(
       refused.problems,
@@ -1588,8 +1621,8 @@ describe("a symlink where the Antigravity shared root belongs", () => {
       `setup.ts must exit 1 when the Antigravity shared root is a symlink:\n${refused.log}`,
     );
     assert.ok(
-      refused.stderr.includes(`Skipping ${scenario.antigravity}: ${scenario.antigravityShared}`),
-      `stderr must name ${scenario.antigravity} and ${scenario.antigravityShared}:\n${refused.stderr}`,
+      refused.stderr.includes(`Skipping ${scenario.antigravity}: ${scenario.antigravityShared} is a symlink`),
+      `stderr must report ${scenario.antigravityShared} as a symlink for ${scenario.antigravity}:\n${refused.stderr}`,
     );
     assertNoProblems(
       refused.problems,
@@ -1613,6 +1646,30 @@ describe("unmarked legacy references and CORE_RULES.md in the Antigravity home",
     );
     assertNoProblems(legacy.legacy, "unmarked legacy references/ and CORE_RULES.md under ~/.gemini/config are the user's");
     assertNoProblems(legacy.installed, "Antigravity must still install references/, CORE_RULES.md, skills, agents, and rules cleanly");
+  });
+});
+
+describe("a legacy CORE_RULES.md directory beside its marker in the Antigravity home", () => {
+  const scenario = useScenario("antigravity-legacy-core-rules-dir");
+  let legacy: AntigravityLegacyCoreRulesDir;
+  before(() => {
+    legacy = frozen(observeAntigravityLegacyCoreRulesDir(scenario));
+  });
+
+  test("a directory at legacy CORE_RULES.md beside its marker survives untouched while Antigravity installs cleanly", () => {
+    assert.strictEqual(
+      legacy.status,
+      0,
+      `setup.ts must exit 0 when legacy CORE_RULES.md is a directory beside its marker:\n${legacy.log}`,
+    );
+    assertNoProblems(
+      legacy.legacy,
+      "a directory at ~/.gemini/config/CORE_RULES.md and its marker must survive untouched",
+    );
+    assertNoProblems(
+      legacy.installed,
+      "Antigravity must still install references/, CORE_RULES.md, skills, agents, and rules cleanly",
+    );
   });
 });
 

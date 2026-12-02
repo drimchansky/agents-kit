@@ -119,11 +119,18 @@ function sharedRootFor(homeDir: string): string {
 }
 
 function refuseConflicts(homeDir: string, sharedRoot: string): boolean {
-  if (sharedRoot !== homeDir && (isSymlink(sharedRoot) || (existsSync(sharedRoot) && !isDirectory(sharedRoot)))) {
-    reportSkipped(
-      `Skipping ${homeDir}: ${sharedRoot} exists and is not a directory — kit skills resolve ./references and installed references resolve ../../CORE_RULES.md under ${sharedRoot}, so installing would break those reads. Move it aside and rerun.`,
-    );
-    return true;
+  if (sharedRoot !== homeDir) {
+    const sharedReason = isSymlink(sharedRoot)
+      ? "is a symlink"
+      : existsSync(sharedRoot) && !isDirectory(sharedRoot)
+        ? "exists and is not a directory"
+        : null;
+    if (sharedReason !== null) {
+      reportSkipped(
+        `Skipping ${homeDir}: ${sharedRoot} ${sharedReason} — kit skills resolve ./references and installed references resolve ../../CORE_RULES.md under ${sharedRoot}, so installing would break those reads. Move it aside and rerun.`,
+      );
+      return true;
+    }
   }
   const conflicts: string[] = [];
   const references = join(sharedRoot, "references");
@@ -151,7 +158,7 @@ function reclaimLegacyAntigravityPayload(homeDir: string): void {
   }
   const legacyCoreRules = join(homeDir, "CORE_RULES.md");
   const legacyCoreRulesMarker = join(homeDir, CORE_RULES_MARKER);
-  if (!isSymlink(legacyCoreRules) && isFile(legacyCoreRulesMarker)) {
+  if (!isSymlink(legacyCoreRules) && !isDirectory(legacyCoreRules) && isFile(legacyCoreRulesMarker)) {
     rmSync(legacyCoreRules, { force: true });
     rmSync(legacyCoreRulesMarker, { force: true });
   }
@@ -386,10 +393,10 @@ function installHome(homeDir: string): void {
   console.log(`Installing into ${homeDir}:`);
 
   sweepStaging(sharedRoot, skillsDir);
-  if (homeDir === ANTIGRAVITY_HOME) reclaimLegacyAntigravityPayload(homeDir);
   installSkills(skillsDir, homeDir === ANTIGRAVITY_HOME ? ANTIGRAVITY_REFERENCES_TARGET : undefined);
   installReferences(sharedRoot);
   installCoreRules(sharedRoot);
+  if (homeDir === ANTIGRAVITY_HOME) reclaimLegacyAntigravityPayload(homeDir);
   installAgents(homeDir);
   if (homeDir === CLAUDE_HOME) {
     installRuleFile(homeDir);
