@@ -5,10 +5,12 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { StringDecoder } from "node:string_decoder";
 
+type Role = "executor" | "tester";
 type Model = { name: string; effort: string; provenance: string };
 type CodexPolicy = { sandbox: string; approval: "never"; networkAccess: boolean; provenance: string };
 type ClaudePolicy = { permissionMode: string; permissionPrompts: "none"; allowedTools: string[]; network: "inherit"; provenance: string };
 type CommonRequest = {
+  role?: Role;
   root: string;
   packet: string;
   outputDir: string;
@@ -83,15 +85,17 @@ function claudePolicy(policy: Record<string, any>, contractRoot: string, effort:
 
 export function readRequest(path: string): Request {
   const value = object(JSON.parse(readFileSync(path, "utf8")), "request");
-  keys(value, ["engine", "root", "packet", "outputDir", "contractRoot", "model", "policy"], "request");
+  keys(value, ["engine", "role", "root", "packet", "outputDir", "contractRoot", "model", "policy"], "request");
   if (!["codex", "claude"].includes(value.engine)) throw new Error("engine must be codex or claude");
+  if (value.role !== undefined && !["executor", "tester"].includes(value.role)) throw new Error("role must be executor or tester");
+  const role = value.role ?? "executor";
   for (const field of ["root", "packet", "outputDir", "contractRoot"]) absolute(value[field], field);
   if (!statSync(value.root).isDirectory()) throw new Error("root must be an existing directory");
   const output = relative(realpathSync.native(value.root), join(realpathSync.native(dirname(value.outputDir)), basename(value.outputDir)));
   if (!isAbsolute(output) && output !== ".." && !output.startsWith(`..${sep}`)) throw new Error("outputDir must lie outside root");
   if (!statSync(value.packet).isFile()) throw new Error("packet must be a readable regular file");
-  if (!readFileSync(join(value.contractRoot, "references/workflow/executor-contract.md"), "utf8").trim()) {
-    throw new Error("supplied contractRoot has an empty executor contract");
+  if (!readFileSync(join(value.contractRoot, `references/workflow/${role}-contract.md`), "utf8").trim()) {
+    throw new Error(`supplied contractRoot has an empty ${role} contract`);
   }
   const model = object(value.model, "model");
   keys(model, ["name", "effort", "provenance"], "model");
@@ -158,7 +162,7 @@ type ProcessResult = {
 };
 
 type Receipt = {
-  engine: Request["engine"] | null; root: string | null; contractRoot: string | null; model: Model | null;
+  engine: Request["engine"] | null; role: Role | null; root: string | null; contractRoot: string | null; model: Model | null;
   policy: CodexPolicy | ClaudePolicy | null; roleSource: string | null; child: ProcessResult; probes: object[];
   cancellation: { requested: boolean; signal: NodeJS.Signals | null; errors: string[] } | null; report: string | null;
   artifacts: Record<string, string>; diagnostics: string[]; helperExitCode: number;
@@ -260,28 +264,29 @@ function codexArgs(request: Request & { engine: "codex" }): string[] {
     "-c", `sandbox_workspace_write.network_access=${request.policy.networkAccess}`, "-"];
 }
 
-function codexBootstrap(contractRoot: string): string {
-  const contract = join(contractRoot, "references/workflow/executor-contract.md");
-  return `You are the Codex CLI executor for agents-kit's registered write-mode consumers.\n` +
-    `Before acting, read and follow the executor contract at this literal JSON path: ${JSON.stringify(contract)}.\n` +
+function codexBootstrap(contractRoot: string, role: Role): string {
+  const contract = join(contractRoot, `references/workflow/${role}-contract.md`);
+  return `You are the Codex CLI ${role} for agents-kit's registered write-mode consumers.\n` +
+    `Before acting, read and follow the ${role} contract at this literal JSON path: ${JSON.stringify(contract)}.\n` +
     `If it cannot be read, report the blocker and make no edit. Preserve live sandbox, approval and managed security restrictions.\n` +
     `Return the contract's evidence report as your final reply; do not write a report file.\n\nCoordinator packet follows:\n`;
 }
 
 function claudeRole(request: Request & { engine: "claude" }) {
-  const source = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "agents/executor.md");
+  const selectedRole = request.role ?? "executor";
+  const source = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), `agents/${selectedRole}.md`);
   let text: string;
   try { text = readFileSync(source, "utf8"); }
-  catch (error: any) { throw new Error(`cannot read executor role at ${source}; restore the source/plugin role definition: ${error.message}`); }
+  catch (error: any) { throw new Error(`cannot read ${selectedRole} role at ${source}; restore the source/plugin role definition: ${error.message}`); }
   const parts = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]+)$/.exec(text);
   const description = parts?.[1].match(/^description: (.+)$/m)?.[1];
-  if (!parts || !/^name: executor\r?$/m.test(parts[1]) || !description || !/^Install root: .+$/m.test(parts[2])) {
-    throw new Error(`unsupported executor role definition at ${source}; expected executor frontmatter and an Install root paragraph`);
+  if (!parts || !new RegExp(`^name: ${selectedRole}\\r?$`, "m").test(parts[1]) || !description || !/^Install root: .+$/m.test(parts[2])) {
+    throw new Error(`unsupported ${selectedRole} role definition at ${source}; expected ${selectedRole} frontmatter and an Install root paragraph`);
   }
   const prompt = parts[2].replace(/^Install root: .+$/m, () => `Install root (literal JSON path): ${JSON.stringify(request.contractRoot)}.`);
-  const name = `agents-kit-executor-${randomBytes(6).toString("hex")}`;
+  const name = `agents-kit-${selectedRole}-${randomBytes(6).toString("hex")}`;
   return { source, name, definition: { [name]: { description, prompt, model: request.model.name, effort: request.model.effort,
-    permissionMode: request.policy.permissionMode } } };
+    permissionMode: request.policy.permissionMode, ...(selectedRole === "tester" ? { disallowedTools: ["Skill", "Agent"] } : {}) } } };
 }
 
 function contractRoots(contractRoot: string): string[] {
@@ -425,14 +430,14 @@ async function execute(path: string): Promise<Receipt> {
   const cancel = (signal: NodeJS.Signals) => control.cancel(signal);
   for (const signal of FORWARDED) process.on(signal, cancel);
   const receipt: Receipt = {
-    engine: null, root: null, contractRoot: null, model: null, policy: null,
+    engine: null, role: null, root: null, contractRoot: null, model: null, policy: null,
     roleSource: null, child: { pid: null, started: false, exitCode: null, signal: null, error: null, strays: false },
     probes: [], cancellation: null, report: null, artifacts: {}, diagnostics: [], helperExitCode: 2,
   };
   let output: { path: string; stats: Stats } | undefined;
   try {
     const request = readRequest(path);
-    Object.assign(receipt, { engine: request.engine, root: request.root, contractRoot: request.contractRoot,
+    Object.assign(receipt, { engine: request.engine, role: request.role ?? "executor", root: request.root, contractRoot: request.contractRoot,
       model: request.model, policy: request.policy });
     control.interrupt = request.engine === "codex" ? "SIGINT" : "SIGTERM";
     if (process.platform === "win32") throw new Error("owned-process cancellation requires a local POSIX host");
@@ -449,7 +454,7 @@ async function execute(path: string): Promise<Receipt> {
       writeFileSync(receipt.artifacts.role, JSON.stringify(role.definition, null, 2), { flag: "wx", mode: 0o600 });
     }
     const input = request.engine === "codex" ?
-      Buffer.concat([Buffer.from(codexBootstrap(request.contractRoot)), readFileSync(request.packet)]) : readFileSync(request.packet);
+      Buffer.concat([Buffer.from(codexBootstrap(request.contractRoot, request.role ?? "executor")), readFileSync(request.packet)]) : readFileSync(request.packet);
     writeFileSync(receipt.artifacts.input, input, { flag: "wx", mode: 0o600 });
     if (!(await checkFlags(request, control, receipt.probes))) { receipt.helperExitCode = 1; return receipt; }
     const args = request.engine === "codex" ? codexArgs(request) : claudeArgs(request, role!);

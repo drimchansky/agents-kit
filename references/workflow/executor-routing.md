@@ -4,9 +4,9 @@ Resolve the write executor, its authorization, and its launch route before writi
 
 ## The registry and its authorization
 
-**The registry.** Three consumers launch write-mode executors: **`implement-task`**, **`implement`**, and **`fix-findings`**. Each one's unit, packet, fallback, and merge order are its binding in `./executor-coordinator.md` § *Bindings*. Its edit surface is its entry in `./executor-contract.md` § *Consumers*. `fix-findings` delegates every fix it applies, Auto or approved (`fix-findings` § *Execution strategy: every fix delegates*). Each consumer's `SKILL.md` authorization provisions name executor delegation among its sanctioned writes. Name that delegation in the proposal (`./user-facing-messages.md` § *Blocks* → **The proposal line**).
+**The registry.** Three consumers launch write-mode executors: **`implement-task`**, **`implement`**, and **`fix-findings`**. Each one's unit, packet, fallback, and merge order are its binding in `./executor-coordinator.md` § *Bindings*. Its edit surface is its entry in `./executor-contract.md` § *Consumers*. `fix-findings` delegates every fix it applies, Auto or approved (`fix-findings` § *Execution strategy: every fix delegates*). Each consumer's `SKILL.md` authorization provisions name executor delegation among its sanctioned writes. Selected engineering testing follows `./tester-contract.md` § *Coordinator selection*. Name executor delegation and any selected tester delegation in the proposal (`./user-facing-messages.md` § *Blocks* → **The proposal line**).
 
-**Standing authorization.** A user invoking a registered consumer by command, or by a confirmed proposal naming executor delegation, requests that delegation. A verified Orca request for a task-free consumer requests it too when the request names the consumer or the user's words ask for delegation, unless the user excluded delegation (`./skill-conventions.md` § *Orca verified request*). A verified Orca `implement-task` entry requests delegation only when its grant names it (`./skill-conventions.md` § *Orca inherited entry*). These routes satisfy an instruction permitting agents when the user asks. Without authorization, ask before delegating or keep the unit inline under exception 2 of `./write-mode-posture.md`. For inherited Orca entry, hold ungranted delegation for the coordinator. Apply exception 2 when a live instruction, sandbox, or permission setting forbids spawning. Announce and record inline execution without weakening the live boundary.
+**Standing authorization.** A user invoking a registered consumer by command, or by a confirmed proposal naming executor delegation, requests executor delegation and coordinator-selected tester passes. A confirmed proposal grants tester delegation only when it names those passes. A verified Orca request for a task-free consumer requests executor delegation too when the request names the consumer or the user's words ask for delegation, unless the user excluded delegation (`./skill-conventions.md` § *Orca verified request*). A verified Orca `implement-task` entry requests delegation only when its grant names it (`./skill-conventions.md` § *Orca inherited entry*). These routes satisfy an instruction permitting agents when the user asks. Without authorization, ask before delegating or keep the unit inline under exception 2 of `./write-mode-posture.md`. For inherited Orca entry, hold ungranted delegation for the coordinator. Apply exception 2 when a live instruction, sandbox, or permission setting forbids spawning. Announce and record inline execution without weakening the live boundary.
 
 ## Selection
 
@@ -30,11 +30,22 @@ Selection changes neither the consumer's authorization nor its delegation eligib
 - **`codex`**: a Claude Code coordinator launches Codex CLI under § *External launches and recovery*.
 - **`claude`**: a Codex coordinator launches Claude CLI under that same section.
 
+## Independent tester route
+
+Use the selected engine for tester passes and executor corrections; selecting testing adds no engine switch.
+Native Claude Code launches `tester` (`agents-kit:tester` in the plugin) from `agents/tester.md`.
+Native Codex launches `agent_type: tester` with `fork_turns: "none"` from its installed `agents/tester.toml`.
+Native Antigravity launches `tester` from `~/.gemini/config/agents/tester.md`, sourced from `antigravity/agents/tester.md`.
+Require a fresh context on each host; native availability does not prove that control succeeded.
+Adapters load `./tester-contract.md` and preserve inherited restrictions. Use their own model settings, not a competing effort-selection policy.
+An unavailable tester, model, or fresh-context control takes `./tester-contract.md` § *Coordinator intake*, not executor inline fallback.
+The two external routes use § *External launches and recovery* with the tester packet and tester intake.
+
 ## External launches and recovery
 
 Prepare, launch, and collect through `./executor-engines-cross-vendor.md` § *Prepare and collect*.
 
-Report an unavailable selected CLI, unsupported launch, or failed process; apply the consumer's existing fallback without silently switching vendors.
+Report an unavailable selected CLI, unsupported launch, or failed process. Executor recovery uses the consumer's fallback without silently switching vendors; tester recovery retains the pending independent pass under `./tester-contract.md` § *Coordinator intake*.
 An inline fallback for an explicitly selected external engine runs on the host's own vendor, so ask the user before taking it (`../../CORE_RULES.md` § *Ask Before Assuming*).
 An announced inline fallback requires the existing authorization and live policy to permit it. It cannot bypass a denial's governing restriction.
 Use the selected engine again when delegated recovery relaunches the unit.

@@ -1,6 +1,6 @@
 # `scripts/executor-run.ts`
 
-Launch an external executor and collect its process evidence. Coordinator preparation: [cross-vendor execution](../workflow/executor-engines-cross-vendor.md).
+Launch an external executor or tester and collect its process evidence. Coordinator preparation: [cross-vendor execution](../workflow/executor-engines-cross-vendor.md).
 
 ```text
 node <kit-root>/scripts/executor-run.ts <launch-request.json>
@@ -33,7 +33,8 @@ Supply one JSON object. All filesystem fields below are absolute paths.
 
 `root` exists and remains the child's working directory. Codex also receives it through `-C`. `packet` names a readable regular file delivered through stdin.
 `outputDir` must not exist, and must lie outside `root` after resolving links. Its parent exists; the helper creates the directory without replacing previous artifacts.
-`contractRoot/references/workflow/executor-contract.md` supplies the contract. A different installed copy is not substituted.
+`role` is optional and accepts only `executor` or `tester`; omission selects executor. Unknown roles are refused before dispatch.
+`contractRoot/references/workflow/<role>-contract.md` supplies the selected contract. A missing or empty contract refuses the run without substituting executor.
 
 Model settings are explicit strings with nonempty provenance. `inherit`, `default`, and unresolved placeholders are refused.
 The CLI determines whether the requested model and effort are available; a rejection preserves its diagnostics without retry.
@@ -73,15 +74,15 @@ The helper appends read-only `Read(//<path>/references/**)` and `Read(//<path>/C
 A Claude `contractRoot` containing `*`, `?`, `[`, `]`, `!`, `\`, `(`, or `)` is refused.
 `network: "inherit"` records existing Claude and host network controls; it adds no network restriction.
 
-The helper reads `agents/executor.md` beside its own source/plugin root and builds a [session-local agent](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope) named `agents-kit-executor-<12 hex digits>`, new on each run.
+The helper reads the selected `agents/executor.md` or `agents/tester.md` beside its own source/plugin root and builds a [session-local agent](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope) named `agents-kit-<role>-<12 hex digits>`, new on each run.
 It retargets that role's install-root paragraph to `contractRoot`, then supplies the requested model, effort, and permission mode.
 `contractRoot` needs the shared references, not the other host's native agent format.
 A missing or incompatible source role refuses launch and names the source path.
-The per-run name keeps a managed, project, or user agent named `executor` from replacing the role. User agent definitions remain untouched.
+The per-run name prevents same-named managed, project, or user definitions from replacing the selected role. Tester definitions also deny `Skill` and `Agent`; no other adapter frontmatter is forwarded. User agent definitions remain untouched.
 
 Codex stdin contains the generated bootstrap followed by the packet bytes. Claude stdin contains only the packet bytes.
-The Codex bootstrap names the supplied executor contract, preserves live restrictions, and requests the evidence report as the final reply.
-Claude receives the retargeted executor role through `--agents` and selects it by its per-run name with `--agent` under `-p`. Its final-reply rule comes from the contract.
+The Codex bootstrap names the selected role and supplied contract, preserves live restrictions, and requests the evidence report as the final reply.
+Claude receives the selected retargeted role through `--agents` and selects it by its per-run name with `--agent` under `-p`. Its final-reply rule comes from the contract.
 Normal configuration discovery stays enabled, including repository instructions and saved authentication.
 The helper removes `CLAUDE_CODE_EFFORT_LEVEL` from Claude's environment and sets it to the requested effort through `--settings`.
 User, project, and local `env` values then cannot change the effort; a managed `env` value still can.
@@ -89,7 +90,7 @@ A lower `maxEffortLevel` from any settings scope still caps the applied effort. 
 
 ## Receipt and artifacts
 
-Stdout contains one JSON receipt. It records `engine`, `root`, `contractRoot`, `roleSource`, `model`, `policy`, `child`, `probes`, `cancellation`, `report`, `artifacts`, `diagnostics`, and `helperExitCode`.
+Stdout contains one JSON receipt. It records `engine`, `role`, `root`, `contractRoot`, `roleSource`, `model`, `policy`, `child`, `probes`, `cancellation`, `report`, `artifacts`, `diagnostics`, and `helperExitCode`.
 After an execution attempt, `engineStatus` records observed terminal events separately from OS status.
 It also lists Claude's denied tool names under `permissionDenials` and Codex error-item messages under `errorItems`.
 Invalid invocation arguments return only `helperExitCode` and `diagnostics`.
@@ -101,7 +102,8 @@ Invalid invocation arguments return only `helperExitCode` and `diagnostics`.
 When `artifacts` lists `stdout`, the helper created that `report.txt` before launch and wrote it through the open file. That file is empty when `report` is `null`, unless `diagnostics` records `cannot save final reply`.
 If `outputDir` is no longer the directory the helper created, `report` is `null` and the receipt omits artifact and probe output paths.
 That run returns `2` unless cancellation was requested.
-`roleSource` names Claude's source adapter, or is `null` for Codex.
+`role` names the resolved executor/tester selection, or is null before request validation succeeds.
+`roleSource` names Claude's selected source adapter, or is `null` for Codex, whose role comes from the generated bootstrap.
 
 `artifacts` names the copied request, exact stdin, argument array and cwd, raw stdout, raw stderr, [parsed event JSONL](https://learn.chatgpt.com/docs/non-interactive-mode), and the child record.
 It lists only files the helper created, so a refused launch names fewer artifacts.
@@ -126,7 +128,7 @@ It performs no unit acceptance, verification, tree repair, or alternate-engine r
 - `2`: invalid input, unsupported launch mechanics, launch failure, absent final reply, a stream without a terminal turn event, a replaced output directory, or unreadable transport prevented normal collection.
 
 A cancellation retains status `1` even when interruption truncated the stream. The raw child outcome and available diagnostics remain recorded.
-A zero helper status does not assign an executor outcome or accept any work.
+A zero helper status certifies transport only. It does not accept work or turn a tester's behavioral failure into a passing test.
 
 ## Cancellation
 

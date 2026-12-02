@@ -16,6 +16,7 @@ The coordinator supplies:
     - The entry template and dependency-problem paragraphs of `../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*.
 - Domain guidance: universal per-unit sections verbatim, including code-style Comments for code and documentation's link sweep for documents; overlays/triggered pack files as absolute paths, or explicit `none`.
 - Required checks: the criterion and every domain per-unit check (`./execution-loop.md` § *Two verification tiers*). Each names its owner (`executor` by default, or `coordinator`), exact command/procedure, assertion, passing condition, absolute execution root, and needed capability. Preserve assertions and passing conditions when assigning ownership or retargeting paths. Every check leaves the runner's cache on (`../engineering/boundary-scope.md` § *Never disable the runner's cache*).
+- Whether this unit ends at a selected tester boundary; the executor returns after that unit without launching a tester.
 - Silence-watch command `node <kit-root>/scripts/silence-watch.ts` or `none (<reason>)`, which the coordinator supplies under `./delegated-waiting.md` § *Shell commands*. Before awaiting any background shell command, including a required check, arm its watch under `./delegated-waiting.md` § *Shell commands*.
 - One absolute effective root and its placement (§ *Execution boundaries*).
 - One absolute scratch directory assigned under `./agent-scratch.md` § *Assignment*. Keep scratch files there under its § *Agent rules*.
@@ -40,7 +41,7 @@ Placement is independent of engine. Serial units use the shared tree; eligible p
 
 ## Verification and fallback
 
-Run only required checks assigned to the executor at the effective root; fix and rerun failures within scope. Report coordinator-owned checks as pending, retaining their packet definitions. Prove each unit's executor-owned checks before its successor; failure ends the segment with completed evidence returned. A serial segment ends at its first unit with a coordinator-owned required check. Health remains coordinator-only.
+Run only required checks assigned to the executor at the effective root; fix and rerun failures within scope. Report coordinator-owned checks as pending, retaining their packet definitions. Prove each unit's executor-owned checks before its successor; failure ends the segment with completed evidence returned. A serial segment ends at its first unit with a coordinator-owned required check or a selected tester boundary named in the packet. Health remains coordinator-only.
 
 Report execution blockers without changing root/scope. The coordinator applies the binding's fallback. A check the packet declared open is not an execution blocker; it takes the open-check pause under `./executor-coordinator.md` § *Write-mode routing* → **Coordinator-owned checks**.
 

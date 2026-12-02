@@ -8,6 +8,8 @@ A coalesced boundary group stands in for its members' concern batch throughout t
 
 Use coordinator-managed scratch copies seeded from the immutable concern-batch baseline (`fix-findings` § *Content baseline and immediate outcomes*). Replay the concern batch's ordered change sets in dependency-closed groups and test the active failure predicate. Dependencies include explicit dependencies and overlapping or ordering-sensitive change sets (`fix-findings` § *The Gate: Auto vs Ask*). Do not replay a later overlapping fix without earlier bytes it embeds or requires.
 
+Include tester tests, fixtures, and subsequent executor corrections in the owning fix or dependency group under `./tester-contract.md` § *Finding-fix binding*.
+
 Establish a green control before isolating (`./execution-recovery.md` § *Evidence lifecycle*):
 
 - **Failed health check:** use the baseline proven green by the comparison below. Repeat only failed code commands or documentation sweeps over their resolved targets, excluding targets absent from each replayed state.

@@ -7,6 +7,7 @@ Paths without `./` are relative to the source checkout. Entry rules and the supp
 ## Ownership
 
 - `skills/<name>/SKILL.md` owns the skill's protocol and direct reference citations.
+- `references/workflow/tester-contract.md` owns independent testing, coordinator intake, and the three implementation-consumer bindings. Its thin host adapters follow the existing agent distribution paths.
 - `references/workflow/` owns shared workflow methodology. Its `references/workflow/domain-packs.md` defines the domain-pack interface.
 - `references/<domain>/` owns domain guidance.
 - `references/secretary/` owns secretary duty definitions, one file per duty. It is not a domain pack. `references/workflow/secretary-contract.md` and `skills/start-secretary/SKILL.md` load each duty file.
@@ -101,7 +102,7 @@ Run the suite covering each changed surface:
 - `scripts/secretary-state.ts` or `references/scripts/secretary-state.md`: `node --test tests/secretary-state.test.ts`, plus the start-secretary suite, which runs the skill's helper commands.
 - `scripts/meeting-sync-state.ts` or `references/scripts/meeting-sync-state.md`: `node --test tests/meeting-sync-state.test.ts tests/sync-meeting-notes.test.ts tests/start-secretary.test.ts`.
 - `skills/sync-meeting-notes/SKILL.md` or `references/secretary/meeting-sync.md`: `node --test tests/sync-meeting-notes.test.ts tests/start-secretary.test.ts tests/invocation-gate.test.ts`.
-- `scripts/executor-run.ts`, `references/scripts/executor-run.md`, or `agents/executor.md`: `node --test tests/executor-run.test.ts`.
+- `scripts/executor-run.ts`, `references/scripts/executor-run.md`, or either Claude executor/tester adapter: `node --test tests/executor-run.test.ts`. Native tester adapters also use the setup-install suite; generic agent drift stays covered by health-check fixtures.
 - `scripts/lifecycle-constants.ts`: health-check, task-move, task-state, sweep-scope, and templates suites, which cover its six importers.
 - `references/templates/` and the three scripts its suite drives: `node --test tests/templates.test.ts`.
 - `skills/review-pr-loop/SKILL.md` or `references/workflow/delegated-waiting.md`: `node --test tests/review-pr-loop.test.ts`.
@@ -138,6 +139,7 @@ Semantic registries remain maintained for these reasons:
 - `references/workflow/skill-conventions.md` § *Current members*: entries author classification reasons. Register each new member there.
 - `references/workflow/skill-conventions.md` § *The invocation gate*: confirm-gated skills are searchable by their `**Model invocation:**` line, but the skills gating their own write another way and the placement criteria are authored. Record every confirm gate added or removed.
 - `references/workflow/executor-coordinator.md` § *Bindings*: defines each consumer's unit, packet, fallback, and merge order. `references/workflow/executor-contract.md` § *Consumers* holds each consumer's edit surface.
+- `references/workflow/tester-contract.md` § *Consumers*: defines which coordinators can issue independent tester packets; its consumer bindings retain acceptance and recovery ownership.
 - `references/workflow/reviewer-contract.md` § *Consumers*: defines authorized reviewer launchers and consumers, checked by § *Launch packet*.
 - `references/workflow/secretary-contract.md` § *Consumers*: defines the one authorized secretary launcher.
 - `references/workflow/execution-loop.md` introduction: keys the consumer sections of execution-bindings.md.

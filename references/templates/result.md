@@ -17,7 +17,7 @@ _Updated: YYYY-MM-DD_
 
 ## Step N — <step title>
 
-**Verified:** <per required check: `executor` or `coordinator`, coordinator assignment/re-run reason where applicable, command/observation, status, and evidence path/anchor or short diagnostic. Retain pending/open checks with their definition, owner, and missing capability. Summarize the report; do not copy output tails.>
+**Verified:** <per required check: `tester`, `executor`, or `coordinator`, coordinator assignment/re-run reason where applicable, command/observation, status, and evidence path/anchor or short diagnostic. Retain pending/open checks with their definition, owner, and missing capability. Summarize the report; do not copy output tails.>
 
 **Health:** <this step's boundary outcome and evidence location; omit only when a checkpoint owns the boundary; at a batch bound without a checkpoint, the last merged step records it and the other steps link to it>
 

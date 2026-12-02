@@ -11,7 +11,7 @@ argument-hint: '[what to implement] [-e native|codex|claude]'
 
 **Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
-Implement framed changes and report in chat. Write work products only; task records/statuses belong to `plan-task` → `implement-task`. Delegate each item under `./references/workflow/executor-routing.md` § *The registry and its authorization*.
+Implement framed changes and report in chat. Write work products only; task records/statuses belong to `plan-task` → `implement-task`. Delegate each item under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
 
 ## Flags
 
@@ -37,6 +37,8 @@ State each requested item and its verify criterion before implementation. The fr
 - Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*). Cleanup that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside an item's area belongs to that item.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
 - Escalate to plan-task when the planning test requires it (§ *When to Use*) or the frame exceeds a handful of items.
+
+For engineering items, apply `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its test/fixture edits in a model-invoked proposal.
 
 The frame is this skill's proposal. A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) asks it as one question naming the items and the executor edits they will make, and edits and launches nothing before the confirmation; a user-invoked run has passed it.
 
@@ -64,6 +66,8 @@ Apply `./references/workflow/write-mode-posture.md` to every item. Before launch
 Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree. Announce inline exceptions and record them under Executed.
 
 **Parallel batches.** Apply `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. Require declared, pairwise-disjoint surfaces and independent items; undeclared items remain serial. Merge in frame order. Bound a tail batch at §4; otherwise finish merges and required re-proofs before one boundary preceding dependent work. Do not run health per merged item. <!-- cold -->
+
+After executor intake, apply `./references/workflow/tester-contract.md` § *Coordinator launch* and § *Coordinator intake* to selected items before advancement.
 
 **Judgment stays here.** Keep framing, evidence decisions, all health boundaries, and reporting with the coordinator. Capture a pre-launch baseline, then apply `./references/workflow/executor-coordinator.md` § *Write-mode routing* intake to every return. Read every evidence heading; route failures and escapes to failure handling. Re-prove outcomes when intake requires it.
 

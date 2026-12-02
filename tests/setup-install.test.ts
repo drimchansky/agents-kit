@@ -29,8 +29,6 @@ const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const MARKER = ".agents-kit";
 const CORE_RULES_MARKER = ".agents-kit-core-rules";
 const AGENT_MARKER_PREFIX = ".agents-kit-";
-const EXECUTOR_MARKER = `${AGENT_MARKER_PREFIX}executor`;
-const EXECUTOR_SKIP = "skipped (not kit-managed): agents/executor";
 const CONFIG_VERDICT = /[✓⚠] config/;
 const WARNED_CONFIG = "⚠ config";
 const CUSTOM_AGENT_ERROR = /malformed agent|agent role definition|custom[- ]agent.*(error|invalid|malformed)/i;
@@ -825,28 +823,29 @@ function preservedUnrelatedProblems(scenario: Scenario): string[] {
   ];
 }
 
-function preservedExecutorProblems(hostHome: string, extension: string, content: string): string[] {
+function preservedAgentProblems(hostHome: string, definition: { extension: string; content: string; role: string }): string[] {
   return [
-    ...contentProblems(join(hostHome, "agents", `executor.${extension}`), content),
-    ...absenceProblems(join(hostHome, "agents", EXECUTOR_MARKER)),
+    ...contentProblems(join(hostHome, "agents", `${definition.role}.${definition.extension}`), definition.content),
+    ...absenceProblems(join(hostHome, "agents", `${AGENT_MARKER_PREFIX}${definition.role}`)),
   ];
 }
 
-function observeExecutorCollision(scenario: Scenario): ExecutorCollision {
+function observeAgentCollision(scenario: Scenario, role: string): ExecutorCollision {
   runSetup(scenario.home);
-  rmSync(join(scenario.claude, "agents", EXECUTOR_MARKER));
-  rmSync(join(scenario.codex, "agents", EXECUTOR_MARKER));
-  rmSync(join(scenario.antigravity, "agents", EXECUTOR_MARKER));
-  writeFileSync(join(scenario.claude, "agents", "executor.md"), USER_CLAUDE_EXECUTOR);
-  writeFileSync(join(scenario.codex, "agents", "executor.toml"), USER_CODEX_EXECUTOR);
-  writeFileSync(join(scenario.antigravity, "agents", "executor.md"), USER_ANTIGRAVITY_EXECUTOR);
+  const marker = `${AGENT_MARKER_PREFIX}${role}`;
+  rmSync(join(scenario.claude, "agents", marker));
+  rmSync(join(scenario.codex, "agents", marker));
+  rmSync(join(scenario.antigravity, "agents", marker));
+  writeFileSync(join(scenario.claude, "agents", `${role}.md`), USER_CLAUDE_EXECUTOR);
+  writeFileSync(join(scenario.codex, "agents", `${role}.toml`), USER_CODEX_EXECUTOR);
+  writeFileSync(join(scenario.antigravity, "agents", `${role}.md`), USER_ANTIGRAVITY_EXECUTOR);
   writeUnrelatedAgents(scenario);
   const log = runSetup(scenario.home);
   const collision = {
-    skips: countMatchingLines(log, EXECUTOR_SKIP),
-    claude: preservedExecutorProblems(scenario.claude, "md", USER_CLAUDE_EXECUTOR),
-    codex: preservedExecutorProblems(scenario.codex, "toml", USER_CODEX_EXECUTOR),
-    antigravity: preservedExecutorProblems(scenario.antigravity, "md", USER_ANTIGRAVITY_EXECUTOR),
+    skips: countMatchingLines(log, `skipped (not kit-managed): agents/${role}`),
+    claude: preservedAgentProblems(scenario.claude, { extension: "md", content: USER_CLAUDE_EXECUTOR, role }),
+    codex: preservedAgentProblems(scenario.codex, { extension: "toml", content: USER_CODEX_EXECUTOR, role }),
+    antigravity: preservedAgentProblems(scenario.antigravity, { extension: "md", content: USER_ANTIGRAVITY_EXECUTOR, role }),
     unrelatedClaude: contentProblems(join(scenario.claude, "agents", "bystander.md"), UNRELATED_CLAUDE_AGENT),
     unrelatedCodex: contentProblems(join(scenario.codex, "agents", "bystander.toml"), UNRELATED_CODEX_AGENT),
     unrelatedAntigravity: contentProblems(join(scenario.antigravity, "agents", "bystander.md"), UNRELATED_ANTIGRAVITY_AGENT),
@@ -855,11 +854,11 @@ function observeExecutorCollision(scenario: Scenario): ExecutorCollision {
   return {
     ...collision,
     reinstall: {
-      skips: countMatchingLines(rerunLog, EXECUTOR_SKIP),
+      skips: countMatchingLines(rerunLog, `skipped (not kit-managed): agents/${role}`),
       problems: [
-        ...preservedExecutorProblems(scenario.claude, "md", USER_CLAUDE_EXECUTOR),
-        ...preservedExecutorProblems(scenario.codex, "toml", USER_CODEX_EXECUTOR),
-        ...preservedExecutorProblems(scenario.antigravity, "md", USER_ANTIGRAVITY_EXECUTOR),
+        ...preservedAgentProblems(scenario.claude, { extension: "md", content: USER_CLAUDE_EXECUTOR, role }),
+        ...preservedAgentProblems(scenario.codex, { extension: "toml", content: USER_CODEX_EXECUTOR, role }),
+        ...preservedAgentProblems(scenario.antigravity, { extension: "md", content: USER_ANTIGRAVITY_EXECUTOR, role }),
         ...preservedUnrelatedProblems(scenario),
       ],
     },
@@ -1523,14 +1522,14 @@ describe("a user directory at a live skill name, then removed", () => {
   });
 });
 
-describe("unmarked executor definitions beside unrelated agents, installed twice", () => {
-  const scenario = useScenario("executor-collision");
+for (const role of ["executor", "tester"]) describe(`unmarked ${role} definitions beside unrelated agents, installed twice`, () => {
+  const scenario = useScenario(`${role}-collision`);
   let executor: ExecutorCollision;
   before(() => {
-    executor = frozen(observeExecutorCollision(scenario));
+    executor = frozen(observeAgentCollision(scenario, role));
   });
 
-  test("unmarked executor collisions are reported and byte-preserved in all three homes", () => {
+  test(`unmarked ${role} collisions are reported and byte-preserved in all three homes`, () => {
     assert.strictEqual(executor.skips, 3, "all three homes must report their executor collision skipped");
     assertNoProblems(executor.claude, "an unmarked Claude executor is the user's file");
     assertNoProblems(executor.codex, "an unmarked Codex executor is the user's file");
