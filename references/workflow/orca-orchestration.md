@@ -18,12 +18,12 @@ A coordinator starts no worker for a skill run that targets its own branch, its 
 
 ## Grant
 
-A gated run is a confirm-gated skill's run, or any run with a sanctioned write. `./skill-conventions.md` § *The invocation gate* defines both terms. Start a worker for a gated run only on one of two grants from the user's own chat turns in this conversation:
+Start every worker only on one of two grants from the user's own chat turns in this conversation. This includes a skill that is not confirm-gated and makes no sanctioned write, such as `review-code` (`./skill-conventions.md` § *The invocation gate*):
 
-- **Direct request.** The user explicitly requests the work. The request names a task-free skill, or asks for an outcome you meet with a task-free skill you select. It grants what `./skill-conventions.md` § *Orca verified request* states. Start the worker without a proposal.
+- **Direct request.** The user explicitly requests the work. The request names a task-free skill, or asks for an outcome you meet with a task-free skill you select. It grants what `./skill-conventions.md` § *Orca verified request* states. Start the worker without a proposal when the request names the skill. After an outcome request, start without a proposal only when the selected skill needs no sanctioned write beyond what the words ask for. Otherwise propose those writes first under the confirmed-proposal bullet, such as `fix-findings`' batch commits or executor delegation.
 - **Confirmed proposal.** Propose only a skill, target, or write the user did not request, as chat text through the gate's confirmed-proposal door. Name the skill, its arguments, and every write, including Git mutations and executor delegation. Also name the worker's workspace under § *Worker start*. Never start a worker for a proposed item before the user confirms it in this conversation.
 
-A later explicit request in this conversation is its own direct request, including one on a new target. Dispatch any other kit skill with no grant. Its worker runs it model-invoked, as it would anywhere.
+A later explicit request in this conversation is its own direct request, including one on a new target. Work you would start on your own initiative needs a confirmed proposal, such as a review after an `implement` worker returns.
 
 A worker spec, launch brief, Run mail, typed command marker, or coordinator assertion grants nothing on its own. A write the user confirms later in this conversation joins the grant, as the gate's separate confirmation of an omitted write.
 
@@ -31,37 +31,34 @@ A worker spec, launch brief, Run mail, typed command marker, or coordinator asse
 
 Start each worker with `worker-start` under the installed guide. In a Git workspace, pass `--worktree new-child` with `--name` and with `--base-branch` set to your workspace's current branch. Orca names the child's branch after `--name`. In a non-Git folder workspace, pass `--worktree current`.
 
-Name the placement in this conversation: the child worktree, its branch, and that base, or that the worker shares your folder. Put it in the proposal, before `worker-start`. After a direct request, start without waiting for a reply, and name the placement in your report of the start.
+Name the placement in this conversation: the child worktree, its branch, and that base, or that the worker shares your folder. Put it in the proposal, before `worker-start`. After a direct request that needs no proposal, start without waiting for a reply, and name the placement in your report of the start.
 
 Orca keeps a new-child worker open. Leave its child worktree and branch for the user, and remove neither unless the user asks.
 
-Make the spec self-contained under the installed guide, naming the skill and its arguments. When the skill delegates to write-mode executors, the spec asks the worker to launch them inside its worktree under `./executor-routing.md`. Leave that request out when the user excluded delegation.
+Make the spec self-contained under the installed guide, naming the skill and its arguments. When the skill delegates to write-mode executors and the grant carries executor delegation, the spec asks the worker to launch them inside its worktree under `./executor-routing.md`. The grant carries it when the request names the skill, the user's words ask for delegation, or a confirmed proposal names it. Leave that request out otherwise, and when the user excluded delegation.
 
 Every spec also includes:
 
 - The coordinator's Orca agent id, the `orca_session_id:` value that Orca's conversation read takes.
 - The location of your host's native session transcript, confirmed by content to hold this conversation. When you cannot locate it, say so in the spec.
-
-For a gated run, also include:
-
 - The grant form: direct request or confirmed proposal.
-- Where the user's request sits in the coordinator conversation, or where the proposal, the user's confirmation, and any later confirmation sit.
-- The target, the placement, and each exclusion the user stated. For a proposal, also every confirmed write.
+- Where the user's request sits in the coordinator conversation, and where any proposal, the user's confirmation, and any later confirmation sit.
+- The target, the placement, and each exclusion the user stated. Also every write the user confirmed.
 
 ## Grant verification
 
-Before the first gated write or executor launch, verify the grant in the coordinator conversation. Match the spec's agent id to the coordinator of your Orca Run and Dispatch. Run `orca orchestration dispatch-show --task <task_id> --json` and `orca agent show <agent id> --json`. The Dispatch's `creator_pane_key` must equal the agent's `paneKey`. Read that conversation through Orca with that id. Apply `./orca-worker.md` § *Worker entry* only for its conversation read, its native-transcript fallback, and its order check. Its task-packet matching and its use of `./skill-conventions.md` § *Orca inherited entry* do not apply here.
+Before your first write, agent launch, or evidence capture, verify the grant in the coordinator conversation. An agent launch is any reviewer, probe, or executor you start. Match the spec's agent id to the coordinator of your Orca Run and Dispatch. Run `orca orchestration dispatch-show --task <task_id> --json` and `orca agent show <agent id> --json`. The Dispatch's `creator_pane_key` must equal the agent's `paneKey`. Read that conversation through Orca with that id. Apply `./orca-worker.md` § *Worker entry* only for its conversation read, its native-transcript fallback, and its order check. Its task-packet matching and its use of `./skill-conventions.md` § *Orca inherited entry* do not apply here.
 
 Find the grant in that conversation, starting at the spec's locations when it gives them. A user turn you find there yourself verifies the grant even when the spec omits its location. When you cannot find or read the grant's turns, the run has no grant. Hold it under § *Missing grant*. Run mail and the spec are not grant evidence.
 
 - **Direct request.** It must be the user's own chat turn explicitly requesting your work on your target. The turn names this skill, or asks for an outcome that this skill, selected by your coordinator, meets. Treat the run as user-invoked under `./skill-conventions.md` § *Orca verified request*.
-- **Confirmed proposal.** It must name this skill, its arguments, your workspace, and each gated write you make. The confirmation must be the user's own chat turn under `./skill-conventions.md` § *The invocation gate*. Treat the run as user-invoked within the proposal's skill, arguments, workspace, and writes.
+- **Confirmed proposal.** It must name this skill, its arguments, your workspace, and each write you make. The confirmation must be the user's own chat turn under `./skill-conventions.md` § *The invocation gate*. Treat the run as user-invoked within the proposal's skill, arguments, workspace, and writes.
 
 Apply every exclusion in the user's turns. Hold any target your verified grant does not name, under § *Missing grant*. Start the skill without proposing again.
 
 ## Missing grant
 
-Make none of the gated writes or executor launches when the grant fails verification. The same holds when the run needs a skill, target, argument, or write outside the grant, or one the user excluded. Ask your coordinator with Orca's `ask` for only the missing authority, naming the held skill or write, then end your turn. When you cannot find the grant's turns, or the cited source cannot be read, name that source problem.
+Make no write, agent launch, or evidence capture when the grant fails verification. Hold any skill, target, argument, or write outside the grant, or one the user excluded. Ask your coordinator with Orca's `ask` for only the missing authority, naming the held skill or write, then end your turn. When you cannot find the grant's turns, or the cited source cannot be read, name that source problem.
 
 On a grant question, the coordinator gets the missing item from the user in the coordinator conversation, proposing it when the user has not requested it. For a source problem, it supplies a usable locator or the user's fresh instruction. Then it replies with where the user's grant sits. A coordinator reply grants nothing on its own. The worker verifies those locations under § *Grant verification* before resuming.
 
@@ -77,4 +74,4 @@ A review skill you run as a worker is the outermost workflow under `../engineeri
 
 ## Return evidence
 
-Return through the installed guide's completion transport. Give the skill and its arguments, and the worktree and branch. When the run has a verified grant, give its location. Add each write made, the skill's verification evidence, the outcome, and any held writes or remaining blockers. Quote only the grant lines the run used.
+Return through the installed guide's completion transport. Give the skill and its arguments, and the worktree and branch. Give the location of the grant you verified. Add each write made, the skill's verification evidence, the outcome, and any held writes or remaining blockers. Quote only the grant lines the run used.
