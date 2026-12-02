@@ -36,7 +36,7 @@ Make no `git fetch` on this path.
     - Read a selected PR with `gh pr view <number>`. A failed read, or a state other than `OPEN`, stops the run and names the cause. A Reviewed line naming `in <host>/<owner>/<repo>#<n>` keeps that repository's `gh` scope from `./references/workflow/pr-lookup.md` for every call on this path.
     - Read the current branch's open PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`, taking its stop outcome.
 2. Read the PR's counts with `gh api repos/{owner}/{repo}/pulls/<number> --jq '.commits, .changed_files'`. A failed read stops the run and names the cause. When the commit list or the file list from step 1 is shorter than its count, write nothing, stop, and name `/review-code -d` as the route.
-3. Draft the title and body under `./references/workflow/pr-description.md` from what step 1 returned. When GitHub cannot return the diff, write nothing, stop, and name `/review-code -d` as the route.
+3. Draft the title and body under `./references/workflow/pr-description.md` from the complete PR diff and what step 1 returned. Follow its file-by-file read even when the metadata seems sufficient. When GitHub cannot return the diff, write nothing, stop, and name `/review-code -d` as the route.
 4. Print the PR number, the `Title:` line, and the fenced body.
 5. If a `<…>` placeholder remains in the drafted body, stop for the user's value before any write.
 6. The PR's live body decides whether the run asks. A live body that holds only whitespace is empty.
