@@ -27,6 +27,8 @@ For each unit of work:
 4. **Mark the outcome complete** per the **Record** binding. This marks the unit's stated outcome only, not the run complete or healthy.
 5. **Pause or continue** as the run's mode calls for.
 
+For selected engineering units, complete `./tester-contract.md` § *Coordinator intake* after executor proof and before recording completion or starting dependent work. Unselected units keep this loop unchanged.
+
 ### Two verification tiers
 
 - **Unit outcome**: immediately satisfy the unit's stated verify criterion **plus every per-unit check the domain's `verification.md` adds to this tier** (the engineering pack's comment validation, the documentation pack's link and cross-ref sweep). The criterion alone is not the tier, and no later health boundary restores what this tier owns. The criterion is stated *before* the unit is implemented, never written afterwards to match what was built.

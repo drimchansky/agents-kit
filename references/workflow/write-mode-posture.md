@@ -6,6 +6,8 @@ The one posture for the write-mode consumers registered in `./executor-routing.m
 
 Before launch, complete every `./executor-contract.md` § *Launch packet* item. Packet cost permits no inline exception. Close gaps by reading, searching, or asking; only execution-dependent gaps qualify for exception 1.
 
+Independent testing supplements executor work under `./tester-contract.md` § *Coordinator selection*. The inline exceptions below apply only to executor work, not to a selected tester pass.
+
 ## The exceptions
 
 Three, and only these. Each applies to one unit, not the run; the next unit delegates again unless its own facts reach one of the three. Only exception 2 can hold for a whole run, and only while its condition does.

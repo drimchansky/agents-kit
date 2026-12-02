@@ -854,3 +854,102 @@ test("a failed child record stops the started child and returns a transport-fail
   assert.equal(receipt.cancellation.requested, false);
   assert.equal(receipt.report, null);
 });
+
+
+for (const engine of ["codex", "claude"] as const) {
+  test(`${engine} tester role selects its contract while preserving packet, root, policy and failing evidence`, () => {
+    const f = fixture(engine);
+    f.request.role = "tester";
+    writeFileSync(join(f.request.contractRoot, "references/workflow/tester-contract.md"), "Fixture tester contract\n");
+    f.save();
+    const report = "Outcome: complete\nFindings: requirement-backed behavioral failure\n";
+    fake(f, { report });
+    const { status, receipt } = run(f);
+    assert.equal(status, 0);
+    assert.equal(receipt.role, "tester");
+    assert.deepEqual(receipt.policy, f.request.policy);
+    assert.equal(receipt.root, f.root);
+    assert.equal(readFileSync(receipt.report, "utf8"), report);
+    assert.equal("outcome" in receipt, false);
+    const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
+    assert.equal(observed.cwd, f.root);
+    if (engine === "codex") {
+      assert(observed.input.includes(JSON.stringify(join(f.request.contractRoot, "references/workflow/tester-contract.md"))));
+      assert(observed.input.startsWith("You are the Codex CLI tester"));
+      assert(observed.input.endsWith(readFileSync(f.request.packet, "utf8")));
+      assert.equal(receipt.roleSource, null);
+      assert(observed.args.includes('approval_policy="never"'));
+      assert(observed.args.includes("sandbox_workspace_write.network_access=false"));
+    } else {
+      assert.equal(observed.input, readFileSync(f.request.packet, "utf8"));
+      const name = observed.args[observed.args.indexOf("--agent") + 1];
+      assert.match(name, /^agents-kit-tester-[0-9a-f]{12}$/);
+      const definition = JSON.parse(observed.args[observed.args.indexOf("--agents") + 1])[name];
+      assert(definition.prompt.includes("references/workflow/tester-contract.md"));
+      assert(definition.prompt.includes(JSON.stringify(f.request.contractRoot)));
+      assert.equal(definition.model, f.request.model.name);
+      assert.equal(definition.effort, f.request.model.effort);
+      assert.equal(definition.permissionMode, "acceptEdits");
+      assert.deepEqual(definition.disallowedTools, ["Skill", "Agent"]);
+      assert.equal(receipt.roleSource, join(REPO, "agents/tester.md"));
+    }
+  });
+
+  test(`${engine} omitted and explicit executor roles retain the executor route`, () => {
+    for (const role of [undefined, "executor"] as const) {
+      const f = fixture(engine);
+      if (role !== undefined) f.request.role = role;
+      f.save();
+      fake(f);
+      const { status, receipt } = run(f);
+      assert.equal(status, 0);
+      assert.equal(receipt.role, "executor");
+      const input = readFileSync(receipt.artifacts.input, "utf8");
+      if (engine === "codex") assert(input.includes("references/workflow/executor-contract.md"));
+      else assert.equal(receipt.roleSource, join(REPO, "agents/executor.md"));
+    }
+  });
+
+  test(`${engine} a missing tester contract refuses dispatch instead of substituting executor`, () => {
+    const f = fixture(engine);
+    f.request.role = "tester";
+    f.save();
+    fake(f);
+    const { status, receipt } = run(f);
+    assert.equal(status, 2);
+    assert.match(receipt.diagnostics[0], /tester-contract/);
+    assert.deepEqual(receipt.probes, []);
+    assert.equal(existsSync(join(f.dir, "calls.jsonl")), false);
+  });
+}
+
+test("unknown roles are rejected before any vendor dispatch", () => {
+  const f = fixture();
+  for (const role of ["reviewer", "", null, 0, {}]) {
+    (f.request as any).role = role;
+    f.save();
+    assert.throws(() => readRequest(f.requestPath), /role must be executor or tester/);
+  }
+  fake(f);
+  const { status, receipt } = run(f);
+  assert.equal(status, 2);
+  assert.deepEqual(receipt.probes, []);
+  assert.equal(existsSync(join(f.dir, "calls.jsonl")), false);
+});
+
+test("Claude tester requires the selected source definition before CLI probing", () => {
+  const f = fixture("claude");
+  f.request.role = "tester";
+  writeFileSync(join(f.request.contractRoot, "references/workflow/tester-contract.md"), "Tester contract\n");
+  f.save();
+  const script = join(f.dir, "source/scripts/executor-run.ts");
+  mkdirSync(dirname(script), { recursive: true });
+  copyFileSync(SCRIPT, script);
+  mkdirSync(join(f.dir, "source/agents"));
+  copyFileSync(join(REPO, "agents/executor.md"), join(f.dir, "source/agents/executor.md"));
+  fake(f);
+  const { status, receipt } = run(f, script);
+  assert.equal(status, 2);
+  assert.match(receipt.diagnostics[0], /cannot read tester role/);
+  assert.equal(existsSync(join(f.dir, "calls.jsonl")), false);
+});

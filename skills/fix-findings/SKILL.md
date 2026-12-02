@@ -13,7 +13,11 @@ argument-hint: '[source] [-e native|codex|claude] [-1 (one health boundary and o
 
 Apply selected code and documentation findings and report the rest untouched. Consume a verify composite's root cause and ordered fix options without repeating its investigation.
 
-Edit selected working-tree work products, and stage and commit fixes under § *Batch commits*. Each applied fix, Auto or approved, runs through a delegated write-mode executor (§ *Execution strategy: every fix delegates*). Make no other Git mutation, findings-report edit, source reply, thread resolution, push, or live-page write. Transient coordinator-managed executor worktrees are the exception allowed by `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. <!-- cold -->
+Edit selected working-tree work products, and stage and commit fixes under § *Batch commits*. Each applied fix, Auto or approved, runs through a delegated write-mode executor (§ *Execution strategy: every fix delegates*).
+
+Selected engineering fixes also authorize independent tester passes under `./references/workflow/tester-contract.md` § *Finding-fix binding*.
+
+Make no other Git mutation, findings-report edit, source reply, thread resolution, push, or live-page write. Transient coordinator-managed executor worktrees are the exception allowed by `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. <!-- cold -->
 
 ## Flags
 
@@ -82,6 +86,8 @@ If the run ends while waiting, report unanswered findings under Awaiting decisio
 
 Post-approval choices follow `./references/workflow/fix-findings-recovery.md` § *Approved decisions and changed evidence*.
 
+Assess selected engineering testing under `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its bounded test/fixture edits in a model-invoked proposal.
+
 ## Applying Fixes
 
 Use `./references/workflow/execution-loop.md` with these bindings:
@@ -99,7 +105,7 @@ Before each concern batch's first fix edit, capture an immutable **concern-batch
 
 **Restore only attributable content.** Every restoration or rebuild preserves the concern-batch baseline's user bytes and any content outside that baseline and the batch's recorded run-owned change sets. Surface unattributed changes to the user; do not remove them to force equality with a capture (`./references/workflow/fix-findings-recovery.md`).
 
-Immediately before each serial fix or shared parallel-batch incorporation, capture the exact pre-fix content state, beyond its declared surface. Also capture the `worktree-merge.ts baseline` manifest required by executor intake. After an immediate-outcome pass, record the ordered content/presence delta against that pre-fix state, with known dependencies. These change sets are recovery evidence and define what § *Batch commits* stages.
+Immediately before each serial fix or shared parallel-batch incorporation, capture the exact pre-fix content state, beyond its declared surface. Also capture the `worktree-merge.ts baseline` manifest required by executor intake. After an immediate-outcome pass, record the ordered content/presence delta against that pre-fix state, with known dependencies. A selected tester pass follows `./references/workflow/tester-contract.md` § *Finding-fix binding* before the fix advances; its attributable deltas extend the owning change set. These change sets are recovery evidence and define what § *Batch commits* stages.
 
 On immediate failure, restore the pre-fix capture within the attribution bound and bucket the finding Fix failed. Skip unattempted fixes whose known prerequisite failed, naming that prerequisite. Leave no failed attempt in a later change set. An executor that returns a pending choice for any fix, Auto or picked, restores the same way: its landed edits return to the pre-fix capture. When the coordinator settles the widening without asking (`./references/workflow/executor-coordinator.md` § *Write-mode routing*), the fix re-executes with its surface widened. It keeps its Auto status or picked option. After any other pending choice, the finding lists Awaiting decision rather than Fix failed. That return ends any auto eligibility. The finding is ask-routed and re-executes only after the user picks from a fresh option question (§ *The Gate: Auto vs Ask*). A picked option whose landed change fails picked-option intake (`./references/workflow/executor-coordinator.md` § *Bindings*) takes the same path. When no viable option remains, bucket it Fix failed. Nothing partial stays in the tree.
 
@@ -140,6 +146,8 @@ Delegate every fix the run applies, Auto or Ask, once its change is settled. An 
 Build each packet under the `fix-findings` binding in `./references/workflow/executor-coordinator.md` § *Bindings*. Complete the packet before launch; a gap resolvable by reading does not justify inline execution.
 
 Use `./references/workflow/fix-findings-recovery.md` § *Delegation mechanics* for launch, intake, parallel batching, and fallback.
+
+Apply `./references/workflow/tester-contract.md` § *Coordinator launch* and § *Coordinator intake* to selected fixes.
 
 The coordinator retains the auto/ask decision, option analysis, the batched ask and its decisions, immediate-evidence intake (`./references/workflow/executor-coordinator.md` § *Write-mode routing*), final-integrated checks, health, recovery, batch commits, and report buckets.
 
