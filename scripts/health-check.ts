@@ -55,7 +55,6 @@ const ANTIGRAVITY_DISPLAY_NAME = join(ANTIGRAVITY_PARENT_NAME, ANTIGRAVITY_HOME_
 const ANTIGRAVITY_SHARED_SEGMENTS: readonly string[] = [".local", "share", "agents-kit"];
 const ANTIGRAVITY_SHARED_DISPLAY = join(...ANTIGRAVITY_SHARED_SEGMENTS);
 const REPO_REFERENCES_TARGET = "../../references";
-const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
 const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
 type HomeKind = "claude" | "codex" | "antigravity";
@@ -1343,15 +1342,20 @@ function sharedRootFor(home: string, display: string, kind: HomeKind | null): Sh
   return { root: join(dirname(dirname(home)), ...ANTIGRAVITY_SHARED_SEGMENTS), display: ANTIGRAVITY_SHARED_DISPLAY };
 }
 
+function physicalParentPath(path: string): string {
+  return join(canonicalRoot(dirname(path)), basename(path));
+}
+
+function antigravitySkillLinkRewrite(skillDir: string, sharedRoot: string): (target: string, rel: string) => string {
+  const expected = relative(physicalParentPath(skillDir), join(physicalParentPath(sharedRoot), "references"));
+  return (target, rel) => (rel === "references" && target === REPO_REFERENCES_TARGET ? expected : target);
+}
+
 function installFindings(kitRoot: string, homeArg: string): InstallResult {
   const home = resolve(homeArg);
   const kind = homeKind(home);
   const display = kind === "antigravity" ? ANTIGRAVITY_DISPLAY_NAME : (basename(home) || homeArg);
   const shared = sharedRootFor(home, display, kind);
-  const skillLinkRewrite = kind === "antigravity"
-    ? (target: string, rel: string): string =>
-        rel === "references" && target === REPO_REFERENCES_TARGET ? ANTIGRAVITY_REFERENCES_TARGET : target
-    : undefined;
   const findings: InstallFinding[] = [];
   let items = 0;
 
@@ -1386,6 +1390,9 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
     if (markerState(join(home, "skills", entry.name, MARKER), join(skillDisplay, MARKER)) === "unowned") continue;
     items++;
     compared.add(join("skills", entry.name));
+    const skillLinkRewrite = kind === "antigravity"
+      ? antigravitySkillLinkRewrite(join(home, "skills", entry.name), shared.root)
+      : undefined;
     comparePath(join(kitRoot, "skills", entry.name), join(home, "skills", entry.name), skillDisplay, findings, skillLinkRewrite);
   }
 

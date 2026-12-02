@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_DIR = dirname(fileURLToPath(import.meta.url));
@@ -29,7 +29,6 @@ const CODEX_HOME = join(homedir(), ".codex");
 const ANTIGRAVITY_HOME = join(homedir(), ".gemini", "config");
 const ANTIGRAVITY_SHARED_ROOT = join(homedir(), ".local", "share", "agents-kit");
 const REPO_REFERENCES_TARGET = "../../references";
-const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
 const HOMES: readonly string[] = [CLAUDE_HOME, CODEX_HOME, ANTIGRAVITY_HOME];
 const MARKER = ".agents-kit";
 const CORE_RULES_MARKER = ".agents-kit-core-rules";
@@ -192,7 +191,8 @@ function sweepStaging(homeDir: string, skillsDir: string): void {
   }
 }
 
-function installSkills(skillsDir: string, referencesTarget?: string): void {
+function installSkills(skillsDir: string, referencesRoot?: string): void {
+  const physicalSkillsDir = realpathSync.native(skillsDir);
   for (const name of childDirectoryNames(join(REPO_DIR, "skills"))) {
     const target = join(skillsDir, name);
     if (existsSync(target) || isSymlink(target)) {
@@ -205,11 +205,11 @@ function installSkills(skillsDir: string, referencesTarget?: string): void {
     touchMarker(join(staging, MARKER));
 
     cpSync(join(REPO_DIR, "skills", name), staging, { recursive: true, verbatimSymlinks: true });
-    if (referencesTarget !== undefined) {
+    if (referencesRoot !== undefined) {
       const refLink = join(staging, "references");
       if (isSymlink(refLink) && readlinkSync(refLink) === REPO_REFERENCES_TARGET) {
         unlinkSync(refLink);
-        symlinkSync(referencesTarget, refLink);
+        symlinkSync(relative(join(physicalSkillsDir, name), referencesRoot), refLink);
       }
     }
     renameSync(staging, target);
@@ -394,7 +394,7 @@ function installHome(homeDir: string): void {
   console.log(`Installing into ${homeDir}:`);
 
   sweepStaging(sharedRoot, skillsDir);
-  installSkills(skillsDir, homeDir === ANTIGRAVITY_HOME ? ANTIGRAVITY_REFERENCES_TARGET : undefined);
+  installSkills(skillsDir, homeDir === ANTIGRAVITY_HOME ? join(realpathSync.native(sharedRoot), "references") : undefined);
   installReferences(sharedRoot);
   installCoreRules(sharedRoot);
   if (homeDir === ANTIGRAVITY_HOME) reclaimLegacyAntigravityPayload(homeDir);
