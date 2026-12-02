@@ -36,6 +36,8 @@ Each item carries exactly one marker, at its start. A finding whose source suppl
 - `Nit:` and `Optional:` render `🟢 Minor`.
 - `FYI:` renders `🔵 FYI`.
 
+`findingMarker` in `scripts/review-misses.ts` mirrors the severity and FYI markers and their legacy prefixes. Keep it in sync when changing them.
+
 ## Blocks
 
 - **Headline.** Optional. One sentence, outcome first.

@@ -19,6 +19,8 @@ The `Coverage:` line of a published review (`../../skills/publish-pr-review/SKIL
 - `PR changes since <prev-head>; base <merge-base>; head <reviewed-head>`: a delta review, from a `branch` Reviewed line naming `delta from <prev-head>`.
 - `commit range; base <merge-base>; head <reviewed-head>`: a range review.
 
+`reviewKind` in `scripts/review-misses.ts` mirrors these three forms. Update it when a Coverage form changes.
+
 ## Coverage chain
 
 A link is a review on the PR by the authenticated login, with non-null `submittedAt`, whose `Coverage:` line takes the full or the delta form. A range review is never a link, and neither is a review without a `Coverage:` line. A review whose metadata block (`../../skills/publish-pr-review/SKILL.md` step 3) carries an `Unsettled:` line is never a link either. A dismissed review (`state` `DISMISSED`) counts as a link.
