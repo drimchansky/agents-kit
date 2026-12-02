@@ -5,9 +5,9 @@ Load for `review-code -d` and for the drafting path of `update-pr-description`. 
 
 `review-code` drafts only with `-d`, and only where the object has a PR of its own to carry the description: the current branch's diff, a range whose `b` is that branch's HEAD and whose `merge-base(a, b)` is that branch's own base, or the open PR the PR form names. Elsewhere the draft is refused with the one line the `-d` flag entry fixes, the review still rendering in full. On the branch the draft is made whether or not an open PR exists. `update-pr-description` drafts for the open PR its `../../skills/update-pr-description/SKILL.md` § *Drafting path* selects.
 
-Before drafting under `review-code`, the session reads the entire resolved object's diff using Setup's recorded merge-base and head. This also applies under `-i`: read the whole object, not only the review delta. Read file by file in `Change map` order, then cover any changed files absent from that map. Keep the return's `Change map`, `Summary`, findings, and Setup's extracted links as additional inputs (the session's own evidence on an inline pass).
+Before drafting under `review-code`, the session reads the entire resolved object's diff using Setup's recorded merge-base and head. This also applies under `-i`: read the whole object, not only the review delta. Read file by file in `Change map` order, then cover any changed files absent from that map. Keep the return's `Change map`, `Summary`, findings, and Setup's extracted links as additional inputs (the session's own evidence on an inline pass). With `-s`, draft instead from the return's `Change map` and `Summary` and the links Setup extracted (the session's own map and fetched links on an inline pass). Read the object's diff only where those leave an intent unclear. Under `-i`, that read takes the whole object's diff, not the delta's.
 
-`update-pr-description` reads the complete `gh pr diff <number>` output, file by file in the PR's file-list order. Use the PR's commit messages and file list as additional context. The URLs in its title, body, and commits are its extracted links. If GitHub cannot return the diff, take `../../skills/update-pr-description/SKILL.md` § *Drafting path*'s stop outcome.
+`update-pr-description` reads the complete `gh pr diff <number>` output, file by file in the PR's file-list order. Use the PR's commit messages and file list as additional context. The URLs in its title, body, and commits are its extracted links. With `-s`, draft instead from the PR's commit messages and file list as `gh` returns them, with those extracted links. Read `gh pr diff <number>` only where those leave an intent unclear. If GitHub cannot return the diff, take `../../skills/update-pr-description/SKILL.md` § *Drafting path*'s stop outcome.
 
 Print the `Title:` line on its own line, then the body in a fenced block below it. The `Title:` line never enters the fence. The body takes the PR-description shape `./user-facing-messages.md` § *Surface adapters* fixes.
 
@@ -49,7 +49,7 @@ Rendering:
 - Keep each section's one- or two-paragraph summary visible, followed by a collapsed `<details>` block. Use `<summary>Walkthrough</summary>` for Overview details.
 - Read closely and Compromises use one visible bullet per item, each with its own details block. Keep each likelihood line outside that block.
 - Leave a blank line after `</summary>` so Markdown inside the block renders. Omit the `open` attribute.
-- Put short fenced `diff` excerpts of the discussed lines inside the corresponding details block. Trim unrelated hunk lines. Name a file only when the reader needs to open it. Include no commit permalinks or links to the PR's Files tab.
+- Explain the code in prose inside the corresponding details block. Quote no changed lines. Name a file only when the reader needs to open it. Include no commit permalinks or links to the PR's Files tab.
 - Put a Mermaid diagram inside Overview details when it explains a changed flow or structure the prose cannot show. Omit it otherwise.
 - When printing the body for copying, use an outer fence longer than any fence inside it. The outer fence is not part of the PR body.
 
@@ -68,10 +68,9 @@ waiting for every contact to load into server memory.
 Read the row iterator before the response handler. The handler forwards
 each chunk and passes a disconnect signal back to the iterator.
 
-```diff
--return csv(await loadAllContacts(accountId));
-+return streamCsv(iterContacts(accountId, signal));
-```
+The export used to load every contact with `loadAllContacts` before
+building the CSV. It now hands `iterContacts` to `streamCsv`, and the
+iterator reads contacts in batches until the abort signal fires.
 
 The forward path carries rows; the return path stops database reads when
 the download closes.
@@ -92,13 +91,10 @@ collecting every row first.
 
 <details><summary>Caller change</summary>
 
-The response receives the stream directly.
-
-```diff
--const body = await contactsCsv(accountId);
-+const body = contactsCsv(accountId, request.signal);
- return new Response(body, { headers });
-```
+`contactsCsv` now takes the request's abort signal as a second argument.
+It returns a stream instead of the complete CSV. The caller passes
+`request.signal`, no longer awaits the call, and hands the returned
+stream to the response without collecting rows.
 
 </details>
 

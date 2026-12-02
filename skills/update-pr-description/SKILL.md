@@ -1,6 +1,7 @@
 ---
 name: update-pr-description
 description: Use when asked to update a PR's title and description on GitHub. Applies this session's /review-code -d or /review-code-triage-verify -d draft. Without one, drafts them from the current branch's open PR. The user supplies no title or description.
+argument-hint: '[-s (draft from commit messages and file list, not the whole diff)]'
 ---
 
 ## Core Rules
@@ -11,6 +12,10 @@ description: Use when asked to update a PR's title and description on GitHub. Ap
 **Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Applies the PR title and body drafted by `/review-code -d`, or drafts them when this conversation holds no such draft or the draft no longer matches its PR. Invocation by command, or by a confirmed proposal, authorizes replacing that PR's title and body, nothing else (`./references/workflow/skill-conventions.md` § *The invocation gate*). For a `-d` draft, it also authorizes fetching the declared base, and the proposal names the PR, the title change, the drafted body, and that fetch. On § *Drafting path*, the proposal names the PR, the title change, and the drafted body, and that path fetches nothing. Edit no code, state, or comments; merge and push nothing.
+
+## Flags
+
+- `-s`: on § *Drafting path*, draft from the PR's commit messages, file list, and extracted links instead of the complete PR diff, under `./references/workflow/pr-description.md`'s input rules. Off by default. A matching `-d` draft is still applied as drafted.
 
 ## Preconditions — stop if unmet
 
@@ -36,7 +41,7 @@ Make no `git fetch` on this path.
     - Read a selected PR with `gh pr view <number>`. A failed read, or a state other than `OPEN`, stops the run and names the cause. A Reviewed line naming `in <host>/<owner>/<repo>#<n>` keeps that repository's `gh` scope from `./references/workflow/pr-lookup.md` for every call on this path.
     - Read the current branch's open PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`, taking its stop outcome.
 2. Read the PR's counts with `gh api repos/{owner}/{repo}/pulls/<number> --jq '.commits, .changed_files'`. A failed read stops the run and names the cause. When the commit list or the file list from step 1 is shorter than its count, write nothing, stop, and name `/review-code -d` as the route.
-3. Draft the title and body under `./references/workflow/pr-description.md` from the complete PR diff and what step 1 returned. Follow its file-by-file read even when the metadata seems sufficient. When GitHub cannot return the diff, write nothing, stop, and name `/review-code -d` as the route.
+3. Draft the title and body under `./references/workflow/pr-description.md` from the complete PR diff and what step 1 returned. Follow its file-by-file read even when the metadata seems sufficient. With `-s`, take that reference's `-s` inputs instead. When GitHub cannot return the diff, write nothing, stop, and name `/review-code -d` as the route.
 4. Print the PR number, the `Title:` line, and the fenced body.
 5. If a `<…>` placeholder remains in the drafted body, stop for the user's value before any write.
 6. The PR's live body decides whether the run asks. A live body that holds only whitespace is empty.
