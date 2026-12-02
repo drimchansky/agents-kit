@@ -4,13 +4,13 @@ Where delegated reviewers, probes, and executors keep scratch files. § *Agent r
 
 ## Assignment
 
-The host's scratch area is the shared scratch root. Before each reviewer, probe, or executor launch, create one directory under it:
+The host's scratch area is the shared scratch root. On Antigravity, use `/tmp` instead of `<appDataDir>/brain/<conversation-id>/scratch`. Subagents run in separate conversation sandboxes and cannot access the coordinator's brain directory. Before each reviewer, probe, or executor launch, create one directory under the shared scratch root:
 
 ```bash
-mktemp -d "<host scratch area>/<role>-XXXXXX"
+mktemp -d "<shared scratch root>/<role>-XXXXXX"
 ```
 
-Substitute the absolute path of the host's scratch area, and set `<role>` to `reviewer`, `probe`, or `executor`. Put the printed absolute path in that agent's launch packet or prompt as its scratch directory. Never give one directory to two agents in a session.
+Substitute the absolute path of the shared scratch root, and set `<role>` to `reviewer`, `probe`, or `executor`. Put the printed absolute path in that agent's launch packet or prompt as its scratch directory. Never give one directory to two agents in a session.
 
 If `mktemp -d` fails, still launch the agent. In place of the path, give `none (<reason>)` as its scratch directory, using the `mktemp` error as the reason. Cross-vendor probes are the exception. Do not launch one with `none (<reason>)`; its recipe keeps its prompt and output files in its scratch directory (`./probe-engines-cross-vendor.md`).
 

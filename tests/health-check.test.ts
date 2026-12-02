@@ -8,14 +8,18 @@ import {
   constants,
   copyFileSync,
   cpSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -40,6 +44,10 @@ const AGENT_MARKER_PREFIX = ".agents-kit-";
 const STAGING_PREFIX = ".agents-kit-staging.";
 const RULE_FILE = join("rules", "agents-kit-core-rules.md");
 const RULE_MARKER = join("rules", CORE_RULES_MARKER);
+const ANTIGRAVITY_RULE_FRONTMATTER =
+  "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
+const REPO_REFERENCES_TARGET = "../../references";
+const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
 const HOOK_EVENT = "SubagentStart";
 const KIT_HOOK_COMMAND =
   `node -e 'const p=require("path").join(require("os").homedir(),".claude","rules","agents-kit-core-rules.md");` +
@@ -81,6 +89,28 @@ const ABSENT_HOME = join(TEST_ROOT, "absent", ".claude");
 const DELIVERY = join(INSTALLS, "delivery");
 const CLEAN_CLAUDE_HOME = join(DELIVERY, "clean", ".claude");
 const CLEAN_CODEX_HOME = join(DELIVERY, "clean", ".codex");
+const CLEAN_ANTIGRAVITY_HOME = join(DELIVERY, "clean", ".gemini", "config");
+const AGY_RULE_MISSING_HOME = join(DELIVERY, "agy-rule-missing", ".gemini", "config");
+const AGY_RULE_DIFFERS_HOME = join(DELIVERY, "agy-rule-differs", ".gemini", "config");
+const AGY_RULE_UNMARKED_HOME = join(DELIVERY, "agy-rule-unmarked", ".gemini", "config");
+const AGY_RULE_SYMLINK_HOME = join(DELIVERY, "agy-rule-symlink", ".gemini", "config");
+const AGY_RULE_DIRECTORY_HOME = join(DELIVERY, "agy-rule-directory", ".gemini", "config");
+const AGY_RULES_DANGLING_HOME = join(DELIVERY, "agy-rules-dangling", ".gemini", "config");
+const AGY_RULES_FILE_HOME = join(DELIVERY, "agy-rules-file", ".gemini", "config");
+const AGY_AGENT_DIFFERS_HOME = join(DELIVERY, "agy-agent-differs", ".gemini", "config");
+const AGY_AGENT_MISSING_HOME = join(DELIVERY, "agy-agent-missing", ".gemini", "config");
+const AGY_SHARED_DIFFERS_HOME = join(DELIVERY, "agy-shared-differs", ".gemini", "config");
+const AGY_SHARED_MISSING_HOME = join(DELIVERY, "agy-shared-missing", ".gemini", "config");
+const AGY_SHARED_CONFLICT_HOME = join(DELIVERY, "agy-shared-conflict", ".gemini", "config");
+const AGY_SHARED_FILE_HOME = join(DELIVERY, "agy-shared-file", ".gemini", "config");
+const AGY_SHARED_LINK_HOME = join(DELIVERY, "agy-shared-link", ".gemini", "config");
+const AGY_SHARED_DANGLING_HOME = join(DELIVERY, "agy-shared-dangling", ".gemini", "config");
+const AGY_SHARED_LOCKED_HOME = join(DELIVERY, "agy-shared-locked", ".gemini", "config");
+const AGY_SKILL_LINK_STALE_HOME = join(DELIVERY, "agy-skill-link-stale", ".gemini", "config");
+const FRESH_ANTIGRAVITY_HOME = join(TEST_ROOT, "fresh-agy", ".gemini", "config");
+const BLOCKED_FRESH_ANTIGRAVITY_HOME = join(TEST_ROOT, "blocked-fresh-agy", ".gemini", "config");
+const AGY_FRESH_SHARED_FILE_HOME = join(TEST_ROOT, "fresh-agy-shared-file", ".gemini", "config");
+const AGY_FRESH_SHARED_LINK_HOME = join(TEST_ROOT, "fresh-agy-shared-link", ".gemini", "config");
 const RULE_MISSING_HOME = join(DELIVERY, "rule-missing", ".claude");
 const RULE_DIFFERS_HOME = join(DELIVERY, "rule-differs", ".claude");
 const RULE_UNMARKED_HOME = join(DELIVERY, "rule-unmarked", ".claude");
@@ -304,23 +334,40 @@ function kitBlock(): string {
   return `${BLOCK_START}\n${readFileSync(join(KIT, "CORE_RULES.md"), "utf8")}${BLOCK_END}`;
 }
 
+function antigravitySharedRoot(home: string): string {
+  return join(dirname(dirname(home)), ".local", "share", "agents-kit");
+}
+
 function writeCleanHome(home: string): void {
-  const extension = basename(home) === ".claude" ? "md" : "toml";
+  const isAntigravity = basename(home) === "config" && basename(dirname(home)) === ".gemini";
+  const isClaude = basename(home) === ".claude";
+  const extension = isClaude || isAntigravity ? "md" : "toml";
+  const kitAgentsDir = isAntigravity ? join(KIT, "antigravity", "agents") : join(KIT, "agents");
+  const sharedRoot = isAntigravity ? antigravitySharedRoot(home) : home;
   mkdirSync(join(home, "skills"), { recursive: true });
+  mkdirSync(sharedRoot, { recursive: true });
   for (const name of readdirSync(join(KIT, "skills"))) {
-    copyFixture(join(KIT, "skills", name), join(home, "skills", name));
-    writeFileSync(join(home, "skills", name, MARKER), "");
+    const target = join(home, "skills", name);
+    copyFixture(join(KIT, "skills", name), target);
+    if (isAntigravity) {
+      const refLink = join(target, "references");
+      if (lstatSync(refLink, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(refLink) === REPO_REFERENCES_TARGET) {
+        unlinkSync(refLink);
+        symlinkSync(ANTIGRAVITY_REFERENCES_TARGET, refLink);
+      }
+    }
+    writeFileSync(join(target, MARKER), "");
   }
-  copyFixture(join(KIT, "references"), join(home, "references"));
-  writeFileSync(join(home, "references", MARKER), "");
-  copyFileSync(join(KIT, "CORE_RULES.md"), join(home, "CORE_RULES.md"));
-  writeFileSync(join(home, CORE_RULES_MARKER), "");
+  copyFixture(join(KIT, "references"), join(sharedRoot, "references"));
+  writeFileSync(join(sharedRoot, "references", MARKER), "");
+  copyFileSync(join(KIT, "CORE_RULES.md"), join(sharedRoot, "CORE_RULES.md"));
+  writeFileSync(join(sharedRoot, CORE_RULES_MARKER), "");
   mkdirSync(join(home, "agents"));
-  for (const file of readdirSync(join(KIT, "agents")).filter((name) => name.endsWith(`.${extension}`))) {
-    copyFileSync(join(KIT, "agents", file), join(home, "agents", file));
+  for (const file of readdirSync(kitAgentsDir).filter((name) => name.endsWith(`.${extension}`))) {
+    copyFileSync(join(kitAgentsDir, file), join(home, "agents", file));
     writeFileSync(join(home, "agents", `${AGENT_MARKER_PREFIX}${basename(file, `.${extension}`)}`), "");
   }
-  if (extension === "md") {
+  if (isClaude) {
     mkdirSync(join(home, "rules"));
     writeFileSync(join(home, RULE_MARKER), "");
     copyFileSync(join(KIT, "CORE_RULES.md"), join(home, RULE_FILE));
@@ -328,6 +375,13 @@ function writeCleanHome(home: string): void {
       hookEntry("echo user-subagent", "general-purpose"),
       { hooks: [{ command: KIT_HOOK_COMMAND, type: "command" }], matcher: "^(Explore|Plan)$" },
     ]);
+  } else if (isAntigravity) {
+    mkdirSync(join(home, "rules"));
+    writeFileSync(join(home, RULE_MARKER), "");
+    writeFileSync(
+      join(home, RULE_FILE),
+      `${ANTIGRAVITY_RULE_FRONTMATTER}${readFileSync(join(KIT, "CORE_RULES.md"), "utf8")}`,
+    );
   } else {
     writeFileSync(join(home, "AGENTS.md"), `${USER_CODEX_LINE}\n${kitBlock()}\n`);
   }
@@ -336,6 +390,24 @@ function writeCleanHome(home: string): void {
 function writeDeliveryFixtures(): void {
   for (const home of [
     CLEAN_CLAUDE_HOME,
+    CLEAN_ANTIGRAVITY_HOME,
+    AGY_RULE_MISSING_HOME,
+    AGY_RULE_DIFFERS_HOME,
+    AGY_RULE_UNMARKED_HOME,
+    AGY_RULE_SYMLINK_HOME,
+    AGY_RULE_DIRECTORY_HOME,
+    AGY_RULES_DANGLING_HOME,
+    AGY_RULES_FILE_HOME,
+    AGY_AGENT_DIFFERS_HOME,
+    AGY_AGENT_MISSING_HOME,
+    AGY_SHARED_DIFFERS_HOME,
+    AGY_SHARED_MISSING_HOME,
+    AGY_SHARED_CONFLICT_HOME,
+    AGY_SHARED_FILE_HOME,
+    AGY_SHARED_LINK_HOME,
+    AGY_SHARED_DANGLING_HOME,
+    AGY_SHARED_LOCKED_HOME,
+    AGY_SKILL_LINK_STALE_HOME,
     RULE_MISSING_HOME,
     RULE_DIFFERS_HOME,
     RULE_UNMARKED_HOME,
@@ -411,6 +483,40 @@ function writeDeliveryFixtures(): void {
   writeFileSync(join(OVERRIDE_HOME, "AGENTS.override.md"), "Temporary global override.\n");
   writeFileSync(join(EMPTY_OVERRIDE_HOME, "AGENTS.override.md"), "");
   writeFileSync(join(BLANK_OVERRIDE_HOME, "AGENTS.override.md"), "\n  \n\t\n");
+
+  rmSync(join(AGY_RULE_MISSING_HOME, "rules"), { recursive: true });
+  writeFileSync(join(AGY_RULE_DIFFERS_HOME, RULE_FILE), readFileSync(join(KIT, "CORE_RULES.md"), "utf8"));
+  rmSync(join(AGY_RULE_UNMARKED_HOME, RULE_MARKER));
+  writeFileSync(join(AGY_RULE_UNMARKED_HOME, RULE_FILE), "MY OWN RULES\n");
+  rmSync(join(AGY_RULE_SYMLINK_HOME, RULE_FILE));
+  writeFileSync(join(AGY_RULE_SYMLINK_HOME, "user-rules.md"), "MY OWN RULES\n");
+  symlinkSync(join(AGY_RULE_SYMLINK_HOME, "user-rules.md"), join(AGY_RULE_SYMLINK_HOME, RULE_FILE));
+  rmSync(join(AGY_RULE_DIRECTORY_HOME, RULE_FILE));
+  mkdirSync(join(AGY_RULE_DIRECTORY_HOME, RULE_FILE));
+  rmSync(join(AGY_RULES_DANGLING_HOME, "rules"), { recursive: true });
+  symlinkSync(join(AGY_RULES_DANGLING_HOME, "absent-rules"), join(AGY_RULES_DANGLING_HOME, "rules"));
+  rmSync(join(AGY_RULES_FILE_HOME, "rules"), { recursive: true });
+  writeFileSync(join(AGY_RULES_FILE_HOME, "rules"), "not a directory\n");
+  writeFileSync(join(AGY_AGENT_DIFFERS_HOME, "agents", "kept-agent.md"), "stale antigravity agent\n");
+  rmSync(join(AGY_AGENT_MISSING_HOME, "agents", "kept-agent.md"));
+  rmSync(join(AGY_AGENT_MISSING_HOME, "agents", `${AGENT_MARKER_PREFIX}kept-agent`));
+  writeFileSync(join(antigravitySharedRoot(AGY_SHARED_DIFFERS_HOME), "CORE_RULES.md"), "stale shared core rules\n");
+  rmSync(join(antigravitySharedRoot(AGY_SHARED_MISSING_HOME), "CORE_RULES.md"));
+  rmSync(join(antigravitySharedRoot(AGY_SHARED_MISSING_HOME), CORE_RULES_MARKER));
+  rmSync(join(antigravitySharedRoot(AGY_SHARED_CONFLICT_HOME), CORE_RULES_MARKER));
+  writeFileSync(join(antigravitySharedRoot(AGY_SHARED_CONFLICT_HOME), "CORE_RULES.md"), "MY OWN SHARED RULES\n");
+  rmSync(antigravitySharedRoot(AGY_SHARED_FILE_HOME), { recursive: true });
+  writeFileSync(antigravitySharedRoot(AGY_SHARED_FILE_HOME), "not a directory\n");
+  const linkedSharedTarget = join(dirname(antigravitySharedRoot(AGY_SHARED_LINK_HOME)), "agents-kit-real");
+  renameSync(antigravitySharedRoot(AGY_SHARED_LINK_HOME), linkedSharedTarget);
+  symlinkSync(linkedSharedTarget, antigravitySharedRoot(AGY_SHARED_LINK_HOME));
+  rmSync(antigravitySharedRoot(AGY_SHARED_DANGLING_HOME), { recursive: true });
+  symlinkSync(
+    join(dirname(antigravitySharedRoot(AGY_SHARED_DANGLING_HOME)), "absent-agents-kit"),
+    antigravitySharedRoot(AGY_SHARED_DANGLING_HOME),
+  );
+  unlinkSync(join(AGY_SKILL_LINK_STALE_HOME, "skills", "never-deployed", "references"));
+  symlinkSync(REPO_REFERENCES_TARGET, join(AGY_SKILL_LINK_STALE_HOME, "skills", "never-deployed", "references"));
 }
 
 function writeInstallFixtures(): void {
@@ -428,7 +534,24 @@ function writeInstallFixtures(): void {
 
   mkdirSync(join(KIT, "skills", "never-deployed"), { recursive: true });
   writeFileSync(join(KIT, "skills", "never-deployed", "SKILL.md"), "new\n");
+  symlinkSync(REPO_REFERENCES_TARGET, join(KIT, "skills", "never-deployed", "references"));
   writeFileSync(join(KIT, "agents", "never-deployed.md"), "new\n");
+  mkdirSync(join(KIT, "antigravity", "agents"), { recursive: true });
+  writeFileSync(join(KIT, "antigravity", "agents", "kept-agent.md"), "antigravity kept agent\n");
+  mkdirSync(FRESH_ANTIGRAVITY_HOME, { recursive: true });
+  mkdirSync(BLOCKED_FRESH_ANTIGRAVITY_HOME, { recursive: true });
+  mkdirSync(antigravitySharedRoot(BLOCKED_FRESH_ANTIGRAVITY_HOME), { recursive: true });
+  writeFileSync(join(antigravitySharedRoot(BLOCKED_FRESH_ANTIGRAVITY_HOME), "CORE_RULES.md"), "MY OWN RULES\n");
+  mkdirSync(AGY_FRESH_SHARED_FILE_HOME, { recursive: true });
+  mkdirSync(dirname(antigravitySharedRoot(AGY_FRESH_SHARED_FILE_HOME)), { recursive: true });
+  writeFileSync(antigravitySharedRoot(AGY_FRESH_SHARED_FILE_HOME), "not a directory\n");
+  mkdirSync(AGY_FRESH_SHARED_LINK_HOME, { recursive: true });
+  const freshLinkedTarget = join(dirname(antigravitySharedRoot(AGY_FRESH_SHARED_LINK_HOME)), "agents-kit-real");
+  mkdirSync(join(freshLinkedTarget, "references"), { recursive: true });
+  writeFileSync(join(freshLinkedTarget, "references", MARKER), "");
+  writeFileSync(join(freshLinkedTarget, CORE_RULES_MARKER), "");
+  copyFileSync(join(KIT, "CORE_RULES.md"), join(freshLinkedTarget, "CORE_RULES.md"));
+  symlinkSync(freshLinkedTarget, antigravitySharedRoot(AGY_FRESH_SHARED_LINK_HOME));
 
   mkdirSync(join(CONFLICT_HOME, "skills", "kept-skill"), { recursive: true });
   mkdirSync(join(CONFLICT_HOME, "references"), { recursive: true });
@@ -1595,7 +1718,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
     const { report, stderr } = installsRun;
     assert.strictEqual(stderr, "", "readable install fixtures must produce no warnings");
     assert.strictEqual(report.scanned, 5, "scanned count of marker-owned items");
-    assert.strictEqual(findingCount(report, "install-drift"), 22, "install-drift finding count");
+    assert.strictEqual(findingCount(report, "install-drift"), 24, "install-drift finding count");
     assert.deepStrictEqual(
       [
         findingDetail(report, "install-drift", ".claude/rules/agents-kit-core-rules.md"),
@@ -1748,12 +1871,19 @@ describe("each single-home --installs fixture, compared once", () => {
     RULES_FILE_HOME, RULES_FILE_LINK_HOME, SETTINGS_DIRECTORY_HOME,
     BLOCK_UNMATCHED_HOME, BLOCK_REVERSED_HOME, AGENTS_DANGLING_HOME,
     AGENTS_DIRECTORY_HOME, OVERRIDE_HOME,
+    AGY_RULE_UNMARKED_HOME, AGY_RULE_SYMLINK_HOME, AGY_RULE_DIRECTORY_HOME,
+    AGY_RULES_DANGLING_HOME, AGY_RULES_FILE_HOME, AGY_SHARED_CONFLICT_HOME,
+    AGY_SHARED_FILE_HOME, AGY_SHARED_LINK_HOME, AGY_SHARED_DANGLING_HOME,
+    BLOCKED_FRESH_ANTIGRAVITY_HOME, AGY_FRESH_SHARED_FILE_HOME, AGY_FRESH_SHARED_LINK_HOME,
   ];
   const rerunHomes = [
     CLAUDE_HOME, CODEX_HOME, STAGING_HOME, MATERIALIZED_HOME, PARTIAL_HOME,
     FRESH_HOME, ABSENT_HOME, RULE_MISSING_HOME, RULE_DIFFERS_HOME,
     HOOK_MISSING_HOME, SETTINGS_MISSING_HOME, HOOK_DIFFERS_HOME,
     HOOK_DOUBLED_HOME, BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME,
+    AGY_RULE_MISSING_HOME, AGY_RULE_DIFFERS_HOME, AGY_AGENT_DIFFERS_HOME,
+    AGY_AGENT_MISSING_HOME, AGY_SHARED_DIFFERS_HOME, AGY_SHARED_MISSING_HOME,
+    AGY_SKILL_LINK_STALE_HOME, FRESH_ANTIGRAVITY_HOME,
   ];
   const homeRuns = new Map<string, CheckRun>();
   before(() => {
@@ -1857,6 +1987,21 @@ describe("each single-home --installs fixture, compared once", () => {
       "the one line names the payload blocking the install",
     );
     assert.strictEqual(report.scanned, 0, "a blocked never-installed home compares nothing");
+  });
+
+  test("the conflict that blocks a never-installed Antigravity home names the sibling shared-root path", () => {
+    const { report } = homeRun(BLOCKED_FRESH_ANTIGRAVITY_HOME);
+    assert.strictEqual(
+      findingCount(report, "install-drift"),
+      1,
+      "a never-installed Antigravity home blocked by its shared payload is still one finding",
+    );
+    assert.strictEqual(
+      findingDetail(report, "install-drift", ".gemini/config"),
+      "no kit markers — never installed; .local/share/agents-kit/CORE_RULES.md present but not kit-owned — move aside and rerun setup.ts",
+      "the one line names the shared-root path blocking the install",
+    );
+    assert.strictEqual(report.scanned, 0, "a blocked never-installed Antigravity home compares nothing");
   });
 
   test("a missing install home reports the documented uninstalled state", () => {
@@ -2016,14 +2161,176 @@ describe("each single-home --installs fixture, compared once", () => {
       "Codex reads the override instead of AGENTS.md",
     );
   });
+
+  test("Antigravity rule-file and agent drift report under .gemini/config", () => {
+    assertOnlyDrift(AGY_RULE_MISSING_HOME, ".gemini/config/rules/agents-kit-core-rules.md", "missing in install", "missing Antigravity rule file");
+    assertOnlyDrift(AGY_RULE_DIFFERS_HOME, ".gemini/config/rules/agents-kit-core-rules.md", "differs from kit source", "Antigravity rule file lacking always_on frontmatter");
+    assertOnlyDrift(
+      AGY_RULE_UNMARKED_HOME,
+      ".gemini/config/rules/agents-kit-core-rules.md",
+      "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts",
+      "unmarked Antigravity rule file",
+    );
+    assertOnlyDrift(
+      AGY_RULE_SYMLINK_HOME,
+      ".gemini/config/rules/agents-kit-core-rules.md",
+      "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts",
+      "symlinked Antigravity rule file",
+    );
+    assertOnlyDrift(
+      AGY_RULE_DIRECTORY_HOME,
+      ".gemini/config/rules/agents-kit-core-rules.md",
+      "a directory — setup.ts cannot write it; move it aside and rerun setup.ts",
+      "directory at Antigravity rule file",
+    );
+    assertOnlyDrift(
+      AGY_RULES_DANGLING_HOME,
+      ".gemini/config/rules",
+      "dangling symlink — setup.ts cannot write through it; repair or remove the link and rerun setup.ts",
+      "dangling Antigravity rules link",
+    );
+    assertOnlyDrift(
+      AGY_RULES_FILE_HOME,
+      ".gemini/config/rules",
+      "not a directory — setup.ts cannot create the rule file; move it aside and rerun setup.ts",
+      "regular file at Antigravity rules dir",
+    );
+    assertOnlyDrift(AGY_AGENT_DIFFERS_HOME, ".gemini/config/agents/kept-agent.md", "differs from kit source", "edited Antigravity agent");
+    assertOnlyDrift(AGY_AGENT_MISSING_HOME, ".gemini/config/agents/kept-agent.md", "missing in install", "missing Antigravity agent");
+    assertOnlyDrift(AGY_SHARED_DIFFERS_HOME, ".local/share/agents-kit/CORE_RULES.md", "differs from kit source", "edited Antigravity shared CORE_RULES.md");
+    assertOnlyDrift(AGY_SHARED_MISSING_HOME, ".local/share/agents-kit/CORE_RULES.md", "missing in install", "missing Antigravity shared CORE_RULES.md");
+    assertOnlyDrift(
+      AGY_SHARED_CONFLICT_HOME,
+      ".local/share/agents-kit/CORE_RULES.md",
+      "present but not kit-owned — skills using shared rules resolve into it; move it aside and rerun setup.ts",
+      "unmarked Antigravity shared CORE_RULES.md",
+    );
+    assertOnlyDrift(
+      AGY_SKILL_LINK_STALE_HOME,
+      ".gemini/config/skills/never-deployed/references",
+      "differs from kit source",
+      "Antigravity skill references symlink still pointing at ../../references",
+    );
+    assertOnlyDrift(FRESH_ANTIGRAVITY_HOME, ".gemini/config", "no kit markers — never installed", "never-installed Antigravity home");
+  });
+
+  test("a symlink or non-directory at Antigravity's shared root is user-action drift and skips probing children", () => {
+    const fileDetail = "not a directory — setup.ts requires a directory; move it aside and rerun setup.ts";
+    const linkDetail = "a symlink — setup.ts requires a real directory; move it aside and rerun setup.ts";
+
+    assertOnlyDrift(AGY_SHARED_FILE_HOME, ".local/share/agents-kit", fileDetail, "regular file at Antigravity shared root on installed home");
+    assert.strictEqual(homeRun(AGY_SHARED_FILE_HOME).report.unreadable, 0, "regular file at shared root must not report unreadable children");
+    assert.strictEqual(homeRun(AGY_SHARED_FILE_HOME).report.scanned, 5, "regular file at shared root must not increment scanned for shared payload");
+
+    assertOnlyDrift(AGY_SHARED_LINK_HOME, ".local/share/agents-kit", linkDetail, "valid symlink to kit-marked dir at Antigravity shared root");
+    assert.strictEqual(homeRun(AGY_SHARED_LINK_HOME).report.unreadable, 0, "valid symlink at shared root must not report unreadable");
+    assert.strictEqual(homeRun(AGY_SHARED_LINK_HOME).report.scanned, 5, "valid symlink at shared root must not increment scanned through the link");
+
+    assertOnlyDrift(AGY_SHARED_DANGLING_HOME, ".local/share/agents-kit", linkDetail, "dangling symlink at Antigravity shared root");
+    assert.strictEqual(homeRun(AGY_SHARED_DANGLING_HOME).report.unreadable, 0, "dangling symlink at shared root must not report unreadable");
+    assert.strictEqual(homeRun(AGY_SHARED_DANGLING_HOME).report.scanned, 5, "dangling symlink at shared root must not increment scanned");
+
+    assertOnlyDrift(
+      AGY_FRESH_SHARED_FILE_HOME,
+      ".gemini/config",
+      `no kit markers — never installed; .local/share/agents-kit is ${fileDetail}`,
+      "regular file at Antigravity shared root on uninstalled home",
+    );
+    assert.strictEqual(homeRun(AGY_FRESH_SHARED_FILE_HOME).report.unreadable, 0, "uninstalled home with file at shared root leaves nothing unread");
+    assert.strictEqual(homeRun(AGY_FRESH_SHARED_FILE_HOME).report.scanned, 0, "uninstalled home with file at shared root compares nothing");
+
+    assertOnlyDrift(
+      AGY_FRESH_SHARED_LINK_HOME,
+      ".gemini/config",
+      `no kit markers — never installed; .local/share/agents-kit is ${linkDetail}`,
+      "valid symlink to kit-marked dir at Antigravity shared root on uninstalled home",
+    );
+    assert.strictEqual(homeRun(AGY_FRESH_SHARED_LINK_HOME).report.unreadable, 0, "uninstalled home with symlink at shared root leaves nothing unread");
+    assert.strictEqual(homeRun(AGY_FRESH_SHARED_LINK_HOME).report.scanned, 0, "uninstalled home with symlink at shared root must not count markers through the link");
+  });
 });
 
-test("a clean install reports no drift in either home, its core-rules delivery included", () => {
-  const { report, stderr } = runCheck(["--installs", KIT, CLEAN_CLAUDE_HOME, CLEAN_CODEX_HOME]);
+test("an unreadable Antigravity shared-root parent records one coverage gap and skips probing children", (t: TestContext) => {
+  const sharedRoot = antigravitySharedRoot(AGY_SHARED_LOCKED_HOME);
+  const shareDir = dirname(sharedRoot);
+  t.after(() => chmodSync(shareDir, 0o755));
+  chmodSync(shareDir, 0o000);
+  if (isReadable(sharedRoot)) {
+    t.skip("the unreadable-shared-root case needs a user that chmod 000 actually stops");
+    return;
+  }
+  const { report } = runCheck(["--installs", KIT, AGY_SHARED_LOCKED_HOME]);
+  assert.strictEqual(report.unreadable, 1, "unreadable shared root must record one coverage gap, not per-child errors");
+  assert.deepStrictEqual(report.unreadablePaths, [sharedRoot], "unreadablePaths names the shared root once");
+  assert.deepStrictEqual(report.findings, [], "skipping child probes avoids false missing-in-install findings");
+  assert.strictEqual(report.scanned, 5, "unreadable shared root must not increment scanned for shared children");
+});
+
+test("Antigravity skill link rewriting applies only to each skill's top-level references symlink", () => {
+  const root = join(TEST_ROOT, "agy-nested-link");
+  const kit = join(root, "kit");
+  const home = join(root, "user", ".gemini", "config");
+  const shared = antigravitySharedRoot(home);
+
+  mkdirSync(join(kit, "skills", "demo", "nested"), { recursive: true });
+  writeFileSync(join(kit, "skills", "demo", "SKILL.md"), "# demo\n");
+  symlinkSync(REPO_REFERENCES_TARGET, join(kit, "skills", "demo", "references"));
+  symlinkSync(REPO_REFERENCES_TARGET, join(kit, "skills", "demo", "alt-ref"));
+  symlinkSync(REPO_REFERENCES_TARGET, join(kit, "skills", "demo", "nested", "references"));
+  mkdirSync(join(kit, "references"), { recursive: true });
+  writeFileSync(join(kit, "references", "doc.md"), "# doc\n");
+  writeFileSync(join(kit, "CORE_RULES.md"), "# rules\n");
+  mkdirSync(join(kit, "antigravity", "agents"), { recursive: true });
+  writeFileSync(join(kit, "antigravity", "agents", "executor.md"), "# executor\n");
+
+  mkdirSync(join(home, "skills", "demo", "nested"), { recursive: true });
+  writeFileSync(join(home, "skills", "demo", MARKER), "");
+  copyFileSync(join(kit, "skills", "demo", "SKILL.md"), join(home, "skills", "demo", "SKILL.md"));
+  symlinkSync(ANTIGRAVITY_REFERENCES_TARGET, join(home, "skills", "demo", "references"));
+  symlinkSync(REPO_REFERENCES_TARGET, join(home, "skills", "demo", "alt-ref"));
+  symlinkSync(REPO_REFERENCES_TARGET, join(home, "skills", "demo", "nested", "references"));
+  mkdirSync(join(shared, "references"), { recursive: true });
+  writeFileSync(join(shared, "references", MARKER), "");
+  copyFileSync(join(kit, "references", "doc.md"), join(shared, "references", "doc.md"));
+  writeFileSync(join(shared, CORE_RULES_MARKER), "");
+  copyFileSync(join(kit, "CORE_RULES.md"), join(shared, "CORE_RULES.md"));
+  mkdirSync(join(home, "agents"), { recursive: true });
+  writeFileSync(join(home, "agents", `${AGENT_MARKER_PREFIX}executor`), "");
+  copyFileSync(join(kit, "antigravity", "agents", "executor.md"), join(home, "agents", "executor.md"));
+  mkdirSync(join(home, "rules"), { recursive: true });
+  writeFileSync(join(home, RULE_MARKER), "");
+  writeFileSync(join(home, RULE_FILE), `${ANTIGRAVITY_RULE_FRONTMATTER}# rules\n`);
+
+  const clean = runCheck(["--installs", kit, home]);
+  assert.strictEqual(clean.stderr, "", "un-rewritten nested and alternate symlinks must produce no warnings");
+  assert.deepStrictEqual(
+    clean.report.findings,
+    [],
+    "nested and non-references symlinks targeting ../../references must match ../../references, not the Antigravity rewrite",
+  );
+
+  unlinkSync(join(home, "skills", "demo", "alt-ref"));
+  symlinkSync(ANTIGRAVITY_REFERENCES_TARGET, join(home, "skills", "demo", "alt-ref"));
+  unlinkSync(join(home, "skills", "demo", "nested", "references"));
+  symlinkSync(ANTIGRAVITY_REFERENCES_TARGET, join(home, "skills", "demo", "nested", "references"));
+
+  const drifted = runCheck(["--installs", kit, home]);
+  assert.deepStrictEqual(
+    drifted.report.findings,
+    [
+      { check: "install-drift", path: ".gemini/config/skills/demo/alt-ref", detail: "differs from kit source" },
+      { check: "install-drift", path: ".gemini/config/skills/demo/nested/references", detail: "differs from kit source" },
+    ],
+    "rewriting non-top-level-references symlinks to the Antigravity target must report drift",
+  );
+});
+
+test("a clean install reports no drift in all three homes, their core-rules delivery included", () => {
+  const { report, stderr } = runCheck(["--installs", KIT, CLEAN_CLAUDE_HOME, CLEAN_CODEX_HOME, CLEAN_ANTIGRAVITY_HOME]);
   assert.strictEqual(stderr, "", "a clean install must produce no warnings");
   assert.deepStrictEqual(report.findings, [], "user hooks, user lines, and key order must not read as drift");
   assert.strictEqual(report.unreadable, 0, "a clean install leaves nothing unread");
-  assert.strictEqual(report.scanned, 14, "eight Claude Code items, its marked rule file included, and six Codex items");
+  assert.strictEqual(report.scanned, 21, "eight Claude Code items, six Codex items, and seven Antigravity items");
 });
 
 test("an empty or whitespace-only AGENTS.override.md hides nothing", () => {

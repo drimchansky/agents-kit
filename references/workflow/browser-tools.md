@@ -11,7 +11,7 @@
 ## Connect
 
 - Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work.
-- Recognize its tools by name, such as `list_pages` and `take_snapshot`. § *Host notes* gives each host's prefix.
+- Recognize its tools by name, such as `list_pages` and `take_snapshot`. § *Host notes* gives each host's prefix or call form.
 - Discover the host's browser tools, including deferred ones, before choosing another integration or reporting a browser unavailable.
 - Check each integration's connection separately. One failure does not establish another's unavailability.
 - Report a connection failure with its integration name and exact error.
@@ -48,3 +48,8 @@
 
 - MCP tool prefixes can show the server name with underscores, such as `mcp__chrome_devtools__list_pages`.
 - A `cua_repl` connection failure does not establish that Chrome DevTools MCP is unavailable.
+
+### Antigravity
+
+- MCP browser tools run through `call_mcp_tool` with `ServerName` (such as `chrome-devtools` or `chrome-devtools-isolated`) and `ToolName` (such as `list_pages` or `take_snapshot`).
+- Lazy tool schemas live under `<appDataDir>/mcp/<serverName>/<toolName>.json`. Read a tool's schema before calling it.
