@@ -25,9 +25,20 @@ Task: <primary ticket/issue link>
 - **Task line:** the primary ticket or issue link, sourced in order from a link the user gave, the open PR's current `Task:` line, an issue-tracker URL among the extracted links, or a ticket key in the branch name (the PR's `headRefName` on the PR form and under `update-pr-description`) or commit trailers. Use the current line only when its value is neither empty nor a `<…>` placeholder. Otherwise continue with the next source. Keep the current line's usable value as written, including an explicit `none`. Never fabricate a URL. With no source found, omit the line.
 - **Other links:** the remaining gathered URLs, one per line, most important first, each prefixed with a short kind label. Omit when there are none.
 - **Header:** the Task line, then the other links. When both are omitted, the body opens with the description and no blank line.
-- **Body:** use a short paragraph, or a few bullets if the PR has several distinct changes. State what changed and why, not how. Cover the substantive intents (feature, fix, refactor). Call out any refactor done only to enable the feature; mention tests, config, or scaffolding only when notable. Audience-facing and verdict-free.
-- If the repo defines `.github/PULL_REQUEST_TEMPLATE.md`, follow its sections, keeping any Task/links header at the top without duplicating a link the template has a field for.
+- **Body:** explain the change to an experienced engineer on the project who has not seen it. Use these sections in order: Overview, Try it, Data changes, Interface changes, Read closely, Compromises. Omit a section when the change has nothing to say there. A change with content only for Overview has only that section after any header.
+- If the repo defines `.github/PULL_REQUEST_TEMPLATE.md`, retain its sections and place the explainer inside its main description section. Put Try it in the template's testing section when it has one. Keep any Task/links header at the top without duplicating a link the template has a field for.
 - No AI attribution footer, even if a harness default asks for one.
+
+Section content:
+
+- **Overview:** state what works differently, for whom, and why. Keep functions, files, and other identifiers out of the visible summary. Walk through the details in the order a reviewer should read the change, not file order. Explain the change, not the language or framework.
+- **Try it:** give clicks and required state, or a command or request, traced to repository scripts, README, or documented commands. Omit the section when no step can be traced. Do not invent prerequisites or commands.
+- **Data changes:** include only persisted or outgoing data changes. State whether old data still reads correctly and name any required backfill or deploy step. Omit the section for in-memory state alone.
+- **Interface changes:** explain what callers must do differently for each changed module, public function, endpoint, or file or config contract.
+
+- **Read closely:** list at most three places where a mistake costs most, most dangerous first. For each, name the concrete situation that breaks it, who is affected, and what to check. Keep only situations traced in the diff; omit unsupported suspicions.
+- **Compromises:** explain each deliberate trade-off and its cost. Give each item a visible `Likely`, `Possible`, or `Unlikely` line describing how likely its trigger is. Trace the trade-off and trigger to the change; omit an unsupported item.
+- Read closely and Compromises state facts without severity markers or an approval verdict. They may repeat supported review findings when drafting under `review-code -d`.
 
 Example:
 
