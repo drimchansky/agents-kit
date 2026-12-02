@@ -39,11 +39,12 @@ When the work has a domain, such as engineering for code changes, layer that dom
 - When acting in a browser UI: read `references/workflow/browser-tools.md`. Apply its shared sections and the current host's notes.
 - When stored personal or work knowledge is relevant: consult `references/workflow/runbook.md`.
 - When a skill requires delegation: follow its fan-out contracts, prompts, engines, and executor rules.
+- When starting an Orca worker for a kit skill or acting as one: first read `references/workflow/orca-orchestration.md`.
 - When independent investigations justify coordination: run them as parallel agents, defining each investigation and how their results merge.
 - When edits depend on each other or touch the same artifact: make them sequentially.
 - When related changes touch the same surface: batch them instead of editing once per message.
 - When presenting changes: run domain verification, then remove scratch artifacts except those the domain pack keeps.
-- When a pull request action is possible: create a PR or draft, change its state or review requests, or merge it only when the user explicitly requests that action. Other requests do not grant it.
+- When a pull request action is possible: create a PR or draft, change its state or review requests, or merge it only when the user explicitly requests that action.
 
 ## Shell Commands
 

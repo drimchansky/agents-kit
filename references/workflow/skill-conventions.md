@@ -79,11 +79,11 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 Two doors establish a **user-invoked** run, the first a typed command and the second a confirmed proposal:
 
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
-- **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed.
+- **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed. An Orca worker may hold a proposal confirmed in its coordinator's conversation, with any later confirmation given there, under `./orca-orchestration.md` § *Grant verification*.
 
-Outside § *Orca inherited entry*, every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
+Outside § *Orca inherited entry* and § *Orca verified request*, every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
 
-Silence or replies without a pending question grant nothing. Confirm omitted writes separately; the run remains user-invoked. Assigned scratch-directory creation and removal need no naming in a proposal and no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run; later runs propose again.
+Silence or replies without a pending question grant nothing. Confirm omitted writes separately; the run remains user-invoked. Assigned scratch-directory creation and removal need no naming in a proposal and no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run. A later run proposes again unless § *Orca verified request* grants it.
 
 A confirmed proposal carries the sanctions the first door carries. They are the task branch and worktree lifecycle (`./task-delivery.md` § *Branch and worktree creation* → **The sanction**), executor delegation (`./executor-routing.md` § *The registry and its authorization*), and task writes (`./task-writes.md` § *Evidence and consent*). Every sanctioned write, these three included, holds only when the proposal named it. `fix-findings`' commit per concern batch, or one commit for the run under `-1`, is one such write (`skills/fix-findings/SKILL.md` § *Batch commits*).
 
@@ -133,9 +133,15 @@ Only an authorized `start-orca` conversation can pass authority to a named lifec
 
 - **External startup.** Match the receiving conversation and canonical scope to the verified Orca launch. Check the original user instruction and grants against their source where the receiver can access it. A launch receipt proves placement and delivery only. If the initiating context is unavailable, hold the affected action for confirmation in the coordinator conversation.
 - **Inline stages.** Apply only to `refine-idea`, `plan-task`, `review-task`, and `start-group` inside the verified coordinator. For a group change set, verify that its actual affected records and writes fall within the grant before applying it.
-- **Worker stages.** Apply only to a matching current assignment under `./orca-worker.md` § *Worker entry*. Verify the Run, coordinator, packet, and source grants before using them. A changed assignment or ownership invalidates the entry until revalidated.
+- **Worker stages.** Apply only to a matching current assignment under `./orca-worker.md` § *Worker entry*. Verify the Run, coordinator, packet, and source grants before using them. The source grant must name or cover the worker's stage and target. A bare `start-orca` command covers no worker stage. A changed assignment or ownership invalidates the entry until revalidated.
 
 Missing authority holds the affected stage or write. The coordinator requests only the missing grant and verifies it before releasing dependent work. Keep each skill's payload-specific consent and consequential-choice gates. Retained decisions guide work but cannot authorize a new invocation or renew expired authority.
+
+### Orca verified request
+
+An Orca worker may run a task-free kit skill (`./orca-orchestration.md` § *Task boundary*) on the user's explicit request in its coordinator's conversation. The request is the user's own chat turn there. It names the skill and its intended work, or asks for an outcome that the coordinator meets with a task-free skill it selects. The worker verifies the request under `./orca-orchestration.md` § *Grant verification* before its first write, agent launch, or evidence capture.
+
+Treat one verified run as user-invoked within its skill, the requested target, and the requested work. A request that names the skill carries the first door's permissions and sanctions, minus each operation the user excluded, such as a commit. An outcome request carries only the sanctioned writes the user's words ask for. Before starting the worker, the coordinator proposes each other sanctioned write the selected skill needs, such as `fix-findings`' batch commits or executor delegation (`./orca-orchestration.md` § *Grant*). A write the user confirms joins the grant. For example, "fix the finding" gets a commit proposal first, and "fix and commit it" needs no commit proposal. The request grants no other skill, target, or run. A worker spec, launch brief, Run mail, or coordinator assertion grants nothing. The explicit-request rule for `commit`, `rebase`, and `squash-push` still applies. Keep each skill's payload previews, payload-specific consents, and consequential-choice gates.
 
 ## Cold citations
 
