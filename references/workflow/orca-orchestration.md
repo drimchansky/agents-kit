@@ -74,4 +74,4 @@ A review skill you run as a worker is the outermost workflow under `../engineeri
 
 ## Return evidence
 
-Return through the installed guide's completion transport. Give the skill and its arguments, and the worktree and branch. Give the location of the grant you verified. Add each write made, the skill's verification evidence, the outcome, and any held writes or remaining blockers. Quote only the grant lines the run used.
+Return through the installed guide's completion transport. Give the skill and its arguments, and the worktree and branch. Give the location of the grant you verified. When you verified none because the run made no write, agent launch, or evidence capture, say so instead. Add each write made, the skill's verification evidence, the outcome, and any held writes or remaining blockers. Quote only the grant lines the run used.
