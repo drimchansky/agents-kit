@@ -1,6 +1,6 @@
 ---
 name: run-knowledge-session
-description: Use for knowledge or learning sessions, recurring knowledge upkeep, or guided study. Fact-checks a requested number of notes, applies accepted edits, explores requested topics, and suggests topics when asked. Single-note audits belong to review-note.
+description: Use for knowledge or learning sessions, recurring knowledge upkeep, or guided study. Fact-checks requested notes, edits content only on request, explores requested topics, and suggests topics when asked. Single-note audits belong to review-note.
 ---
 
 ## Core Rules
@@ -31,7 +31,7 @@ Track completed and remaining notes and topics across turns, incorporating the u
 Use the notes directory supplied by the user or established in the conversation.
 If it is missing or inaccessible, ask for the directory and continue only with available material.
 Keep discovery inside that collection and any explicitly supplied learning history.
-Exclude attachments, templates, and the session journal from study candidates.
+Exclude attachments and templates from study candidates.
 Do not hardcode a user's vault path or require an Obsidian plugin.
 
 Honor stated interests, exclusions, and learning goals, including preferences already established in the session.
@@ -41,14 +41,12 @@ Selection must work without note properties. Do not add or require `review_after
 ## Select the session
 
 Survey titles and topic distribution, then read candidate contents before selecting them.
-Use an existing learning journal when known; otherwise look for `Knowledge Sessions.md` at the collection root.
-Read recent outcomes and unresolved questions to avoid repeating successful sessions without a reason.
-On a first session, use the collection itself and mark the learning history as unknown.
+Use the notes, the conversation, and any learning history the user supplies to identify recent reviews and unresolved questions.
 
 Choose the requested number of distinct existing notes.
 If fewer suitable notes are available, explain the shortfall and ask whether to reduce the count or broaden the preferences.
-Scope long notes to a named section; count each selected note once and make that scope visible in the agenda.
-Supporting notes read for context and newly created notes do not count toward the requested reviews.
+Review each selected note in full, including long notes. If the user wants to review a section alone, ask them to split it into a separate note first.
+Count only completed reviews toward the requested total. Supporting reads and new-note drafts do not count.
 Rank candidates using:
 
 - Relevance to the user's current interests or work, where that context is actually available.
@@ -56,7 +54,7 @@ Rank candidates using:
 - Claims exposed to changing versions, standards, events, or evidence, and weak sourcing of consequential claims.
 - Time since actual practice or verification, balanced with coverage of less-visited subjects.
 
-Use `revised_at` with the journal's review scope when judging recency; missing metadata does not prove a note was never reviewed.
+Use `revised_at` to favor less recently reviewed notes when other considerations are equal. Treat a missing date as unknown.
 File modification time is only a discovery hint; it does not prove practice, verification, or obsolescence.
 Note length, file count, and missing topics do not establish the user's competence.
 Calibrate apparent gaps to the note's purpose: a reference card need not explain every mechanism.
@@ -84,60 +82,37 @@ Adapt the topics when the user redirects the session.
 
 Work through the agreed notes and topics at the user's pace; interleave them when useful.
 
-1. **Orient.** Show the requested note count, linked selections and scopes, reasons for selection, and the agreed new topics.
-2. **Read.** Present each selected note or section with concise explanations of useful connections and mechanisms.
+1. **Orient.** Show the requested note count, links to the selected notes, reasons for selection, and the agreed new topics.
+2. **Read.** Present each selected note with concise explanations of useful connections and mechanisms.
    The user can read, ask for more depth, or point out corrections.
    For requested recall practice, ask one question at a time before revealing its explanation, then give feedback on the answer.
-3. **Verify and improve.** Check each selected note's review scope against suitable sources and the user's examples.
+3. **Verify and improve.** Check the whole note against suitable sources and the user's examples.
    Verify time-sensitive and uncertain claims through current primary sources when available.
-   Preserve the note's purpose and language; propose exact replacements or additions with supporting links and applicable dates or versions.
-   Unavailable evidence leaves a claim unverified, not disproved. A brief review of one section does not verify the whole note.
-   Apply edits the user requests or accepts, honoring authorization already given without asking for it again.
-   Re-read before editing to preserve intervening changes, then inspect the result.
+   Preserve the note's purpose and language. For each proposed edit, name the target note and give the exact replacement or added text in chat.
+   Include supporting links and applicable dates or versions. Report claims with unavailable evidence as unverified.
+   Apply only the specific change the user explicitly requests or accepts, to its named note. Other edits, including cross-links and follow-up changes, need their own authorization.
+   Honor read-only requests. Before an authorized edit, re-read the note to preserve intervening changes, then inspect the saved result.
 4. **Explore.** Introduce each agreed new topic using suitable checked sources and a worked example.
    Connect it to the existing notes and expand on aspects the user wants to explore further.
-   Offer a concise addition or a new note when it captures useful understanding; apply it under the same edit authorization.
-5. **Capture.** After the agreed work is covered or the user ends the session, summarize material covered, changes, and remaining uncertainty.
-   Record the session outcome as described below.
+   Propose useful additions to existing notes under the same edit rule.
+   Draft new notes in chat for the user to save, even when they ask you to create one.
+   Include `revised_at` in the draft's YAML frontmatter using the draft date in the user's timezone (`YYYY-MM-DD`).
+5. **Close.** When the agreed work is covered or the user ends the session, summarize it in chat.
+   Link the reviewed notes, identify applied edits and unverified claims, and name any unfinished notes or topics.
 
-Once required inputs are resolved, open with the short agenda and a focused review of the first note or section.
+Once required inputs are resolved, open with the short agenda and a review of the first note.
 Include supported corrections or explanations; for an exploration-only session, begin with the first agreed new topic.
 Let the user read it, request more depth, correct something, or move on.
 If recall practice was requested, open with the agenda and first question instead, leaving its explanation until after the attempt or skip.
 When only topic suggestions are requested, present them for selection before starting exploration.
-If the user requests preparation only, return the agenda and reading material without inventing completion.
-If the session ends early, record only the completed work and where to resume.
+For preparation only, return the agenda and reading material in chat.
+Do not infer mastery from polished notes or mark agent-written explanations as the user's learning.
+An unanswered or skipped question does not establish a learning difficulty.
 
 ## Record note review dates
 
-After reviewing an existing note or saving a new note during the session, update `revised_at` in its YAML frontmatter.
-Use the review or creation date as `YYYY-MM-DD` in the user's timezone.
-Update the date before moving to another note or topic, without waiting for session closure.
-A completed review includes checking the selected scope and presenting findings, even when no content changes are needed.
-Discovery reads, selected notes, and unsaved drafts do not qualify.
-Re-read saved content, including user-created notes and edits, before updating the date; preserve the body and other metadata.
-Create frontmatter when absent and inspect the saved result.
-For a section-only review, capture its scope and remaining uncertainty in the journal; the date does not assert whole-note verification.
-
-## Keep learning history
-
-A request to conduct the session includes per-note review dates and its small local learning record.
-Preparation alone stays in chat unless saving is requested.
-Use the established journal, or create `Knowledge Sessions.md` in the collection root when recording the first session.
-Honor read-only or no-history requests for both note dates and the journal.
-Append a dated entry after the session closes; when resuming the same session, update its entry rather than duplicating it.
-Preserve existing entries and keep the journal outside the study candidate pool.
-
-Capture only what informs later selection:
-
-- Requested review count, topic preferences, and whether agent suggestions were enabled.
-- Notes and sections used, distinguishing presented, read as reported by the user, discussed, fact-checked, edited, and merely selected material.
-- Recall evidence only when practice occurred: answered independently, answered with help, unresolved, or skipped, with the question or difficulty.
-- Verification scope, source links, applied changes, and proposals still awaiting the user's decision.
-- Requested new topics and agent suggestions, distinguishing explored topics from pending or declined ones.
-- Any understanding the user expressed or demonstrated, and any stated interest or exclusion.
-- One unresolved question or next step, without a scheduled review date.
-
-Do not infer mastery from polished notes or mark agent-written explanations as the user's learning.
-An unanswered or skipped question does not establish a learning difficulty.
-Close with a concise outcome, links to changed notes and the journal when written, and any unfinished notes or topics.
+The only automatic write is the `revised_at` date on a fully reviewed existing note. Skip it for read-only or no-history sessions.
+A review is complete when you have checked the whole note and presented the findings, even if no fixes were needed.
+Preparation, discovery, supporting reads, and unfinished reviews do not qualify.
+Before moving on, re-read the saved note and set `revised_at` in its YAML frontmatter to the review date in the user's timezone (`YYYY-MM-DD`).
+Create frontmatter if absent, preserve the body and other metadata, and inspect the saved result.
