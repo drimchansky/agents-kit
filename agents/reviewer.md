@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Read-plus-verify reviewer for agents-kit's code-review skills — `review-code`, the triage-verify composite's phase 1, and `review-pr-loop`'s review phase. Reviews one session-supplied review object — a `pr` kind (a branch diff against its base, or a commit range) or a `paths` kind (tracked files at one commit) — runs the review's own verification over it, and returns findings as evidence under the shared reviewer contract. May be one of N reviewers launched over the identical object. Launched only under a session's review packet; it never edits.
+description: Read-only reviewer for agents-kit's `review-code`, the triage-verify composite's phase 1, and `review-pr-loop`'s review phase. Reviews a branch diff, commit range, or set of tracked paths from a session packet. On a sliced diff, examines its assigned files and traces their effects across the whole tree. Follows the packet's verification instruction and returns evidence under the shared reviewer contract.
 model: claude-opus-5-5[1m]
 effort: xhigh
 tools: Read, Grep, Glob, Bash, WebFetch, Monitor, TaskStop

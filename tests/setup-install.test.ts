@@ -48,6 +48,8 @@ const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
 const REPO_REFERENCES_TARGET = "../../references";
 const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
+const LINKED_CONFIG_REFERENCES_TARGET = "../../../.local/share/agents-kit/references";
+const LINKED_CONFIG_DIR = "ag-config";
 const ANTIGRAVITY_RULE_LIMIT = 24_000;
 const RULE_FILE_SKIP = `  skipped (not kit-managed): rules/${RULE_FILE}`;
 const USER_RULE_FILE = "user-owned Claude rule file\n";
@@ -414,9 +416,11 @@ function foreignFormatProblems(scenario: Scenario): string[] {
   ];
 }
 
-function antigravitySkillLinkRewrite(sourceLink: string, rel: string): string {
-  return rel === "references" && sourceLink === REPO_REFERENCES_TARGET ? ANTIGRAVITY_REFERENCES_TARGET : sourceLink;
+function antigravityLinkRewrite(referencesTarget: string): (sourceLink: string, rel: string) => string {
+  return (sourceLink, rel) => (rel === "references" && sourceLink === REPO_REFERENCES_TARGET ? referencesTarget : sourceLink);
 }
+
+const antigravitySkillLinkRewrite = antigravityLinkRewrite(ANTIGRAVITY_REFERENCES_TARGET);
 
 function sharedRootPayloadProblems(sharedRoot: string): string[] {
   return [
@@ -1006,6 +1010,24 @@ function observeAntigravityLegacyCoreRulesDir(scenario: Scenario): AntigravityLe
       ...ruleFileProblems(scenario.antigravity, ANTIGRAVITY_RULE_FRONTMATTER),
     ],
   };
+}
+
+function observeLinkedAntigravityConfig(scenario: Scenario): string[] {
+  const configTarget = join(scenario.home, LINKED_CONFIG_DIR);
+  mkdirSync(configTarget, { recursive: true });
+  mkdirSync(dirname(scenario.antigravity), { recursive: true });
+  symlinkSync(configTarget, scenario.antigravity);
+  runSetup(scenario.home);
+  return [
+    ...(pathKind(scenario.antigravity) === "symlink" ? [] : [`expected ${scenario.antigravity} to stay a symlink`]),
+    ...sharedPayloadProblems(
+      scenario.antigravity,
+      scenario.antigravityShared,
+      antigravityLinkRewrite(LINKED_CONFIG_REFERENCES_TARGET),
+    ),
+    ...agentProblems(scenario.antigravity, "md", ANTIGRAVITY_AGENTS_DIR),
+    ...ruleFileProblems(scenario.antigravity, ANTIGRAVITY_RULE_FRONTMATTER),
+  ];
 }
 
 function linkSkills(scenario: Scenario, target: string): void {
@@ -1668,6 +1690,21 @@ describe("a legacy CORE_RULES.md directory beside its marker in the Antigravity 
     assertNoProblems(
       legacy.installed,
       "Antigravity must still install references/, CORE_RULES.md, skills, agents, and rules cleanly",
+    );
+  });
+});
+
+describe("an Antigravity config directory linked from a different depth", () => {
+  const scenario = useScenario("antigravity-linked-config");
+  let problems: readonly string[];
+  before(() => {
+    problems = frozen(observeLinkedAntigravityConfig(scenario));
+  });
+
+  test("each installed skill's references link resolves to the shared root through a linked ~/.gemini/config", () => {
+    assertNoProblems(
+      problems,
+      `skills installed through ${scenario.antigravity} -> ${LINKED_CONFIG_DIR} must reach ${scenario.antigravityShared}/references`,
     );
   });
 });

@@ -15,6 +15,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -48,6 +49,7 @@ const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
 const REPO_REFERENCES_TARGET = "../../references";
 const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
+const LINKED_CONFIG_REFERENCES_TARGET = "../../../.local/share/agents-kit/references";
 const HOOK_EVENT = "SubagentStart";
 const KIT_HOOK_COMMAND =
   `node -e 'const p=require("path").join(require("os").homedir(),".claude","rules","agents-kit-core-rules.md");` +
@@ -338,7 +340,7 @@ function antigravitySharedRoot(home: string): string {
   return join(dirname(dirname(home)), ".local", "share", "agents-kit");
 }
 
-function writeCleanHome(home: string): void {
+function writeCleanHome(home: string, antigravityReferencesTarget = ANTIGRAVITY_REFERENCES_TARGET): void {
   const isAntigravity = basename(home) === "config" && basename(dirname(home)) === ".gemini";
   const isClaude = basename(home) === ".claude";
   const extension = isClaude || isAntigravity ? "md" : "toml";
@@ -353,7 +355,7 @@ function writeCleanHome(home: string): void {
       const refLink = join(target, "references");
       if (lstatSync(refLink, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(refLink) === REPO_REFERENCES_TARGET) {
         unlinkSync(refLink);
-        symlinkSync(ANTIGRAVITY_REFERENCES_TARGET, refLink);
+        symlinkSync(antigravityReferencesTarget, refLink);
       }
     }
     writeFileSync(join(target, MARKER), "");
@@ -2322,6 +2324,36 @@ test("Antigravity skill link rewriting applies only to each skill's top-level re
       { check: "install-drift", path: ".gemini/config/skills/demo/nested/references", detail: "differs from kit source" },
     ],
     "rewriting non-top-level-references symlinks to the Antigravity target must report drift",
+  );
+});
+
+test("a linked ~/.gemini/config compares skill references links against the target built from resolved paths", () => {
+  const user = join(TEST_ROOT, "agy-linked-config");
+  const home = join(user, ".gemini", "config");
+  const configTarget = join(user, "ag-config");
+  mkdirSync(configTarget, { recursive: true });
+  mkdirSync(dirname(home), { recursive: true });
+  symlinkSync(configTarget, home);
+  writeCleanHome(home, LINKED_CONFIG_REFERENCES_TARGET);
+  const refLink = join(home, "skills", "kept-skill", "references");
+  assert.strictEqual(
+    realpathSync(refLink),
+    realpathSync(join(antigravitySharedRoot(home), "references")),
+    "the fixture link must resolve to the shared references through the linked config",
+  );
+
+  const clean = runCheck(["--installs", KIT, home]);
+  assert.strictEqual(clean.stderr, "", "a clean install through a linked config must produce no warnings");
+  assert.deepStrictEqual(clean.report.findings, [], "links that resolve from the linked config's real depth must not read as drift");
+  assert.strictEqual(clean.report.scanned, 7, "a linked config compares the same seven Antigravity items");
+
+  unlinkSync(refLink);
+  symlinkSync(ANTIGRAVITY_REFERENCES_TARGET, refLink);
+  const drifted = runCheck(["--installs", KIT, home]);
+  assert.deepStrictEqual(
+    drifted.report.findings,
+    [{ check: "install-drift", path: ".gemini/config/skills/kept-skill/references", detail: "differs from kit source" }],
+    "a link counting four levels up from the linked config's real depth points outside the user home and must report drift",
   );
 });
 

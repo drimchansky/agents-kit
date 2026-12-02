@@ -1,7 +1,7 @@
 ---
 name: review-code-triage-verify
 description: Use when asked for a verified review of a PR, branch, range, or file set. Retains evidence. Capture may build and start the app in a disposable checkout and drive a browser. Approval may need engineer sign-off. Edits no code and posts nowhere.
-argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the current branch against its base] [-n N (independent reviewers, default 1)] [-x [N] (cross-vendor second reviews, default 1)] [-d (draft PR description)] [-s (with -d: draft from the review summary, not the whole diff)] [-i (delta: only commits after your last published review)]'
+argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the current branch against its base] [-n N (independent passes, per slice when sliced, default 1)] [-x [N] (cross-vendor second reviews, default 1)] [-d (draft PR description)] [-s (with -d: draft from the review summary, not the whole diff)] [-i (delta: only commits after your last published review)]'
 ---
 
 ## Core Rules
@@ -35,7 +35,7 @@ A range needs one condition more: `b` is an ancestor of `HEAD`, and no commit in
 
 ## Phase 1 — Review
 
-Run `./references/workflow/verify-pipeline.md` § *The review phase* with `../review-code/SKILL.md` as the review skill. A usable phase prints three lines: its **Summary**, its **Reviewed** provenance line, and its **Review pass** line with every `reviewer <i> dropped` entry. A safety-blocked terminal phase prints only the blocked `Review pass:` line and any unattached `Cross-check:` evidence, then stops the composite.
+Run `./references/workflow/verify-pipeline.md` § *The review phase* with `../review-code/SKILL.md` as the review skill. A usable phase prints three lines: its **Summary**, its **Reviewed** provenance line, and its **Review pass** line with every drop and inline-recovery entry. Those are `reviewer <i> dropped` on an unsliced fleet, and `reviewer <i> (slice <s>) dropped` and `slice <s> inline (reviewer failed)` on a sliced review. A safety-blocked terminal phase prints only the blocked `Review pass:` line and any unattached `Cross-check:` evidence, then stops the composite.
 
 Retain the review phase's Evidence field and artifact directory. Suppress its sign-off question; this composite presents final evidence after verification.
 

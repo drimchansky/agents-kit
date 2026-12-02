@@ -5,8 +5,9 @@ This file is for the session that launches and settles delegated reviewers. Its 
 ## The launch
 
 Launch the named native `reviewer` adapter using § *Adapter defaults* and a packet built from host Setup.
-Each primary reviewer independently reviews the complete object.
-`-n N` counts complete passes, never a split by concern or path.
+On an unsliced review, each primary reviewer independently reviews the complete object. `-n N` requests N complete passes.
+On a sliced review, launch N independent passes per slice, in pass order and then slice order within each pass.
+Include the whole object's identity and change map in each slice packet under `./reviewer-contract.md` § *Launch packet*.
 Generic or targeted probes cannot substitute for primary reviewers.
 
 Use inline review only when the user explicitly asks for it or for a listed § *Degrade rule* failure, recording its concrete reason on `Review pass:`.
@@ -18,16 +19,16 @@ Require an explicit security-denial signal preventing a usable pass: non-None Sa
 
 Denied work cannot retry through the session, another reviewer, `-x`, or a later composite phase. Keep completed verification outcomes. Remaining scripts are unavailable unless the signal establishes independence from the denied operation and existing authorization.
 
-A blocked fleet member is unavailable; usable returns stand with reduced coverage recorded. If none stands, terminally block the review: no inline fallback or clean/no-findings rendering. Report cross-check output only as unattached evidence, not a primary-review substitute.
+A blocked fleet member is unavailable. Other usable returns for the same slice, or any other usable return when unsliced, stand with reduced coverage. If none stands for that slice, or none at all when unsliced, terminally block the review without inline fallback or clean/no-findings rendering. Report cross-check output only as unattached evidence, not a primary-review substitute.
 
 ## The settle
 
 The host owns final verdicts (`./agent-fanout.md`). Classify explicit safety signals first under § *Safety blocks*. Before settlement or post-return launches, check in order:
 
-1. **Identity:** match the Setup-recorded identity, including any delta base. On mismatch, stop and report without settlement or further launches.
-2. **Completeness:** require every return heading; an explicit None counts as present. Identity, Verification scripts, Change map, and Summary require the content `./reviewer-contract.md` § *The return* states. Malformed returns take § *Degrade rule* as `reviewer failed`.
+1. **Identity:** match the Setup-recorded identity, including any delta base and any slice and pass echoes required by the packet. Report a mismatch and stop without settlement or further launches, except under the unsliced fleet's survivor rule below.
+2. **Completeness:** require every return heading; an explicit None counts as present. Identity, Verification scripts, Change map, and Summary require the content `./reviewer-contract.md` § *The return* states. Treat a malformed return as an ordinary reviewer failure.
 
-For fleets, check every return. Record unavailable members and reasons; pool survivors by location under `./agent-fanout.md` § *Merge contract*, with completed/requested coverage. If none survives, prioritize identity hard stop, then safety-block outcome, then degrade. Losing reviewer 1 requires session-run verification before output, subject to Safety blocks if that reviewer was blocked. Under a packet substituting its own evidence, or carrying the PR-form skip (`verification scripts: skip — the session reads the PR's checks`) or the fork-PR skip, the session runs nothing instead.
+For sliced reviews, apply `./review-slices.md` § *Intake and recovery* before pooling. Each slice needs its own usable return or inline recovery. For unsliced fleets, check whether any return stands for the whole object. Apply `./reviewer-fleet.md` § *Intake and verification* for unsliced survivors, drops, and replacement of reviewer 1's verification. Pool the covered review's findings by location under `./agent-fanout.md` § *Merge contract*.
 
 After intake:
 
