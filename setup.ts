@@ -120,11 +120,12 @@ function sharedRootFor(homeDir: string): string {
 
 function refuseConflicts(homeDir: string, sharedRoot: string): boolean {
   if (sharedRoot !== homeDir) {
-    const sharedReason = isSymlink(sharedRoot)
-      ? "is a symlink"
-      : existsSync(sharedRoot) && !isDirectory(sharedRoot)
-        ? "exists and is not a directory"
-        : null;
+    let sharedReason: string | null = null;
+    if (isSymlink(sharedRoot)) {
+      sharedReason = "is a symlink";
+    } else if (existsSync(sharedRoot) && !isDirectory(sharedRoot)) {
+      sharedReason = "exists and is not a directory";
+    }
     if (sharedReason !== null) {
       reportSkipped(
         `Skipping ${homeDir}: ${sharedRoot} ${sharedReason} — kit skills resolve ./references and installed references resolve ../../CORE_RULES.md under ${sharedRoot}, so installing would break those reads. Move it aside and rerun.`,
