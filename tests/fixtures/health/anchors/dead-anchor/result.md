@@ -4,7 +4,7 @@
 
 _Updated: 2020-01-01_
 
-Synthetic fixture.
+Synthetic fixture. Step 2 deliberately has no matching section.
 
 **Pointers:** none
 **Next:** none
@@ -12,5 +12,3 @@ Synthetic fixture.
 ---
 
 ## Step 1 — Good anchor
-
-Synthetic record. Step 2 deliberately has no matching section.

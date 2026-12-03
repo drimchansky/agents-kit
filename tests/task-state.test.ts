@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { taskState, type TaskState } from "../scripts/task-state.ts";
+import { resultRecords, taskState, type TaskState } from "../scripts/task-state.ts";
 import { repairTask } from "../scripts/task-repair.ts";
 import { carriesStatusHeader, markdownLines, parseGoalDefinitions, scanGoalReferences } from "../scripts/goal-structure.ts";
 
@@ -112,13 +112,13 @@ _Updated:_ 2026-01-01
 
 ## Step 1 — First thing
 
-**Verified:** it happened
+**Commit:** \`abc1234\`
 
 ---
 `;
 
 test("a fixed-shape result has no shape diagnostics", () => {
-  const result = MIXED_RESULT + "\n## Checkpoint after Step 2\n\n**Outcome:** failed\n**Outcome:** passed\n";
+  const result = MIXED_RESULT + "\n## Checkpoint after Step 2\n\n**Outcome:** passed\n**Commit:** `def5678`\n";
   const state = parse(MIXED_PLAN, result, GOALS);
   assert.deepStrictEqual(state.structure.diagnostics, []);
   assert.strictEqual(state.structure.reliable, true);
@@ -259,6 +259,219 @@ test("result shape reports a wait section a recognized plan status does not call
     assert.deepStrictEqual(state.structure.diagnostics, [], header);
     assert.strictEqual(state.structure.reliable, true, header);
   }
+});
+
+const FULL_RECORDS = `# Result: fixture
+
+## Current state
+
+_Updated:_ 2026-01-01
+
+---
+
+## Step 1 — First thing
+
+**Verified:** executor \`node --test\` passed
+**Health:** passed on the step's tree
+**Commit:** \`abc1234\`
+**Shipped:**
+
+- scripts/thing.ts — added the thing
+
+**Sources:** none
+**Executed:** default launch
+**Deviations from plan:** none
+**Settled choices:** - Batching: stream, not pages; pages rescan rows
+**Grounding corrected:** none
+**Notes:** none
+
+---
+
+## Checkpoint after Step 2
+
+**Asserted:** the fixture holds together
+**Outcome:** passed
+**Commit:** \`def5678\`
+
+---
+`;
+
+const UNCHECKED_PLAN = MIXED_PLAN.replace("- [x]", "- [ ]");
+
+test("a full step record and a checkpoint with an Asserted line are each reported by heading, leaving structure reliable", () => {
+  assert.deepStrictEqual(parse(MIXED_PLAN, FULL_RECORDS, GOALS).structure, {
+    reliable: true,
+    diagnostics: [
+      { code: "overfull-result-record", file: "result.md", line: 9, detail: "Step 1 — First thing" },
+      { code: "overfull-result-record", file: "result.md", line: 27, detail: "Checkpoint after Step 2" },
+    ],
+  });
+  assert.deepStrictEqual(resultRecords(FULL_RECORDS), [
+    { heading: "Step 1 — First thing", line: 9, extraLines: [11, 12, 14, 16, 18, 19, 20, 21, 22, 23], commentLines: [] },
+    { heading: "Checkpoint after Step 2", line: 27, extraLines: [29], commentLines: [] },
+  ]);
+});
+
+test("thin step and checkpoint sections raise no record diagnostic", () => {
+  for (const [label, sections] of [
+    ["a step with one Commit line", "## Step 1 — First thing\n\n**Commit:** `abc1234`\n"],
+    ["a step with a bare heading", "## Step 1 — First thing\n"],
+    ["a checkpoint with Outcome and Commit lines", "## Checkpoint after Step 2\n\n**Outcome:** passed\n**Commit:** `abc1234`\n"],
+    ["a pending checkpoint with a bare heading", "## Checkpoint after Step 2\n"],
+    ["blank lines and separators", "## Step 1 — First thing\n\n \n---\n\n**Commit:** `abc1234`\n\n---\n---\n\n## Checkpoint after Step 2\n\t\n---\n**Outcome:** passed\n\n---\n"],
+  ] as const) {
+    assert.deepStrictEqual(parse(UNCHECKED_PLAN, `# Result: fixture\n\n${sections}`, GOALS).structure, { reliable: true, diagnostics: [] }, label);
+  }
+});
+
+test("the closing Completed line ends the last checkpoint record", () => {
+  const result = [
+    MIXED_RESULT,
+    "## Checkpoint after Step 1",
+    "**Outcome:** passed",
+    "**Commit:** `abc1234`",
+    "---",
+    "**Completed:** 2026-01-01",
+  ].join("\n");
+  const plan = MIXED_PLAN.replace("**Status:** executing", "**Status:** done");
+  for (const text of [result, result + "\nTrailing prose."]) {
+    const records = resultRecords(text);
+    assert.deepStrictEqual(records.map(({ heading, extraLines }) => [heading, extraLines]), [
+      ["Step 1 — First thing", []],
+      ["Checkpoint after Step 1", []],
+    ]);
+    const { diagnostics } = parse(plan, text, GOALS).structure;
+    assert.deepStrictEqual(diagnostics.filter(({ code }) => code === "overfull-result-record"), []);
+  }
+});
+
+test("an Outcome line after the closing Completed line counts toward neither the checkpoint outcome nor its record", () => {
+  const result = [
+    MIXED_RESULT,
+    "## Checkpoint after Step 2",
+    "**Outcome:** passed",
+    "**Completed:** 2026-01-01",
+    "**Outcome:** failed",
+  ].join("\n");
+  const state = parse(MIXED_PLAN.replace("**Status:** executing", "**Status:** done"), result, GOALS);
+  assert.deepStrictEqual(state.checkpoints, [{ afterStep: "2", outcome: "passed" }]);
+  assert.deepStrictEqual(state.structure.diagnostics.filter(({ code }) => code === "overfull-result-record"), []);
+});
+
+test("a second Commit or Outcome line is reported while readers keep the last one", () => {
+  const result = "## Step 1 — First thing\n\n**Commit:** `abc1234`\n**Commit:** `def5678`\n\n## Checkpoint after Step 2\n\n**Outcome:** failed\n**Outcome:** passed\n";
+  const state = parse(UNCHECKED_PLAN, result, GOALS);
+  assert.deepStrictEqual(state.structure, {
+    reliable: true,
+    diagnostics: [
+      { code: "overfull-result-record", file: "result.md", line: 1, detail: "Step 1 — First thing" },
+      { code: "overfull-result-record", file: "result.md", line: 6, detail: "Checkpoint after Step 2" },
+    ],
+  });
+  assert.deepStrictEqual(state.checkpoints, [{ afterStep: "2", outcome: "passed" }]);
+  assert.deepStrictEqual(resultRecords(result).map(({ line, extraLines }) => [line, extraLines]), [[1, [3]], [6, [8]]]);
+});
+
+for (const [label, trailingLine] of [
+  ["empty", "**Outcome:**"],
+  ["comment-only", "**Outcome:** <!-- pending rerun -->"],
+]) {
+  test(`moving the ${label} Outcome line preserves the checkpoint outcome`, () => {
+    const lines = ["## Checkpoint after Step 2", "", "**Outcome:** passed", trailingLine];
+    const result = lines.join("\n");
+    const before = parse(UNCHECKED_PLAN, result, GOALS).checkpoints;
+    assert.deepStrictEqual(before, [{ afterStep: "2", outcome: "passed" }]);
+    const [{ extraLines, commentLines }] = resultRecords(result);
+    assert.deepStrictEqual(extraLines, [4]);
+    assert.deepStrictEqual(commentLines, []);
+    const kept = lines.filter((_, index) => !extraLines.includes(index + 1)).join("\n");
+    assert.deepStrictEqual(parse(UNCHECKED_PLAN, kept, GOALS).checkpoints, before);
+  });
+}
+
+test("fenced, commented, and deeper-heading lines and a step's Outcome line sit outside a record's state lines", () => {
+  const result = [
+    "## Step 1 — First thing",
+    "**Outcome:** passed",
+    "### Retry",
+    "<!-- **Commit:** `abc1234` -->",
+    FENCE,
+    "",
+    "**Commit:** `abc1234`",
+    FENCE,
+    "**Commit:** `def5678`",
+  ].join("\n");
+  assert.deepStrictEqual(resultRecords(result), [{ heading: "Step 1 — First thing", line: 1, extraLines: [2, 3, 4, 5, 6, 7, 8], commentLines: [] }]);
+});
+
+test("a multiline comment includes its blank and separator lines in extraLines", () => {
+  const result = [
+    "## Step 1 — First thing",
+    "",
+    "<!--",
+    "old evidence",
+    "",
+    "---",
+    "more",
+    "-->",
+    "**Commit:** `abc1234`",
+    "",
+    "---",
+  ].join("\n");
+  assert.deepStrictEqual(resultRecords(result)[0].extraLines, [3, 4, 5, 6, 7, 8]);
+});
+
+test("a kept Commit or Outcome line with a trailing comment stays the state line and is reported for stripping", () => {
+  const result = [
+    "## Step 1 — First thing",
+    "",
+    "**Commit:** SHA `aaaaaaa`",
+    "**Commit:** SHA `bbbbbbb` <!-- landed at checkpoint -->",
+    "",
+    "## Checkpoint after Step 2",
+    "",
+    "**Outcome:** passed",
+    "**Outcome:** failed <!-- rerun after flake -->",
+    "**Commit:** `ccccccc`",
+  ].join("\n");
+  const state = parse(UNCHECKED_PLAN, result, GOALS);
+  assert.deepStrictEqual(state.structure, {
+    reliable: true,
+    diagnostics: [
+      { code: "overfull-result-record", file: "result.md", line: 1, detail: "Step 1 — First thing" },
+      { code: "overfull-result-record", file: "result.md", line: 6, detail: "Checkpoint after Step 2" },
+    ],
+  });
+  assert.deepStrictEqual(state.checkpoints, [{ afterStep: "2", outcome: "failed" }]);
+  assert.deepStrictEqual(resultRecords(result), [
+    { heading: "Step 1 — First thing", line: 1, extraLines: [3], commentLines: [4] },
+    { heading: "Checkpoint after Step 2", line: 6, extraLines: [8], commentLines: [9] },
+  ]);
+});
+
+test("a lone commented Outcome line is the only overfull cause and the outcome readers keep", () => {
+  const result = "## Checkpoint after Step 2\n\n**Outcome:** passed <!-- rerun after flake -->\n";
+  const state = parse(UNCHECKED_PLAN, result, GOALS);
+  assert.deepStrictEqual(state.structure.diagnostics, [
+    { code: "overfull-result-record", file: "result.md", line: 1, detail: "Checkpoint after Step 2" },
+  ]);
+  assert.deepStrictEqual(state.checkpoints, [{ afterStep: "2", outcome: "passed" }]);
+  assert.deepStrictEqual(resultRecords(result), [{ heading: "Checkpoint after Step 2", line: 1, extraLines: [], commentLines: [3] }]);
+});
+
+test("a full record keeps the CLI report reliable and --repair at exit 0", () => {
+  const dir = folder("overfull-record", { plan: MIXED_PLAN, result: FULL_RECORDS, goals: GOALS });
+  const state = report(dir);
+  assert.strictEqual(state.structure.reliable, true);
+  assert.deepStrictEqual(state.structure.diagnostics.map(({ code, detail }) => [code, detail]), [
+    ["overfull-result-record", "Step 1 — First thing"],
+    ["overfull-result-record", "Checkpoint after Step 2"],
+  ]);
+  const repaired = run(["--repair", dir]);
+  assert.strictEqual(repaired.status, 0, repaired.stderr + repaired.stdout);
+  const output = JSON.parse(repaired.stdout);
+  assert.deepStrictEqual(output.unresolved, []);
+  assert.deepStrictEqual(output.state.structure, state.structure);
 });
 
 test("reports steps, statuses, next pending step, and coverage for a mixed plan", () => {
@@ -405,15 +618,15 @@ test("checkpoints carry the result outcome, or null until they run", () => {
 
 ## Checkpoint after Step 1
 
-**Asserted:** the flow ran
 **Outcome:** passed
+**Commit:** \`abc1234\`
 
 ---
 
 ## Checkpoint after Step 2
 
-**Asserted:** the flow ran
 **Outcome:** failed
+**Commit:** not run — checkpoint failed
 
 ---
 `;
@@ -464,7 +677,7 @@ test("result anchors resolve only against live step records", () => {
 
 ## Step 1 — Live section
 
-**Verified:** it happened
+**Commit:** \`abc1234\`
 
 ---
 
@@ -728,7 +941,7 @@ test("CRLF plan and result resolve checked-step anchors, fences, and the current
   const dir = folder("crlf-checked-step", {
     goals: crlf(["## Goals", "- G1 — first"]),
     plan: crlf(["## Scope", "- delivered: G1", "## Steps", "### Step 1 — Work", "- [x] **What:** work ([result](./result.md#step-1--work))", "- **Goal:** G1"]),
-    result: crlf([...currentState, "", "## Step 1 — Work", "", "**Verified:** it happened"]),
+    result: crlf([...currentState, "", "## Step 1 — Work", "", "**Commit:** `abc1234`"]),
   });
   const state = report(dir);
   assert.deepStrictEqual(state.steps.map((step) => [step.number, step.checked, step.anchor, step.anchorResolves]), [["1", true, "step-1--work", true]]);
@@ -849,6 +1062,7 @@ test("commented fences leave checked anchors and lifecycle status aligned", () =
     const state = taskState({ taskDir: "/fixture", planText, resultText, goalsText: "## Goals\n- G1 — done\n" });
     assert.strictEqual(state.plan.status, "blocked");
     assert.deepStrictEqual(state.structure.diagnostics.map(({ code, detail }) => [code, detail]), [
+      ["overfull-result-record", "Step 1 — Work"],
       ["duplicate-result-record", "Step 1"],
       ["duplicate-result-record", "Blocked"],
     ]);

@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, realpathSync, type Dirent } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ARCHIVE_DIR, BACKLOG_DIR, PLAN_VOCAB } from "./lifecycle-constants.ts";
+import { ARCHIVE_DIR, BACKLOG_DIR, COMPLETED_LINE, PLAN_VOCAB } from "./lifecycle-constants.ts";
 import { GOAL_FIELD, markdownLines, parseGoalDefinitions, sameDiagnostic, SCOPE_HEADING, validateGoalStructure, withoutCodeSpans, type StructureDiagnostic, type StructureReport } from "./goal-structure.ts";
 import { readTaskMarkdown, repairTask, type StructureValidator, type TaskMarkdown } from "./task-repair.ts";
 
@@ -17,7 +17,7 @@ const USAGE = [
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*$/;
 const STEP_TITLE = /^Step[ \t]+(\d+[a-z]*)\b[ \t]*[—–:-]?[ \t]*(.*)$/i;
 const CHECKPOINT_TITLE = /^Checkpoint after Step[ \t]+(\d+[a-z]*)\b/i;
-export const RESULT_STEP_TITLE = /^Step[ \t]+(\d+[A-Za-z]*)[ \t]+—[ \t]+\S/;
+const RESULT_STEP_TITLE = /^Step[ \t]+(\d+[A-Za-z]*)[ \t]+—[ \t]+\S/;
 const RESULT_CHECKPOINT_TITLE = /^Checkpoint after Step[ \t]+(\d+[A-Za-z]*)$/;
 const RESULT_SECTION_TITLES = new Set([
   "Current state",
@@ -37,6 +37,9 @@ const WHAT_FIELD = /^[ \t]*-[ \t]+\[[ xX]\][ \t]*\*\*What:?\*\*:?[ \t]*(.*)$/i;
 const VERIFY_FIELD = /^[ \t]*[-*+]?[ \t]*\*\*Verify:?\*\*:?[ \t]*(.*)$/i;
 const DEPENDS_FIELD = /^[ \t]*[-*+]?[ \t]*\*\*Depends on:?\*\*:?[ \t]*(.*)$/i;
 const OUTCOME_FIELD = /^[ \t]*[-*+]?[ \t]*\*\*Outcome:?\*\*:?[ \t]*(.*)$/i;
+const COMMIT_FIELD = /^[ \t]*[-*+]?[ \t]*\*\*Commit:?\*\*:?[ \t]*(.*)$/i;
+const BLANK = /^[ \t]*$/;
+const OVERFULL_RECORD = "overfull-result-record";
 const GOAL_ID = /\bG\d+\b/g;
 const GOAL_ESCAPE = /^[ \t]*none[ \t]*\(infra\/refactor\)[ \t]*$/i;
 const STEP_REF = /\bStep[ \t]+(\d+[a-z]*)\b/gi;
@@ -127,6 +130,13 @@ export interface TaskState {
   readonly goalCoverage: GoalCoverage;
   readonly structure: StructureReport;
   readonly currentState: string | null;
+}
+
+export interface ResultRecord {
+  readonly heading: string;
+  readonly line: number;
+  readonly extraLines: readonly number[];
+  readonly commentLines: readonly number[];
 }
 
 export interface TaskStateInput {
@@ -410,6 +420,7 @@ function checkpointOutcomes(text: string): Map<string, string> {
       if (level <= 2) current = level === 2 ? heading.match(RESULT_CHECKPOINT_TITLE)?.[1].toLowerCase() ?? null : null;
       continue;
     }
+    if (COMPLETED_LINE.test(line)) current = null;
     if (current === null) continue;
     const outcome = line.match(OUTCOME_FIELD);
     if (!outcome) continue;
@@ -417,6 +428,61 @@ function checkpointOutcomes(text: string): Map<string, string> {
     if (token) outcomes.set(current, token);
   }
   return outcomes;
+}
+
+interface DraftRecord {
+  readonly heading: string;
+  readonly line: number;
+  readonly checkpoint: boolean;
+  readonly extraLines: number[];
+  readonly commits: number[];
+  readonly outcomes: number[];
+  readonly commented: number[];
+}
+
+export function resultRecords(resultText: string): ResultRecord[] {
+  const drafts: DraftRecord[] = [];
+  let open: DraftRecord | null = null;
+  let inBlockComment = false;
+  for (const { text, visible, live, number } of markdownLines(resultText)) {
+    const heading = live ? headingText(visible) : null;
+    const level = heading === null ? 0 : visible.match(HEADING_LEVEL)![1].length;
+    if (heading !== null && level <= 2) {
+      const checkpoint = RESULT_CHECKPOINT_TITLE.test(heading);
+      open = level === 2 && (checkpoint || RESULT_STEP_TITLE.test(heading))
+        ? { heading, line: number, checkpoint, extraLines: [], commits: [], outcomes: [], commented: [] }
+        : null;
+      if (open !== null) drafts.push(open);
+      continue;
+    }
+    if (live && COMPLETED_LINE.test(visible)) open = null;
+    if (open === null) continue;
+    if (text.includes("-->")) inBlockComment = false;
+    else if (live && visible.trim() === "" && text.trimStart().startsWith("<!--")) inBlockComment = true;
+    if (!live || inBlockComment) open.extraLines.push(number);
+    else if (BLANK.test(text) || BLOCK_CLOSE.test(text)) continue;
+    else if (COMMIT_FIELD.test(visible)) open.commits.push(number);
+    else if (open.checkpoint && firstToken(visible.match(OUTCOME_FIELD)?.[1] ?? "")) open.outcomes.push(number);
+    else open.extraLines.push(number);
+    if (live && visible !== text) open.commented.push(number);
+  }
+  return drafts.map(({ heading, line, extraLines, commits, outcomes, commented }) => {
+    const kept = [...commits.slice(-1), ...outcomes.slice(-1)];
+    return {
+      heading,
+      line,
+      extraLines: [...extraLines, ...commits.slice(0, -1), ...outcomes.slice(0, -1)].sort((a, b) => a - b),
+      commentLines: kept.filter((number) => commented.includes(number)).sort((a, b) => a - b),
+    };
+  });
+}
+
+function blocksStructure(diagnostic: StructureDiagnostic): boolean {
+  return diagnostic.code !== OVERFULL_RECORD;
+}
+
+function blockingStructure(structure: StructureReport): StructureReport {
+  return { reliable: structure.reliable, diagnostics: structure.diagnostics.filter(blocksStructure) };
 }
 
 export function resultShapeDiagnostics(resultText: string, planStatus: string | null): StructureDiagnostic[] {
@@ -427,6 +493,7 @@ export function resultShapeDiagnostics(resultText: string, planStatus: string | 
     : planStatus === "blocked" ? "Blocked"
     : null;
   const checksWait = planStatus !== null && PLAN_VOCAB.has(planStatus);
+  const overfull = new Set(resultRecords(resultText).filter((record) => record.extraLines.length + record.commentLines.length > 0).map((record) => record.line));
 
   for (const { visible, live, number } of markdownLines(resultText)) {
     if (!live || visible.match(HEADING_LEVEL)?.[1].length !== 2) continue;
@@ -447,6 +514,9 @@ export function resultShapeDiagnostics(resultText: string, planStatus: string | 
       diagnostics.push({ code: "duplicate-result-record", file: RESULT_FILE, line: number, detail });
     } else {
       seen.add(key);
+    }
+    if (overfull.has(number)) {
+      diagnostics.push({ code: OVERFULL_RECORD, file: RESULT_FILE, line: number, detail: heading });
     }
     if (checksWait && key === RESULT_WAIT_KEY && heading !== wait) {
       diagnostics.push({ code: "stale-result-wait", file: RESULT_FILE, line: number, detail: heading });
@@ -571,7 +641,7 @@ export function taskState(input: TaskStateInput): TaskState {
         inBoth: ids.filter((id) => plan.delivered.has(id) && plan.deferred.has(id)),
       },
     },
-    structure: { reliable: validated.reliable && diagnostics.length === 0, diagnostics },
+    structure: { reliable: validated.reliable && !diagnostics.some(blocksStructure), diagnostics },
     currentState: input.resultText === null ? null : currentStateBlock(input.resultText),
   };
 }
@@ -638,7 +708,7 @@ function main(): void {
       const planText = direct(PLAN_FILE);
       return planText === null
         ? validateGoalStructure(documents[GOALS_FILE] ?? null, documents, options)
-        : taskState({
+        : blockingStructure(taskState({
           taskDir,
           planText,
           resultText: direct(RESULT_FILE),
@@ -647,7 +717,7 @@ function main(): void {
           unreadableMarkdown: options.unreadableMarkdown ?? [],
           nestedTasks: options.nestedTasks,
           siblingTasks: siblings,
-        }).structure;
+        }).structure);
     };
     const repaired = repairTask(taskDir, {}, validate);
     const documents = repaired.documents;
@@ -664,7 +734,7 @@ function main(): void {
       siblingTasks: siblings,
     });
     const unresolved = [...repaired.report.unresolved];
-    for (const issue of state?.structure.diagnostics ?? []) {
+    for (const issue of state === null ? [] : blockingStructure(state.structure).diagnostics) {
       if (!unresolved.some((existing) => sameDiagnostic(existing, issue))) unresolved.push(issue);
     }
     process.stdout.write(JSON.stringify({ ...repaired.report, unresolved, state }) + "\n");

@@ -4,7 +4,7 @@ Apply this gate whenever a task run changes a step checkbox, goal verdict, or pl
 
 ## Step checkboxes
 
-Check a step after its authored Verify and the domain's per-unit checks pass under [the execution loop](./execution-loop.md#two-verification-tiers). Write its step record and link the checkbox to that section. A passing step can be checked whether its work is committed or uncommitted. Handle the recorded SHA separately from the checkbox under [Checkpoint and final commits](./task-delivery.md#checkpoint-and-final-commits). A verification-only update can retain or remove the step's Commit field. It cannot assign a new SHA. If a required check remains open, keep the box unchecked and name the gap and owner.
+Check a step after its authored Verify and the domain's per-unit checks pass under [the execution loop](./execution-loop.md#two-verification-tiers). Write its result section, append its evidence entry, and link the checkbox to that section. A passing step can be checked whether its work is committed or uncommitted. Handle the recorded SHA separately from the checkbox under [Checkpoint and final commits](./task-delivery.md#checkpoint-and-final-commits). A verification-only update can retain or remove the step's Commit line. It cannot assign a new SHA. If a required check remains open, keep the box unchecked and name the gap and owner.
 
 ## Goal verdicts
 
@@ -27,7 +27,7 @@ Apply the [result format check](./task-layout.md#result-format-before-writing) b
 Clear a checkbox when evidence shows its work is gone or the checked claim lacks its required record. Remove its result link. Preserve the step number and What and Verify text. Keep any historical evidence without presenting it as a current pass.
 
 - `done → executing` when a verified outcome regresses or required Acceptance is absent. Remove Completed. Keep still-supported step checkboxes.
-- `in-review → executing` when a verified implementation outcome or applicable live check fails. Clear the active In review section and record the failure with its owner.
+- `in-review → executing` when a verified implementation outcome or applicable live check fails. Clear the active In review section and record the failure with its owner. In that write, move In review's open step checks and rewritten goals awaiting verification to Open findings under [the In review key](./task-result.md#record-keys).
 - `executing → to-do` when the result is absent and the run finds no evidence of work. Restore the unstarted Result header. When verified work warrants a missing result, create and link its header and Current state, then record supported outcomes. Apply this rule after weakening a done plan missing its result.
 - If a blocked or in-review plan lacks a result, flag the missing companion for implement-task. Derive a valid status from the weakest supported claim when the status is unknown. Record the old wording and evidence. Never invent acceptance, a blocker cause, or a pending goal.
 

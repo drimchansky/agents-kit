@@ -47,4 +47,6 @@ Apply [Task result](./task-result.md) for section contents and the shape check. 
 
 `resume-task` and `review-task` flag missing required companions or records. Live executing, blocked, and in-review plans expect a Current state block. A done plan needs the closing `**Completed:** YYYY-MM-DD` line. Flag missing causes or pending checks based on available evidence.
 
+`COMPLETED_LINE` in `scripts/lifecycle-constants.ts` matches the Completed line, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
+
 Goals and observations owe no companion invariant. A missing goals file is a briefing gap. Absent observations is normal.

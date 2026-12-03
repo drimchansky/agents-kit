@@ -3,7 +3,7 @@
 Reports task health and install drift for `maintain`.
 
 ```
-node scripts/health-check.ts [--stale-days N] [--task-max-kb N] [--record-max-kb N] <root> [<root>...]
+node scripts/health-check.ts [--stale-days N] [--task-max-kb N] <root> [<root>...]
 node scripts/health-check.ts --installs <kit-root> <home> [<home>...]
 ```
 
@@ -11,7 +11,9 @@ node scripts/health-check.ts --installs <kit-root> <home> [<home>...]
 
 `unreadablePaths` names absolute paths under walked roots that could not be opened, deduplicated across passes. Treat scanned as a floor when coverage is incomplete; empty findings do not establish a clean store. Unlistable citation targets outside every walked root are excluded from this store-coverage measure.
 
-**Emitted `check` values.** Tasks: `stale`, `done-unarchived`, `started-in-backlog`, `unknown-status`, `legacy-result-status`, `dead-anchor`, `dead-citation`, `citation-form`, `goal-id`, `result-shape`, `no-current-state`, `oversized-task`, `oversized-record`, `duplicate-slug`, and `nested-task`. `--installs` walks no tasks and emits only `install-drift`.
+**Unknown options.** Each unknown option is ignored with the stderr warning `ignoring unknown option <option>`. An option starting with `--` and holding no `=` also drops the next argument when it is only digits and names no existing path. The one warning then reads `ignoring unknown option <option> and its value <N>`. Any other next argument is read as usual, so an existing path named by digits stays a positional argument.
+
+**Emitted `check` values.** Tasks: `stale`, `done-unarchived`, `started-in-backlog`, `unknown-status`, `legacy-result-status`, `dead-anchor`, `dead-citation`, `citation-form`, `goal-id`, `result-shape`, `no-current-state`, `oversized-task`, `duplicate-slug`, and `nested-task`. `--installs` walks no tasks and emits only `install-drift`.
 
 **Archived and backlogged folders.** Archived tasks count in scanned but receive only duplicate-slug, nested-task, dead-citation, citation-form, and result-shape checks. Backlogged tasks are exempt only from stale (`../workflow/task-backlog.md`). Both remain subject to slug uniqueness because discovery can resolve them (`../workflow/task-layout.md` § *Discovery rules for skills*).
 
@@ -60,13 +62,13 @@ Under `../workflow/one-home.md` § *One home per fact*, `detail` supplies the re
 
 Store-root and outside-store targets receive notes, not replacements or empty paths. Dead checked-step links appear under dead-citation and dead-anchor.
 
-**Where the lifecycle is read.** Plan status alone controls lifecycle and unknown-status (`../workflow/task-lifecycle.md` § *`result.md` — no status field*). A result's legacy Status header is reported with comments masked as legacy-result-status without vocabulary validation. Unknown-status and oversized-record details quote their source text with comments masked the same way. Without a plan, result existence establishes started work; only its closing `**Completed:**` line with colon and date establishes finished work.
+**Where the lifecycle is read.** Plan status alone controls lifecycle and unknown-status (`../workflow/task-lifecycle.md` § *`result.md` — no status field*). A result's legacy Status header is reported with comments masked as legacy-result-status without vocabulary validation. Unknown-status details quote their source text with comments masked the same way. Without a plan, result existence establishes started work; only its closing `**Completed:**` line with colon and date establishes finished work.
 
 **Walk rules.** Prune node_modules and dotted names except `.agents` at every depth. Directory entries are listed once and passed down; citation resolution may list them again. Coverage paths are deduplicated. Archive anywhere below the store root marks all descendants archived, even Backlog beneath it. Backlog applies only to the immediate parent; tasks under groups or Archive inside it are not parked (`../workflow/task-archiving.md` § *Already archived is asked of the whole path up to the store*).
 
 **What a scan reads.** Apply `./task-state.md`'s shared comment/fence classification to structural task-file reading. Read status only above the first `##`-or-deeper heading.
 
-**The two budget measures have no second reader.** Oversized-task sums on-disk bytes of direct `.md` files, excluding ticket.md and legacy `*.ticket.md`. Oversized-record measures each keyed step section in the result through the line before the next level-2 heading, including fences. Both trigger strictly above budget, default from `scripts/lifecycle-constants.ts`, accept their respective flags, and exempt archived tasks.
+**The folder budget measure has no second reader.** Oversized-task sums on-disk bytes of direct `.md` files, excluding `history.md`, `ticket.md`, and legacy `*.ticket.md`. It triggers strictly above budget, defaults from `scripts/lifecycle-constants.ts`, accepts `--task-max-kb`, and exempts archived tasks.
 
 ## `--installs` mode
 

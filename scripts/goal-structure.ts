@@ -16,7 +16,7 @@ export interface GoalReference {
 }
 
 export interface StructureDiagnostic {
-  readonly code: "missing-goals-file" | "malformed-goal-id" | "duplicate-goal-id" | "unknown-goal-reference" | "retired-goal-reference" | "blocked-goal-remap" | "malformed-goal-reference" | "outside-goal-reference" | "ambiguous-goal-reference" | "missing-result-anchor" | "incomplete-reference-scan" | "orphan-step" | "missing-goal-partition" | "conflicting-goal-partition" | "unknown-result-section" | "duplicate-result-record" | "missing-result-section" | "stale-result-wait";
+  readonly code: "missing-goals-file" | "malformed-goal-id" | "duplicate-goal-id" | "unknown-goal-reference" | "retired-goal-reference" | "blocked-goal-remap" | "malformed-goal-reference" | "outside-goal-reference" | "ambiguous-goal-reference" | "missing-result-anchor" | "incomplete-reference-scan" | "orphan-step" | "missing-goal-partition" | "conflicting-goal-partition" | "unknown-result-section" | "duplicate-result-record" | "missing-result-section" | "stale-result-wait" | "overfull-result-record";
   readonly file: string;
   readonly line: number;
   readonly detail: string;

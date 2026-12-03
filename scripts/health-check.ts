@@ -6,18 +6,18 @@ import { isDeepStrictEqual } from "node:util";
 import {
   ARCHIVE_DIR,
   BACKLOG_DIR,
+  COMPLETED_LINE,
   angledTargetText,
   classifyWalkEntry,
   LIVE_STATUSES,
   PLAN_VOCAB,
-  RECORD_MAX_KB as DEFAULT_RECORD_MAX_KB,
   TASK_MAX_KB as DEFAULT_TASK_MAX_KB,
   TASK_HISTORY_FILE,
   skipsTaskMarkdown,
   TERMINAL_STATUSES,
   UNSTARTED_STATUS,
 } from "./lifecycle-constants.ts";
-import { lastResultLink, RESULT_STEP_TITLE, resultShapeDiagnostics, resultStepByAnchor, taskState } from "./task-state.ts";
+import { lastResultLink, resultShapeDiagnostics, resultStepByAnchor, taskState } from "./task-state.ts";
 import { markdownLines, sameDiagnostic, validateGoalStructure, withoutCodeSpans, type StructureDiagnostic } from "./goal-structure.ts";
 import { readTaskMarkdown, type TaskMarkdown } from "./task-repair.ts";
 
@@ -28,11 +28,9 @@ process.stdout.on("error", (err: NodeJS.ErrnoException) => {
 const DEFAULT_STALE_DAYS = 30;
 const DAY_MS = 86_400_000;
 const CURRENT_STATE = /^##[ \t]+Current state\b/im;
-const COMPLETED_LINE = /^[ \t]*(?:[-*+][ \t]+)?\*\*Completed:\*\*[ \t]*\d{4}-\d{2}-\d{2}\b/i;
 const STEP_HEADING = /^#{2,6}[ \t]+Step\b/i;
 const TICKET_FILE = "ticket.md";
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*$/;
-const HEADING_LEVEL = /^(#{1,6})[ \t]/;
 const CHECKED_STEP = /^[ \t]*-[ \t]+\[[xX]\]/;
 const LINK_TARGET = /\]\([ \t]*(?:<([^<>\n]*)>|((?:[^()\s>]|\([^()\s]*\))+))/g;
 const TRAILING_NOISE = /[>\].,;:!?]+$/;
@@ -98,7 +96,6 @@ type TaskCheck =
   | "result-shape"
   | "no-current-state"
   | "oversized-task"
-  | "oversized-record"
   | "duplicate-slug"
   | "nested-task";
 
@@ -241,18 +238,8 @@ const STATUS_PATTERNS = [
   /^Status:[ \t]*(.+)$/im,
 ];
 
-interface ScannedLine {
-  readonly line: string;
-  readonly visible: string;
-  readonly live: boolean;
-}
-
-function* scanLines(text: string): Generator<ScannedLine> {
-  for (const line of markdownLines(text)) yield { line: line.text, visible: line.visible, live: line.live };
-}
-
 function* liveLines(text: string): Generator<string> {
-  for (const scanned of scanLines(text)) if (scanned.live) yield scanned.visible;
+  for (const line of markdownLines(text)) if (line.live) yield line.visible;
 }
 
 function rawStatus(text: string): string | null {
@@ -971,41 +958,6 @@ function oversizedTaskFinding(task: Task, taskMaxKb: number): UnrootedFinding | 
   };
 }
 
-function oversizedRecordFindings(task: Task, recordMaxKb: number): UnrootedFinding[] {
-  const result = task.result;
-  if (!result?.text) return [];
-  const out: UnrootedFinding[] = [];
-  let heading: string | null = null;
-  let section: string[] = [];
-  const close = (): void => {
-    if (heading === null) return;
-    const kb = Buffer.byteLength(section.join("\n"), "utf8") / 1024;
-    if (kb > recordMaxKb) {
-      out.push({
-        check: "oversized-record",
-        path: task.path,
-        detail: `${result.file} section "${heading}" is ${kb.toFixed(1)} KB, over the ${recordMaxKb} KB record budget`,
-      });
-    }
-    heading = null;
-    section = [];
-  };
-  for (const { line, visible, live } of scanLines(result.text)) {
-    const title = live ? visible.match(HEADING)?.[1] : undefined;
-    if (title !== undefined && visible.match(HEADING_LEVEL)?.[1].length === 2) {
-      close();
-      if (RESULT_STEP_TITLE.test(title)) {
-        heading = title;
-        section = [line];
-      }
-      continue;
-    }
-    if (heading !== null) section.push(line);
-  }
-  close();
-  return out;
-}
-
 type PathKind = "missing" | "unreadable" | "link" | "dir" | "file" | "other";
 
 function kindOf(path: string, display: string): PathKind {
@@ -1486,12 +1438,11 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
   return { findings, items };
 }
 
-type NumericKey = "staleDays" | "taskMaxKb" | "recordMaxKb";
+type NumericKey = "staleDays" | "taskMaxKb";
 
 const NUMERIC_OPTIONS: readonly { flag: string; key: NumericKey; fallback: number }[] = [
   { flag: "--stale-days", key: "staleDays", fallback: DEFAULT_STALE_DAYS },
   { flag: "--task-max-kb", key: "taskMaxKb", fallback: DEFAULT_TASK_MAX_KB },
-  { flag: "--record-max-kb", key: "recordMaxKb", fallback: DEFAULT_RECORD_MAX_KB },
 ];
 
 interface Options {
@@ -1499,7 +1450,6 @@ interface Options {
   readonly installs: boolean;
   readonly staleDays: number;
   readonly taskMaxKb: number;
-  readonly recordMaxKb: number;
 }
 
 function parseArgs(argv: readonly string[]): Options {
@@ -1507,7 +1457,6 @@ function parseArgs(argv: readonly string[]): Options {
   const values: Record<NumericKey, number> = {
     staleDays: DEFAULT_STALE_DAYS,
     taskMaxKb: DEFAULT_TASK_MAX_KB,
-    recordMaxKb: DEFAULT_RECORD_MAX_KB,
   };
   let installs = false;
   for (let i = 0; i < argv.length; i++) {
@@ -1535,7 +1484,13 @@ function parseArgs(argv: readonly string[]): Options {
     }
     if (arg === "--") continue;
     if (arg.startsWith("-")) {
-      warnings.push(`ignoring unknown option ${arg}`);
+      const next = argv[i + 1] ?? "";
+      if (arg.startsWith("--") && !arg.includes("=") && /^\d+$/.test(next) && !pathExists(next)) {
+        warnings.push(`ignoring unknown option ${arg} and its value ${next}`);
+        i++;
+      } else {
+        warnings.push(`ignoring unknown option ${arg}`);
+      }
       continue;
     }
     roots.push(arg);
@@ -1543,7 +1498,7 @@ function parseArgs(argv: readonly string[]): Options {
   return { roots, installs, ...values };
 }
 
-const { roots, installs, staleDays, taskMaxKb, recordMaxKb } = parseArgs(process.argv.slice(2));
+const { roots, installs, staleDays, taskMaxKb } = parseArgs(process.argv.slice(2));
 
 const now = Date.now();
 const findings: Finding[] = [];
@@ -1575,7 +1530,7 @@ if (installs) {
   }
 } else {
   if (roots.length === 0) {
-    warnings.push("no task root given; usage: node scripts/health-check.ts [--stale-days N] [--task-max-kb N] [--record-max-kb N] <root> [<root>...]");
+    warnings.push("no task root given; usage: node scripts/health-check.ts [--stale-days N] [--task-max-kb N] <root> [<root>...]");
   }
 
   const bySlug = new Map<string, SlugHolder[]>();
@@ -1639,11 +1594,7 @@ if (installs) {
           unknownStatusFinding(task),
           legacyResultStatusFinding(task),
         );
-        rootFindings.push(
-          ...anchorFindings(task),
-          ...goalIdFindings(task),
-          ...oversizedRecordFindings(task, recordMaxKb),
-        );
+        rootFindings.push(...anchorFindings(task), ...goalIdFindings(task));
       }
       for (const finding of single) {
         if (finding) rootFindings.push(finding);

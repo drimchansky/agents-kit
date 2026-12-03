@@ -4,8 +4,8 @@
 
 _Updated: 2020-01-01_
 
-Synthetic fixture. Its step record crosses a lowered `--record-max-kb`, and its non-ticket
-`.md` bytes cross a lowered `--task-max-kb`; both stay well under the committed defaults.
+Synthetic fixture. Its step record holds lines outside the result's step shape, and its non-ticket
+`.md` bytes cross a lowered `--task-max-kb` but stay well under the committed default.
 
 **Pointers:** none
 **Next:** none

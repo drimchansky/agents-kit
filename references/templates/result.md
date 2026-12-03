@@ -11,53 +11,29 @@
 _Updated: YYYY-MM-DD_
 - **Status:** executing — <one line: where things stand; for done, distinguish accepted scope from later confirmed delivery>
 - **Pointers:** <branch `…` (base `…`), PR #… (url), SHA …, ticket … — or "none yet">
+- **Last green:** <the latest passing health boundary in one line: where it ran, its outcome, and its coverage (the steps and the tree or commit it covered); `none` until a boundary passes>
 - **Next:** <one current action, or `none`; refresh after confirmed delivery changes even when plan Status is done>
 
 ---
 
 ## Step N — <step title>
 
-**Verified:** <per required check: `tester`, `executor`, or `coordinator`, coordinator assignment/re-run reason where applicable, command/observation, status, and evidence path/anchor or short diagnostic. Retain pending/open checks with their definition, owner, and missing capability. Summarize the report; do not copy output tails.>
-
-**Health:** <this step's boundary outcome and evidence location; omit only when a checkpoint owns the boundary; at a batch bound without a checkpoint, the last merged step records it and the other steps link to it>
-
 **Commit:** <SHA `<sha>` covering this step, when established>
-
-**Shipped:**
-
-- <file:line or path> — <what changed>
-- <five bullets at most; a wider change summarized by directory>
-
-**Sources:** <official-doc URLs grounding framework-specific code in this step, plus any pattern shipped without one and why; otherwise omit>
-
-**Executed:** <`verification-only continuation` for that path; otherwise any explicit engine selection, and how this step deviated from the default launch; otherwise omit>
-
-**Deviations from plan:** <if any — what differed and why; otherwise omit>
-
-**Settled choices:** <one line per choice this step settled without asking, as `- <choice>: <option taken>, not <main rejected alternative>; <reason>`; otherwise omit>
-
-**Grounding corrected:** <surface (a group file or ticket.md by its path from the selected root), prior wording, new wording, and the evidence that disproved it; otherwise omit>
-
-**Notes:** <surprises, gotchas, follow-ups, anything important; otherwise omit>
 
 ---
 
 ## Checkpoint after Step N
 
-**Asserted:** <which named assertions ran — e.g. the e2e flow exercised>
-**Health:** <the one boundary on the tree this checkpoint bounds, including any batch it bounds>
 **Outcome:** passed
-**Commit:** <SHA `<sha>`; `none — no task changes`; `failed — <reason>`; or `not run — checkpoint failed`; omit when checkpoint commits were not authorized>
-**Merged:** <parallel-batch steps merged at this gate in plan order; omit when no batch>
-**Notes:** <surprises, near-misses, anything important; otherwise omit>
+**Commit:** <SHA `<sha>`; `none — no task changes`; ``none — no task changes; covered by `<sha>` ``; ``pending — last landed `<sha>` ``; `failed — <reason>`; ``failed — <reason>; last landed `<sha>` ``; `not run — checkpoint failed`; or ``not run — checkpoint failed; last landed `<sha>` ``; omit when checkpoint commits were not authorized>
 
 ---
 
 ## Final implementation commit
 
-**Health:** <link to the final implementation boundary's owning section; record shared evidence once>
+**Health:** <when a step or checkpoint owns the final implementation boundary, one summary line: its outcome, the tree or commit it covered, any uncovered or infra-bound command, and the owning section by name, optionally linked; otherwise a link to the section that owns the boundary. The owner's history evidence entry keeps the one full record; this line is not a second record>
 **Commit:** <SHA `<sha>`; `none — no task changes`; `failed — <reason>`; or `not run — final health failed`; omit this section when final commits were not authorized>
-**Notes:** <failure, signing hand-over, or resume settlement; otherwise omit>
+**Notes:** <``covered by `<sha>` `` at a no-change gate, naming the most recent landed task-gate SHA when one exists; ``last landed `<sha>` `` across retries after new implementation invalidates a successful record; failure, signing hand-over, or resume settlement; otherwise omit>
 
 ---
 
@@ -65,7 +41,7 @@ _Updated: YYYY-MM-DD_
 
 **Verified against:** [./goals.md](./goals.md)
 
-**Health:** <finalization boundary evidence, or a link to the section that records it>
+**Health:** <the full record of a finalization boundary that ran on its own; when a step or checkpoint owns the boundary, the summary line that the Final implementation commit Health prompt describes>
 
 - G1 — met (verified by <command / behavior observed>)
 - G2 — met with caveats (<what's caveated and why>)
@@ -87,7 +63,7 @@ _Updated: YYYY-MM-DD_
 **Cause:** <external wait or unresolved failure>
 **Tried:** <steps taken to clear it>
 **Awaiting:** <evidence, dependency, or decision needed to resume>
-**Health:** <last passing boundary and its coverage, or none>
+**Health:** <Current state's Last green value, copied; `none` when that line is absent or reads `none`>
 
 ---
 
@@ -100,7 +76,9 @@ _Updated: YYYY-MM-DD_
 
 ## Open findings
 
-- <finding, pending decision, or unfinished work> — <owner>; <evidence and next action>
+- <finding, follow-up, pending decision, or unfinished work> — <owner>; <evidence and next action>
+- Step <n> open check: <its definition> — <owner>; missing <capability>
+- G<n> awaits verification of its rewritten wording: <pending check> — <owner>
 
 ---
 
