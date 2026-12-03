@@ -17,9 +17,9 @@ The handoff token between skills is the bare slug wherever § *Discovery rules f
 ├── approaches.md   # optional research and selection
 ├── goals.md        # acceptance
 ├── plan.md         # execution contract
-├── history.md      # optional decision record
+├── history.md      # optional decision and evidence entries
 ├── observations.md # optional derived reference state
-└── result.md       # Current state and execution records
+└── result.md       # task state
 ```
 
 Use these exact role names and casing. Resolve files by role, not a typed stem. Link headers use `./CONTEXT.md`, `./goals.md`, `./plan.md`, and `./result.md`; the optional Ticket header uses `./ticket.md`. Use the [fixed result shape](./task-result.md).
@@ -28,9 +28,9 @@ Use these exact role names and casing. Resolve files by role, not a typed stem. 
 
 `scripts/lifecycle-constants.ts` holds the recognition lists, membership test, and `NON_DELIVERABLE_FILES` (role files outside the recognition set). These are a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 
-**Size budgets.** A folder holds at most **64 KB** of Markdown, excluding the ticket and `history.md` but including legacy files. Each keyed step record in the result holds at most **2 KB**. `maintain` surfaces both budgets as findings, not write refusals.
+**Size budget.** A folder holds at most **64 KB** of Markdown, excluding the ticket and `history.md` but including legacy files. `maintain` surfaces the budget as a finding, not a write refusal.
 
-`TASK_MAX_KB` and `RECORD_MAX_KB` in `scripts/lifecycle-constants.ts` are a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
+`TASK_MAX_KB` in `scripts/lifecycle-constants.ts` is a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 
 Place each fact according to `./one-home.md` and cite its section from siblings.
 

@@ -92,7 +92,9 @@ function build(): void {
   writeFileSync(join(TASK_DIR, "CONTEXT.md"), `${fill(template("CONTEXT.md"))}\n## Recommended Direction\n\nReuse the download path.\n\n## Key Assumptions to Validate\n\n- [ ] The active filter is available at download time.\n\n## MVP Scope\n\n- **In:** current filter\n- **Out:** scheduled exports\n\n## Not Doing (and Why)\n\n- Scheduled exports require a separate flow.\n\n## Open Questions\n\n- Which rows are archived? [Issue](https://tracker.example.invalid/archive)\n\n## References\n\n- [Spec](https://docs.example.invalid/export)\n`);
   writeFileSync(join(TASK_DIR, "goals.md"), fill(template("goals.md")));
   writeFileSync(join(TASK_DIR, "plan.md"), planText());
-  writeFileSync(join(TASK_DIR, "history.md"), fill(template("history.md")));
+  writeFileSync(join(TASK_DIR, "history.md"), fill(template("history.md"))
+    .replace("— Step N —", "— Step 1 —")
+    .replace("— Checkpoint after Step N", "— Checkpoint after Step 2"));
   writeFileSync(join(TASK_DIR, "result.md"), fill(template("result.md"))
     .replace("## Step N —", "## Step 1 —")
     .replace("## Checkpoint after Step N", "## Checkpoint after Step 2")
@@ -136,9 +138,11 @@ build();
 buildMinimal();
 buildInReview();
 
-test("a folder filled from the core and history templates parses as a live task", () => {
+test("a folder filled from the core and history templates, evidence entries included, parses as a live task", () => {
   const history = readFileSync(join(TASK_DIR, "history.md"), "utf8");
   assert.match(history, /^## 2026-01-05 — filled in$/m);
+  assert.match(history, /^## 2026-01-05 — Step 1 — filled in$/m);
+  assert.match(history, /^## 2026-01-05 — Checkpoint after Step 2$/m);
   const state = run<TaskState>(TASK_STATE, TASK_DIR);
   assert.equal(state.plan.status, "executing");
   assert.deepEqual(state.goalCoverage.uncoveredGoals, []);

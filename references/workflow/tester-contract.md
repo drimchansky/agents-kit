@@ -131,7 +131,7 @@ For incorporated parallel work, retain the incorporation deltas, then test after
 Leave a selected step unchecked when independent testing is unavailable, even where ordinary open checks permit successors.
 An unavailable selected pass takes the consumer's Blocked behavior when it cannot finish this run.
 Keep the existing step-by-step pause and health cadence. Complete selected testing before the pause, checkpoint, or natural-batch boundary.
-Record accepted evidence in the existing step fields, including proof owners, initial-case and red/green evidence locations, and unresolved capabilities.
+Record accepted tester evidence in the [step's evidence entry](./task-history.md). Include proof owners and the locations of initial-case and red/green evidence. List unresolved capabilities in the [result](./task-result.md#record-keys) under Open findings, or under In review while the plan is in-review.
 
 ## Finding-fix binding
 

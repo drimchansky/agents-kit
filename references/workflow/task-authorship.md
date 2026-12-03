@@ -10,6 +10,6 @@
 - **`observations.md`**, optional: dated external-reference state, with Swept rather than Status. Only an explicit source check reads and replaces the ledger under `./source-check.md` and `./task-observations.md`. Absence is not drift.
 - **`result.md`**: current execution and acceptance records. Writers use [Task result](./task-result.md) and the [plan status requirements](./task-lifecycle.md#companion-result-file).
 
-- **`history.md`**, optional: `start-group` and other task writers append the evidence for a settled task decision, including the wording of a changed ticket or grounding statement, under [Task history](./task-history.md).
+- **`history.md`**, optional: `start-group` and other task writers append the evidence for a settled task decision, including the wording of a changed ticket or grounding statement. The run that records a step or checkpoint section in `result.md` appends that section's evidence entry. Both follow [Task history](./task-history.md).
 
 The structural loader may correct proven identifier spellings and their references only in existing `CONTEXT.md`, `goals.md`, `plan.md`, and `result.md`. A reference in any other task Markdown, such as `approaches.md`, `ticket.md`, or a deliverable, blocks a fresh-ID remap (`../scripts/task-state.md`). This narrow repair changes no acceptance wording, evidence, or lifecycle state (`./task-layout.md` § *Reading a resolved folder*).

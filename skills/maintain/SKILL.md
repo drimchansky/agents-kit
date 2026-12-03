@@ -74,10 +74,10 @@ Run the four probes below. Interpret `scripts/health-check.ts` JSON through `./r
 **Tasks:**
 
 ```
-node <kit-root>/scripts/health-check.ts --task-max-kb <KB> --record-max-kb <KB> <kit-root>/.agents/tasks <every resolved task root>
+node <kit-root>/scripts/health-check.ts --task-max-kb <KB> <kit-root>/.agents/tasks <every resolved task root>
 ```
 
-Pass all roots in one run, including the kit's canonical root exactly once regardless of registration. Read folder and record budgets from `./references/workflow/task-layout.md` § *One task, one flat folder*. Pass those current values; retain the script's default stale threshold by omitting `--stale-days`.
+Pass all roots in one run, including the kit's canonical root exactly once regardless of registration. Read the folder budget from `./references/workflow/task-layout.md` § *One task, one flat folder*. Pass its current value; retain the script's default stale threshold by omitting `--stale-days`.
 
 Attribute each finding by its absolute `root`, never its basename-prefixed display `path`. Report ages with the caveat that `.md` mtimes reset on cloning or bulk touches; youth is not evidence of recent work.
 
@@ -167,13 +167,13 @@ Use lists, not tables. Confine writes to the resolved kit/task roots, listed lin
   - `started-in-backlog`: path and live or unjudgeable status; the user decides whether location or lifecycle is wrong.
   - `unknown-status`: plan path and unrecognized value for manual remapping.
   - `legacy-result-status`: result path and value as inert inventory; propose no repair (`./references/workflow/task-lifecycle.md` § *`result.md` — no status field*).
-  - `dead-anchor`: checked step with unresolved result evidence.
+  - `dead-anchor`: checked step whose result link does not reach its step section.
   - `dead-citation`: citing file and target as written, including plain store-document paths. A dead checked-step link also appears under dead-anchor; it is one defect detected twice.
   - `citation-form`: one line per citing file with a count, not one per link. Keep replacement details in the JSON worklist.
   - `goal-id`: the reported defect: a malformed or duplicate definition, or `<code> <id> in <file>:<line>` for an unknown, retired, malformed, outside, or ambiguous reference, or `incomplete-reference-scan in <file>` for an unread file.
-  - `result-shape`: file, section, and diagnostic.
+  - `result-shape`: group `overfull-result-record` findings on one line per task, naming the task and all its overfull sections. Give each other diagnostic its own line with the file, section, and diagnostic.
   - `no-current-state`: live result lacking its Current-state block.
-  - `oversized-task`, `oversized-record`: affected folder or section and measured budget.
+  - `oversized-task`: affected folder and measured budget.
   - `duplicate-slug`: each colliding folder and its peers, labelled by root; propose no move or rename.
   - `nested-task`: claimed folder and hidden task descendants; propose no move.
   - `coverage`: when unreadable is non-zero, name every absolute `unreadablePaths` entry as unseen coverage and attribute it by path.
@@ -199,8 +199,8 @@ Close with one Handoff block for the whole run (`./references/workflow/user-faci
 
 Use a bare slug only where `./references/workflow/task-layout.md` § *One task, one flat folder* resolves it. For grouped tasks in an unregistered canonical root, use paths. Resolve duplicate-slug ambiguity before other slug-based handoffs.
 
-- For `result-shape`, identify the format under `./references/workflow/task-layout.md` § *Result format before writing*. Report legacy records as needing hand repair, with no route. Route damaged current records to `/resume-task <slug>` for evidence-based repair, or `/implement-task <slug>` when execution must establish a blocker or pending verification. If the format is uncertain, report the diagnostic and the evidence needed to choose a route. Use the same disposition for related link and Current state findings.
-- Report folder and record size findings as accepted, with no route. Documentation deliverables in an oversized folder may need their author.
+- For `result-shape`, identify the format under `./references/workflow/task-layout.md` § *Result format before writing*. Report legacy records as needing hand repair, with no route. For a current-format result with `overfull-result-record` findings, route the task once to `/resume-task <slug>` or `/review-task <slug>`. These skills move the extra lines from every overfull section into the task's history. For a skipped plan, report those overfull sections with no route, as needing a revive first under `./references/workflow/task-writes.md` § *Evidence and consent*. Route damaged current records to `/resume-task <slug>` for evidence-based repair, or `/implement-task <slug>` when execution must establish a blocker or pending verification. If the format is uncertain, report the diagnostic and the evidence needed to choose a route. Use the same disposition for related link and Current state findings.
+- Report folder size findings as accepted, with no route. Documentation deliverables in an oversized folder may need their author.
 - Route remaining dead-anchor, goal-id, no-current-state, and active tasks to `/resume-task <slug>` for task drift, adding `-s` only when the user requests a source check. Route a no-plan task by its `approaches.md` decision under `./references/workflow/task-approaches.md` § *Other readers and writers*, using `/choose-approach <slug>` or `/plan-task <slug>`. Use `/plan-task <slug>` for a no-plan task without a comparison.
 - Route dead-citation there only when `resume-task` may correct its citing file. Hand-repair deliverables and skipped-plan tasks under `./references/workflow/task-writes.md`.
 - Hand-rewrite citation-form findings under `./references/workflow/one-home.md` § *One home per fact*. An outside-store target requires moving it into a walked root or registering its root. A citation to the store root itself must name something it holds; neither case is fixed by rewriting form alone.

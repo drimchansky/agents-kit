@@ -4,8 +4,8 @@ export const PLAN_VOCAB: ReadonlySet<string> = new Set(["to-do", "executing", "b
 export const UNSTARTED_STATUS = "to-do";
 export const TERMINAL_STATUSES: ReadonlySet<string | null> = new Set<string | null>(["done", "skipped"]);
 export const LIVE_STATUSES: ReadonlySet<string> = new Set([...PLAN_VOCAB].filter((status) => !TERMINAL_STATUSES.has(status)));
+export const COMPLETED_LINE = /^[ \t]*(?:[-*+][ \t]+)?\*\*Completed:\*\*[ \t]*\d{4}-\d{2}-\d{2}\b/i;
 export const TASK_MAX_KB = 64;
-export const RECORD_MAX_KB = 2;
 const ROLE_FILES: readonly string[] = ["CONTEXT.md", "goals.md", "plan.md", "result.md", "ticket.md"];
 const ROLE_SUFFIXES: readonly string[] = [".plan.md", ".result.md", ".spec.md", ".ticket.md"];
 export const TASK_HISTORY_FILE = "history.md";

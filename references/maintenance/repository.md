@@ -135,7 +135,7 @@ These owners keep no derivable citation list; find their consumers by reverse se
 Semantic registries remain maintained for these reasons:
 
 - `references/workflow/task-lifecycle.md` propagate list: task writers act on status fields through the shared progress gate.
-- `references/workflow/context-schema.md` consumer registry: the task review, implementation, briefing, and source-check readers and the task-write rules in `references/workflow/task-writes.md` use section names without citing the schema.
+- `references/workflow/context-schema.md` consumer registry: its members are the task review, implementation, briefing, planning, group, orchestration, sibling-proof, and source-check readers and the task-write rules in `references/workflow/task-writes.md`. The review, implementation, briefing, orchestration, sibling-proof, and source-check readers use section names without citing the schema.
 - `references/workflow/skill-conventions.md` § *Current members*: entries author classification reasons. Register each new member there.
 - `references/workflow/skill-conventions.md` § *The invocation gate*: confirm-gated skills are searchable by their `**Model invocation:**` line, but the skills gating their own write another way and the placement criteria are authored. Record every confirm gate added or removed.
 - `references/workflow/executor-coordinator.md` § *Bindings*: defines each consumer's unit, packet, fallback, and merge order. `references/workflow/executor-contract.md` § *Consumers* holds each consumer's edit surface.
@@ -154,16 +154,17 @@ Sanctioned copies require these mirror updates:
 - `references/engineering/code-style.md` § *Comments*: `agents/executor.md`, `agents/executor.toml`, and `antigravity/agents/executor.md` embed the same condensed discipline for direct access. When that section changes, update all three host adapters; its owner carries one mirror note covering all of them.
 - `references/engineering/review-evidence.md` § *Capture*, the PR checkout rule: the fenced PR checkout lines in `references/workflow/probe-shape-cold-review.md` and `references/workflow/probe-shape-verify.md` copy it, because a probe sees only its prompt. Dup-check skips fenced code, so update both prompt shapes when the rule changes; its owner carries one mirror note covering both. The stored-objects Git limit sits only on each shape's PR-form worktree line, matching the owner's scope. The copies gate reads and searches on `HEAD` where the owner names `<head-sha>`. The two agree only while `HEAD` sits at the reviewed head.
 - `references/workflow/task-lifecycle.md` § *Status values* and `references/workflow/status-transitions.md` § *Terminal vs. live states*: update the status vocabulary and terminal set in `scripts/lifecycle-constants.ts` with their prose.
-- `references/workflow/task-layout.md` § *One task, one flat folder*: update that module's recognition set, the role files outside it, and folder/record budgets together.
+- `references/workflow/task-layout.md` § *One task, one flat folder*: update that module's recognition set, the role files outside it, and the folder budget together.
 - `references/workflow/task-layout.md` § *Reading a resolved folder*: update that module's skipped task files (`TASK_HISTORY_FILE`, `TASK_OBSERVATIONS_FILE`, `skipsTaskMarkdown`) with the ordinary-load exclusion.
 - `references/workflow/task-store.md` § *The root registry*: update that module's walk prunes and ordering with their prose.
 - `references/workflow/task-archiving.md` and `references/workflow/task-backlog.md`, each under § *Recognizing the directory is case-insensitive*: update the module's container names together.
+- `references/workflow/task-result.md` § *Record keys* and `references/workflow/task-lifecycle.md` § *Companion result file*: update `COMPLETED_LINE` in `scripts/lifecycle-constants.ts` with the form of the closing `**Completed:** YYYY-MM-DD` line.
 
-These six homes carry eight mirror notes because scripts cannot consume prose definitions at run time. The per-symbol import registry stays here, since no single home covers the other homes' values:
+These seven homes carry ten mirror notes because scripts cannot consume prose definitions at run time. The per-symbol import registry stays here, since no single home covers the other homes' values:
 
-- `scripts/health-check.ts`: `PLAN_VOCAB`, `LIVE_STATUSES`, `TERMINAL_STATUSES`, `UNSTARTED_STATUS`, `RECORD_MAX_KB`, `TASK_MAX_KB`, `ARCHIVE_DIR`, `BACKLOG_DIR`, `classifyWalkEntry`, `angledTargetText`, `TASK_HISTORY_FILE`, `skipsTaskMarkdown`.
+- `scripts/health-check.ts`: `PLAN_VOCAB`, `LIVE_STATUSES`, `TERMINAL_STATUSES`, `UNSTARTED_STATUS`, `COMPLETED_LINE`, `TASK_MAX_KB`, `ARCHIVE_DIR`, `BACKLOG_DIR`, `classifyWalkEntry`, `angledTargetText`, `TASK_HISTORY_FILE`, `skipsTaskMarkdown`.
 - `scripts/task-move.ts`: `PLAN_VOCAB`, `TERMINAL_STATUSES`, `UNSTARTED_STATUS`, `ARCHIVE_DIR`, `BACKLOG_DIR`, `TASK_STORE_DIR`, `holdsRoleFile`, `classifyWalkEntry`.
-- `scripts/task-state.ts`: `PLAN_VOCAB`, `ARCHIVE_DIR`, `BACKLOG_DIR`.
+- `scripts/task-state.ts`: `PLAN_VOCAB`, `COMPLETED_LINE`, `ARCHIVE_DIR`, `BACKLOG_DIR`.
 - `scripts/sweep-scope.ts`: `holdsRoleFile`, `angledTargetText`, `NON_DELIVERABLE_FILES`, `TASK_OBSERVATIONS_FILE`.
 - `scripts/task-repair.ts`: `holdsRoleFile`, `WALK_SKIP_DIRS`, `skipsTaskMarkdown`, `TASK_HISTORY_FILE`.
 - `scripts/goal-structure.ts`: `holdsRoleFile`, `NON_DELIVERABLE_FILES`, `skipsTaskMarkdown`.

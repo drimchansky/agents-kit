@@ -163,7 +163,7 @@ const ANCHORS_ARGS: readonly string[] = [ANCHORS];
 const BUDGETS_ARGS: readonly string[] = [BUDGETS];
 const CITATIONS_ARGS: readonly string[] = [CITATIONS];
 const CROSS_ROOT_ARGS: readonly string[] = [CITATIONS, CITATIONS_SECOND];
-const LOWERED_BUDGET_ARGS: readonly string[] = ["--task-max-kb", "1", "--record-max-kb", "1", BUDGETS];
+const LOWERED_BUDGET_ARGS: readonly string[] = ["--task-max-kb", "1", BUDGETS];
 const LEGACY_CONTEXT_ARGS: readonly string[] = [LEGACY_CONTEXT];
 const INSTALLS_ARGS: readonly string[] = ["--installs", KIT, CLAUDE_HOME, CODEX_HOME];
 const DUP_ARGS: readonly string[] = [DUP_A, DUP_B];
@@ -213,8 +213,9 @@ interface CheckRun {
   readonly stderr: string;
 }
 
-function runCheck(args: readonly string[]): CheckRun {
+function runCheck(args: readonly string[], cwd?: string): CheckRun {
   const run = spawnSync(process.execPath, [SCRIPT, ...args], {
+    cwd,
     encoding: "utf8",
     maxBuffer: MAX_BUFFER_BYTES,
   });
@@ -1119,8 +1120,20 @@ describe("the anchor fixtures, scanned once", () => {
 
   test("result shape findings add to the anchor fixtures without requiring Current state", () => {
     const { report } = anchorsRun;
-    assert.strictEqual(findingCount(report, "result-shape"), 3);
-    assert.strictEqual(findingCount(report), 20, "total finding count for the anchor fixtures");
+    assert.deepStrictEqual(
+      report.findings
+        .filter((entry) => entry.check === "result-shape")
+        .map((entry) => `${entry.path} — ${entry.detail}`),
+      [
+        "anchors/Archive/archived-violations — missing-result-section Acceptance in result.md:0",
+        "anchors/Archive/legacy-done — overfull-result-record Step 1 — Finished step in result.md:5",
+        "anchors/Archive/legacy-done — missing-result-section Acceptance in result.md:0",
+        "anchors/no-current-state — missing-result-section Blocked in result.md:0",
+        "anchors/step-records — overfull-result-record Step 2a — Verify in result.md:3",
+      ],
+      "the archived legacy step contains extra prose and the other overfull step contains nested headings",
+    );
+    assert.strictEqual(findingCount(report), 22, "total finding count for the anchor fixtures");
   });
 
   test("a dead link is reported under dead-citation wherever it sits, a dead step link twice over", () => {
@@ -1168,17 +1181,16 @@ test("result shape findings reach live, backlogged, and archived tasks apart fro
   }
 });
 
-test("uppercase step suffixes resolve anchors and count toward the result record budget", () => {
+test("uppercase step suffixes resolve anchors and name their section in a result-shape finding", () => {
   const root = join(TEST_ROOT, "suffixes");
   const dir = join(root, "task");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "plan.md"), "### Step 3a — Verify\n- [x] **What:** verify ([result](./result.md#step-3a--verify))\n");
   writeFileSync(join(dir, "result.md"), `## Step 3A — Verify\n${"x".repeat(1100)}\n`);
-  const { report } = runCheck(["--record-max-kb", "1", root]);
+  const { report } = runCheck([root]);
   assert.deepStrictEqual(findingDetails(report, "dead-anchor", "suffixes/task"), []);
-  assert.deepStrictEqual(findingDetails(report, "result-shape", "suffixes/task"), []);
-  assert.deepStrictEqual(findingDetails(report, "oversized-record", "suffixes/task"), [
-    'result.md section "Step 3A — Verify" is 1.1 KB, over the 1 KB record budget',
+  assert.deepStrictEqual(findingDetails(report, "result-shape", "suffixes/task"), [
+    "overfull-result-record Step 3A — Verify in result.md:1",
   ]);
 });
 
@@ -1307,12 +1319,12 @@ test("health-check agrees on terminal status and checked duplicate anchors after
     const comment = `<!-- illustrative\n${marker}\n**Status:** blocked\n## Step 1 — Work\n-->\n`;
     writeFileSync(join(dir, "goals.md"), "## Goals\n- G1 — done\n");
     writeFileSync(join(dir, "plan.md"), (comment + "**Status:** done\n## Scope\n- delivered: G1\n## Steps\n### Step 1 — Work\n- [x] **What:** done ([result](./result.md#step-1--work-1))\n- **Goal:** G1\n").replaceAll("\n", eol));
-    writeFileSync(join(dir, "result.md"), ("## Current state\nDone.\n## Step 1 — Work\nOld evidence.\n" + comment + "## Step 1 — Work\nCurrent evidence.\n").replaceAll("\n", eol));
+    writeFileSync(join(dir, "result.md"), ("## Current state\nDone.\n## Step 1 — Work\n**Commit:** `abc1234`\n" + comment + "## Step 1 — Work\n**Commit:** `def5678`\n").replaceAll("\n", eol));
   }
   const { report } = runCheck([root]);
   assert.strictEqual(report.scanned, 4);
   assert.strictEqual(findingCount(report, "done-unarchived"), 4);
-  assert.strictEqual(findingCount(report, "result-shape"), 8);
+  assert.strictEqual(findingCount(report, "result-shape"), 12, "per folder: the comment inside the first Step 1 section, the repeated key, and the missing Acceptance");
   assert.deepStrictEqual(report.findings.filter((finding) => !["done-unarchived", "result-shape"].includes(finding.check)), []);
 });
 
@@ -1676,10 +1688,20 @@ test("a slug citation across two walked roots is named from the root that holds 
   );
 });
 
-test("the folder and record budgets fire only past their thresholds, and never under Archive/", () => {
-  const { report: atDefaults } = runCheck(BUDGETS_ARGS);
-  assert.deepStrictEqual(atDefaults.findings, []);
+test("a full step record yields a result-shape finding that names its section, archived twin included", () => {
+  const { report } = runCheck(BUDGETS_ARGS);
+  assert.deepStrictEqual(
+    report.findings.map((entry) => `${entry.check} ${entry.path} — ${entry.detail}`),
+    [
+      "result-shape budgets/Archive/over-budget-archived — overfull-result-record Step 1 — Padded record in result.md:15",
+      "result-shape budgets/over-budget — overfull-result-record Step 1 — Padded record in result.md:15",
+      "result-shape budgets/over-budget — overfull-result-record Step 2 — Additional evidence in result.md:36",
+    ],
+    "at the default folder budget only each full step section's shape is reported, by section",
+  );
+});
 
+test("the folder budget fires only past its threshold, and never under Archive/", () => {
   const { report } = runCheck(LOWERED_BUDGET_ARGS);
   assert.strictEqual(findingCount(report, "oversized-task"), 1, "oversized-task count at a lowered budget");
   assert.strictEqual(
@@ -1687,22 +1709,11 @@ test("the folder and record budgets fire only past their thresholds, and never u
     "folder holds 3.6 KB of .md excluding ticket.md, over the 1 KB folder budget",
     "oversized-task measures the non-ticket .md bytes, not everything the folder holds",
   );
-  assert.strictEqual(findingCount(report, "oversized-record"), 2, "oversized-record count at a lowered budget");
-  assert.deepStrictEqual(
-    findingDetails(report, "oversized-record", "budgets/over-budget"),
-    [
-      'result.md section "Step 1 — Padded record" is 1.4 KB, over the 1 KB record budget',
-      'result.md section "Step 2 — Additional evidence" is 1.4 KB, over the 1 KB record budget',
-    ],
-    "oversized-record names each oversized step section and its size",
+  assert.strictEqual(
+    findingDetail(report, "oversized-task", "budgets/Archive/over-budget-archived"),
+    "",
+    "an archived twin stays silent for oversized-task even at a lowered budget",
   );
-  for (const check of ["oversized-task", "oversized-record"]) {
-    assert.strictEqual(
-      findingDetail(report, check, "budgets/Archive/over-budget-archived"),
-      "",
-      `an archived twin stays silent for ${check} even at a lowered budget`,
-    );
-  }
   assert.strictEqual(
     findingDetail(report, "oversized-task", "budgets/legacy-ticket"),
     "",
@@ -2739,15 +2750,39 @@ test("a rejected flag value re-enters the roots only when it names something on 
     "a malformed flag value is not reported as store the sweep did not see",
   );
 
-  for (const flag of ["--task-max-kb", "--record-max-kb"]) {
-    const { report: afterEmptyValue } = runCheck([flag, "", STORE]);
-    assert.strictEqual(
-      afterEmptyValue.scanned,
-      13,
-      `an empty ${flag} value does not add the process directory as a root`,
-    );
-    assert.strictEqual(afterEmptyValue.unreadable, 0, `an empty ${flag} value is not a coverage gap`);
-  }
+  const { report: afterEmptyValue } = runCheck(["--task-max-kb", "", STORE]);
+  assert.strictEqual(
+    afterEmptyValue.scanned,
+    13,
+    "an empty --task-max-kb value does not add the process directory as a root",
+  );
+  assert.strictEqual(afterEmptyValue.unreadable, 0, "an empty --task-max-kb value is not a coverage gap");
+});
+
+test("an unknown option's whole-number value is dropped unless it names something on disk", () => {
+  const cwd = join(TEST_ROOT, "unknown-option-cwd");
+  mkdirSync(join(cwd, "7", "numbered-task"), { recursive: true });
+  writeFileSync(join(cwd, "7", "numbered-task", "plan.md"), TO_DO_PLAN);
+
+  const afterAbsentNumber = runCheck(["--made-up-kb", "2", STORE], cwd);
+  assert.ok(
+    afterAbsentNumber.stderr.split("\n").includes("[health-check] ignoring unknown option --made-up-kb and its value 2"),
+    "the warning names the value it drops",
+  );
+  assert.strictEqual(afterAbsentNumber.report.scanned, 13, "the dropped value adds no root");
+  assert.strictEqual(
+    afterAbsentNumber.report.unreadable,
+    0,
+    "the dropped value is not reported as store the sweep did not see",
+  );
+
+  const afterExistingNumber = runCheck(["--made-up-kb", "7", STORE], cwd);
+  assert.ok(
+    afterExistingNumber.stderr.split("\n").includes("[health-check] ignoring unknown option --made-up-kb"),
+    "an option followed by a path on disk is ignored alone",
+  );
+  assert.strictEqual(afterExistingNumber.report.scanned, 14, "a whole number naming a directory is still walked");
+  assert.strictEqual(afterExistingNumber.report.unreadable, 0, "the walked number root is not a coverage gap");
 });
 
 test("a value that can never be a value is never consumed", () => {

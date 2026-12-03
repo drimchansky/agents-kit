@@ -4,7 +4,7 @@
 
 _Updated: 2020-01-01_
 
-Synthetic fixture.
+Synthetic fixture. The Step 1 section exists, but the checked step does not link to it.
 
 **Pointers:** none
 **Next:** none
@@ -12,5 +12,3 @@ Synthetic fixture.
 ---
 
 ## Step 1 — Anchorless evidence
-
-The section exists, but the checked step does not link to it.
