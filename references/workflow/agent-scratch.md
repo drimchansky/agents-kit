@@ -1,16 +1,16 @@
 # Agent Scratch Directories
 
-Where delegated reviewers, probes, executors, and testers keep scratch files. § *Agent rules* and § *Worktrees* address launched agents; other sections address the coordinator, the session that launches them.
+Where delegated reviewers, verifiers, probes, executors, and testers keep scratch files. § *Agent rules* and § *Worktrees* address launched agents; other sections address the coordinator, the session that launches them.
 
 ## Assignment
 
-The host's scratch area is the shared scratch root. On Antigravity, use `/tmp` instead of `<appDataDir>/brain/<conversation-id>/scratch`. Subagents run in separate conversation sandboxes and cannot access the coordinator's brain directory. Before each reviewer, probe, executor, or tester launch, create one directory under the shared scratch root:
+The host's scratch area is the shared scratch root. On Antigravity, use `/tmp` instead of `<appDataDir>/brain/<conversation-id>/scratch`. Subagents run in separate conversation sandboxes and cannot access the coordinator's brain directory. Before each reviewer, verifier, probe, executor, or tester launch, create one directory under the shared scratch root:
 
 ```bash
 mktemp -d "<shared scratch root>/<role>-XXXXXX"
 ```
 
-Substitute the absolute path of the shared scratch root, and set `<role>` to `reviewer`, `probe`, `executor`, or `tester`. Put the printed absolute path in that agent's launch packet or prompt as its scratch directory. Never give one directory to two agents in a session.
+Substitute the absolute path of the shared scratch root, and set `<role>` to `reviewer`, `verifier`, `probe`, `executor`, or `tester`. Put the printed absolute path in that agent's launch packet or prompt as its scratch directory. Never give one directory to two agents in a session.
 
 If `mktemp -d` fails, still launch the agent. In place of the path, give `none (<reason>)` as its scratch directory, using the `mktemp` error as the reason. Cross-vendor probes are the exception. Do not launch one with `none (<reason>)`; its recipe keeps its prompt and output files in its scratch directory (`./probe-engines-cross-vendor.md`).
 
@@ -25,7 +25,7 @@ Creating an assigned directory and removing it under § *Cleanup* count as launc
 
 ## Worktrees
 
-A reviewer or probe creates no file, directory, or symlink inside any worktree through its own commands. This covers saved diffs, extracted trees, links, and reproduction scripts. Output that the packet's verification scripts write at the effective root is the only exception (`../engineering/review.md` § *Verification Scripts*).
+A reviewer, verifier, or probe creates no file, directory, or symlink inside any worktree through its own commands. This covers saved diffs, extracted trees, links, and reproduction scripts. Only output from verification scripts a reviewer's or verifier's packet permits may be written at the effective root (`../engineering/review.md` § *Verification Scripts*).
 
 An executor edits its effective root under `./executor-contract.md` § *Execution boundaries* and keeps its scratch files in the assigned directory.
 

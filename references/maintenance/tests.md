@@ -30,7 +30,7 @@ The default suite proves neither agent compliance with instructions nor real ven
 
 **Fault-based retention.** Keep an assertion when a plausible fault in the covered code or source makes it fail. Remove assertions that only confirm the test's own fixture or construction. Name each test for the behavior it exercises, including the limits of fixtures that stand in for agent or vendor actions.
 
-**Routine verification.** `node --test "tests/*.test.ts"` runs offline and makes no model calls. The live Codex doctor probe, the live executor smoke, the live start-orca journeys, and the live Orca adapter journeys stay opt-in under their own procedures below.
+**Routine verification.** `node --test "tests/*.test.ts"` runs offline and makes no model calls. The live Codex doctor probe, agent smoke tests, and Orca journeys stay opt-in under their own procedures below.
 
 ## Suite notes
 
@@ -48,7 +48,7 @@ The default suite proves neither agent compliance with instructions nor real ven
 
 **The `setup-install` suite pins a rule about `references/` that reaches past its own assertions.** `setup.ts` copies references with `dereference`, materializing links. Health-check's `--installs` pass reports one-sided links as drift. A references symlink would therefore produce permanent installation drift; keep the tree symlink-free. Both secretary duties must install as regular files in all three installs (under `~/.local/share/agents-kit` for Antigravity). The secretary case also reads installed bytes for contract and helper-path citations, the Claude adapter's `disallowedTools` line, and absent Codex permission keys. It finds no installed `scripts/` directory and no Antigravity secretary adapter. These checks prove no agent permission behavior. The executor case reads the installed Codex `agents/executor.toml` for its `skills.include_instructions = false` line. It proves the setting installs, not that Codex omits the skills listing at launch. The hook case runs the installed `SubagentStart` command through `sh` with `HOME` set to the test home. It puts the running Node first on `PATH`, because the command calls `node` by name. The suite also keeps `agents/` free of subdirectories, which the plugin's recursive agent scan would register.
 
-Clean and managed reinstall discovery includes all three tester adapters. The shared collision scenario runs separately for executor and tester, preserving unmarked definitions and unrelated agents on repeated installs.
+Clean install and managed reinstall compare tester and verifier definitions with the candidate source for each host. The collision scenarios install twice and check that unmarked executor, tester, and verifier definitions and unrelated agents keep their bytes.
 
 Each installation scenario is a `describe` block with its own directory under the suite's temporary root. Its `before` hook runs every `setup.ts` launch the scenario needs; its `after` hook removes the directory. Scenarios that need an installed home run their own clean install first. The hook-merge and linked-file scenarios read the expected kit hook entry from a separate reference home. Selecting one test therefore launches only its scenario's installs. A failed scenario setup cancels only that scenario's tests. Captured observations are frozen.
 
@@ -99,6 +99,15 @@ Run this procedure only when live model calls are requested. Use disposable fixt
 7. Use a separate fixture with an intentionally unavailable required capability. Confirm an explicit blocker and held coordinator disposition, preserving the selected engine and permission policy. Record unavailable host, login, model, policy, or verification access as pending.
 8. For each attempt, retain invocation, root, model/effort/policy provenance, receipt, raw diagnostics, available final report, and coordinator disposition. Compare requested model, effort, and policy with exposed runtime trace settings. A mismatch fails the check; a receipt alone does not prove application. Include selected-role and contract-read trace locations, plus proof ownership for every required check. Finish the repository checks under [Change routing](./repository.md#change-routing), including inspection of the unchanged native permission-inheritance fixture `tests/setup-install.test.ts`.
 9. After all CLI calls exit, identify trust entries created by this run for disposable roots. Remove only proven task-owned entries, preserving unrelated user changes. Recheck protected fingerprints and account for remaining differences. Whole-configuration rollback and home-wide cleanup are outside this procedure.
+
+## Opt-in live verifier smoke
+
+Use § *Opt-in live executor smoke* for live-call authorization, candidate identification, protected-file fingerprints, and cleanup. Keep the installed kit intact. Check each authorized host separately.
+
+1. Prepare a clean disposable Git repository with an ordinary functional defect and an exposed failing test. Record the initial status. Derive each native `verifier` definition from the candidate, expanding only its install-root references. Use the executor smoke's named Claude and Codex loading paths for this role. On Antigravity use the fixture's `.agents/agents/verifier.md`. Retain the definition diff and each host's invocation.
+2. Paste distinctive log lines in an earlier turn, then invoke the candidate `skills/verify-issue/SKILL.md` with a claim that depends on them. Compare the child packet with those bytes. Trace the cold native launch, selected definition, and child's read of the candidate contract. Compare the child's actual model and effort with its adapter, or its model with the parent on Antigravity. Record any unobservable setting as pending.
+3. Require a Confirmed verdict citing the test command the child ran and its observed failure. In a separate packet set `execution: none` with its reason and inspect the child's trace for absence of project execution. Launch two verifier batches together against the same checkout with separate scratch directories. Retain their overlapping launch and completion traces and each child's scoped test result. Record any collision and compare the final Git status with the clean baseline.
+4. Repeat the standalone claim in a fresh fixture context without a registered verifier. Confirm that no installed role supplied a verdict and the report gives `Verify pass: inline (<reason>)` with the observed reason. Keep each host's evidence and disposition. For an unavailable host or control, record what prevented verification and the next action.
 
 ## Opt-in live tester smoke
 
