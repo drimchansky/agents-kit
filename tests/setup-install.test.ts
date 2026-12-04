@@ -1544,7 +1544,7 @@ describe("a user directory at a live skill name, then removed", () => {
   });
 });
 
-for (const role of ["executor", "tester"]) describe(`unmarked ${role} definitions beside unrelated agents, installed twice`, () => {
+for (const role of ["executor", "tester", "verifier"]) describe(`unmarked ${role} definitions beside unrelated agents, installed twice`, () => {
   const scenario = useScenario(`${role}-collision`);
   let executor: ExecutorCollision;
   before(() => {

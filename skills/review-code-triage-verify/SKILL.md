@@ -1,6 +1,6 @@
 ---
 name: review-code-triage-verify
-description: Use when asked for a verified review of a PR, branch, range, or file set. Retains evidence. Capture may build and start the app in a disposable checkout and drive a browser. Approval may need engineer sign-off. Edits no code and posts nowhere.
+description: Use when asked for a verified review of a PR, branch, range, or file set. Verification may run the project's checks. Retains evidence. Capture may build and start the app in a disposable checkout and drive a browser. Approval may need engineer sign-off. Edits no code and posts nowhere.
 argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the current branch against its base] [-n N (independent passes, per slice when sliced, default 1)] [-x [N] (cross-vendor second reviews, default 1)] [-d (draft PR description)] [-s (with -d: draft from the review summary, not the whole diff)] [-i (delta: only commits after your last published review)]'
 ---
 
@@ -9,7 +9,7 @@ argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the curren
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. This is an engineering skill: also read `./references/engineering/rules.md` and apply it on top of the core.
 
-Full review pipeline: review the object (`review-code`), batch the findings by concern (`triage-findings`), then verify each batch with an in-scope finding. By default, verification includes open Critical, Major, and Minor findings. A tier instruction sets both verification and publication. Each such batch gets an isolated read-only probe running the `verify-issue` protocol, one verdict per finding.
+Review the object (`review-code`) and batch its findings by concern (`triage-findings`). One verifier investigates each batch with an in-scope finding and may run the project's checks scoped to those findings. By default, verification includes open Critical, Major, and Minor findings. A tier instruction sets both verification and publication.
 
 Apply `./references/workflow/verify-pipeline.md` with this composite's specific rules below.
 
@@ -19,9 +19,9 @@ The pipeline reads and displays findings and retains local review evidence. The 
 
 `-n N` passes through to the review phase. The standing returns pool by location inside phase 1 (`./references/workflow/verify-pipeline.md` § *The review phase*), so phase 2 batches one candidate per distinct claim with its `cited by k/N` marker.
 
-`-x`, with its count when given, `-d`, and `-s` pass through to the review phase (`../review-code/SKILL.md`; `./references/workflow/verify-pipeline.md` § *Flags through the review phase*). The review phase pools the `-x` probes' novel candidates, one per distinct claim, without verifying them (`./references/workflow/verify-pipeline.md` § *The review phase*). Phase 3 verifies each, and one it scopes out takes `Unverified (out of probe scope — candidate never settled)`.
+`-x`, with its count when given, `-d`, and `-s` pass through to the review phase (`../review-code/SKILL.md`; `./references/workflow/verify-pipeline.md` § *Flags through the review phase*). The review phase pools the `-x` probes' novel candidates, one per distinct claim, without verifying them (`./references/workflow/verify-pipeline.md` § *The review phase*). Phase 3 verifies each, and one it scopes out takes `Unverified (out of verify scope — candidate never settled)`.
 
-`-i` passes through to the review phase (`../review-code/SKILL.md` § *Flags*). Phase 1 prints the review skill's `delta from <prev-head>` or `full review (<reason>)` announcement. A refused `-i` reaches Output through the forwarded **Delta refused** slot. Under a resolved delta, phases 2 and 3 batch and verify per `./references/workflow/review-delta.md` § *Verify probes*. The review phase's **Still open** entries skip both phases and reach Output unverified.
+`-i` passes through to the review phase (`../review-code/SKILL.md` § *Flags*). Phase 1 prints the review skill's `delta from <prev-head>` or `full review (<reason>)` announcement. A refused `-i` reaches Output through the forwarded **Delta refused** slot. Under a resolved delta, phases 2 and 3 use the batch scopes in `./references/workflow/review-delta.md`. The review phase's **Still open** entries skip both phases and reach Output unverified.
 
 ## Setup
 
@@ -41,7 +41,7 @@ Retain the review phase's Evidence field and artifact directory. Suppress its si
 
 ## Phase 2 — Triage
 
-Run `./references/workflow/verify-pipeline.md` § *The triage phase* over the findings phase 1 held. Under a resolved delta, batch whole-object findings apart from delta findings (`./references/workflow/review-delta.md` § *Verify probes*).
+Run `./references/workflow/verify-pipeline.md` § *The triage phase* over the findings phase 1 held. For a resolved delta, separate whole-object findings from delta findings as `./references/workflow/review-delta.md` specifies.
 
 ## Phase 3 — Verify
 
@@ -53,7 +53,7 @@ First re-confirm the reviewed identity at the effective root, the PR-form worktr
 
 Setup's working-tree check still passes on every kind outside the PR form, which skips it again. Any mismatch is drift: stop and report.
 
-Fan out under `./references/workflow/agent-fanout.md`, `./references/workflow/probe-engines.md`, and `./references/workflow/probe-shape-verify.md`, per `./references/workflow/verify-pipeline.md`. The review object is the reviewed diff from Setup's base to the reviewed head on a `pr` object, and the reviewed paths at the reviewed head SHA on a `paths` one. Under a resolved delta, each batch's probe names the diff `./references/workflow/review-delta.md` § *Verify probes* assigns it. Each probe prompt's working root is the effective root. On a `pr` object, each probe prompt carries the base-tip sentences per `./references/workflow/probe-shape-verify.md`. On the PR form, each probe prompt carries the PR checkout line per `./references/workflow/probe-shape-verify.md`.
+Launch one verifier per batch with in-scope findings under `./references/workflow/verifier-session.md`. Fill its packet from Setup and the review phase at the effective root. Use the reviewed diff or tracked paths at the reviewed head. For a delta, supply the whole-object or delta diff assigned in Phase 2. Merge the verdicts and handle refusals and inline fallbacks under `./references/workflow/verify-pipeline.md`.
 
 ## Output
 
