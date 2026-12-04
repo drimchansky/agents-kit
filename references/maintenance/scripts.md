@@ -326,3 +326,9 @@ Coverage and source-completeness attestations belong to the sync skill. The help
 Interruption guarantees cover process failure, not power-loss durability. External filesystem writers remain subject to the race limits in the caller contract.
 
 Its lock copies `scripts/secretary-state.ts`'s lock, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*. Change both together.
+
+## `scripts/heavy-run.ts`
+
+The caller owns the receipt and reservation. Its private detached runner checks its registered identity before spawning the executable in its own group. The runner records the command outcome and waits for settlement acknowledgement while connected. Queue mutations replace one JSON snapshot under the store lock. See the [CLI contract](../scripts/heavy-run.md).
+
+Only the registered runner signals its own group. It retains the observed command outcome before descendant cleanup. A final group KILL also ends the runner; the caller can still recover the committed result. On caller loss the runner continues supervision and leaves the record for reconciliation.

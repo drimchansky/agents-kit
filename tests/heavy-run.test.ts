@@ -1,0 +1,434 @@
+import { measure, qualifies, replaceJson } from "../scripts/heavy-run.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import assert from "node:assert/strict";
+import { spawnSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { constants, tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const helper = fileURLToPath(new URL("../scripts/heavy-run.ts", import.meta.url));
+const barrier = fileURLToPath(new URL("./fixtures/heavy-run/barrier.ts", import.meta.url));
+function fixture(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "heavy-run-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const receipt = join(home, "receipt.json");
+  const marker = join(home, "marker");
+  const options = { cwd: home, env: { ...process.env, HOME: home }, timeout: 8000 };
+  const run = (...argv: string[]) => spawnSync(process.execPath, [helper, "run", "--label", "unit", "--receipt", receipt, "--", ...argv], options);
+  return { home, receipt, marker, options, run };
+}
+const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const append = "require('node:fs').appendFileSync(process.argv[1], 'x');";
+
+test("empty queue passes cwd, arguments, output bytes and status", t => {
+  const f = fixture(t);
+  const result = f.run(process.execPath, "-e", "require('node:fs').writeFileSync('marker', process.argv[1]); process.stdout.write(Buffer.from([0,255])); process.stderr.write(Buffer.from([254,0])); process.exitCode=3", "x y;$");
+  assert.equal(result.status, 3, result.stderr.toString());
+  assert.deepEqual(result.stdout, Buffer.from([0, 255]));
+  assert.deepEqual(result.stderr, Buffer.from([254, 0]));
+  assert.equal(readFileSync(f.marker, "utf8"), "x y;$");
+  assert.equal(read(f.receipt).complete, true);
+});
+test("a command returning 125 executes once and records its result", t => {
+  const f = fixture(t);
+  assert.equal(f.run(process.execPath, "-e", append + "process.exitCode = 125", f.marker).status, 125);
+  assert.equal(readFileSync(f.marker, "utf8"), "x");
+  assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).code], [true, "started", 125]);
+});
+test("unavailable queue produces independent no-launch proof", t => {
+  const f = fixture(t);
+  writeFileSync(join(f.home, ".local"), "");
+  assert.equal(f.run(process.execPath, "-e", append, f.marker).status, 125);
+  assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch], [true, "not-started"]);
+  assert.equal(existsSync(f.marker), false);
+});
+for (const symlink of [false, true]) {
+  test("refuses an occupied receipt: " + (symlink ? "symlink" : "file"), t => {
+    const f = fixture(t);
+    if (symlink) symlinkSync(join(f.home, "absent"), f.receipt);
+    else writeFileSync(f.receipt, "previous");
+    assert.equal(f.run(process.execPath, "-e", append, f.marker).status, 125);
+    if (symlink) assert.equal(existsSync(join(f.home, "absent")), false);
+    else assert.equal(readFileSync(f.receipt, "utf8"), "previous");
+    assert.equal(existsSync(f.marker), false);
+  });
+}
+test("missing executable returns definitive no-launch proof", t => {
+  const f = fixture(t);
+  assert.equal(f.run(join(f.home, "absent")).status, 125);
+  assert.equal(read(f.receipt).launch, "not-started");
+  assert.match(read(f.receipt).reason, /ENOENT/);
+});
+for (const stage of ["ready", "registered", "permitted"]) {
+  test("caller killed at " + stage + " boundary", t => {
+    const f = fixture(t);
+    const runnerFile = join(f.home, "runner");
+    const result = spawnSync(process.execPath, [barrier, stage, f.receipt, f.marker, runnerFile], f.options);
+    assert.equal(result.signal, "SIGKILL", result.stderr.toString());
+    const pid = Number(readFileSync(runnerFile, "utf8"));
+    const state = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
+    const recorded = [...state.active, ...state.terminal][0].runner;
+    if (stage === "ready") assert.equal(recorded, null);
+    else assert.deepEqual([recorded.pid, recorded.group], [pid, pid]);
+    if (stage === "permitted" && existsSync(f.marker)) {
+      assert.equal(Number(readFileSync(f.marker, "utf8")), recorded.group);
+    } else assert.equal(existsSync(f.marker), false);
+    assert.equal(read(f.receipt).complete, false);
+  });
+}
+
+test("CPU windows reject invalid readings, counter resets and discontinuities", () => {
+  const sample = (mono: number, idle: number, user: number) => ({
+    time: { mono, wall: mono + 100 }, cores: [{ model: "cpu", times: { idle, user, nice: 0, sys: 0, irq: 0 } }]
+  });
+  const first = sample(0, 100, 100);
+  const after = sample(5000, 120, 180);
+  assert.equal(measure(first, after).utilization, 0.8);
+  for (const invalid of [sample(4999, 110, 110), sample(10001, 110, 110), sample(5000, 100, 100),
+    sample(5000, 90, 180), sample(5000, NaN, 180), { ...after, cores: null },
+    { ...after, cores: [] }, { ...after, cores: [{ ...after.cores[0], model: "other" }] },
+    { ...after, time: { mono: 5000, wall: 1 } }]) {
+    assert.equal(typeof measure(first, invalid), "string");
+  }
+});
+
+test("additional admission requires two fresh low windows after the confirmed start and full guard", () => {
+  const time = (mono: number) => ({ wall: mono, mono });
+  const w = (start: number, utilization = 0.79) => ({ from: time(start), to: time(start + 5000), utilization });
+  const both = [w(20000), w(25000)];
+  assert.equal(qualifies(both, time(0), time(30000)), true);
+  assert.equal(qualifies([w(19000), w(24000)], time(0), time(29999)), false);
+  assert.equal(qualifies(both, time(20001), time(50001)), false);
+  assert.equal(qualifies([w(20000, 0.8), w(25000)], time(0), time(30000)), false);
+  assert.equal(qualifies([w(25000)], time(0), time(30000)), false);
+  assert.equal(qualifies(both, time(0), time(35001)), false);
+  assert.equal(qualifies(both, null, time(30000)), false);
+  assert.equal(qualifies(both, time(0), { wall: 90000, mono: 30000 }), false);
+});
+
+test("failure before atomic replacement preserves the committed queue", t => {
+  const f = fixture(t);
+  const before = { active: [{ ordinal: 2 }, { ordinal: 3 }] };
+  writeFileSync(f.marker, JSON.stringify(before));
+  assert.throws(() => replaceJson(f.marker, { active: [] }, () => { throw new Error("interrupted"); }), /interrupted/);
+  assert.deepEqual(read(f.marker), before);
+});
+
+function start(f: ReturnType<typeof fixture>, script: string, args: string[]) {
+  const child = spawn(process.execPath, [script, ...args], { cwd: f.home, env: f.options.env, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", chunk => { stdout += chunk; });
+  child.stderr.on("data", chunk => { stderr += chunk; });
+  const done = new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", code => resolve({ code, stdout, stderr }));
+  });
+  return done;
+}
+async function until(predicate: () => boolean) {
+  for (let attempt = 0; attempt < 400; attempt++) {
+    if (predicate()) return;
+    await delay(25);
+  }
+  assert.fail("fixture did not reach expected state");
+}
+const queueFixture = fileURLToPath(new URL("./fixtures/heavy-run/queue.ts", import.meta.url));
+for (const mode of ["overlap", "fifo"]) {
+  test("real admission: " + mode, async t => {
+    const f = fixture(t);
+    const statePath = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    const state = () => read(statePath);
+    const release = join(f.home, "release");
+    const command = "const fs=require('node:fs');console.log('first');const t=setInterval(()=>{if(fs.existsSync(process.argv[1]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),12000).unref()";
+    const first = start(f, helper, ["run", "--label", "first", "--receipt", f.receipt, "--", process.execPath, "-e", command, release]);
+    const waiting = [];
+    try {
+      await until(() => existsSync(statePath) && !!state().lastStart);
+      for (const label of mode === "fifo" ? ["a", "b", "c"] : ["a"]) {
+        waiting.push(start(f, queueFixture, [mode, label, join(f.home, label + ".json"), process.execPath, "-e",
+          "require('node:fs').appendFileSync(process.argv[1],process.argv[2]);console.log(process.argv[2])", f.marker, label]));
+        if (mode === "fifo") await until(() => state().active.some(run => run.label === label && run.waitingAt !== null));
+      }
+      if (mode === "fifo") {
+        assert.equal(existsSync(f.marker), false);
+        const queued = state().active.slice(1);
+        assert.deepEqual(queued.map(run => run.ordinal), [2, 3, 4]);
+        assert.equal(new Set(queued.map(run => run.arrivedAt)).size, 1);
+        writeFileSync(release, "");
+      }
+      const completions = await Promise.all(waiting);
+      for (const result of completions) {
+        assert.equal(result.code, 0, result.stderr);
+        assert.match(result.stderr, /heavy-run waiting/);
+      }
+      assert.equal(readFileSync(f.marker, "utf8"), mode === "fifo" ? "abc" : "a");
+      if (mode === "overlap") {
+        const snapshot = state();
+        assert.equal(snapshot.active[0].label, "first");
+        const second = snapshot.terminal.find(r => r.label === "a");
+        const firstStart = snapshot.active[0].startedAt;
+        assert.equal(second.reservedAt - firstStart, 30000);
+        assert.deepEqual(second.admission.map(w => w.utilization), [0, 0]);
+      }
+    } finally {
+      writeFileSync(release, "");
+      await Promise.all(waiting);
+      const result = await first;
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout, "first\n");
+    }
+  });
+}
+
+test("two simultaneous callers share one empty-queue floor", async t => {
+  const f = fixture(t);
+  const statePath = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const release = join(f.home, "release");
+  const command = "const fs=require('node:fs');fs.appendFileSync(process.argv[1],'x');const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),12000).unref()";
+  const calls = ["one", "two"].map(label => start(f, queueFixture, ["race", label, join(f.home, label), process.execPath, "-e", command, f.marker, release]));
+  try {
+    await until(() => existsSync(f.marker) && read(statePath).active.length === 2);
+    const reservations = read(statePath).active;
+    assert.equal(reservations.filter(run => run.admission === "floor").length, 1);
+    assert.equal(reservations.filter(run => run.waitingAt !== null).length, 1);
+    assert.equal(readFileSync(f.marker, "utf8"), "x");
+  } finally {
+    writeFileSync(release, "");
+    for (const result of await Promise.all(calls)) assert.equal(result.code, 0, result.stderr);
+  }
+  assert.equal(readFileSync(f.marker, "utf8"), "xx");
+});
+
+const treeFixture = fileURLToPath(new URL("./fixtures/heavy-run/process-tree.ts", import.meta.url));
+const cancelFixture = fileURLToPath(new URL("./fixtures/heavy-run/cancel-before.ts", import.meta.url));
+
+function controlled(f: ReturnType<typeof fixture>, script: string, args: string[]) {
+  const child = spawn(process.execPath, [script, ...args], { cwd: f.home, env: f.options.env, stdio: "ignore" });
+  const done = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  return { child, done };
+}
+function live(pid: number) {
+  const result = spawnSync("ps", ["-p", String(pid), "-o", "stat="], { encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status === 1 && !result.stdout.trim()) return false;
+  assert.equal(result.status, 0, result.stderr);
+  return !result.stdout.trim().startsWith("Z");
+}
+for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"] as const) {
+  test(signal + " cancels only the wrapped process tree and retains its signal", async t => {
+    const f = fixture(t);
+    const ready = join(f.home, "ready");
+    const member = join(f.home, "member");
+    const sentinel = controlled(f, "-e", ["setTimeout(()=>{},20000)"]);
+    const handle = controlled(f, helper, ["run", "--label", "signal", "--receipt", f.receipt, "--", process.execPath, treeFixture, "active", ready, member]);
+    try {
+      await until(() => existsSync(ready));
+      handle.child.kill(signal);
+      assert.equal((await handle.done).code, 128 + constants.signals[signal]);
+      assert.equal(live(Number(readFileSync(member, "utf8"))), false);
+      assert.equal(live(Number(readFileSync(ready, "utf8"))), false);
+      assert.equal(live(sentinel.child.pid!), true);
+      const record = read(f.receipt);
+      assert.deepEqual([record.cancellation, record.launch, record.signal, record.code], [signal, "started", signal, null]);
+      const state = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
+      assert.equal(state.active.length, 0);
+      assert.equal(state.terminal[0].cancellation, signal);
+    } finally {
+      handle.child.kill("SIGTERM");
+      sentinel.child.kill("SIGTERM");
+      await Promise.all([handle.done, sentinel.done]);
+    }
+  });
+}
+
+test("pre-permission cancellation collects the inert runner without launching", async t => {
+  const f = fixture(t);
+  const ready = join(f.home, "registered");
+  const handle = controlled(f, cancelFixture, [f.receipt, ready, f.marker]);
+  await until(() => existsSync(ready));
+  handle.child.kill("SIGTERM");
+  assert.equal((await handle.done).code, 143);
+  assert.equal(existsSync(f.marker), false);
+  assert.deepEqual([read(f.receipt).launch, read(f.receipt).signal, read(f.receipt).cancellation], ["not-started", null, "SIGTERM"]);
+  assert.equal(read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json")).active.length, 0);
+});
+
+test("canceling a waiter leaves a running invocation active", async t => {
+  const f = fixture(t);
+  const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const blocker = controlled(f, helper, ["run", "--label", "blocker", "--receipt", f.receipt, "--", process.execPath, "-e", "setTimeout(()=>{},20000)"]);
+  try {
+    await until(() => existsSync(stateFile) && !!read(stateFile).lastStart);
+    for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"] as const) {
+      const receipt = join(f.home, signal + ".json");
+      const waiter = controlled(f, helper, ["run", "--label", "waiter", "--receipt", receipt, "--", process.execPath, "-e", append, f.marker]);
+      await until(() => read(stateFile).active.some(r => r.waitingAt !== null));
+      waiter.child.kill(signal);
+      assert.equal((await waiter.done).code, 128 + constants.signals[signal]);
+      assert.deepEqual([read(receipt).launch, read(receipt).cancellation], ["not-started", signal]);
+      assert.equal(existsSync(f.marker), false);
+      assert.deepEqual(read(stateFile).active.map(r => r.label), ["blocker"]);
+      assert.equal(live(read(stateFile).active[0].commandPid), true);
+    }
+  } finally {
+    blocker.child.kill("SIGTERM");
+    await blocker.done;
+  }
+});
+for (const mode of ["stray", "orphan"]) {
+  test("leader result survives resistant descendant cleanup: " + mode, async t => {
+    const f = fixture(t);
+    const ready = join(f.home, "ready");
+    const member = join(f.home, "member");
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    const handle = controlled(f, helper, ["run", "--label", mode, "--receipt", f.receipt, "--", process.execPath, treeFixture, mode, ready, member]);
+    await until(() => existsSync(ready));
+    if (mode === "orphan") {
+      handle.child.kill("SIGKILL");
+      await handle.done;
+      writeFileSync(ready + ".release", "");
+    }
+    await until(() => read(stateFile).active.some(r => r.result?.code === 17));
+    const observed = Date.now();
+    assert.equal(live(Number(readFileSync(member, "utf8"))), true);
+    await until(() => !live(Number(readFileSync(member, "utf8"))));
+    assert.ok(Date.now() - observed >= 2500);
+    if (mode === "stray") {
+      assert.equal((await handle.done).code, 17);
+      assert.equal(read(f.receipt).code, 17);
+      assert.equal(read(stateFile).active.length, 0);
+    } else assert.equal(read(stateFile).active[0].result.code, 17);
+  });
+}
+
+test("handled cancellation preserves exit 125 during resistant descendant cleanup", async t => {
+  const f = fixture(t);
+  const member = join(f.home, "member");
+  const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const leader = `
+    const { spawn } = require("node:child_process");
+    const fs = require("node:fs");
+    const [tree, member, marker] = process.argv.slice(1);
+    fs.appendFileSync(marker, "started\\n");
+    process.on("SIGTERM", () => {
+      fs.appendFileSync(marker, "TERM\\n");
+      process.exit(125);
+    });
+    spawn(process.execPath, [tree, "resistant", "", member], { stdio: "ignore" });
+  `;
+  const handle = controlled(f, helper, ["run", "--label", "handled", "--receipt", f.receipt, "--", process.execPath, "-e", leader, treeFixture, member, f.marker]);
+  await until(() => existsSync(member));
+  const memberPid = Number(readFileSync(member, "utf8"));
+  const sent = performance.now();
+  handle.child.kill("SIGTERM");
+  await until(() => read(stateFile).active.some(run => run.result?.code === 125));
+  assert.ok(live(memberPid));
+  assert.deepEqual(await handle.done, { code: 125, signal: null });
+  assert.ok(performance.now() - sent >= 2900);
+  assert.equal(live(memberPid), false);
+  assert.equal(readFileSync(f.marker, "utf8"), "started\nTERM\n");
+  const receipt = read(f.receipt);
+  assert.deepEqual([receipt.complete, receipt.launch, receipt.code, receipt.signal, receipt.cancellation], [true, "started", 125, null, "SIGTERM"]);
+  const state = read(stateFile);
+  assert.equal(state.active.length, 0);
+  assert.deepEqual([state.terminal[0].cancellation, state.terminal[0].result.code, state.terminal[0].result.signal], ["SIGTERM", 125, null]);
+});
+
+test("canceling the wrapper leaves a descendant in its own session running", async t => {
+  const f = fixture(t);
+  const ready = join(f.home, "detached");
+  const release = join(f.home, "release");
+  const descendant = `
+    const fs = require("node:fs");
+    const [ready, release, marker] = process.argv.slice(1);
+    fs.writeFileSync(ready, "ready");
+    const wait = setInterval(() => {
+      if (fs.existsSync(release)) {
+        fs.writeFileSync(marker, "continued");
+        clearInterval(wait);
+      }
+    }, 25);
+    setTimeout(() => clearInterval(wait), 12000).unref();
+  `;
+  const leader = `
+    const { spawn } = require("node:child_process");
+    spawn(process.execPath, ["-e", ...process.argv.slice(1)], { detached: true, stdio: "ignore" }).unref();
+    setTimeout(() => {}, 15000);
+  `;
+  const handle = controlled(f, helper, ["run", "--label", "detached", "--receipt", f.receipt, "--", process.execPath, "-e", leader, descendant, ready, release, f.marker]);
+  try {
+    await until(() => existsSync(ready));
+    handle.child.kill("SIGTERM");
+    assert.equal((await handle.done).code, 143);
+    writeFileSync(release, "");
+    await until(() => existsSync(f.marker));
+    assert.equal(readFileSync(f.marker, "utf8"), "continued");
+  } finally {
+    writeFileSync(release, "");
+    handle.child.kill("SIGTERM");
+    await handle.done;
+  }
+});
+
+test("runner loss during cancellation returns 1 when the started command result is unknown", async t => {
+  const f = fixture(t);
+  const ready = join(f.home, "ready");
+  const leader = `
+    const fs = require("node:fs");
+    const [ready, marker] = process.argv.slice(1);
+    process.once("SIGTERM", () => {
+      process.kill(process.ppid, "SIGKILL");
+      fs.appendFileSync(marker, "handled");
+      process.exit(7);
+    });
+    fs.writeFileSync(ready, "ready");
+    setTimeout(() => {}, 12000);
+  `;
+  const handle = controlled(f, helper, ["run", "--label", "lost runner", "--receipt", f.receipt, "--", process.execPath, "-e", leader, ready, f.marker]);
+  await until(() => existsSync(ready));
+  handle.child.kill("SIGTERM");
+  const result = await handle.done;
+  await until(() => existsSync(f.marker));
+  assert.equal(readFileSync(f.marker, "utf8"), "handled");
+  const receipt = read(f.receipt);
+  assert.deepEqual([receipt.complete, receipt.launch, receipt.code, receipt.signal, receipt.cancellation], [true, "unknown", null, null, "SIGTERM"]);
+  assert.deepEqual(result, { code: 1, signal: null });
+});
+
+test("interrupting a running process tree leaves a concurrently wrapped command running", async t => {
+  const f = fixture(t);
+  const statePath = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const release = join(f.home, "release");
+  const ready = join(f.home, "ready");
+  const member = join(f.home, "member");
+  const treeReceipt = join(f.home, "tree.json");
+  const peerCode = "const fs=require('node:fs');const timer=setInterval(()=>{if(fs.existsSync(process.argv[1])){fs.appendFileSync(process.argv[2],'finished');clearInterval(timer)}},20);setTimeout(()=>clearInterval(timer),12000).unref()";
+  const peer = controlled(f, helper, ["run", "--label", "peer", "--receipt", f.receipt, "--", process.execPath, "-e", peerCode, release, f.marker]);
+  try {
+    await until(() => existsSync(statePath) && !!read(statePath).lastStart);
+    const tree = controlled(f, queueFixture, ["overlap", "tree", treeReceipt, process.execPath, treeFixture, "active", ready, member]);
+    try {
+      await until(() => existsSync(ready));
+      tree.child.kill("SIGTERM");
+      assert.deepEqual(await tree.done, { code: 143, signal: null });
+      assert.equal(live(Number(readFileSync(member, "utf8"))), false);
+      const remaining = read(statePath).active;
+      assert.deepEqual(remaining.map(run => run.label), ["peer"]);
+      assert.equal(live(remaining[0].commandPid), true);
+      assert.equal(read(treeReceipt).cancellation, "SIGTERM");
+    } finally {
+      tree.child.kill("SIGTERM");
+      await tree.done;
+    }
+  } finally {
+    writeFileSync(release, "");
+    assert.deepEqual(await peer.done, { code: 0, signal: null });
+  }
+  assert.equal(readFileSync(f.marker, "utf8"), "finished");
+  assert.equal(read(f.receipt).cancellation, null);
+});
