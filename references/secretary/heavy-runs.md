@@ -10,7 +10,7 @@ Apply changed settings at the next secretary start. Editing this entry starts no
 
 ## Check and report
 
-Collect and compare the snapshot before sending any commentary about an automatic check. The coordinator runs `node <retained heavy helper path> status` once per check. Quote the absolute path and collect stdout, stderr and exit status. Read the [queue snapshot contract](../scripts/heavy-run.md#queue-status). A check takes one CPU measurement window and can clear stale entries. Delegate no job and send no control signal.
+Collect and compare the snapshot before writing queue commentary for any check. The coordinator runs `node <retained heavy helper path> status` once per check. Quote the absolute path and collect stdout, stderr and exit status. Read the [queue snapshot contract](../scripts/heavy-run.md#queue-status). A check takes one CPU measurement window and can clear stale entries. Delegate no job and send no control signal.
 
 Require exit 0 and a complete unfiltered snapshot with valid active and terminal records, transition sequences, and coverage watermarks. An unavailable CPU measurement alone leaves the snapshot usable. Refuse a regressing sequence boundary. On failure, report the diagnostic, retain the previous successful boundary and long-run IDs, and set a retry under the coordinator's scheduling rules.
 
