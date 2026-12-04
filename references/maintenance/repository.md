@@ -126,7 +126,7 @@ These owners keep no derivable citation list; find their consumers by reverse se
 - `references/workflow/task-layout.md` and `references/workflow/ticket-format.md`: no "Cited by" header.
 - `references/workflow/decomposition.md`: no citer sentence. A split of responsibilities is separate from membership.
 - `references/workflow/agent-fanout.md`: review and maintain citers. The semantic write-mode registry is in `references/workflow/executor-routing.md`, beside `references/workflow/executor-coordinator.md` § *Bindings* and `references/workflow/executor-contract.md` § *Consumers*.
-- `references/workflow/verify-pipeline.md`: composite callers cite its path. Its header names the three supporting contracts.
+- `references/workflow/verify-pipeline.md`: composite callers cite its path.
 - `references/workflow/task-store.md` § *Resolving `<kit-root>`*: helper callers cite the section at invocation; each chooses its unavailable-helper behavior.
 - `references/engineering/rules.md`: loaders cite the overlay. `commit` cites its Git discipline but does not load the overlay. Preserve that semantic exception in `references/workflow/domain-packs.md` § *Which skills resolve a domain vs. load a fixed pack*. Citation alone cannot establish membership.
 - `references/documentation/rules.md`: loaders cite it; no semantic exception accompanies the list.
@@ -152,7 +152,7 @@ Semantic registries remain maintained for these reasons:
 Sanctioned copies require these mirror updates:
 
 - `references/engineering/code-style.md` § *Comments*: `agents/executor.md`, `agents/executor.toml`, and `antigravity/agents/executor.md` embed the same condensed discipline for direct access. When that section changes, update all three host adapters; its owner carries one mirror note covering all of them.
-- `references/engineering/review-evidence.md` § *Capture*, the PR checkout rule: the fenced PR checkout lines in `references/workflow/probe-shape-cold-review.md` and `references/workflow/probe-shape-verify.md` copy it, because a probe sees only its prompt. Dup-check skips fenced code, so update both prompt shapes when the rule changes; its owner carries one mirror note covering both. The stored-objects Git limit sits only on each shape's PR-form worktree line, matching the owner's scope. The copies gate reads and searches on `HEAD` where the owner names `<head-sha>`. The two agree only while `HEAD` sits at the reviewed head.
+- `references/engineering/review-evidence.md` § *Capture*, the PR checkout rule: update the fenced checkout lines in `references/workflow/probe-shape-cold-review.md` when the rule changes. The probe sees only its prompt, and dup-check skips fenced code. The stored-objects Git limit applies only on the PR-form worktree line. The copy gates reads and searches on `HEAD` where the owner names `<head-sha>`. These agree only while `HEAD` sits at the reviewed head.
 - `references/workflow/task-lifecycle.md` § *Status values* and `references/workflow/status-transitions.md` § *Terminal vs. live states*: update the status vocabulary and terminal set in `scripts/lifecycle-constants.ts` with their prose.
 - `references/workflow/task-layout.md` § *One task, one flat folder*: update that module's recognition set, the role files outside it, and the folder budget together.
 - `references/workflow/task-layout.md` § *Reading a resolved folder*: update that module's skipped task files (`TASK_HISTORY_FILE`, `TASK_OBSERVATIONS_FILE`, `skipsTaskMarkdown`) with the ordinary-load exclusion.

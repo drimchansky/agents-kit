@@ -42,7 +42,7 @@ The review skill's **Capture evidence** still runs once after intake. Its **Prep
 
 Execute `triage-findings` with the source pinned to the review phase's findings: no PR-comment merge, no other sources. Expect everything **open**; the classify step still applies, and anything landing outside open keeps its bucket into the final display. Print one progress line (`./user-facing-messages.md` § *Blocks*) with the zones and their counts; hold the batch detail for the final Output.
 
-## Fan-out and probes
+## Verify scope and launch
 
 In `triage-findings-verify`, verify every open finding. With no tier instruction, `review-code-triage-verify` verifies open Critical, Major, and Minor findings; the published default stays `Critical/Major only`. An explicit tier governs both scopes (`../engineering/review.md` § *Published tier*). A finding marked `🔵 FYI` is in the Improvements tier (`./user-facing-messages.md` § *Surface adapters*). An unmarked finding is in scope under every tier. An open finding outside scope takes `Unverified (out of verify scope)`. Findings outside **open** keep their triage bucket.
 

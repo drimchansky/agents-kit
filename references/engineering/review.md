@@ -143,7 +143,7 @@ Beyond these scripts, the reproduction below, and session-owned capture under `.
 
 The run's tier is one cumulative tier from `../../skills/publish-pr-review/SKILL.md` step 3. It sets what `review-pr-loop` publishes and which options a standalone `publish-pr-review` picker offers. Only the coordinating session applies it.
 
-The user's instruction for the run sets the tier it names, such as "publish all tiers", "include minors", "verify all tiers", or "only major+". That tier governs both publication and verification. Without a tier instruction, publication defaults to `Critical/Major only`; `review-code-triage-verify` verifies open Critical, Major, and Minor findings (`../workflow/verify-pipeline.md` § *Fan-out and probes*). An instruction changes that run only and writes no config.
+The user's instruction for the run sets the tier it names, such as "publish all tiers", "include minors", "verify all tiers", or "only major+". That tier governs both publication and verification. Without a tier instruction, publication defaults to `Critical/Major only`; `review-code-triage-verify` verifies open Critical, Major, and Minor findings (`../workflow/verify-pipeline.md` § *Verify scope and launch*). An instruction changes that run only and writes no config.
 
 When `review-pr-loop` supplies tiers to `publish-pr-review`, publication uses those tiers in place of a run's tier of its own.
 
