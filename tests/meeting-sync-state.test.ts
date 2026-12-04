@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, lstatSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -161,6 +161,13 @@ test("parent substitution during staging refuses publication", () => {
   assert.equal(existsSync(join(f.folder, "sub/prep.md")), false);
 });
 
+const archiveMarker = ".meeting-sync-parent-id";
+function archiveReceiptFile(f: ReturnType<typeof archiveFixture>): string {
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const name = readdirSync(store).find(entry => entry.startsWith("archive-") && entry.endsWith(".json"));
+  assert.ok(name);
+  return join(store, name);
+}
 function archiveFixture() {
   const f = fixture();
   mkdirSync(join(f.folder, "Archive"));
@@ -187,7 +194,7 @@ for (const interruption of ["beforePublish", "afterPublish", "beforeDelete"] as 
     archive(f.home, f.retained, { ...f.request, token, path: "Archive/duplicate.md" });
     remove(f.home, f.retained, { ...f.request, token, covered: true });
     remove(f.home, f.retained, { ...f.request, token, covered: true });
-    assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["meeting.md"]);
+    assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "meeting.md"]);
     assert.equal(readFileSync(join(f.folder, "Archive/meeting.md"), "utf8"), f.request.body);
     assert.equal(existsSync(join(f.folder, "incoming.md")), false);
   });
@@ -204,7 +211,7 @@ test("receipt recovery retains newer prep and stopped attempts cannot publish or
   assert.throws(() => archive(f.home, f.retained, { ...f.request, operation: { provider: "granola", id: "another" }, path: "Archive/another.md" }), /stopped/);
   assert.throws(() => remove(f.home, f.retained, { ...f.request, covered: true }), /stopped/);
   assert.throws(() => reconcile(f.home, f.retained, f.request), /stopped/);
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["meeting.md"]);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "meeting.md"]);
   assert.equal(readFileSync(join(f.folder, "incoming.md"), "utf8"), "user prep\nnewer text");
 });
 test("unrelated collisions preserve bytes and allow the existing filename policy", () => {
@@ -214,7 +221,7 @@ test("unrelated collisions preserve bytes and allow the existing filename policy
   assert.equal(reconcile(f.home, f.retained, f.request), null);
   archive(f.home, f.retained, { ...f.request, path: "Archive/meeting 1000.md" });
   assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), f.request.body);
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["meeting 1000.md", "meeting.md"]);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "meeting 1000.md", "meeting.md"]);
 });
 for (const changed of ["incoming.md", "template.md", "Archive/meeting.md"]) {
   test(`changed ${changed} observations prevent deletion`, () => {
@@ -281,16 +288,21 @@ for (const replacement of ["renamed", "deleted"] as const) {
     assert.throws(() => archive(f.home, f.retained, { ...f.request, beforePublish: () => { throw new Error("interrupted"); } }), /interrupted/);
     const receipt = reconcile(f.home, f.retained, f.request);
     assert.ok(receipt);
-    if (replacement === "renamed") renameSync(join(f.folder, "Archive"), join(f.folder, "Old archive"));
-    else rmSync(join(f.folder, "Archive"), { recursive: true });
-    mkdirSync(join(f.folder, "Archive"));
-    assert.throws(() => reconcile(f.home, f.retained, f.request), /archive parent changed/);
-    assert.throws(() => archive(f.home, f.retained, f.request), /archive parent changed/);
+    const archiveDir = join(f.folder, "Archive");
+    if (replacement === "renamed") {
+      renameSync(archiveDir, join(f.folder, "Old archive"));
+      mkdirSync(archiveDir);
+    } else {
+      rmSync(archiveDir, { recursive: true });
+      mkdirSync(archiveDir);
+      const replacement = lstatSync(archiveDir);
+      writeFileSync(archiveReceiptFile(f), JSON.stringify({ ...receipt, parentIdentity: `${replacement.dev}:${replacement.ino}` }));
+    }
     const refusal = (error: unknown) => error instanceof Exit && error.code === 1 && error.message.startsWith("archive parent changed") && error.message.includes(receipt.stage.path);
     assert.throws(() => reconcile(f.home, f.retained, f.request), refusal);
     assert.throws(() => archive(f.home, f.retained, f.request), refusal);
     assert.throws(() => remove(f.home, f.retained, { ...f.request, covered: true }), refusal);
-    assert.deepEqual(readdirSync(join(f.folder, "Archive")), []);
+    assert.deepEqual(readdirSync(archiveDir), []);
     if (replacement === "renamed") assert.equal(readFileSync(join(f.folder, "Old archive", receipt.stage.path.slice("Archive/".length)), "utf8"), f.request.body);
   });
 }
@@ -312,7 +324,7 @@ test("an unpublished receipt restarts when its body or sources changed", () => {
   const body = "user prep\nnewer text\nsummary";
   assert.ok(archive(f.home, f.retained, { ...f.request, body, incoming }).archive);
   assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), body);
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["meeting.md"]);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "meeting.md"]);
 });
 test("an unpublished receipt with an updated body restarts at the requested path without a collision", () => {
   const f = archiveFixture();
@@ -335,7 +347,80 @@ test("an unpublished receipt restarts after its staging folder was deleted", () 
   rmSync(join(f.folder, receipt.stage.path, ".."), { recursive: true });
   assert.ok(archive(f.home, f.retained, f.request).archive);
   assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), f.request.body);
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["meeting.md"]);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "meeting.md"]);
+});
+function legacyUnpublishedFixture() {
+  const f = archiveFixture();
+  assert.throws(() => archive(f.home, f.retained, { ...f.request, beforePublish: () => { throw new Error("interrupted"); } }), /interrupted/);
+  const file = archiveReceiptFile(f);
+  const receipt = JSON.parse(readFileSync(file, "utf8"));
+  delete receipt.parentMarker;
+  writeFileSync(file, JSON.stringify(receipt));
+  rmSync(join(f.folder, "Archive", archiveMarker));
+  return { ...f, file, stage: receipt.stage.path as string, stageDir: join(f.folder, receipt.stage.path, "..") };
+}
+test("a legacy unpublished receipt adopts the original parent", () => {
+  const f = legacyUnpublishedFixture();
+  assert.ok(reconcile(f.home, f.retained, f.request)?.parentMarker);
+  rmSync(f.stageDir, { recursive: true });
+  assert.ok(archive(f.home, f.retained, f.request).archive);
+});
+test("a legacy unpublished receipt without its stage refuses until its receipt is removed", () => {
+  const f = legacyUnpublishedFixture();
+  rmSync(f.stageDir, { recursive: true });
+  const refusal = (error: unknown) => error instanceof Exit && error.code === 1 && error.message.startsWith("older receipt cannot prove its archive folder") && error.message.includes(f.stage) && error.message.includes(f.file);
+  assert.throws(() => reconcile(f.home, f.retained, f.request), refusal);
+  assert.throws(() => archive(f.home, f.retained, f.request), refusal);
+  assert.throws(() => remove(f.home, f.retained, { ...f.request, covered: true }), refusal);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), []);
+  rmSync(f.file);
+  assert.equal(reconcile(f.home, f.retained, f.request), null);
+  assert.ok(archive(f.home, f.retained, f.request).archive);
+  assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), f.request.body);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "meeting.md"]);
+  assert.equal(readFileSync(join(f.folder, "incoming.md"), "utf8"), "user prep");
+});
+test("a legacy unpublished receipt in a renamed archive folder reports the changed parent", () => {
+  const f = legacyUnpublishedFixture();
+  renameSync(join(f.folder, "Archive"), join(f.folder, "Old archive"));
+  mkdirSync(join(f.folder, "Archive"));
+  assert.throws(() => archive(f.home, f.retained, f.request), /archive parent changed/);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), []);
+});
+for (const change of ["UUID", "file identity"] as const) {
+  test(`an unpublished receipt refuses when only its marker's ${change} changes`, () => {
+    const f = archiveFixture();
+    const marker = join(f.folder, "Archive", archiveMarker);
+    const original = "00000000-0000-4000-8000-000000000001";
+    writeFileSync(marker, original);
+    assert.throws(() => archive(f.home, f.retained, { ...f.request, beforePublish: () => { throw new Error("interrupted"); } }), /interrupted/);
+    if (change === "UUID") writeFileSync(marker, "00000000-0000-4000-8000-000000000002");
+    else {
+      renameSync(marker, join(f.folder, "original-marker"));
+      writeFileSync(marker, original);
+    }
+    assert.throws(() => reconcile(f.home, f.retained, f.request), /archive parent changed/);
+    assert.throws(() => archive(f.home, f.retained, f.request), /archive parent changed/);
+    assert.throws(() => remove(f.home, f.retained, { ...f.request, covered: true }), /archive parent changed/);
+    assert.equal(existsSync(join(f.folder, f.request.path)), false);
+    assert.equal(readFileSync(join(f.folder, "incoming.md"), "utf8"), "user prep");
+  });
+}
+test("a marker filename collision preserves the existing file and refuses publication", () => {
+  const f = archiveFixture();
+  const marker = join(f.folder, "Archive", archiveMarker);
+  writeFileSync(marker, "keep these bytes");
+  assert.throws(() => archive(f.home, f.retained, f.request), /invalid archive directory marker/);
+  assert.equal(readFileSync(marker, "utf8"), "keep these bytes");
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker]);
+  assert.equal(reconcile(f.home, f.retained, f.request), null);
+});
+test("a new archive marker gets the published note mode", () => {
+  const f = archiveFixture();
+  const previous = process.umask(0o022);
+  try { archive(f.home, f.retained, f.request); } finally { process.umask(previous); }
+  const mode = (path: string) => lstatSync(join(f.folder, "Archive", path)).mode & 0o777;
+  assert.deepEqual([mode(archiveMarker), mode("meeting.md")], [0o644, 0o644]);
 });
 test("incomplete coverage and source authorization preserve incoming and template", () => {
   const f = archiveFixture();
@@ -406,7 +491,7 @@ test("an archive edited in place after an interrupted publication is adopted by 
   appendFileSync(join(f.folder, f.request.path), "\nuser edit");
   const receipt = reconcile(f.home, f.retained, f.request);
   assert.ok(receipt?.archive);
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")).filter(name => name.startsWith(".meeting-sync-")), []);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")).filter(name => name.startsWith(".meeting-sync-")), [archiveMarker]);
   assert.match(readFileSync(join(f.folder, f.request.path), "utf8"), /user edit$/);
 });
 
@@ -414,10 +499,7 @@ test("recorded archive receipts clean edited stages by identity through every re
   for (const entry of ["reconcile", "archive", "remove"] as const) {
     const f = archiveFixture();
     assert.throws(() => archive(f.home, f.retained, { ...f.request, afterPublish: () => { throw new Error("interrupted"); } }), /interrupted/);
-    const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
-    const receiptName = readdirSync(store).find(name => name.startsWith("archive-") && name.endsWith(".json"));
-    assert.ok(receiptName);
-    const file = join(store, receiptName);
+    const file = archiveReceiptFile(f);
     const receipt = JSON.parse(readFileSync(file, "utf8"));
     receipt.archive = observe(f.home, f.retained, f.request);
     writeFileSync(file, JSON.stringify(receipt));
@@ -429,7 +511,7 @@ test("recorded archive receipts clean edited stages by identity through every re
       assert.throws(() => remove(f.home, f.retained, { ...f.request, covered: true, beforeDelete: () => { reachedDeletionChecks = true; } }), /observed note changed/);
       assert.equal(reachedDeletionChecks, true);
     }
-    assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["meeting.md"]);
+    assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "meeting.md"]);
     assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), `${f.request.body}\nuser edit`);
     assert.equal(readFileSync(join(f.folder, "incoming.md"), "utf8"), "user prep");
   }
@@ -441,7 +523,7 @@ test("a publication renamed before its receipt recorded it settles without a sec
   renameSync(join(f.folder, f.request.path), join(f.folder, "Archive/renamed.md"));
   assert.ok(reconcile(f.home, f.retained, f.request)?.archive);
   assert.ok(archive(f.home, f.retained, f.request).archive);
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["renamed.md"]);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [archiveMarker, "renamed.md"]);
   assert.throws(() => remove(f.home, f.retained, { ...f.request, covered: true }), /missing note/);
   assert.equal(readFileSync(join(f.folder, "incoming.md"), "utf8"), "user prep");
 });
@@ -455,7 +537,7 @@ test("a collided receipt restarts at a new filename after its source changes", (
   const receipt = archive(f.home, f.retained, { ...f.request, path: "Archive/meeting 1000.md", body: `${f.request.body}\nnewer text`, incoming });
   assert.ok(receipt.archive);
   assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), "foreign");
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")).filter(name => name.startsWith(".meeting-sync-")), []);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")).filter(name => name.startsWith(".meeting-sync-")), [archiveMarker]);
 });
 
 test("the CLI treats only boolean true as an explicit start", () => {

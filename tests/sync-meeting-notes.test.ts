@@ -38,7 +38,7 @@ test("archiving and removing an independent meeting leaves other notes, includin
   finish(f.home, f.retained, { token: f.token, outcome: "partial", now: NOW });
   for (const path of ambiguous) assert.equal(readFileSync(join(f.folder, path), "utf8"), "My unresolved prep\n");
   assert.equal(existsSync(join(f.folder, incomingPath)), false);
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [incomingPath]);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [".meeting-sync-parent-id", incomingPath]);
 });
 
 test("helper refuses removal without a receipt, completeSource attestation, or matching template hash and publication over an existing archive without a receipt", () => {
@@ -87,7 +87,7 @@ test("fixture trace reconciles publication before classification and preserves n
   assert.equal(receipt.path, `Archive/${path}`);
   assert.ok(!readFileSync(join(f.folder, receipt.path), "utf8").includes("newer"));
   finish(f.home, f.retained, { token, outcome: "partial", now: NOW });
-  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [path]);
+  assert.deepEqual(readdirSync(join(f.folder, "Archive")), [".meeting-sync-parent-id", path]);
   assert.equal(readFileSync(join(f.folder, path), "utf8"), "## Prep / notes\noriginal\nnewer\n");
 });
 

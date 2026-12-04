@@ -25,6 +25,39 @@ const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = resolve(TESTS_DIR, "..");
 const SCRIPT = join(REPO_DIR, "scripts", "worktree-merge.ts");
 const TEST_ROOT = realpathSync(mkdtempSync(join(tmpdir(), "agents-kit-worktree-merge-")));
+const GIT_CONFIG = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TEMPLATE_DIR: mkdtempSync(join(TEST_ROOT, "git-template-")),
+};
+const GIT_ENV = {
+  ...GIT_CONFIG,
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+  GIT_CONFIG: undefined,
+  GIT_CONFIG_PARAMETERS: undefined,
+  GIT_CONFIG_COUNT: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_IMPLICIT_WORK_TREE: undefined,
+  GIT_GRAFT_FILE: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_NO_REPLACE_OBJECTS: undefined,
+  GIT_REPLACE_REF_BASE: undefined,
+  GIT_PREFIX: undefined,
+  GIT_SHALLOW_FILE: undefined,
+  GIT_COMMON_DIR: undefined,
+};
+
+for (const [key, value] of Object.entries(GIT_ENV)) {
+  const previous = process.env[key];
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+  after(() => {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  });
+}
 
 after(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
 
@@ -34,7 +67,9 @@ interface Run {
 }
 
 function run(expectedStatus: number, args: readonly string[], env?: NodeJS.ProcessEnv): Run {
-  const result = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: env ?? process.env });
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+    encoding: "utf8", env: { ...process.env, ...env, ...GIT_CONFIG },
+  });
   assert.strictEqual(
     result.status,
     expectedStatus,
@@ -708,10 +743,12 @@ test("apply names the split uncomputable when the post-copy verification cannot 
   );
   chmodSync(join(shim, "git"), 0o755);
 
+  const invalidConfig = path("invalid.gitconfig");
+  write(invalidConfig, "[\n");
   const result = run(
     1,
     ["apply", worktree, "--baseline", manifest, "--into", shared, "--surface", "src", "--receipt", receipt],
-    { ...process.env, PATH: shim },
+    { PATH: shim, GIT_CONFIG_GLOBAL: invalidConfig, GIT_CONFIG_SYSTEM: invalidConfig, GIT_CONFIG_NOSYSTEM: "0" },
   );
   assert.match(result.stderr, /cannot verify the incorporation: .*dubious ownership/);
   assert.match(result.stderr, /which paths landed cannot be computed/);
@@ -831,7 +868,7 @@ test("remove and discard refuse when git cannot say whether the path is reposito
   const shim = join(dir, "bin");
   write(join(shim, "git"), `#!/bin/sh\necho "fatal: detected dubious ownership in repository" >&2\nexit 128\n`);
   chmodSync(join(shim, "git"), 0o755);
-  const blinded = { ...process.env, PATH: shim };
+  const blinded = { PATH: shim };
 
   assert.match(run(2, ["discard", inside], blinded).stderr, /cannot tell whether .* sits inside a checkout/);
   const receipt = join(dir, "receipt.json");

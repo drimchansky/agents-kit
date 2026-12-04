@@ -34,7 +34,7 @@ If identity is uncertain, keep the item and report it instead of inventing an ID
 
 Call `reconcile` with `operation` before classifying an archive as absent or allocating a filename.
 It returns null when no receipt exists; otherwise it returns the receipt after settling an already published file.
-The receipt contains `operation`, `path`, `bodyHash`, `parentIdentity`, `incoming`, `template`, `stage`, `stageDirectory`, `archive`, and `removed`.
+The receipt contains `operation`, `path`, `bodyHash`, `parentIdentity`, `incoming`, `template`, `stage`, `stageDirectory`, `archive`, and `removed`. New receipts also record `parentMarker`.
 An `archive` observation proves publication. A null `archive` means the recorded stage still needs publication through `archive`.
 Reconciliation adopts a destination only when its identity matches the recorded staged file and either its bytes match or the recorded stage still links that same file.
 When the destination is missing but the recorded stage has another link, reconciliation records the publication as moved and removes the stage by identity. Deletion then refuses until the recorded archive returns.
@@ -43,6 +43,8 @@ A published receipt stays published after its archive changes, moves, or disappe
 `archive` takes `operation`, `path`, `body`, `incoming`, and `template`.
 Supply observations from `observe`, or explicit null for an absent incoming note or template.
 The helper records the destination, body hash, source observations, and private stage identities before publication.
+It keeps one file named `.meeting-sync-parent-id` in each archive directory, with the same permissions as published notes. Leave this file in place after publication. Unpublished receipts check the marker's identity and UUID alongside the directory's device and inode. A missing or replaced marker refuses recovery.
+An older unpublished receipt adopts the marker when its recorded private staging directory still proves the original parent. Otherwise `reconcile`, `archive`, and `remove` refuse with `older receipt cannot prove its archive folder`. The refusal names the recorded stage path and the operation's receipt file in the store. Report the item for manual handling. After the user removes that receipt file, `reconcile` returns null and `archive` starts the operation as new without replacing existing files. Published receipts from older versions still reconcile.
 Retry with the same operation. A published receipt retains its destination and body and ignores replacement request content.
 An unpublished retry with the original body hash and unchanged original source observations continues the recorded publication at its recorded destination.
 When the archive folder is unchanged, a changed body, changed recorded source, or missing recorded stage restarts an unpublished receipt. The helper discards the recorded stage and records a new receipt at the requested path, with or without a collision. A stage linked elsewhere refuses instead.

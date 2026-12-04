@@ -10,6 +10,7 @@ const BODY_LIMIT = 1048576;
 const RECORD_LIMIT = 4194304;
 const MINUTE_MS = 60000;
 const PUBLISHED_BASE_MODE = 0o666;
+const ARCHIVE_MARKER = ".meeting-sync-parent-id";
 export interface Retained {
   folder: string;
   identity: string;
@@ -284,6 +285,7 @@ interface Receipt {
   path: string;
   bodyHash: string;
   parentIdentity: string;
+  parentMarker?: string;
   incoming: Observation | null;
   template: Observation | null;
   stage: Observation;
@@ -348,8 +350,41 @@ function linkedElsewhere(retained: Retained, receipt: Receipt): boolean {
   const stage = join(retained.folder, receipt.stage.path);
   return existsSync(stage) && identity(dirname(stage)) === receipt.stageDirectory && identity(stage) === receipt.stage.identity && lstatSync(stage).nlink > 1;
 }
-function unchangedArchiveParent(retained: Retained, receipt: Receipt): void {
-  if (identity(dirname(target(retained, receipt.path))) !== receipt.parentIdentity) refuse(`archive parent changed; recorded stage: ${receipt.stage.path}`);
+function readParentMarker(parent: string): string | null {
+  const path = join(parent, ARCHIVE_MARKER);
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.size !== 36) return null;
+  const value = readFileSync(path, "utf8");
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value) ? `${stat.dev}:${stat.ino}:${value}` : null;
+}
+function ensureParentMarker(parent: string): string {
+  const path = join(parent, ARCHIVE_MARKER);
+  if (!lstatSync(path, { throwIfNoEntry: false })) {
+    const value = randomUUID();
+    const temporary = `${path}.${value}`;
+    writeFileSync(temporary, value, { flag: "wx", mode: PUBLISHED_BASE_MODE });
+    try {
+      linkSync(temporary, path);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    } finally {
+      unlinkSync(temporary);
+    }
+  }
+  return readParentMarker(parent) ?? refuse("invalid archive directory marker");
+}
+function unchangedArchiveParent(retained: Retained, receipt: Receipt, file: string): void {
+  const parent = dirname(target(retained, receipt.path));
+  const changed = `archive parent changed; recorded stage: ${receipt.stage.path}`;
+  if (identity(parent) !== receipt.parentIdentity) refuse(changed);
+  if (receipt.parentMarker !== undefined) {
+    if (typeof receipt.parentMarker !== "string" || readParentMarker(parent) !== receipt.parentMarker) refuse(changed);
+    return;
+  }
+  const stageDir = dirname(join(retained.folder, receipt.stage.path));
+  if (dirname(stageDir) !== parent || !lstatSync(stageDir, { throwIfNoEntry: false })?.isDirectory() || identity(stageDir) !== receipt.stageDirectory) refuse(`older receipt cannot prove its archive folder; recorded stage: ${receipt.stage.path}; to restart the operation, remove receipt ${file}`);
+  receipt.parentMarker = ensureParentMarker(parent);
+  saveReceipt(file, receipt);
 }
 function settle(retained: Retained, file: string, receipt: Receipt): Receipt {
   if (receipt.removed) return receipt;
@@ -363,7 +398,7 @@ function settle(retained: Retained, file: string, receipt: Receipt): Receipt {
     if (existsSync(stage) && identity(dirname(stage)) === receipt.stageDirectory) unlinkStage(retained, receipt);
     return receipt;
   }
-  unchangedArchiveParent(retained, receipt);
+  unchangedArchiveParent(retained, receipt, file);
   const destination = target(retained, receipt.path);
   if (existsSync(destination)) {
     const observed = snapshot(retained, receipt.path);
@@ -394,7 +429,6 @@ export function reconcile(home: string, retained: Retained, options: { token: st
   });
 }
 function shouldRestart(retained: Retained, receipt: Receipt, body: string): boolean {
-  unchangedArchiveParent(retained, receipt);
   return hash(body) !== receipt.bodyHash
     || (receipt.incoming !== null && !matches(retained, receipt.incoming))
     || (receipt.template !== null && !matches(retained, receipt.template))
@@ -408,6 +442,7 @@ export function archive(home: string, retained: Retained, options: { token: stri
     const file = operationFile(dir, options.operation);
     let receipt = readReceipt(file);
     if (receipt?.archive) return settle(retained, file, receipt);
+    if (receipt) unchangedArchiveParent(retained, receipt, file);
     let collision = false;
     if (receipt && existsSync(target(retained, receipt.path))) {
       const observed = snapshot(retained, receipt.path);
@@ -429,25 +464,29 @@ export function archive(home: string, retained: Retained, options: { token: stri
         const full = target(retained, options.path);
         if (existsSync(full)) refuse("unrelated archive collision");
         if ([receipt.incoming?.path, receipt.template?.path].includes(options.path)) invalid("archive must differ from observed notes");
+        if (dirname(options.path) !== dirname(receipt.path)) {
+          receipt.parentIdentity = identity(dirname(full));
+          receipt.parentMarker = ensureParentMarker(dirname(full));
+        }
         receipt.path = options.path;
-        receipt.parentIdentity = identity(dirname(full));
         saveReceipt(file, receipt);
       }
     } else {
       const full = target(retained, options.path);
       if (existsSync(full)) refuse("unrelated archive collision");
       if ([options.incoming?.path, options.template?.path].includes(options.path)) invalid("archive must differ from observed notes");
+      const parentMarker = ensureParentMarker(dirname(full));
       const stageDir = join(dirname(full), `.meeting-sync-${randomUUID()}`);
       mkdirSync(stageDir, { mode: 0o700 });
       const stagePath = join(stageDir, "body.md");
       writeFileSync(stagePath, options.body, { mode: 0o600, flag: "wx" });
-      receipt = { operation: options.operation, path: options.path, bodyHash: hash(options.body), parentIdentity: identity(dirname(full)), incoming: options.incoming, template: options.template, stage: snapshot(retained, relative(retained.folder, stagePath)), stageDirectory: identity(stageDir), archive: null, removed: false };
+      receipt = { operation: options.operation, path: options.path, bodyHash: hash(options.body), parentIdentity: identity(dirname(full)), parentMarker, incoming: options.incoming, template: options.template, stage: snapshot(retained, relative(retained.folder, stagePath)), stageDirectory: identity(stageDir), archive: null, removed: false };
       saveReceipt(file, receipt);
     }
     options.beforePublish?.();
     validate(retained, now);
     active(readState(dir), retained, options.token);
-    unchangedArchiveParent(retained, receipt);
+    unchangedArchiveParent(retained, receipt, file);
     if (receipt.incoming) unchanged(retained, receipt.incoming);
     if (receipt.template) unchanged(retained, receipt.template);
     if (identity(dirname(target(retained, receipt.stage.path))) !== receipt.stageDirectory) refuse("staging directory changed");

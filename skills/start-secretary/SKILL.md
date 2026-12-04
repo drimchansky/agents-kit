@@ -46,7 +46,7 @@ Shared host failures end startup. A duty prerequisite failure marks only that du
     - the activity records under `~/.local/state/agents-kit/secretary/`;
     - for runbook maintenance, review of every entry and cited source, recording each decision you state for a `<proposal>@<revision>`, and the secretary's apply of each revision you accept, including an accepted update an earlier run left interrupted;
     - that runbook content changes only through those accepted revisions, each to its one target;
-    - for meetings, the shared sync procedure's routine creates, archives, and conditional deletions within the retained folder, without another routine-write confirmation.
+    - for meetings, routine note creation, archiving, and conditional deletions within the retained folder, without another routine-write confirmation. Name the hidden `.meeting-sync-parent-id` file the archive helper keeps in each archive folder it uses.
 
     End the question with its confirmation word: "Say go."
 

@@ -42,9 +42,9 @@ Report the competing identities and continue independent meetings. Apply no arch
 When several meetings or events on one date share a file title, the earliest keeps the plain name. Count only the events § *Create incoming notes* keeps. Each later one adds its start time as `HHMM` after the title, even while an earlier one is still pending. Use the Calendar start time when an event pairs with the meeting, otherwise Granola's.
 Existing notes keep their names. A note with an `HHMM` suffix belongs to the meeting or event starting then; the plain-name note belongs to the one no suffixed note claims. A same-title event that appears after its date has a plain-name note takes the suffix, even when it starts earlier.
 
-Before the first write, name the folder and the writes this run covers: archived notes, new prep notes, incoming notes deleted after archiving, and deleted template copies.
+Before the first write, name the folder and the note changes this run covers: archived notes, new prep notes, incoming notes deleted after archiving, and deleted template copies.
 A manual model-invoked run asks that as its proposal and writes nothing before the confirmation. A user-invoked run announces it and proceeds.
-The secretary entry announces the retained folder and authorized write scope without repeating the proposal.
+The secretary entry also announces the hidden `.meeting-sync-parent-id` file its archive helper keeps in each archive folder it uses. The startup authorization covers these writes.
 
 ## Archive past meetings
 

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { chmodSync, closeSync, constants, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -16,14 +18,17 @@ export const WAKE_MARKER = "agents-kit start-orca status-wake v1";
 export const WAKE_SUBJECT = "agents-kit start-orca status wake";
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const TOKEN_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(timer\.json|claim|result\.json)$/;
+const TOKEN_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(?:timer\.json|claim|result\.json|migration|publishing|([1-9]\d*)\.(alive|migrating))$/;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
-const MAX_SLEEP_MS = 60_000;
+const CLAIM_POLL_MS = 250;
+const LEGACY_SLEEP_SLICE_MS = 60_000;
 const SEND_TIMEOUT_MS = 60_000;
 const STOP_WAIT_MS = 2_000;
 const STOP_POLL_MS = 50;
+const READY_WAIT_MS = 2_000;
+const READY_POLL_MS = 15;
 const OUTPUT_MAX_CHARS = 4096;
 
 export class Exit extends Error {
@@ -41,7 +46,7 @@ function fail(message: string): never {
 
 type Claim = "send" | "cancel";
 type TimerState = "pending" | "lost" | "sending" | "sent" | "failed" | "cancelled";
-type ProcessOutcome = "stopped" | "signalled" | "not-running" | "untouched";
+type ProcessOutcome = "stopped" | "still-running" | "not-running" | "untouched";
 
 interface TimerRecord {
   readonly run: string;
@@ -50,6 +55,11 @@ interface TimerRecord {
   readonly armedAt: string;
   readonly pid: number;
   readonly orca: string;
+}
+
+interface StoredTimer extends TimerRecord {
+  readonly version?: 2;
+  readonly legacyPid?: number;
 }
 
 interface SendResult {
@@ -71,7 +81,7 @@ export type Command =
   | { readonly kind: "arm"; readonly run: string; readonly at: string; readonly orca: string }
   | { readonly kind: "status"; readonly run: string }
   | { readonly kind: "cancel"; readonly run: string }
-  | { readonly kind: "fire"; readonly run: string; readonly token: string; readonly at: string; readonly orca: string };
+  | { readonly kind: "fire" | "migrate"; readonly run: string; readonly token: string; readonly at: string; readonly orca: string };
 
 function parseOptions(args: readonly string[], flags: readonly string[]): Map<string, string> {
   const values = new Map<string, string>();
@@ -121,11 +131,12 @@ export function parseArgs(argv: readonly string[], now: Date): Command {
       return { kind: "status", run: runOption(parseOptions(rest, ["--run"])) };
     case "cancel":
       return { kind: "cancel", run: runOption(parseOptions(rest, ["--run"])) };
-    case "fire": {
+    case "fire":
+    case "migrate": {
       const options = parseOptions(rest, ["--run", "--token", "--at", "--orca"]);
       const token = options.get("--token") ?? "";
       if (!TOKEN.test(token)) fail(`--token takes a timer token, not ${token}.`);
-      return { kind: "fire", run: runOption(options), token, at: instantOption(options), orca: orcaOption(options) };
+      return { kind: command, run: runOption(options), token, at: instantOption(options), orca: orcaOption(options) };
     }
     default:
       fail(USAGE);
@@ -176,14 +187,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readTimer(dir: string, token: string): TimerRecord | null {
+function readTimer(dir: string, token: string): StoredTimer | null {
   const value = readJson(join(dir, `${token}.timer.json`));
   if (value === null) return null;
   if (!isRecord(value) || typeof value.run !== "string" || value.token !== token || typeof value.at !== "string"
-    || typeof value.armedAt !== "string" || typeof value.pid !== "number" || typeof value.orca !== "string") {
+    || typeof value.armedAt !== "string" || typeof value.pid !== "number" || !Number.isSafeInteger(value.pid) || value.pid <= 0 || typeof value.orca !== "string"
+    || (value.version !== undefined && value.version !== 2)) {
     fail(`timer state ${join(dir, `${token}.timer.json`)} is malformed.`);
   }
-  return { run: value.run, token, at: value.at, armedAt: value.armedAt, pid: value.pid, orca: value.orca };
+  const record = { run: value.run, token, at: value.at, armedAt: value.armedAt, pid: value.pid, orca: value.orca };
+  if (value.version === 2) return { ...record, version: 2 };
+  const migrated = readJson(join(dir, `${token}.migration`));
+  if (migrated === null) return { ...record, legacyPid: value.pid };
+  if (typeof migrated !== "number" || !Number.isSafeInteger(migrated) || migrated <= 0) fail(`invalid migrated PID for timer ${token}.`);
+  return { ...record, version: 2, pid: migrated, legacyPid: value.pid };
 }
 
 function readCurrentToken(dir: string): string | null {
@@ -193,12 +210,16 @@ function readCurrentToken(dir: string): string | null {
   return value.token;
 }
 
-function readCurrent(dir: string): TimerRecord | null {
-  const token = readCurrentToken(dir);
-  if (token === null) return null;
-  const record = readTimer(dir, token);
-  if (record === null) fail(`timer state ${dir} names current token ${token} without its record.`);
-  return record;
+function readCurrent(dir: string): StoredTimer | null {
+  let token = readCurrentToken(dir);
+  while (token !== null) {
+    const record = readTimer(dir, token);
+    if (record !== null) return record;
+    const next = readCurrentToken(dir);
+    if (next === token) fail(`timer state ${dir} names current token ${token} without its record.`);
+    token = next;
+  }
+  return null;
 }
 
 function readClaim(dir: string, token: string): Claim | null {
@@ -236,90 +257,153 @@ function writeAtomic(dir: string, name: string, text: string): void {
   }
 }
 
-function tryClaim(dir: string, token: string, claim: Claim): boolean {
+function writeOnce(dir: string, name: string, text: string): boolean {
   const temporary = join(dir, `.tmp-${randomUUID()}`);
   try {
-    writeFileSync(temporary, claim, { mode: FILE_MODE, flag: "wx" });
-    linkSync(temporary, join(dir, `${token}.claim`));
+    writeFileSync(temporary, text, { mode: FILE_MODE, flag: "wx" });
+    linkSync(temporary, join(dir, name));
     return true;
   } catch (err) {
     if (errorCode(err) === "EEXIST") return false;
-    fail(`cannot claim timer ${token}: ${describe(err)}`);
+    fail(`cannot create timer state ${join(dir, name)}: ${describe(err)}`);
   } finally {
     rmSync(temporary, { force: true });
   }
 }
 
-function fireMarker(run: string, token: string): string {
-  return `orca-status-timer.ts fire --run ${run} --token ${token}`;
+function alivePath(dir: string, token: string, pid: number): string {
+  return join(dir, `${token}.${pid}.alive`);
 }
 
-function isOwnedRunning(record: TimerRecord): boolean {
-  const listing = spawnSync("ps", ["-ww", "-p", String(record.pid), "-o", "command="], { encoding: "utf8" });
-  return listing.status === 0 && listing.stdout.includes(fireMarker(record.run, record.token));
+function registrationName(token: string, pid: number): string {
+  return `${token}.${pid}.migrating`;
+}
+
+export function isOwnedRunning(dir: string, record: Pick<TimerRecord, "token" | "pid">): boolean {
+  const path = alivePath(dir, record.token, record.pid);
+  try {
+    if (!lstatSync(path).isFIFO()) return false;
+    closeSync(openSync(path, constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW));
+    return true;
+  } catch (err) {
+    const code = errorCode(err);
+    if (code === "ENOENT" || code === "ENXIO") return false;
+    fail(`cannot probe timer endpoint ${path}: ${describe(err)}`);
+  }
+}
+
+function probePid(pid: number): "signalable" | "unsignalable" | "gone" {
+  try {
+    process.kill(pid, 0);
+    return "signalable";
+  } catch (err) {
+    const code = errorCode(err);
+    if (code === "ESRCH") return "gone";
+    if (code === "EPERM") return "unsignalable";
+    fail(`cannot check timer process ${pid}: ${describe(err)}`);
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  return probePid(pid) !== "gone";
 }
 
 function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function stopProcess(record: TimerRecord): ProcessOutcome {
-  if (!isOwnedRunning(record)) return "not-running";
-  try {
-    process.kill(record.pid, "SIGTERM");
-  } catch (err) {
-    if (errorCode(err) === "ESRCH") return "stopped";
-    fail(`cannot stop timer process ${record.pid}: ${describe(err)}`);
-  }
+function stopProcess(dir: string, record: TimerRecord): ProcessOutcome {
+  if (!isOwnedRunning(dir, record)) return "not-running";
   for (let waited = 0; waited < STOP_WAIT_MS; waited += STOP_POLL_MS) {
-    if (!isOwnedRunning(record)) return "stopped";
     pause(STOP_POLL_MS);
+    if (!isOwnedRunning(dir, record)) return "stopped";
   }
-  return isOwnedRunning(record) ? "signalled" : "stopped";
+  return "still-running";
 }
 
-function view(dir: string, record: TimerRecord): TimerView {
+function isLegacySendActive(dir: string, token: string, pid: number): boolean {
+  const claimedAt = lstatSync(join(dir, `${token}.claim`)).mtimeMs;
+  return Date.now() < claimedAt + SEND_TIMEOUT_MS && probePid(pid) === "signalable";
+}
+
+function listState(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch (err) {
+    fail(`cannot list timer state ${dir}: ${describe(err)}`);
+  }
+}
+
+function isMigrationStarting(dir: string, token: string): boolean {
+  return listState(dir).some((name) => {
+    const match = TOKEN_FILE.exec(name);
+    return match?.[1] === token && match[3] === "migrating" && isPidAlive(Number(match[2]));
+  });
+}
+
+function view(dir: string, { version, legacyPid, ...record }: StoredTimer): TimerView {
   const claim = readClaim(dir, record.token);
   const result = readResult(dir, record.token);
   const state: TimerState = claim === "cancel" ? "cancelled"
     : result !== null ? result.outcome
-    : isOwnedRunning(record) ? (claim === "send" ? "sending" : "pending")
+    : claim === "send" && legacyPid !== undefined && isLegacySendActive(dir, record.token, legacyPid) ? "sending"
+    : isOwnedRunning(dir, record) ? (claim === "send" ? "sending" : "pending")
+    : !version && claim === null && Date.now() < Date.parse(record.at) && (isPidAlive(record.pid) || isMigrationStarting(dir, record.token)) ? "pending"
     : "lost";
   return { ...record, state, result };
 }
 
-function cancelTimer(dir: string, record: TimerRecord): { readonly timer: TimerView; readonly process: ProcessOutcome } {
-  const outcome: ProcessOutcome = tryClaim(dir, record.token, "cancel") ? stopProcess(record) : "untouched";
+function cancelTimer(dir: string, record: StoredTimer): { readonly timer: TimerView; readonly process: ProcessOutcome } {
+  const outcome: ProcessOutcome = writeOnce(dir, `${record.token}.claim`, "cancel") ? stopProcess(dir, record) : "untouched";
   return { timer: view(dir, record), process: outcome };
 }
 
 function prune(dir: string, current: string): void {
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch (err) {
-    fail(`cannot list timer state ${dir}: ${describe(err)}`);
-  }
-  const tokens = new Set<string>();
-  for (const name of names) {
+  const tokens = new Map<string, { readonly endpoints: number[]; readonly registrations: number[] }>();
+  for (const name of listState(dir)) {
     const match = TOKEN_FILE.exec(name);
-    if (match !== null && match[1] !== current) tokens.add(match[1]);
+    if (match === null || match[1] === current) continue;
+    const [, token, pid, kind] = match;
+    const files = tokens.get(token) ?? { endpoints: [], registrations: [] };
+    if (kind === "alive") files.endpoints.push(Number(pid));
+    if (kind === "migrating") files.registrations.push(Number(pid));
+    tokens.set(token, files);
   }
-  for (const token of tokens) {
+  for (const [token, { endpoints, registrations }] of tokens) {
+    const pending = readJson(join(dir, `${token}.publishing`));
+    if (pending !== null) {
+      if (!isRecord(pending) || pending.token !== token || typeof pending.publisherPid !== "number"
+        || !Number.isSafeInteger(pending.publisherPid) || pending.publisherPid <= 0) {
+        fail(`invalid pending publication for timer ${token}.`);
+      }
+      if (isPidAlive(pending.publisherPid)) continue;
+    }
+    if (readCurrentToken(dir) === token) continue;
+    for (const pid of registrations) rmSync(join(dir, registrationName(token, pid)), { force: true });
+    for (const pid of endpoints) {
+      if (!isOwnedRunning(dir, { token, pid }) && !isPidAlive(pid)) rmSync(alivePath(dir, token, pid), { force: true });
+    }
     const record = readTimer(dir, token);
-    if (record !== null && isOwnedRunning(record)) continue;
-    for (const suffix of ["claim", "result.json", "timer.json"]) rmSync(join(dir, `${token}.${suffix}`), { force: true });
+    if (record !== null && (record.legacyPid !== undefined || isOwnedRunning(dir, record) || isPidAlive(record.pid))) continue;
+    for (const suffix of ["claim", "result.json", "timer.json", "migration", "publishing"]) rmSync(join(dir, `${token}.${suffix}`), { force: true });
   }
 }
 
-function launchDetached(args: readonly string[]): number {
-  const child = spawn(process.execPath, [SCRIPT, ...args], { detached: true, stdio: "ignore" });
+function launchDetached(args: readonly string[], publish?: (pid: number) => void): number {
+  const child = spawn(process.execPath, [SCRIPT, ...args], { detached: true, stdio: publish ? ["ignore", "ignore", "ignore", "ipc"] : "ignore" });
   if (child.pid === undefined) fail("cannot launch the timer process.");
   child.unref();
+  if (publish) {
+    try {
+      publish(child.pid);
+    } finally {
+      child.disconnect();
+    }
+  }
   return child.pid;
 }
 
-function arm(home: string, command: Extract<Command, { kind: "arm" }>, now: Date) {
+async function arm(home: string, command: Extract<Command, { kind: "arm" }>, now: Date) {
   const dir = runDir(home, command.run);
   ensureDir(dir);
   const previous = readCurrent(dir);
@@ -332,17 +416,43 @@ function arm(home: string, command: Extract<Command, { kind: "arm" }>, now: Date
     }
   }
   const token = randomUUID();
-  const pid = launchDetached(["fire", "--run", command.run, "--token", token, "--at", command.at, "--orca", command.orca]);
-  const record: TimerRecord = { run: command.run, token, at: command.at, armedAt: now.toISOString(), pid, orca: command.orca };
-  writeAtomic(dir, `${token}.timer.json`, `${JSON.stringify(record)}\n`);
-  writeAtomic(dir, "current.json", `${JSON.stringify({ token })}\n`);
+  const timer = { version: 2, run: command.run, token, at: command.at, armedAt: now.toISOString(), orca: command.orca } as const;
+  const pid = launchDetached(["fire", "--run", command.run, "--token", token, "--at", command.at, "--orca", command.orca], (childPid) => {
+    const name = `${token}.publishing`;
+    const pending = join(dir, name);
+    writeAtomic(dir, name, `${JSON.stringify({ token, publisherPid: process.pid })}\n`);
+    try {
+      writeAtomic(dir, `${token}.timer.json`, `${JSON.stringify({ ...timer, pid: childPid })}\n`);
+      renameSync(pending, join(dir, "current.json"));
+    } catch (err) {
+      rmSync(pending, { force: true });
+      fail(`cannot publish timer ${token}: ${describe(err)}`);
+    }
+  });
+  const record = { ...timer, pid };
   prune(dir, token);
+  const deadline = performance.now() + READY_WAIT_MS;
+  while (performance.now() < deadline && !isOwnedRunning(dir, record) && isPidAlive(pid) && readResult(dir, token) === null) {
+    await delay(Math.min(READY_POLL_MS, deadline - performance.now()));
+  }
   return { timer: view(dir, record), superseded };
 }
 
-function status(home: string, run: string) {
+async function status(home: string, run: string) {
   const dir = runDir(home, run);
-  const record = readCurrent(dir);
+  let record = readCurrent(dir);
+  if (record && !record.version && isAbsolute(record.orca)
+    && readClaim(dir, record.token) === null && !readResult(dir, record.token) && !isOwnedRunning(dir, record)
+    && !isPidAlive(record.pid) && Date.now() < Date.parse(record.at) + LEGACY_SLEEP_SLICE_MS) {
+    const { token, at, orca } = record;
+    launchDetached(["migrate", "--run", run, "--token", token, "--at", at, "--orca", orca], (pid) => writeAtomic(dir, registrationName(token, pid), ""));
+    const deadline = performance.now() + READY_WAIT_MS;
+    while (record?.token === token && !record.version && readClaim(dir, token) === null && isMigrationStarting(dir, token) && performance.now() < deadline) {
+      await delay(READY_POLL_MS);
+      record = readCurrent(dir);
+    }
+    record = readCurrent(dir);
+  }
   return { run, timer: record === null ? null : view(dir, record) };
 }
 
@@ -362,18 +472,45 @@ function clip(text: string | null | undefined): string {
   return text.length > OUTPUT_MAX_CHARS ? text.slice(text.length - OUTPUT_MAX_CHARS) : text;
 }
 
-async function sleepUntil(at: string): Promise<void> {
-  const deadline = Date.parse(at);
-  for (let remaining = deadline - Date.now(); remaining > 0; remaining = deadline - Date.now()) {
-    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(remaining, MAX_SLEEP_MS)));
+async function fire(home: string, command: Extract<Command, { token: string }>): Promise<SendResult | null> {
+  if (process.connected) await once(process, "disconnect");
+  const dir = runDir(home, command.run);
+  try {
+    return await holdEndpoint(dir, command);
+  } finally {
+    if (command.kind === "migrate") rmSync(join(dir, registrationName(command.token, process.pid)), { force: true });
   }
 }
 
-async function fire(home: string, command: Extract<Command, { kind: "fire" }>): Promise<SendResult | null> {
-  await sleepUntil(command.at);
-  const dir = runDir(home, command.run);
+async function holdEndpoint(dir: string, command: Extract<Command, { token: string }>): Promise<SendResult | null> {
+  ensureDir(dir);
+  const path = alivePath(dir, command.token, process.pid);
+  const fifo = spawnSync("mkfifo", ["-m", "600", path], { encoding: "utf8" });
+  if (fifo.status !== 0) fail(`cannot create timer endpoint ${path}: ${fifo.error?.message ?? (fifo.stderr?.trim() || fifo.signal || fifo.status)}`);
+  let reader: number | undefined;
+  try {
+    reader = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    if (command.kind === "migrate") {
+      if (readCurrentToken(dir) !== command.token || readClaim(dir, command.token) !== null) return null;
+      if (!writeOnce(dir, `${command.token}.migration`, String(process.pid))) return null;
+    }
+    const deadline = Date.parse(command.at);
+    while (readCurrentToken(dir) === command.token && readClaim(dir, command.token) === null) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return sendWake(dir, command);
+      await delay(Math.min(remaining, CLAIM_POLL_MS));
+    }
+    return null;
+  } finally {
+    if (reader !== undefined) closeSync(reader);
+    rmSync(path, { force: true });
+  }
+}
+
+function sendWake(dir: string, command: Extract<Command, { token: string }>): SendResult | null {
   if (readCurrentToken(dir) !== command.token) return null;
-  if (!tryClaim(dir, command.token, "send")) return null;
+  if (!writeOnce(dir, `${command.token}.claim`, "send")) return null;
+  if (readCurrentToken(dir) !== command.token) return null;
   const sent = spawnSync(command.orca, [
     "orchestration", "send",
     "--to", `run:${command.run}`,
@@ -405,15 +542,16 @@ async function main(argv: readonly string[]): Promise<void> {
   const command = parseArgs(argv, new Date());
   switch (command.kind) {
     case "arm":
-      report(arm(homedir(), command, new Date()));
+      report(await arm(homedir(), command, new Date()));
       return;
     case "status":
-      report(status(homedir(), command.run));
+      report(await status(homedir(), command.run));
       return;
     case "cancel":
       report(cancel(homedir(), command.run));
       return;
-    case "fire": {
+    case "fire":
+    case "migrate": {
       const result = await fire(homedir(), command);
       if (result?.outcome === "failed") {
         throw new Exit(1, `wake for run ${command.run} token ${command.token} was not sent: ${result.error ?? `status ${result.status ?? result.signal}`}`);

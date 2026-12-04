@@ -16,6 +16,37 @@ const HEALTH_CHECK = join(REPO_DIR, "scripts", "health-check.ts");
 const TEST_ROOT = mkdtempSync(join(tmpdir(), "agents-kit-task-state-"));
 const HOME_ROOT = mkdtempSync(join(tmpdir(), "agents-kit-task-state-home-"));
 const HELPER_HOME = join(HOME_ROOT, "default");
+const GIT_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TEMPLATE_DIR: mkdtempSync(join(TEST_ROOT, "git-template-")),
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+  GIT_CONFIG: undefined,
+  GIT_CONFIG_PARAMETERS: undefined,
+  GIT_CONFIG_COUNT: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_IMPLICIT_WORK_TREE: undefined,
+  GIT_GRAFT_FILE: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_NO_REPLACE_OBJECTS: undefined,
+  GIT_REPLACE_REF_BASE: undefined,
+  GIT_PREFIX: undefined,
+  GIT_SHALLOW_FILE: undefined,
+  GIT_COMMON_DIR: undefined,
+};
+
+for (const [key, value] of Object.entries(GIT_ENV)) {
+  const previous = process.env[key];
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+  after(() => {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  });
+}
+
 const HELPER_ENV = { ...process.env, HOME: HELPER_HOME };
 const FENCE = "```";
 
