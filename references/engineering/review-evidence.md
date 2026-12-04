@@ -47,7 +47,7 @@ That caller's populate step still passes `-c core.sparseCheckout=false`.
 
 **PR checkout.** Apply this rule to every Git command and file-tool read or search in a checkout that holds a PR's code under review.
 Those checkouts are the PR-form review worktree (`../../skills/review-code/SKILL.md` § *Setup*) and `review-pr-loop`'s checkout (`../../skills/review-pr-loop/SKILL.md` § *Setup*).
-The rule binds the session, delegated reviewers, the `-x` probe, and verify probes.
+The rule binds the session, delegated reviewers and verifiers, the `-x` probe, and verify probes.
 It also covers a `git worktree remove` of either checkout run without `--force`.
 In the checkout where the command runs, list configured hooks and read the listing as the hook-free checkout rule above does.
 Pass `-c core.fsmonitor=false -c core.hooksPath=/dev/null` and `-c hook.<name>.enabled=false` for every listed name to each such command.
@@ -74,7 +74,7 @@ A review in that worktree records `Divergence` as `None`.
 The PR checkout lines in `../workflow/probe-shape-cold-review.md` and `../workflow/probe-shape-verify.md` carry a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 
 The coordinating session captures once after primary reviewers return, before candidate wording and settlement.
-Use the same phase on inline review. Reviewers and verification probes retain their existing write limits.
+Use the same phase on inline review. Reviewers, verifiers, and verification probes retain their existing write limits.
 
 For `required` changes at every risk, create a unique directory beneath `~/.local/state/agents-kit/review-evidence/` before attempting capture.
 Drive each changed feature flow end to end through the host's browser integration, such as a browser-automation tool or MCP server.
