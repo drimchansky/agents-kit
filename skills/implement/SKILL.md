@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Use when asked to implement, build, fix, or change something directly, with no task folder or plan. Takes a request described in the session or pointing at a file, issue, or diff.
+description: Use when asked to implement, build, fix, or change something directly without a saved plan. Takes a request described in the session or pointing at a file, issue, or diff.
 argument-hint: '[what to implement] [-e native|codex|claude]'
 ---
 
@@ -23,20 +23,22 @@ Apply `./references/workflow/execution-loop.md`, the resolved domain's execution
 
 ## When to Use
 
-Use when a plan would cost more than a clear, small change. Apply the domain's planning.md test to each framed item, not to the whole request (`./references/engineering/planning.md` § *When a code change warrants a plan* for code).
+Use for a direct change of any size when there is no task folder. For an existing task without a plan, use this skill when the user asks to make the change without one.
 
-An existing task uses `implement-task`. Use `plan-task` for an item when the planning test requires a plan after applying its Skip-when precedence. Assessment without implementation uses `review-code`.
+Executing an existing task's plan uses `implement-task`. Assessment without implementation uses `review-code`.
 
 ## Process
 
 ### 1. Frame the Ask
+
+When the request is for an existing task, take `./references/workflow/implement-task-edges.md` § *Existing-task gate* before framing. <!-- cold -->
+A gate stop ends the run without a frame or edits. Close it with §5's Handoff block: its Awaiting you names what the stop awaits, and its Next names the gate's route.
 
 State each requested item and its verify criterion before implementation. The frame supplies both execution and acceptance contracts.
 
 - Optionally declare per-item file/directory surfaces when independent parallel work is plausible. Undeclared items delegate serially.
 - Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*). Cleanup that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside an item's area belongs to that item.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
-- Escalate to plan-task when the planning test requires it (§ *When to Use*) or the frame exceeds a handful of items.
 
 For engineering items, apply `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its test/fixture edits in a model-invoked proposal.
 
@@ -55,13 +57,13 @@ Apply `./references/workflow/execution-loop.md` and `./references/workflow/execu
 - **Blocked:** stop at the failed item without skipping ahead; report failure, attempts, and what is needed or awaited.
 - **Acceptance:** verify the frame live in chat. For engineering, also apply `./references/engineering/acceptance-gate.md` independently of framed criteria. Report local implementation separately when downstream live verification is pending; gaps in observed behavior trigger Stop-the-Line.
 - **Health boundaries:** end-of-run assertion gate before acceptance, every inspection pause, and after a merged batch before dependent work. A tail batch shares the final boundary. Run the domain's integrated recipe at its resolved scope (`./references/engineering/verification.md` for code). Between boundaries, prove each item's full outcome tier, including domain per-unit checks (`./references/workflow/execution-loop.md` § *Two verification tiers*).
-- **Integration assertions:** exercise the whole ask end to end once before acceptance. Work needing more gates belongs in plan-task.
+- **Integration assertions:** exercise the whole ask end to end once before acceptance.
 
 Respect dependencies. Pause when the user requested inspection between items; otherwise finish and report once. A passed item criterion does not establish integrated health.
 
 #### Execution strategy: every item delegates
 
-Apply `./references/workflow/write-mode-posture.md` to every item. Before launch, complete the `./references/workflow/executor-contract.md` § *Launch packet* items with the original ask, item/criterion, established grounding, and edit surface.
+Apply `./references/workflow/write-mode-posture.md` to every item. Before launch, complete the `./references/workflow/executor-contract.md` § *Launch packet* items with the original ask, item/criterion, established grounding, and edit surface. That grounding includes each inherited fact or rule from §1 that binds the item.
 
 Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree. Announce inline exceptions and record them under Executed.
 
@@ -95,4 +97,5 @@ Append Noticed but not touching where material, then close with the Handoff bloc
 
 - **Done:** the shipped items and the whole-ask outcome, pointing at **Shipped** and **Asserted**.
 - **Know:** checks not run or still pending, pointing at **Health** and **Delivery**; **Deviations** from the frame; where the uncommitted changes sit.
+    - After changing an existing task without a plan, name the done record `./references/workflow/task-siblings.md` accepts for a sibling without a plan. Say that tasks depending on it and the `start-group` brief count it unfinished until that record exists. Say that the user can write it, or `/start-group` from the user's statement when its parent folder holds `GROUP_CONTEXT.md`. <!-- cold -->
 - **Next:** `/commit` once the changes are staged, `/review-code` over the branch once committed, or `/plan-task <follow-up>` when **Follow-ups** need a plan, carrying the follow-up as its argument so the command does not resolve the session's task.

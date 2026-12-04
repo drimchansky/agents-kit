@@ -2,6 +2,27 @@
 
 Read the applicable branch when triggered. `implement-task §N` refers to that skill's process step.
 
+## Existing-task gate
+
+`implement-task` §1 and `implement` take this gate before any execution when the request is for an existing task. A gate stop ends the run of the skill it names, and its Handoff names the stop's route as Next. When a stop has no route, its Handoff names the required action and has no Next.
+
+- `implement` first resolves the folder under `./task-layout.md` § *Discovery rules for skills*, using **resolve-current-or-ask**. On a model-invoked run, ask for a slug or path before that rule lists tasks. Its listing covers every registered root (`./skill-conventions.md` § *The invocation gate*).
+- Check placement before reading approach records. A folder whose immediate parent is named Backlog, in any letter case, is parked (`./task-backlog.md`).
+- An activation-only `implement-task` request stops at this check, before approach reads or any load. It writes nothing but a confirmed move.
+    - A folder under an Archive container (`./task-archiving.md`) is archived. Report that and leave it in place. Its route is moving it out of Archive by hand, then `/implement` there.
+    - Otherwise, a parked folder takes the activation offer in § *Activating a backlogged task*.
+    - Any other folder is already active. Report that, with `/implement` on that folder as its route.
+- In `implement-task`, a parked folder without `plan.md` gets no activation offer unless the request is activation-only. It takes the approach reads below, then §1's planless route. It skips §1's load and neither moves nor writes the folder.
+- Any other parked folder in `implement-task` takes the activation offer in § *Activating a backlogged task*.
+- A parked folder stops `implement` before framing. Name the folder and suggest asking `/implement-task` to activate it only, for direct work through `/implement`. The user can also move it to the container's parent manually and rerun `/implement` there.
+- When the folder holds `result.md`, `implement` reads it to identify its format under `./task-layout.md` § *Result format before writing*, without running the loader. A result awaiting conversion stops `implement` before framing. Report the task as needing hand repair. This stop has no route.
+- Read the `**Decision:**` line of `approaches.md` when present. Test each approach-wait entry in `CONTEXT.md` `## Open Questions` under `./task-approaches.md` § *Approach-wait entries*.
+- A pending comparison or an open approach-wait entry stops `implement` before framing. Its route is `/choose-approach`.
+- Otherwise, a `selected` comparison on a task without a plan stops `implement` before framing. Its route is `/plan-task`, as `./task-approaches.md` § *Other readers and writers* routes it.
+- When no check stops `implement`, it loads inherited grounding under `./task-store.md` § *Shared group context* before task-local grounding.
+
+`implement-task` §1 takes the approach reads without these two stops. It applies its own planless route and step holds from those reads.
+
 ## Reviving a skipped plan
 
 First check placement. Slug discovery may resolve Archive (`./task-layout.md`). If archived, stop and have the user move the folder out with manual `mv`, then rerun; archiving is one-way.
@@ -10,11 +31,11 @@ Otherwise take the registered `skipped → executing` edge (`./task-lifecycle.md
 
 ## Activating a backlogged task
 
-At implement-task/resume-task resolution, detect an immediate parent named Backlog case-insensitively (`./task-backlog.md`).
+At resume-task resolution, detect an immediate parent named Backlog case-insensitively (`./task-backlog.md`). `implement-task` reaches this offer through § *Existing-task gate*.
 
 Offer activation to the container's parent, naming both locations. Execution cannot run in parked folders (`./task-backlog.md` § *Planning acts in place; execution activates first*).
 
-- On confirmation, move the whole folder in one operation and continue at its destination.
+- On confirmation, move the whole folder in one operation. For an activation-only request through `/implement-task`, stop without loading the folder and direct the user to rerun `/implement` on the moved folder. Otherwise continue at its destination.
 - On refusal, stop and report that it remains parked.
 - If the destination exists, stop and surface the collision without overwriting.
 

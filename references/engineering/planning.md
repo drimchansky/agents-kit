@@ -2,11 +2,11 @@
 
 Engineering specifics for `plan-task`: how to slice code work into steps, size them, and place checkpoints.
 
-## When a code change warrants a plan
+## When to plan a code change
 
-**Plan when:** the task spans multiple files or modules; multiple viable approaches exist with meaningful trade-offs; changes affect shared code with wide blast radius; requirements are ambiguous and need decomposition; high-risk changes to critical paths.
-
-**Skip when:** single-file change with an obvious implementation; bug fix with a clear root cause and location; the user already specified the exact approach (a task's `approaches.md` selection does not count on its own); the task is smaller than the plan would be. Only the trade-off, wide-blast-radius, ambiguity, and high-risk Plan-when triggers override these entries.
+Follow `plan-task` § *When to Use* to decide whether to plan and § *Scaling Plan Depth* to choose the tier.
+Increase plan detail for meaningful trade-offs, shared-code impact, ambiguous requirements, and critical-path risk.
+File count informs plan depth; it does not determine whether a plan is needed.
 
 ## Evaluating approaches
 
@@ -48,6 +48,7 @@ In a phase theme under `plan-task` § *8. Add Checkpoints*, a code surface is on
 
 Match plan detail to task complexity, with file counts as a rough proxy:
 
+- **Small**: apply `plan-task` § *Scaling Plan Depth*.
 - **Medium** (2–5 files, clear pattern): skip approach comparison, light on risks.
 - **Large** (5–15 files, some ambiguity): all sections, moderate detail.
 - **Complex** (architectural, cross-cutting): deep exploration, multiple approaches compared.
