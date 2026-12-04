@@ -8,16 +8,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 type Identity = { pid: number; start: string; group: number };
 type Result = { launch: "started" | "not-started" | "unknown"; code: number | null; signal: NodeJS.Signals | null; reason: string | null };
+type Kind = "waiting" | "started" | "finished" | "cleared";
+type Transition = { seq: number; kind: Kind; at: number };
+type Settings = { intervalMs: number; threshold: number; spacingMs: number };
 type Run = {
+  transitions: Transition[]; applied: Settings | null; startMono: number | null; durationMs: number | null; endedAt: number | null;
   id: string; label: string; cwd: string; arrivedAt: number; caller: Identity; runner: Identity | null;
   ordinal: number; waitingAt: number | null; reservedAt: number | null; admission: "floor" | Window[] | null; samplingReason: string | null;
-  cancellation: NodeJS.Signals | null; startedAt: number | null; commandPid: number | null; result: Result | null;
+  finishedAt: number | null; clearedAt: number | null; cancellation: NodeJS.Signals | null; startedAt: number | null; commandPid: number | null; command: Identity | null; ownership: string | null; result: Result | null;
 };
 type Time = { wall: number; mono: number };
 type Cpu = Pick<ReturnType<typeof cpus>[number], "model" | "times">;
 type Sample = { time: Time; cores: Cpu[] | null };
 type Window = { from: Time; to: Time; utilization: number };
 type State = {
+  highestSeq: number; discardedThroughSeq: number; discardedThroughTime: number | null;
   active: Run[]; terminal: Run[]; nextOrdinal: number; lastReservation: { id: string; at: number } | null; lastStart: Time | null;
 };
 export const policy = { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 } as const;
@@ -187,22 +192,109 @@ export function replaceJson(path: string, value: unknown, beforeRename?: () => v
   }
 }
 
+export function emptyState(): State {
+  return { active: [], terminal: [], nextOrdinal: 1, lastReservation: null, lastStart: null,
+    highestSeq: 0, discardedThroughSeq: 0, discardedThroughTime: null };
+}
+
+function integer(value: unknown): value is number { return Number.isSafeInteger(value) && Number(value) >= 0; }
+function positive(value: unknown): value is number { return integer(value) && value > 0; }
+function textOrNull(value: unknown) { return value === null || typeof value === "string"; }
+function timeOrNull(value: unknown) { return value === null || integer(value); }
+function validTime(value: unknown) { return object(value) && integer(value.wall) && integer(value.mono); }
+function validIdentity(value: unknown) {
+  return object(value) && positive(value.pid) && positive(value.group) && typeof value.start === "string" && value.start.length > 0;
+}
+function validSettings(value: unknown) {
+  return object(value) && positive(value.intervalMs) && positive(value.spacingMs) && Number.isFinite(value.threshold)
+    && Number(value.threshold) > 0 && Number(value.threshold) <= 1;
+}
+function validResult(value: unknown) {
+  return object(value) && ["started", "not-started", "unknown"].includes(value.launch)
+    && timeOrNull(value.code) && (value.signal === null || Object.hasOwn(constants.signals, value.signal))
+    && textOrNull(value.reason);
+}
+function validWindow(value: unknown) {
+  return object(value) && validTime(value.from) && validTime(value.to) && Number.isFinite(value.utilization)
+    && Number(value.utilization) >= 0 && Number(value.utilization) <= 1;
+}
+
+export function validateState(state: State) {
+  if (!object(state) || !Array.isArray(state.active) || !Array.isArray(state.terminal) || state.terminal.length > 500
+    || !positive(state.nextOrdinal) || !integer(state.highestSeq) || !integer(state.discardedThroughSeq)
+    || state.discardedThroughSeq > state.highestSeq || !timeOrNull(state.discardedThroughTime)
+    || (state.discardedThroughSeq === 0) !== (state.discardedThroughTime === null)
+    || (state.lastStart !== null && !validTime(state.lastStart))
+    || (state.lastReservation !== null && (!object(state.lastReservation) || typeof state.lastReservation.id !== "string" || !integer(state.lastReservation.at)))) invalid("invalid heavy-run state header");
+  const ids = new Set<string>(), ordinals = new Set<number>(), sequences = new Set<number>();
+  for (const run of [...state.active, ...state.terminal]) {
+    if (!object(run) || typeof run.id !== "string" || !run.id || ids.has(run.id)
+      || !positive(run.ordinal) || run.ordinal >= state.nextOrdinal || ordinals.has(run.ordinal)
+      || typeof run.label !== "string" || !run.label.trim() || typeof run.cwd !== "string" || !isAbsolute(run.cwd)
+      || !integer(run.arrivedAt) || !validIdentity(run.caller)
+      || (run.runner !== null && (!validIdentity(run.runner) || run.runner.group !== run.runner.pid))
+      || (run.command !== null && !validIdentity(run.command)) || !timeOrNull(run.commandPid)
+      || ![run.startMono, run.durationMs, run.endedAt, run.clearedAt, run.startedAt, run.finishedAt, run.waitingAt, run.reservedAt].every(timeOrNull)
+      || !textOrNull(run.samplingReason) || !textOrNull(run.ownership)
+      || (run.cancellation !== null && !interrupts.some(signal => signal === run.cancellation))
+      || (run.result !== null && !validResult(run.result))
+      || (run.applied !== null && !validSettings(run.applied))
+      || (run.admission !== null && run.admission !== "floor" && !(Array.isArray(run.admission) && run.admission.length === 2 && run.admission.every(validWindow)))
+      || !Array.isArray(run.transitions)) invalid("invalid heavy-run record");
+    ids.add(run.id);
+    ordinals.add(run.ordinal);
+    let previous = 0;
+    const kinds = new Set<Kind>();
+    for (const event of run.transitions) {
+      if (!object(event) || !positive(event.seq) || event.seq <= previous || event.seq > state.highestSeq || sequences.has(event.seq)
+        || !integer(event.at) || !["waiting", "started", "finished", "cleared"].includes(event.kind) || kinds.has(event.kind)) invalid("invalid heavy-run transition");
+      sequences.add(event.seq);
+      kinds.add(event.kind);
+      previous = event.seq;
+    }
+    if ((run.startedAt !== null) !== kinds.has("started") || (run.waitingAt !== null) !== kinds.has("waiting")
+      || (run.clearedAt !== null) !== kinds.has("cleared")) invalid("inconsistent heavy-run transitions");
+  }
+  if (state.active.some((run, index) => index > 0 && state.active[index - 1].ordinal >= run.ordinal)) invalid("invalid heavy-run queue order");
+  if (state.terminal.some(run => run.endedAt === null || !run.result || !run.transitions.some(event => event.kind === "finished" || event.kind === "cleared"))
+    || state.active.some(run => run.endedAt !== null)) invalid("invalid terminal outcome");
+  return state;
+}
+
+function transition(state: State, run: Run, kind: Kind, at: number) {
+  run.transitions.push({ seq: ++state.highestSeq, kind, at });
+}
+
+export function retainTerminal(state: State, run: Run, kind: "finished" | "cleared", at: number) {
+  const event = run.transitions.find(event => event.kind === kind);
+  if (!event) transition(state, run, kind, at);
+  run.endedAt = event?.at ?? at;
+  state.terminal.push(run);
+  if (state.terminal.length > 500) {
+    const oldest = state.terminal.shift()!;
+    state.discardedThroughTime = Math.max(state.discardedThroughTime ?? 0, oldest.endedAt!);
+    state.discardedThroughSeq = Math.max(state.discardedThroughSeq, ...oldest.transitions.map(event => event.seq));
+  }
+}
+
 function readState(): State {
   const path = join(dir(), "state.json");
   try {
-    const state = JSON.parse(readFileSync(path, "utf8"));
-    if (!Array.isArray(state.active) || !Array.isArray(state.terminal)) invalid("invalid heavy-run state");
-    return state;
+    const file = lstatSync(path);
+    if (!file.isFile()) invalid("heavy-run state must be a regular file");
+    return validateState(JSON.parse(readFileSync(path, "utf8")));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { active: [], terminal: [], nextOrdinal: 1, lastReservation: null, lastStart: null };
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return emptyState();
     throw err;
   }
 }
 
-function mutate<T>(work: (state: State) => T): T {
+function mutate<T>(work: (state: State) => T, skipUnchanged = false): T {
   return withLock(join(dir(), "lock"), () => {
     const state = readState();
+    const before = skipUnchanged ? JSON.stringify(state.active) : null;
     const result = work(state);
+    if (skipUnchanged && before === JSON.stringify(state.active)) return result;
     replaceJson(join(dir(), "state.json"), state);
     return result;
   });
@@ -233,18 +325,57 @@ function warn(error: unknown) { process.stderr.write(String(error) + "\n"); }
 
 const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-function groupMembers(group: number): number[] {
-  const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+function processSnapshot(): Identity[] {
+  const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,lstart="], {
+    encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024
+  });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);
-  const rows = snapshot.stdout;
-  const members: number[] = [];
-  for (const row of rows.trim().split("\n")) {
-    const fields = /^(\d+)\s+(\d+)\s+(\S+)$/.exec(row.trim());
+  const processes: Identity[] = [];
+  for (const row of snapshot.stdout.trim().split("\n")) {
+    const fields = /^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(row.trim());
     if (!fields) invalid("unreadable process snapshot");
-    if (Number(fields[1]) !== snapshot.pid && Number(fields[2]) === group && !fields[3].startsWith("Z")) members.push(Number(fields[1]));
+    if (Number(fields[1]) !== snapshot.pid && !fields[3].startsWith("Z")) {
+      processes.push({ pid: Number(fields[1]), group: Number(fields[2]), start: fields[4] });
+    }
   }
-  return members;
+  if (!processes.some(row => row.pid === process.pid)) invalid("process snapshot does not contain caller");
+  return processes;
+}
+
+function groupMembers(group: number): number[] {
+  return processSnapshot().filter(row => row.group === group).map(row => row.pid);
+}
+
+export function reconcile(state: State, observe = processSnapshot, at = Date.now()): Run[] {
+  if (!state.active.length) return [];
+  const processes = observe();
+  const byPid = new Map(processes.map(row => [row.pid, row]));
+  const groups = new Set(processes.map(row => row.group));
+  const cleared = state.active.filter(run => {
+    run.ownership = null;
+    if (byPid.get(run.caller.pid)?.start === run.caller.start) return false;
+    if (!run.runner) return true;
+    const leader = byPid.get(run.runner.pid);
+    if (leader) return leader.start !== run.runner.start;
+    if (!groups.has(run.runner.group)) return true;
+    if (!run.command || byPid.get(run.command.pid)?.start !== run.command.start) run.ownership = "unconfirmed surviving group";
+    return false;
+  });
+  if (!cleared.length) return [];
+  const removed = new Set(cleared);
+  state.active = state.active.filter(run => !removed.has(run));
+  for (const run of cleared) {
+    run.clearedAt = at;
+    run.result ??= failure("cleared after process exit without an observed command result", !!run.runner);
+    retainTerminal(state, run, "cleared", at);
+  }
+  return cleared;
+}
+
+export function reconciledSnapshot() {
+  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  return mutate(state => ({ state, cleared: reconcile(state), snapshotTime: now() }), true);
 }
 
 async function runner(id: string) {
@@ -277,7 +408,18 @@ async function runner(id: string) {
       if (control.type === "settled" && process.connected) process.disconnect();
     });
     async function report(result: Result) {
-      try { mutate(state => { entry(state, id).result = result; }); }
+      try {
+        mutate(state => {
+          const run = entry(state, id);
+          run.result = result;
+          if (result.launch === "started") {
+            const finish = now();
+            run.finishedAt = finish.wall;
+            run.durationMs = run.startMono !== null && finish.mono >= run.startMono ? finish.mono - run.startMono : null;
+            transition(state, run, "finished", finish.wall);
+          }
+        });
+      }
       catch (error) { warn(error); }
       send({ type: "result", result });
       if (remaining()) {
@@ -290,9 +432,13 @@ async function runner(id: string) {
     child.once("spawn", () => {
       const confirmed = now();
       const startedAt = confirmed.wall;
+      let command: Identity | null = null;
+      try { command = processSnapshot().find(row => row.pid === child.pid) ?? null; } catch (error) { warn(error); }
       try {
         mutate(state => {
-          Object.assign(entry(state, id), { commandPid: child.pid, startedAt });
+          const run = entry(state, id);
+          Object.assign(run, { commandPid: child.pid, command, startedAt, startMono: confirmed.mono });
+          transition(state, run, "started", startedAt);
           state.lastStart = confirmed;
         });
       } catch (error) { warn(error); }
@@ -378,10 +524,11 @@ async function admit(id: string, label: string, caller: Identity, clock: Clock, 
     }
     const decision = mutate(state => {
       const current = clock.now();
+      const cleared = reconcile(state);
       if (!arrived) {
         state.active.push({ id, label, cwd: process.cwd(), arrivedAt: current.wall, caller, runner: null,
           ordinal: state.nextOrdinal++, reservedAt: null, waitingAt: null, admission: null, samplingReason: null,
-          cancellation: null, startedAt: null, commandPid: null, result: null });
+          transitions: [], applied: null, startMono: null, durationMs: null, endedAt: null, finishedAt: null, clearedAt: null, cancellation: null, startedAt: null, commandPid: null, command: null, ownership: null, result: null });
       }
       const run = entry(state, id);
       run.samplingReason = samplingReason;
@@ -391,14 +538,19 @@ async function admit(id: string, label: string, caller: Identity, clock: Clock, 
       if (!sameGeneration) windows = [];
       if (first === run && (!active.length || (active.every(other => other.startedAt !== null) && qualifies(windows, state.lastStart, current)))) {
         run.reservedAt = current.wall;
+        run.applied = { ...policy };
         run.admission = active.length ? windows : "floor";
         state.lastReservation = { id, at: current.wall };
-        return { admitted: true, sameGeneration };
+        return { admitted: true, sameGeneration, cleared };
       }
-      run.waitingAt ??= current.wall;
+      if (run.waitingAt === null) {
+        run.waitingAt = current.wall;
+        transition(state, run, "waiting", current.wall);
+      }
       generation = state.lastReservation?.id ?? null;
-      return { admitted: false, sameGeneration };
-    });
+      return { admitted: false, sameGeneration, cleared };
+    }, true);
+    for (const run of decision.cleared) process.stderr.write("heavy-run cleared: " + run.label + " (" + run.id + ")\n");
     if (decision.admitted) return;
     if (!arrived) process.stderr.write("heavy-run waiting: " + label + "\n");
     arrived = true;
@@ -435,7 +587,7 @@ export async function run(label: string, receipt: string, argv: string[], barrie
       run.cancellation = control.signal.reason ?? null;
       if (run.runner && groupMembers(run.runner.group).length > 0) return;
       state.active.splice(index, 1);
-      state.terminal.push(run);
+      retainTerminal(state, run, "finished", Date.now());
     });
   } catch (error) { warn(error); }
   if (result.reason) warn(result.reason);
@@ -449,7 +601,51 @@ export async function run(label: string, receipt: string, argv: string[], barrie
   return status(result);
 }
 
+function sinceTime(value: string) {
+  const match = /^(\d{4}-\d\d-\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.exec(value);
+  const time = Date.parse(value);
+  if (!match || !Number.isFinite(time) || new Date(match[1]).toISOString().slice(0, 10) !== match[1]) invalid("expected an ISO timestamp with time zone for --since");
+  return time;
+}
+
+export function formatStatus(state: State, snapshotTime: Time, measurement: Window | string, cleared: Run[], since: number | null) {
+  const describe = (run: Run) => {
+    const terminal = run.endedAt !== null;
+    const phase = terminal ? (run.clearedAt !== null ? "cleared" : "finished")
+      : run.reservedAt === null ? "waiting" : run.result ? "cleanup" : run.startedAt !== null ? "running" : "starting";
+    const launch = run.result?.launch ?? (run.startedAt !== null ? "started" : run.runner ? "unknown" : "not-started");
+    const elapsed = phase === "running" && run.startMono !== null && snapshotTime.mono >= run.startMono ? snapshotTime.mono - run.startMono : null;
+    const measured = Array.isArray(run.admission) && !(terminal && launch === "not-started");
+    return { id: run.id, label: run.label, cwd: run.cwd, ordinal: run.ordinal, phase, launch, arrivedAt: run.arrivedAt,
+      waitingAt: run.waitingAt, reservedAt: run.reservedAt, startedAt: run.startedAt, finishedAt: run.finishedAt,
+      endedAt: run.endedAt, clearedAt: run.clearedAt, durationMs: run.durationMs ?? elapsed, code: run.result?.code ?? null,
+      signal: run.result?.signal ?? null, cancellation: run.cancellation, reason: run.result?.reason ?? run.ownership ?? run.samplingReason,
+      settings: run.applied, admissionWindows: measured ? run.admission : null,
+      admissionReason: measured ? "two low windows" : terminal && launch === "not-started" ? "never started"
+        : run.admission === "floor" ? "floor" : "unavailable", transitions: run.transitions };
+  };
+  return { snapshotAt: snapshotTime.wall, highestSeq: state.highestSeq, discardedThroughSeq: state.discardedThroughSeq,
+    discardedThroughTime: state.discardedThroughTime, historyComplete: state.discardedThroughTime === null || (since !== null && state.discardedThroughTime < since),
+    settings: policy, lastReservation: state.lastReservation, lastStart: state.lastStart, clearedIds: cleared.map(run => run.id),
+    utilization: typeof measurement === "string" ? { window: null, reason: measurement } : { window: measurement, reason: null },
+    active: state.active.map(describe), terminal: state.terminal.filter(run => since === null || run.endedAt! >= since).map(describe) };
+}
+
+export async function statusReport(since: number | null, timing: Clock = clock) {
+  const before = sample(timing);
+  await timing.wait();
+  const window = measure(before, sample(timing));
+  const { state, cleared, snapshotTime } = reconciledSnapshot();
+  return formatStatus(state, snapshotTime, window, cleared, since);
+}
+
 async function main(args: string[]): Promise<void> {
+  if (args[0] === "status") {
+    if (args.length !== 1 && !(args.length === 3 && args[1] === "--since")) invalid("expected status [--since <ISO time>]");
+    const since = args.length === 3 ? sinceTime(args[2]) : null;
+    process.stdout.write(JSON.stringify(await statusReport(since)) + "\n");
+    return;
+  }
   if (args[0] === "--runner" && args.length === 2) return runner(args[1]);
   const [command, labelFlag, label, receiptFlag, receipt, separator, ...argv] = args;
   if (command !== "run" || labelFlag !== "--label" || receiptFlag !== "--receipt" || separator !== "--") invalid("expected run --label <text> --receipt <absolute-path> -- <command> [args...]");
@@ -457,5 +653,5 @@ async function main(args: string[]): Promise<void> {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  main(process.argv.slice(2)).catch(error => { warn(error); process.exitCode = 125; });
+  main(process.argv.slice(2)).catch(error => { warn(error); process.exitCode = process.argv[2] === "status" ? 2 : 125; });
 }

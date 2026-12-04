@@ -48,6 +48,8 @@ For domain work (e.g., engineering for code), layer `references/<domain>/rules.m
 
 ## Shell Commands
 
+Route e2e suites and multi-project `nx affected` runs through the queue in `references/workflow/heavy-runs.md`.
+
 Prefer purpose-built tools when they improve task precision or inspectability; otherwise use shell. Keep forms inspectable by the permission layer.
 
 - Inline single-use literal values: `sqlite3 path/to.db "SELECT …"`.

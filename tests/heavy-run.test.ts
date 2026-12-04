@@ -1,8 +1,8 @@
-import { measure, qualifies, replaceJson } from "../scripts/heavy-run.ts";
+import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, validateState } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -302,7 +302,18 @@ for (const mode of ["stray", "orphan"]) {
       assert.equal((await handle.done).code, 17);
       assert.equal(read(f.receipt).code, 17);
       assert.equal(read(stateFile).active.length, 0);
-    } else assert.equal(read(stateFile).active[0].result.code, 17);
+    } else {
+      const run = read(stateFile).active[0];
+      assert.equal(run.result.code, 17);
+      await until(() => !live(run.runner.pid));
+      const recovered = snapshot(f);
+      assert.deepEqual(recovered.cleared.map(r => r.id), [run.id]);
+      const ended = recovered.state.terminal.find(r => r.id === run.id);
+      assert.equal(ended.result.code, 17);
+      assert.equal(ended.finishedAt, run.finishedAt);
+      assert.ok(ended.clearedAt > ended.finishedAt);
+      assert.deepEqual(snapshot(f).cleared, []);
+    }
   });
 }
 
@@ -431,4 +442,199 @@ test("interrupting a running process tree leaves a concurrently wrapped command 
   }
   assert.equal(readFileSync(f.marker, "utf8"), "finished");
   assert.equal(read(f.receipt).cancellation, null);
+});
+
+test("reconciliation distinguishes reused identities, orphan groups, missing observations and lost results", () => {
+  const make = (id: string, pid: number) => ({ id, transitions: [], caller: { pid, group: 3, start: "old" }, runner: { pid: pid + 1, group: pid + 1, start: "old" }, command: null, result: null });
+  const known = { code: 17, signal: null, launch: "started", reason: null };
+  const state = { ...emptyState(), active: [make("reuse", 50), make("absent", 60), make("survivor", 70), make("runner", 80)], terminal: [] };
+  state.active[1].result = known;
+  const original = JSON.stringify(state);
+  assert.throws(() => reconcile(state, () => { throw new Error("cannot inspect processes"); }), /cannot inspect/);
+  assert.equal(JSON.stringify(state), original);
+  let reads = 0;
+  const observe = () => {
+    reads++;
+    return [
+      { pid: 50, group: 20, start: "new" }, { pid: 51, group: 51, start: "new" },
+      { pid: 99, group: 71, start: "x" }, { pid: 81, group: 81, start: "old" }
+    ];
+  };
+  assert.deepEqual(reconcile(state, observe, 1000).map(r => r.id), ["reuse", "absent"]);
+  assert.equal(reads, 1);
+  assert.deepEqual(state.active.map(r => r.id), ["survivor", "runner"]);
+  assert.equal(state.active[0].ownership, "unconfirmed surviving group");
+  assert.equal(state.terminal[0].result.launch, "unknown");
+  assert.equal(state.terminal[0].clearedAt, 1000);
+  assert.equal(state.terminal[1].result, known);
+  assert.deepEqual(reconcile(state, observe), []);
+});
+
+const recoveryFixture = fileURLToPath(new URL("./fixtures/heavy-run/recover.ts", import.meta.url));
+function snapshot(f: ReturnType<typeof fixture>) {
+  const report = spawnSync(process.execPath, [recoveryFixture, "read"], f.options);
+  assert.equal(report.status, 0, report.stderr.toString());
+  return JSON.parse(report.stdout.toString());
+}
+
+for (const mode of ["identity", "store"]) {
+  test("registration failure at the launch barrier prevents permission: " + mode, t => {
+    const f = fixture(t);
+    const result = spawnSync(process.execPath, [recoveryFixture, mode, f.receipt, f.marker], f.options);
+    assert.equal(result.status, 125, result.stderr.toString());
+    assert.equal(existsSync(f.marker), false);
+    assert.equal(read(f.receipt).launch, "not-started");
+    assert.deepEqual(snapshot(f).state.active, []);
+  });
+}
+
+test("a new run reports and clears an abandoned pre-permission registration exactly once", t => {
+  const f = fixture(t);
+  const first = spawnSync(process.execPath, [barrier, "registered", join(f.home, "old"), f.marker, join(f.home, "runner")], f.options);
+  assert.equal(first.signal, "SIGKILL");
+  assert.equal(existsSync(f.marker), false);
+  const next = f.run(process.execPath, "-e", "process.exitCode=3");
+  assert.equal(next.status, 3, next.stderr.toString());
+  assert.match(next.stderr.toString(), /heavy-run cleared: barrier/);
+  const after = snapshot(f);
+  assert.deepEqual(after.cleared, []);
+  assert.equal(after.state.terminal.filter(r => r.label === "barrier" && r.clearedAt !== null).length, 1);
+});
+
+test("orphan runner and surviving command group hold the queue until the last member exits", async t => {
+  const f = fixture(t);
+  const ready = join(f.home, "ready");
+  const release = join(f.home, "release");
+  const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const code = "const fs=require('node:fs');fs.writeFileSync(process.argv[1], 'ready');const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),15000).unref()";
+  const first = controlled(f, helper, ["run", "--label", "first", "--receipt", f.receipt, "--", process.execPath, "-e", code, ready, release]);
+  try {
+    await until(() => existsSync(ready) && !!read(stateFile).lastStart);
+    first.child.kill("SIGKILL");
+    await first.done;
+    const orphan = snapshot(f);
+    assert.deepEqual(orphan.cleared, []);
+    assert.equal(orphan.state.active[0].label, "first");
+    process.kill(orphan.state.active[0].runner.pid, "SIGKILL");
+    const reader = snapshot(f);
+    assert.deepEqual(reader.cleared, []);
+    assert.equal(reader.state.active[0].label, "first");
+    const next = start(f, queueFixture, ["fifo", "second", join(f.home, "second.json"), process.execPath, "-e", append, f.marker]);
+    await until(() => read(stateFile).active.some(r => r.label === "second" && r.waitingAt !== null));
+    assert.equal(existsSync(f.marker), false);
+    writeFileSync(release, "");
+    const result = await next;
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stderr, /heavy-run cleared: first/);
+    assert.equal(readFileSync(f.marker, "utf8"), "x");
+    const ended = snapshot(f);
+    assert.deepEqual(ended.cleared, []);
+    const cleared = ended.state.terminal.find(r => r.label === "first");
+    assert.equal(cleared.result.launch, "unknown");
+    assert.equal(cleared.finishedAt, null);
+  } finally {
+    writeFileSync(release, "");
+    first.child.kill("SIGTERM");
+    await first.done;
+  }
+});
+
+function retainedRun(number: number, time: number) {
+  return { id: "run-" + number, label: "suite", cwd: "/tmp", ordinal: number, arrivedAt: time, caller: { pid: 4, group: 4, start: "identity" },
+    runner: null, command: null, commandPid: null, waitingAt: null, reservedAt: time, admission: "floor", applied: { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 },
+    startedAt: time, startMono: 2000, finishedAt: time, clearedAt: null, endedAt: null, durationMs: 37, cancellation: null,
+    ownership: null, samplingReason: null, result: { launch: "started", code: 3, signal: null, reason: null }, transitions: [] };
+}
+
+test("510 outcomes retain 500 with ordered events across tied and backward timestamps", t => {
+  const f = fixture(t);
+  const state = emptyState();
+  for (let n = 1; n <= 510; n++) {
+    const at = n === 1 ? 5000 : n;
+    const run = retainedRun(n, at);
+    state.nextOrdinal++;
+    run.waitingAt = at + 1;
+    run.transitions.push({ kind: "waiting", seq: ++state.highestSeq, at: at + 1 }, { kind: "started", seq: ++state.highestSeq, at });
+    if (n === 501) {
+      const prior = structuredClone(state);
+      prior.highestSeq -= 2;
+      prior.nextOrdinal--;
+      replaceJson(f.marker, prior);
+      retainTerminal(state, run, "finished", at);
+      assert.throws(() => replaceJson(f.marker, state, () => { throw new Error("interrupted prune"); }), /interrupted prune/);
+      assert.deepEqual(validateState(read(f.marker)), prior);
+      replaceJson(f.marker, state);
+      assert.deepEqual(validateState(read(f.marker)), state);
+    } else retainTerminal(state, run, "finished", at);
+  }
+  validateState(state);
+  const report = formatStatus(state, { mono: 1000, wall: 5001 }, "no usable counters", [], null);
+  assert.equal(report.terminal.length, 500);
+  assert.deepEqual([report.terminal[0].ordinal, report.terminal.at(-1).ordinal], [11, 510]);
+  assert.deepEqual([report.discardedThroughSeq, report.discardedThroughTime, report.highestSeq, report.historyComplete], [30, 5000, 1530, false]);
+  assert.deepEqual(report.terminal.at(-1).transitions, [
+    { seq: 1528, kind: "waiting", at: 511 }, { seq: 1529, kind: "started", at: 510 }, { seq: 1530, kind: "finished", at: 510 }
+  ]);
+  const query = time => formatStatus(state, { mono: 1000, wall: 5001 }, "no usable counters", [], time);
+  assert.equal(query(510).terminal.length, 1);
+  assert.equal(query(5000).historyComplete, false);
+  assert.equal(query(5001).historyComplete, true);
+  assert.deepEqual(report.utilization, { window: null, reason: "no usable counters" });
+});
+
+test("status fields distinguish running, waiting, cleared and never-started outcomes", () => {
+  const state = emptyState();
+  const run = retainedRun(1, 123);
+  const waiting = { ...retainedRun(2, 123), reservedAt: null, startedAt: null, result: null, durationMs: null, startMono: null, admission: null, applied: null, finishedAt: null, waitingAt: 124 };
+  const canceled = { ...waiting, id: "canceled", ordinal: 3, result: { launch: "not-started", code: null, signal: null, reason: "interrupted" }, cancellation: "SIGTERM" };
+  const cleared = { ...run, id: "cleared", ordinal: 4, clearedAt: 150, finishedAt: null, durationMs: null, result: { launch: "unknown", code: null, signal: null, reason: "result lost" } };
+  const window = { from: { wall: 0, mono: 0 }, to: { wall: 5000, mono: 5000 }, utilization: 0.42 };
+  state.active.push({ ...run, finishedAt: null, result: null, durationMs: null }, waiting);
+  retainTerminal(state, canceled, "finished", 130);
+  retainTerminal(state, cleared, "cleared", 150);
+  const report = formatStatus(state, { wall: 5100, mono: 5100 }, window, [cleared], null);
+  assert.deepEqual(report.active.map(r => [r.phase, r.durationMs, r.launch]), [["running",3100,"started"],["waiting",null,"not-started"]]);
+  assert.deepEqual(report.terminal.map(r => [r.phase,r.finishedAt,r.endedAt,r.clearedAt,r.durationMs,r.code]), [["finished",null,130,null,null,null],["cleared",null,150,150,null,null]]);
+  assert.equal(report.terminal[0].admissionReason, "never started");
+  assert.equal(report.active[0].admissionReason, "floor");
+  assert.equal(report.active[0].settings.threshold, 0.8);
+  assert.deepEqual(report.utilization.window, window);
+  assert.deepEqual(report.clearedIds, ["cleared"]);
+});
+
+test("status CLI prints an empty snapshot and rejects malformed persisted state without rewriting it", t => {
+  const f = fixture(t);
+  const status = (...args: string[]) => spawnSync(process.execPath, [helper, "status", ...args], { ...f.options, timeout: 15000 });
+  const result = status("--since", "2026-12-02T00:00:00Z");
+  assert.equal(result.status, 0, result.stderr.toString());
+  const report = JSON.parse(result.stdout.toString());
+  assert.deepEqual([report.active, report.terminal, report.highestSeq, report.historyComplete], [[], [], 0, true]);
+  const invalid = status("--since", "2026-02-30T00:00:00Z");
+  assert.equal(invalid.status, 2);
+  const corrupt = JSON.stringify({ ...emptyState(), active: [{ id: "partial record" }] });
+  const file = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  writeFileSync(file, corrupt);
+  const refused = status();
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr.toString(), /invalid heavy-run record/);
+  assert.equal(readFileSync(file, "utf8"), corrupt);
+});
+
+test("status CLI filters real terminal outcomes and retains events between reads", t => {
+  const f = fixture(t);
+  assert.equal(f.run(process.execPath, "-e", "process.exitCode=3").status, 3);
+  const args = [helper, "status"];
+  const snap = (since: string) => {
+    const output = spawnSync(process.execPath, [...args, "--since", since], { ...f.options, timeout: 15000 });
+    assert.equal(output.status, 0, output.stderr.toString());
+    return JSON.parse(output.stdout.toString());
+  };
+  const initial = snap("2000-01-01T00:00:00Z");
+  const run = initial.terminal[0];
+  assert.deepEqual([run.label, run.phase, run.launch, run.code], ["unit", "finished", "started", 3]);
+  assert.equal(run.cwd, realpathSync(f.home));
+  assert.deepEqual(run.transitions.map(e => e.kind), ["started", "finished"]);
+  assert.equal(run.settings.spacingMs, 30000);
+  assert.ok(run.durationMs >= 0);
+  assert.deepEqual(snap(new Date(run.endedAt + 1).toISOString()).terminal, []);
 });
