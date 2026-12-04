@@ -8,6 +8,7 @@ Paths without `./` are relative to the source checkout. Entry rules and the supp
 
 - `skills/<name>/SKILL.md` owns the skill's protocol and direct reference citations.
 - `references/workflow/tester-contract.md` owns independent testing, coordinator intake, and the three implementation-consumer bindings. Its thin host adapters follow the existing agent distribution paths.
+- `references/workflow/verifier-contract.md` owns verifier permissions, packets, investigation, verdicts, and authorized callers. `references/workflow/verifier-session.md` owns native dispatch, intake, and inline fallback.
 - `references/workflow/` owns shared workflow methodology. Its `references/workflow/domain-packs.md` defines the domain-pack interface.
 - `references/<domain>/` owns domain guidance.
 - `references/secretary/` owns secretary duty definitions, one file per duty. It is not a domain pack. `references/workflow/secretary-contract.md` and `skills/start-secretary/SKILL.md` load each duty file.
@@ -87,6 +88,7 @@ Git history preserves existing contract reasons. Installation changes include `s
 Run the suite covering each changed surface:
 
 - `setup.ts`: `node --test tests/setup-install.test.ts`.
+- Verifier adapters: run `node --test tests/setup-install.test.ts tests/health-check.test.ts` for installation and drift. For the verifier contract, session rules, or a consuming skill, run dup-check and the corpus-links suite. For a skill edit also run the invocation-gate suite and, for the review composite, the review-evidence suite. For native behavior, use [the verifier smoke](./tests.md#opt-in-live-verifier-smoke).
 - `scripts/health-check.ts`: `node --test tests/health-check.test.ts`.
 - `scripts/task-move.ts`: `node --test tests/task-move.test.ts`.
 - `scripts/task-state.ts`: `node --test tests/task-state.test.ts`, plus health-check and sweep-scope suites for its exported helpers.
@@ -141,6 +143,7 @@ Semantic registries remain maintained for these reasons:
 - `references/workflow/executor-coordinator.md` § *Bindings*: defines each consumer's unit, packet, fallback, and merge order. `references/workflow/executor-contract.md` § *Consumers* holds each consumer's edit surface.
 - `references/workflow/tester-contract.md` § *Consumers*: defines which coordinators can issue independent tester packets; its consumer bindings retain acceptance and recovery ownership.
 - `references/workflow/reviewer-contract.md` § *Consumers*: defines authorized reviewer launchers and consumers, checked by § *Launch packet*.
+- `references/workflow/verifier-contract.md` § *Consumers*: authorizes verifier packets from `review-code-triage-verify`, `triage-findings-verify`, and `verify-issue`. A citation alone grants no launch permission.
 - `references/workflow/secretary-contract.md` § *Consumers*: defines the one authorized secretary launcher.
 - `references/workflow/execution-loop.md` introduction: keys the consumer sections of execution-bindings.md.
 - `references/workflow/domain-packs.md` § *The split*: classifies methodology-only spine skills rather than enumerating citations.
