@@ -13,9 +13,17 @@ Write `goals.md` (acceptance) and `plan.md` (execution) into the resolved task f
 
 ## When to Use
 
-**Plan when** the work spans several areas or artifacts, approaches carry real trade-offs, the change hits shared pieces with wide blast radius, requirements need decomposition, or the change is hard to reverse.
+**Plan when** the user asks to plan a task, at any size. This includes a one-line change in an existing task folder without a plan.
 
-**Skip when** the change is single and obvious, the fix is already clear and localized, the user fixed the approach, or the task is smaller than its plan: say so and suggest implementing directly. A selection retained in `approaches.md` does not alone mean the user fixed the approach. Only real trade-offs, wide blast radius, requirements needing decomposition, or difficulty reversing the change override these exceptions. An idea too vague to scope goes to `refine-idea` first. For code, `./references/engineering/planning.md` gives these heuristics in file counts.
+For a `skipped` plan, stop before Step 5 and report the plan and its status. Ask whether to start a new task folder or explicitly confirm revival through `/implement-task`. Leave the skipped folder untouched. A new task proceeds from Step 2 in its own folder. After revival, `implement-task` reloads and applies any approach hold before execution (`./references/workflow/implement-task-edges.md` § *Reviving a skipped plan*).
+
+For a `done` plan, stop before Step 5 and first check for evidence against its recorded completion. When the user reports, or Step 4 evidence shows, that a verified outcome regressed or that required Acceptance is missing, leave the task folder untouched. Offer no new task folder. Report the plan, its `**Status:**`, and that evidence. Stop with the handoff in § *Output*, which routes to `/resume-task` for the `done → executing` repair (`./references/workflow/task-progress.md` § *Downward repairs*). Treat any other request on a `done` plan as new scope. When the user has yet to choose a route, write neither `goals.md` nor `plan.md`. Report the plan and its `**Status:**`, then ask whether to start a new task folder, which replaces reopening the `done` plan. A new task proceeds from Step 2 in its own folder.
+
+Apply Step 5's approach holds before reusing or revising a live plan. When a hold applies, stop with the handoff in § *Output*. When the user explicitly requests an in-place revision of a live plan, follow that route under § *Invariants* → **Existing content**. Otherwise reuse an existing plan when it covers the request, remains valid, and its `**Status:**` is neither `skipped` nor `done`. Reuse also requires that Step 5 needs no new `## Approach` citation.
+
+When a live plan fails reuse and the user has yet to choose a route, write neither `goals.md` nor `plan.md`. Report the plan and its `**Status:**`, then ask whether to revise it in place or start a new task folder. Choose the tier under § *Scaling Plan Depth*. Never decline to plan because the change is small, obvious, or its approach is already settled.
+
+**Skip when** the user wants the change made without a saved plan: suggest `implement`. For an existing task without a plan whose `approaches.md` reads `selected`, offer to plan the change instead. The existing-task gate stops `implement` on that task (`./references/workflow/implement-task-edges.md` § *Existing-task gate*). An idea too vague to scope goes to `refine-idea` first. For code, also apply `./references/engineering/planning.md` § *When to plan a code change*.
 
 ## Inputs
 
@@ -41,7 +49,7 @@ Restate the task, separating explicit requirements from assumptions. Ask about c
 
 Resolve under `./references/workflow/task-layout.md` § *Discovery rules for skills*, using **resolve-or-create** and its session-task rule. Ask when the request may continue an established task or several matches are plausible. Use the user's token as the slug when it is a bare kebab-case token, which that section treats as a slug; otherwise derive one under § *Invariants* and state it in chat. Place new work under `./references/workflow/task-destinations.md`, but create nothing until Step 7 retains one task.
 
-For existing folders, apply `./references/workflow/task-layout.md` § *Reading a resolved folder*, including pre-plan and explicit read-only handling. Report repair before drafting; ambiguous identities or failed repair cannot establish valid intake.
+For existing folders, apply `./references/workflow/task-layout.md` § *Reading a resolved folder*. When a plan exists, use its read-only command first to assess reuse under § *When to Use*. Report structural diagnostics. Unreliable coverage cannot establish reuse. Run the repair command on that folder only when the plan qualifies for reuse apart from diagnostics caused by malformed goal IDs in `goals.md`, or after the user chooses in-place revision. In the reuse case, reassess reuse from the post-repair state. Explicit read-only requests and holds, including skipped plans and legacy results, keep their read-only handling. For a folder without a plan, follow the pre-plan loader rules. Report repair before using its state. Stop on repair failure and hold work that depends on unresolved identities.
 
 Read `CONTEXT.md` and `ticket.md`. When `approaches.md` exists, read its current decision, criteria, unresolved questions, and cited decision evidence under `./references/workflow/task-approaches.md`. It remains optional. Surface a missing `./ticket.md` citation in chat rather than editing it in.
 
@@ -127,7 +135,10 @@ Only risks specific to this task: the concrete scenario, its likelihood given ex
 
 Step 3 and Step 5's approach-choice gate run at every depth. So does Step 5's `approaches.md` handling: citing a selected decision and holding the run on a pending comparison, an open approach-wait entry, or a contradicted selection.
 
-- **Medium** (small, clear pattern): Steps 1–4 and 6–10, with Step 5 reduced to its gate: no comparison, but each approach choice the exploration surfaces is still settled and recorded, or asked when impactful; explore only the touched files; scope as the partition plus boundaries; risks only where a step carries the mitigation; open questions only where one gates a step.
+Choose the deepest matching tier. A settled approach, including a selection in `approaches.md`, does not by itself select Small. Use at least Medium for real trade-offs, a wide blast radius, requirements needing decomposition, or a hard-to-reverse change.
+
+- **Small** (localized change with an obvious or settled approach): write concise goals and scope as the goal-ID partition, with one or a few verifiable steps. One goal and one step suffice when they cover the outcome. Keep required Live verification, goal and approach checks, and domain verification. Omit empty optional sections and unnecessary checkpoints.
+- **Medium** (several related changes, clear pattern): Steps 1–4 and 6–10, with Step 5 reduced to its gate: no comparison, but each approach choice the exploration surfaces is still settled and recorded, or asked when impactful; explore only the touched files; scope as the partition plus boundaries; risks only where a step carries the mitigation; open questions only where one gates a step.
 - **Large** (bigger, some ambiguity): all steps, moderate detail.
 - **Complex** (cross-cutting, structural): all steps, deep exploration, several approaches compared.
 
@@ -161,3 +172,14 @@ A run that Step 5 holds writes no `plan.md` (`./references/workflow/task-approac
 - **Done:** `goals.md` only when this run wrote it, plus any scaffolded context, answered context questions and their history entries, or loader repairs.
 - **Awaiting you:** also the deciding questions in the current decision of `approaches.md`, the open approach-wait entry in `CONTEXT.md`, or the evidence contradicting its selection, pointing at its file.
 - **Next:** `/choose-approach`, which also resolves the session's task and prints bare.
+
+When reusing an existing plan, use the written-plan Handoff, changing three entries. For a reused `blocked` plan, first read the result's `## Blocked` section. For a reused `in-review` plan, first read its `## In review` section.
+
+- **Done:** Name the reused plan and its `**Status:**`, and link to its file. State that the run wrote no new goals or plan. Name any files the loader repaired. Include any context scaffolding, answered context questions and their history entries from this run.
+- **Awaiting you:** for a reused `blocked` plan, also what the `## Blocked` section needs or awaits and its required unblock evidence. For a reused `in-review` plan, also the goals, checks, and verifiers the `## In review` section awaits. Point at that section in `result.md` and repeat none of its choice details.
+- **Next:** For a reused `to-do` plan without review evidence covering the current plan and its grounding, apply the written-plan **Next** rule above. For a reused `blocked` plan, print `/implement-task` to resume once the blocker clears. For a reused `in-review` plan, print `/implement-task` to re-gate the plan once its awaited verification is reported. Otherwise print `/implement-task` to start or resume by status.
+
+When a `done` plan routes to `/resume-task`, use the written-plan Handoff, changing two entries:
+
+- **Done:** Name the `done` plan and link to its file. State that the run wrote nothing, and point at the reported evidence against its recorded completion.
+- **Next:** `/resume-task` for the `done → executing` repair. It also resolves the session's task and prints bare.
