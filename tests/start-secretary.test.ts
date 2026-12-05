@@ -304,6 +304,12 @@ test("contract and duty cite their required workflow and helper contracts", () =
   }
 });
 
+test("setup takes the heavy helper from the duty's configuration, which links the session launch guide", () => {
+  const heavy = readFileSync(join(REPO_DIR, "references", "secretary", "heavy-runs.md"), "utf8");
+  assert.ok(section(SKILL, "## Setup").includes("`./references/secretary/heavy-runs.md` § *Configuration*"), "Setup cites the heavy duty's configuration for its helper");
+  assert.ok(section(heavy, "## Configuration").includes("](../workflow/heavy-runs.md)"), "the heavy duty's configuration links the guide sessions launch through");
+});
+
 for (const changed of ["retargeted", "malformed", "deleted"] as const) {
   test(`retained lifecycle commands review, read, recover, apply, and stop after config is ${changed}`, () => {
     const { home, runbook } = configuredHome(`retained-lifecycle-${changed}`);

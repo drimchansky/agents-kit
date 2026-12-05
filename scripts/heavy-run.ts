@@ -1,10 +1,10 @@
 import { execFileSync, fork, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants, cpus, homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 type Identity = { pid: number; start: string; group: number };
 type Result = { launch: "started" | "not-started" | "unknown"; code: number | null; signal: NodeJS.Signals | null; reason: string | null };
@@ -700,6 +700,12 @@ async function main(args: string[]): Promise<void> {
   process.exitCode = await run(label, receipt, argv);
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+function isDirectRun(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try { return realpathSync(entry) === script; } catch { return false; }
+}
+
+if (isDirectRun()) {
   main(process.argv.slice(2)).catch(error => { warn(error); process.exitCode = process.argv[2] === "status" ? 2 : 125; });
 }

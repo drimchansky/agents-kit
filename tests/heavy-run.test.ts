@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -820,4 +820,17 @@ test("status CLI filters real terminal outcomes and retains events between reads
   assert.equal(run.settings.spacingMs, 30000);
   assert.ok(run.durationMs >= 0);
   assert.deepEqual(snap(new Date(run.endedAt + 1).toISOString()).terminal, []);
+});
+
+test("run and status act when the script path passes through a symlinked directory", t => {
+  const f = fixture(t);
+  const entry = join(f.home, "linked", "heavy-run.ts");
+  symlinkSync(dirname(helper), dirname(entry));
+  const ran = spawnSync(process.execPath, [entry, "run", "--label", "linked", "--receipt", f.receipt, "--", process.execPath, "-e", append + "process.exitCode = 3", f.marker], f.options);
+  assert.equal(ran.status, 3, ran.stderr.toString());
+  assert.equal(readFileSync(f.marker, "utf8"), "x");
+  assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).code], [true, "started", 3]);
+  const status = spawnSync(process.execPath, [entry, "status"], { ...f.options, timeout: 15000 });
+  assert.equal(status.status, 0, status.stderr.toString());
+  assert.deepEqual(JSON.parse(status.stdout.toString()).terminal.map(r => [r.label, r.code]), [["linked", 3]]);
 });

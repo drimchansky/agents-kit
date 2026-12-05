@@ -2,7 +2,7 @@
 
 Wrap e2e suites and multi-project `nx affected` commands from their original working directory. Preserve the executable, argument boundaries, environment and standard streams. Label the run with the repository and suite or affected target, for example `shop checkout e2e` or `shop nx affected test`.
 
-Read `kitRoot` from `~/.config/agents-kit/config.json`. Expand a leading `~/` against the user's home. If the config file or key is absent, report `heavy-run queue unavailable: no kitRoot configured` and launch the original command directly once. An unreadable or malformed config needs a diagnostic. A configured checkout must provide the helper.
+Read `kitRoot` from `~/.config/agents-kit/config.json`. Expand a leading `~/` against the user's home. Before launch, confirm that `scripts/heavy-run.ts` exists as a file in the resolved checkout. If any step fails, report `heavy-run queue unavailable: <reason>` and launch the original command directly once. Submit and collect that launch with the host steps in [Launch and collect](#launch-and-collect). Use `no kitRoot configured` when the config file or key is absent. Use `config unreadable: <error>` when the file exists but cannot be read. Use `config malformed` when the file does not parse as a JSON object or `kitRoot` is not a nonempty string. Use `helper missing at <path>` with the helper's absolute path when it does not exist as a file.
 
 ## Launch and collect
 
@@ -14,7 +14,9 @@ From the original working directory, launch the following command with the resol
 exec node "$kit_root/scripts/heavy-run.ts" run --label "$run_label" --receipt "$receipt" -- "$@"
 ```
 
-On Claude Code, submit the command with Bash background execution. Retain the task ID, collect the completion status, and read its output file. On Codex, use a persistent command session. Retain the session ID, collect all output and wait for its exit status. For either host, apply [the shell collection and silence-watch procedure](./delegated-waiting.md#shell-commands). A waiting diagnostic means the invocation still owns its place. Continue collecting that same invocation.
+On Claude Code, submit the command with Bash background execution. Retain the task ID, collect the completion status, and read its output file. On Codex, use a persistent command session. Retain the session ID, collect all output and wait for its exit status. On every host, apply [the shell collection and silence-watch procedure](./delegated-waiting.md#shell-commands). A waiting diagnostic means the invocation still owns its place. Continue collecting that same invocation.
+
+Keep `exec` in the helper command above, although that procedure launches without `exec`. On Claude Code and Antigravity, launch the procedure's pid-file prefix followed by the helper command. On Codex, and wherever the procedure omits that prefix, launch the helper command alone. With `exec`, the helper replaces the shell under the same process ID, so a host stop signals the helper itself. The helper treats SIGINT, SIGTERM and SIGHUP as cancellation under its [CLI contract](../scripts/heavy-run.md). Without `exec`, whether a stop reaches the helper depends on how the host signals the shell. `exec` also keeps the shell's start time, so the pid file still identifies the helper for activity checks.
 
 ## Decide whether to retry
 

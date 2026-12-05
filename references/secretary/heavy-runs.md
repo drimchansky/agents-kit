@@ -6,6 +6,8 @@ An object at `secretary.duties["heavy-runs"]` enables queue checks. An absent en
 
 Use the entry's `intervalMinutes` when present. Require a positive safe integer. Using one captured time, verify its millisecond conversion is safe, its next due date is valid, and the wake minute is representable under [the wake calculation](../scripts/secretary-state.md#status). Reject invalid values without coercion. A malformed duty entry makes this duty unavailable.
 
+Sessions launch heavy commands through config's `kitRoot` under [Running heavy commands](../workflow/heavy-runs.md). Take this duty's helper from that same key as the absolute path `<kitRoot>/scripts/heavy-run.ts`, expanding a leading `~/` against the user's home. Without `kitRoot`, this duty is unavailable. Never substitute a plugin install root or ask for a checkout path.
+
 Apply changed settings at the next secretary start. Editing this entry starts no check or wake.
 
 ## Check and report
