@@ -241,55 +241,112 @@ function validSettings(value: unknown) {
   return object(value) && positive(value.intervalMs) && positive(value.spacingMs) && Number.isFinite(value.threshold)
     && Number(value.threshold) > 0 && Number(value.threshold) <= 1;
 }
-function validResult(value: unknown) {
-  return object(value) && ["started", "not-started", "unknown"].includes(value.launch)
-    && timeOrNull(value.code) && (value.signal === null || Object.hasOwn(constants.signals, value.signal))
-    && textOrNull(value.reason);
-}
 function validWindow(value: unknown) {
   return object(value) && validTime(value.from) && validTime(value.to) && Number.isFinite(value.utilization)
     && Number(value.utilization) >= 0 && Number(value.utilization) <= 1;
 }
 
+function checker(subject: () => string) {
+  return (ok: unknown, problem: string) => { if (!ok) invalid(`${subject()}: ${problem}`); };
+}
+
+function checkResult(result: Result, check: ReturnType<typeof checker>) {
+  check(object(result) && ["started", "not-started", "unknown"].includes(result.launch)
+    && timeOrNull(result.code) && (result.signal === null || Object.hasOwn(constants.signals, result.signal))
+    && textOrNull(result.reason), "result");
+  if (result.launch === "started") {
+    check((result.code === null) !== (result.signal === null), "result started needs exactly one of code and signal");
+    check(result.reason === null, "result started needs no reason");
+  } else {
+    check(result.code === null && result.signal === null, `result ${result.launch} needs neither code nor signal`);
+    check(result.reason !== null, `result ${result.launch} needs a reason`);
+  }
+}
+
 export function validateState(state: State) {
-  if (!object(state) || !Array.isArray(state.active) || !Array.isArray(state.terminal) || state.terminal.length > 500
-    || !positive(state.nextOrdinal) || !integer(state.highestSeq) || !integer(state.discardedThroughSeq)
-    || state.discardedThroughSeq > state.highestSeq || !timeOrNull(state.discardedThroughTime)
-    || (state.discardedThroughSeq === 0) !== (state.discardedThroughTime === null)
-    || (state.lastStart !== null && !validTime(state.lastStart))
-    || (state.lastReservation !== null && (!object(state.lastReservation) || typeof state.lastReservation.id !== "string" || !integer(state.lastReservation.at)))) invalid("invalid heavy-run state header");
+  const header = checker(() => "invalid heavy-run state header");
+  header(object(state), "not an object");
+  header(Array.isArray(state.active), "active");
+  header(Array.isArray(state.terminal), "terminal");
+  header(state.terminal.length <= 500, "terminal holds more than 500 records");
+  header(positive(state.nextOrdinal), "nextOrdinal");
+  header(integer(state.highestSeq), "highestSeq");
+  header(integer(state.discardedThroughSeq), "discardedThroughSeq");
+  header(state.discardedThroughSeq <= state.highestSeq, "discardedThroughSeq above highestSeq");
+  header(timeOrNull(state.discardedThroughTime), "discardedThroughTime");
+  header((state.discardedThroughSeq === 0) === (state.discardedThroughTime === null), "discardedThroughTime must be null exactly when discardedThroughSeq is 0");
+  header(state.lastStart === null || validTime(state.lastStart), "lastStart");
+  header(state.lastReservation === null || (object(state.lastReservation) && typeof state.lastReservation.id === "string" && integer(state.lastReservation.at)), "lastReservation");
   const ids = new Set<string>(), ordinals = new Set<number>(), sequences = new Set<number>();
-  for (const run of [...state.active, ...state.terminal]) {
-    if (!object(run) || typeof run.id !== "string" || !run.id || ids.has(run.id)
-      || !positive(run.ordinal) || run.ordinal >= state.nextOrdinal || ordinals.has(run.ordinal)
-      || typeof run.label !== "string" || !run.label.trim() || typeof run.cwd !== "string" || !isAbsolute(run.cwd)
-      || !integer(run.arrivedAt) || !validIdentity(run.caller)
-      || (run.runner !== null && (!validIdentity(run.runner) || run.runner.group !== run.runner.pid))
-      || (run.command !== null && !validIdentity(run.command)) || !timeOrNull(run.commandPid)
-      || ![run.startMono, run.durationMs, run.endedAt, run.clearedAt, run.startedAt, run.finishedAt, run.waitingAt, run.reservedAt].every(timeOrNull)
-      || !textOrNull(run.samplingReason) || !textOrNull(run.ownership)
-      || (run.cancellation !== null && !interrupts.some(signal => signal === run.cancellation))
-      || (run.result !== null && !validResult(run.result))
-      || (run.applied !== null && !validSettings(run.applied))
-      || (run.admission !== null && run.admission !== "floor" && !(Array.isArray(run.admission) && run.admission.length === 2 && run.admission.every(validWindow)))
-      || !Array.isArray(run.transitions)) invalid("invalid heavy-run record");
+  const listed = [...state.active.map((run, index) => ["active", index, run] as const), ...state.terminal.map((run, index) => ["terminal", index, run] as const)];
+  for (const [list, index, run] of listed) {
+    let name = `${list}[${index}]`;
+    const record = checker(() => `invalid heavy-run record ${name}`);
+    record(object(run), "not an object");
+    record(typeof run.id === "string" && run.id, "id");
+    record(!ids.has(run.id), `id ${JSON.stringify(run.id)} repeats an earlier record`);
+    name = JSON.stringify(run.id);
+    record(positive(run.ordinal), "ordinal");
+    record(run.ordinal < state.nextOrdinal, "ordinal not below nextOrdinal");
+    record(!ordinals.has(run.ordinal), "ordinal repeats an earlier record");
+    record(typeof run.label === "string" && run.label.trim(), "label");
+    record(typeof run.cwd === "string" && isAbsolute(run.cwd), "cwd");
+    record(integer(run.arrivedAt), "arrivedAt");
+    record(validIdentity(run.caller), "caller");
+    record(run.runner === null || validIdentity(run.runner), "runner");
+    record(run.runner === null || run.runner.group === run.runner.pid, "runner group differs from its pid");
+    record(run.command === null || validIdentity(run.command), "command");
+    record(timeOrNull(run.commandPid), "commandPid");
+    for (const field of ["startMono", "durationMs", "endedAt", "clearedAt", "startedAt", "finishedAt", "waitingAt", "reservedAt"] as const) record(timeOrNull(run[field]), field);
+    record(textOrNull(run.samplingReason), "samplingReason");
+    record(textOrNull(run.ownership), "ownership");
+    record(run.cancellation === null || interrupts.some(signal => signal === run.cancellation), "cancellation");
+    if (run.result !== null) checkResult(run.result, record);
+    record(run.applied === null || validSettings(run.applied), "applied");
+    record(run.admission === null || run.admission === "floor" || (Array.isArray(run.admission) && run.admission.length === 2 && run.admission.every(validWindow)), "admission");
+    record(Array.isArray(run.transitions), "transitions");
     ids.add(run.id);
     ordinals.add(run.ordinal);
     let previous = 0;
     const kinds = new Set<Kind>();
-    for (const event of run.transitions) {
-      if (!object(event) || !positive(event.seq) || event.seq <= previous || event.seq > state.highestSeq || sequences.has(event.seq)
-        || !integer(event.at) || !["waiting", "started", "finished", "cleared"].includes(event.kind) || kinds.has(event.kind)) invalid("invalid heavy-run transition");
+    for (const [position, event] of run.transitions.entries()) {
+      const step = checker(() => `invalid heavy-run transition in record ${name} at transitions[${position}]`);
+      step(object(event), "not an object");
+      step(positive(event.seq), "seq");
+      step(event.seq > previous, "seq not above the previous transition");
+      step(event.seq <= state.highestSeq, "seq above highestSeq");
+      step(!sequences.has(event.seq), "seq repeats another transition");
+      step(integer(event.at), "at");
+      step(["waiting", "started", "finished", "cleared"].includes(event.kind), "kind");
+      step(!kinds.has(event.kind), "kind repeats an earlier transition");
       sequences.add(event.seq);
       kinds.add(event.kind);
       previous = event.seq;
     }
-    if ((run.startedAt !== null) !== kinds.has("started") || (run.waitingAt !== null) !== kinds.has("waiting")
-      || (run.clearedAt !== null) !== kinds.has("cleared")) invalid("inconsistent heavy-run transitions");
+    for (const [field, kind] of [["startedAt", "started"], ["waitingAt", "waiting"], ["clearedAt", "cleared"]] as const) {
+      if ((run[field] !== null) !== kinds.has(kind)) invalid(`inconsistent heavy-run transitions in record ${name}: ${field} must be set exactly when a ${kind} transition exists`);
+    }
   }
-  if (state.active.some((run, index) => index > 0 && state.active[index - 1].ordinal >= run.ordinal)) invalid("invalid heavy-run queue order");
-  if (state.terminal.some(run => run.endedAt === null || !run.result || !run.transitions.some(event => event.kind === "finished" || event.kind === "cleared"))
-    || state.active.some(run => run.endedAt !== null)) invalid("invalid terminal outcome");
+  const retained = [...sequences].filter(seq => seq > state.discardedThroughSeq).length;
+  const expected = state.highestSeq - state.discardedThroughSeq;
+  if (retained !== expected) {
+    let first = state.discardedThroughSeq + 1;
+    while (sequences.has(first)) first++;
+    invalid(`missing heavy-run transitions: ${expected - retained} absent above discardedThroughSeq ${state.discardedThroughSeq} up to highestSeq ${state.highestSeq}, first seq ${first}`);
+  }
+  const misordered = state.active.findIndex((run, index) => index > 0 && state.active[index - 1].ordinal >= run.ordinal);
+  if (misordered > 0) {
+    const [before, after] = state.active.slice(misordered - 1, misordered + 1);
+    invalid(`invalid heavy-run queue order: active record ${JSON.stringify(after.id)} (ordinal ${after.ordinal}) follows ${JSON.stringify(before.id)} (ordinal ${before.ordinal})`);
+  }
+  for (const run of state.terminal) {
+    const outcome = checker(() => `invalid terminal outcome in record ${JSON.stringify(run.id)}`);
+    outcome(run.endedAt !== null, "endedAt is null");
+    outcome(run.result, "result is null");
+    outcome(run.transitions.some(event => event.kind === "finished" || event.kind === "cleared"), "no finished or cleared transition");
+  }
+  const ended = state.active.find(run => run.endedAt !== null);
+  if (ended) invalid(`invalid terminal outcome in record ${JSON.stringify(ended.id)}: endedAt is set on an active record`);
   return state;
 }
 
@@ -441,7 +498,8 @@ async function runner(id: string) {
       }
     };
     const remaining = () => members()?.length !== 0;
-    const pause = () => delay(Math.min(1000, 50 * 2 ** failures));
+    const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50 * 2 ** count), undefined, { signal });
+    const pause = () => backoff(failures);
     const escalate = async () => {
       let refusing = false;
       for (let pids = members(); pids?.length !== 0; pids = members()) {
@@ -487,9 +545,21 @@ async function runner(id: string) {
       }
       if (control.type === "settled" && process.connected) process.disconnect();
     });
+    const finishing = new AbortController();
+    let start: ((state: State) => void) | undefined;
+    let starting: Promise<void> | undefined;
+    const retryStart = async (record: (state: State) => void) => {
+      for (let attempt = 0; !finishing.signal.aborted; attempt++) {
+        if (unlessBusy(true, () => mutate(state => { record(state); return true; }))) return;
+        await backoff(attempt, finishing.signal).catch(() => {});
+      }
+    };
     async function report(result: Result) {
+      finishing.abort();
+      await starting;
       try {
         mutate(state => {
+          start?.(state);
           const run = entry(state, id);
           run.result = result;
           if (result.launch === "started") {
@@ -514,14 +584,14 @@ async function runner(id: string) {
       const startedAt = confirmed.wall;
       let command: Identity | null = null;
       try { command = processSnapshot().find(row => row.pid === child.pid) ?? null; } catch (error) { warn(error); }
-      try {
-        mutate(state => {
-          const run = entry(state, id);
-          Object.assign(run, { commandPid: child.pid, command, startedAt, startMono: confirmed.mono });
-          transition(state, run, "started", startedAt);
-          state.lastStart = confirmed;
-        });
-      } catch (error) { warn(error); }
+      start = state => {
+        const run = entry(state, id);
+        if (run.startedAt !== null) return;
+        Object.assign(run, { commandPid: child.pid, command, startedAt, startMono: confirmed.mono });
+        transition(state, run, "started", startedAt);
+        state.lastStart = confirmed;
+      };
+      starting = retryStart(start).catch(warn);
       send({ type: "started", pid: child.pid, startedAt });
     });
     child.once("error", error => report(failure(error)).catch(warn));
@@ -737,6 +807,7 @@ async function main(args: string[]): Promise<void> {
   if (args[0] === "status") {
     if (args.length !== 1 && !(args.length === 3 && args[1] === "--since")) invalid("expected status [--since <ISO time>]");
     const since = args.length === 3 ? sinceTime(args[2]) : null;
+    process.stdout.on("error", (error: NodeJS.ErrnoException) => { if (error.code !== "EPIPE" && error.code !== "ENOTCONN") throw error; });
     process.stdout.write(JSON.stringify(await statusReport(since)) + "\n");
     return;
   }

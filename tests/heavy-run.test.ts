@@ -2,6 +2,7 @@ import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, r
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -338,6 +339,77 @@ test("queued waiters outlast a held state lock, then run once or honor cancellat
     writeFileSync(release, "");
     canceled?.child.kill("SIGTERM");
     await Promise.all([blocker.done, queued, canceled?.done]);
+  }
+});
+
+const heldStartFixture = fileURLToPath(new URL("./fixtures/heavy-run/held-start.ts", import.meta.url));
+test("a start write that outlasts a held state lock commits its spawn-time start once the lock frees, before the finish", async t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const stateFile = join(store, "state.json");
+  const lock = join(store, "lock");
+  const ready = join(f.home, "ready");
+  const release = join(f.home, "release");
+  const command = "const fs=require('node:fs');fs.writeFileSync(process.argv[1],'ready');const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),20000).unref()";
+  const phase = () => formatStatus(read(stateFile), { wall: Date.now(), mono: 0 }, "unsampled", [], null).active[0].phase;
+  const handle = controlled(f, heldStartFixture, [f.receipt, process.execPath, "-e", command, ready, release]);
+  let held = true;
+  try {
+    await until(() => existsSync(ready));
+    await delay(4500);
+    assert.equal(read(join(lock, "owner.json")).token, "held");
+    assert.deepEqual([read(stateFile).active[0].startedAt, phase()], [null, "starting"]);
+    const freed = Date.now();
+    rmSync(lock, { recursive: true, force: true });
+    held = false;
+    await until(() => read(stateFile).active[0].startedAt !== null);
+    const state = read(stateFile);
+    const [started] = state.active;
+    assert.equal(phase(), "running");
+    assert.ok(started.startedAt < freed);
+    assert.deepEqual(state.lastStart, { wall: started.startedAt, mono: started.startMono });
+    assert.deepEqual(started.transitions.map(event => event.kind), ["started"]);
+    writeFileSync(release, "");
+    assert.deepEqual(await handle.done, { code: 0, signal: null });
+    assert.deepEqual([read(f.receipt).launch, read(f.receipt).code], ["started", 0]);
+    const [ended] = read(stateFile).terminal;
+    assert.equal(ended.startedAt, started.startedAt);
+    assert.ok(ended.durationMs >= 4500);
+    assert.deepEqual(ended.transitions.map(event => event.kind), ["started", "finished"]);
+  } finally {
+    if (held) rmSync(lock, { recursive: true, force: true });
+    writeFileSync(release, "");
+    await handle.done;
+  }
+});
+
+test("a leader exit during a held start write commits the start before the finish in the runner's next write", async t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const stateFile = join(store, "state.json");
+  const lock = join(store, "lock");
+  const ready = join(f.home, "ready");
+  const handle = controlled(f, heldStartFixture, [f.receipt, process.execPath, "-e", "require('node:fs').writeFileSync(process.argv[1],'ready')", ready]);
+  let held = true;
+  try {
+    await until(() => existsSync(ready));
+    const attempts = () => readdirSync(store).filter(name => name.startsWith(`lock.new-${read(stateFile).active[0].runner.pid}-`));
+    await until(() => attempts().length > 0);
+    const [first] = attempts();
+    await until(() => attempts().some(name => name !== first));
+    assert.equal(read(stateFile).active[0].startedAt, null);
+    rmSync(lock, { recursive: true, force: true });
+    held = false;
+    assert.deepEqual(await handle.done, { code: 0, signal: null });
+    const state = read(stateFile);
+    const [ended] = state.terminal;
+    assert.notEqual(ended.startedAt, null);
+    assert.deepEqual(state.lastStart, { wall: ended.startedAt, mono: ended.startMono });
+    assert.notEqual(ended.durationMs, null);
+    assert.deepEqual(ended.transitions.map(event => event.kind), ["started", "finished"]);
+  } finally {
+    if (held) rmSync(lock, { recursive: true, force: true });
+    await handle.done;
   }
 });
 
@@ -1190,6 +1262,94 @@ test("510 outcomes retain 500 with ordered events across tied and backward times
   assert.deepEqual(report.utilization, { window: null, reason: "no usable counters" });
 });
 
+function waitingRun(state: ReturnType<typeof emptyState>, number: number, time: number) {
+  return { ...retainedRun(number, time), reservedAt: null, admission: null, applied: null, startedAt: null, startMono: null,
+    finishedAt: null, durationMs: null, result: null, waitingAt: time, transitions: [{ seq: ++state.highestSeq, kind: "waiting", at: time }] };
+}
+
+test("validation requires retained transitions to cover every sequence above the discard watermark", () => {
+  const state = emptyState();
+  state.active.push(waitingRun(state, 1, 100));
+  state.nextOrdinal = 2;
+  for (let n = 2; n <= 502; n++) {
+    const run = retainedRun(n, n);
+    state.nextOrdinal++;
+    run.transitions.push({ kind: "started", seq: ++state.highestSeq, at: n });
+    retainTerminal(state, run, "finished", n);
+  }
+  assert.deepEqual([state.active[0].transitions[0].seq, state.discardedThroughSeq, state.highestSeq], [1, 3, 1003]);
+  assert.doesNotThrow(() => validateState(structuredClone(state)));
+  const lostRecord = structuredClone(state);
+  lostRecord.terminal.splice(250, 1);
+  for (const gapped of [{ ...emptyState(), highestSeq: 10 }, lostRecord]) {
+    assert.throws(() => validateState(gapped), /missing heavy-run transitions/);
+  }
+});
+
+function namedState() {
+  const state = emptyState();
+  state.active.push(waitingRun(state, 1, 100), waitingRun(state, 2, 200));
+  const finished = retainedRun(3, 300);
+  finished.transitions.push({ kind: "started", seq: ++state.highestSeq, at: 300 });
+  retainTerminal(state, finished, "finished", 300);
+  state.nextOrdinal = 4;
+  return state;
+}
+
+const namedRefusals: [string, (state: ReturnType<typeof namedState>) => void, string][] = [
+  ["header field", s => { s.nextOrdinal = 0; }, "invalid heavy-run state header: nextOrdinal"],
+  ["header rule", s => { s.discardedThroughSeq = 9; }, "invalid heavy-run state header: discardedThroughSeq above highestSeq"],
+  ["record id and field", s => { s.terminal[0].cwd = "relative"; }, 'invalid heavy-run record "run-3": cwd'],
+  ["record id and result field", s => { s.terminal[0].result.launch = "maybe"; }, 'invalid heavy-run record "run-3": result'],
+  ["result rule for a started code with a signal", s => { Object.assign(s.terminal[0].result, { code: 0, signal: "SIGTERM" }); },
+    'invalid heavy-run record "run-3": result started needs exactly one of code and signal'],
+  ["result rule for a started result without code or signal", s => { s.terminal[0].result.code = null; },
+    'invalid heavy-run record "run-3": result started needs exactly one of code and signal'],
+  ["result rule for a started result with a reason", s => { s.terminal[0].result.reason = "lost"; },
+    'invalid heavy-run record "run-3": result started needs no reason'],
+  ["result rule for a not-started code", s => { s.terminal[0].result = { launch: "not-started", code: 125, signal: null, reason: "refused" }; },
+    'invalid heavy-run record "run-3": result not-started needs neither code nor signal'],
+  ["result rule for an unknown signal", s => { s.terminal[0].result = { launch: "unknown", code: null, signal: "SIGKILL", reason: "lost" }; },
+    'invalid heavy-run record "run-3": result unknown needs neither code nor signal'],
+  ["result rule for a not-started result without a reason", s => { s.terminal[0].result = { launch: "not-started", code: null, signal: null, reason: null }; },
+    'invalid heavy-run record "run-3": result not-started needs a reason'],
+  ["record position when its id is missing", s => { delete s.active[1].id; }, "invalid heavy-run record active[1]: id"],
+  ["record position and repeated id", s => { s.terminal[0].id = "run-1"; }, 'invalid heavy-run record terminal[0]: id "run-1" repeats an earlier record'],
+  ["transition record, index and seq rule", s => { s.terminal[0].transitions[0].seq = 2; },
+    'invalid heavy-run transition in record "run-3" at transitions[0]: seq repeats another transition'],
+  ["record and inconsistent transition field", s => { s.active[0].waitingAt = null; },
+    'inconsistent heavy-run transitions in record "run-1": waitingAt must be set exactly when a waiting transition exists'],
+  ["misordered active records", s => { s.active.reverse(); }, 'invalid heavy-run queue order: active record "run-1" (ordinal 1) follows "run-2" (ordinal 2)'],
+  ["terminal record without a result", s => { s.terminal[0].result = null; }, 'invalid terminal outcome in record "run-3": result is null'],
+  ["active record with an outcome time", s => { s.active[0].endedAt = 100; }, 'invalid terminal outcome in record "run-1": endedAt is set on an active record'],
+  ["first missing sequence", s => { s.terminal.splice(0, 1); }, "missing heavy-run transitions: 2 absent above discardedThroughSeq 0 up to highestSeq 4, first seq 3"]
+];
+
+test("the named refusal fixture is valid", () => {
+  assert.doesNotThrow(() => validateState(namedState()));
+});
+
+test("validation accepts each result combination the helper writes", () => {
+  for (const result of [
+    { launch: "started", code: 0, signal: null, reason: null },
+    { launch: "started", code: null, signal: "SIGKILL", reason: null },
+    { launch: "not-started", code: null, signal: null, reason: "SIGTERM" },
+    { launch: "unknown", code: null, signal: null, reason: "cleared after process exit without an observed command result" }
+  ]) {
+    const state = namedState();
+    state.terminal[0].result = result;
+    assert.doesNotThrow(() => validateState(state), JSON.stringify(result));
+  }
+});
+
+for (const [subject, change, message] of namedRefusals) {
+  test("validation refusal names the " + subject, () => {
+    const state = namedState();
+    change(state);
+    assert.throws(() => validateState(state), { message });
+  });
+}
+
 test("status fields distinguish running, waiting, cleared and never-started outcomes", () => {
   const state = emptyState();
   const run = retainedRun(1, 123);
@@ -1219,13 +1379,37 @@ test("status CLI prints an empty snapshot and rejects malformed persisted state 
   assert.deepEqual([report.active, report.terminal, report.highestSeq, report.historyComplete], [[], [], 0, true]);
   const invalid = status("--since", "2026-02-30T00:00:00Z");
   assert.equal(invalid.status, 2);
-  const corrupt = JSON.stringify({ ...emptyState(), active: [{ id: "partial record" }] });
+  const named = emptyState();
+  named.active.push({ ...waitingRun(named, 1, 100), cwd: "relative" });
+  named.nextOrdinal = 2;
+  const corrupt = JSON.stringify(named);
   const file = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
   writeFileSync(file, corrupt);
   const refused = status();
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr.toString(), /invalid heavy-run record/);
+  assert.match(refused.stderr.toString(), /^Error: invalid heavy-run record "run-1": cwd$/m);
   assert.equal(readFileSync(file, "utf8"), corrupt);
+  const gapped = JSON.stringify({ ...emptyState(), highestSeq: 10 });
+  writeFileSync(file, gapped);
+  const incomplete = status();
+  assert.equal(incomplete.status, 2, incomplete.stdout.toString());
+  assert.match(incomplete.stderr.toString(), /missing heavy-run transitions/);
+  assert.equal(readFileSync(file, "utf8"), gapped);
+});
+
+test("status CLI exits 0 when its stdout reader closes before the snapshot", async t => {
+  const f = fixture(t);
+  const child = spawn(process.execPath, [helper, "status"], { cwd: f.home, env: f.options.env, stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    let stderr = "";
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.stdout.destroy();
+    const [code, signal] = await once(child, "close");
+    assert.deepEqual([code, signal], [0, null], stderr);
+    assert.doesNotMatch(stderr, /EPIPE|ENOTCONN/);
+  } finally {
+    child.kill("SIGKILL");
+  }
 });
 
 test("status CLI filters real terminal outcomes and retains events between reads", t => {
