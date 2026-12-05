@@ -513,3 +513,58 @@ test("fixed-clock shared deadlines isolate failed meetings while runbook work co
   assert.strictEqual(meetingStatus(home, retained, missed).eligible, missed + 3600000);
   assert.throws(() => startMeeting(home, retained, { now: missed }), /not due/);
 });
+
+test("the coordinator duty reads retained arrivals, finishes, clearings, and history coverage from the queue helper", () => {
+  const duty = readFileSync(join(REPO_DIR, "references/secretary/heavy-runs.md"), "utf8");
+  const command = /\x60node <retained heavy helper path> ([a-z-]+)\x60/.exec(section(duty, "## Check and report"));
+  assert.ok(command);
+  const home = join(TEST_ROOT, "queue-report");
+  mkdirSync(home);
+  const heavy = join(REPO_DIR, "scripts/heavy-run.ts");
+  const options = { cwd: home, env: { ...process.env, HOME: home, LC_ALL: "C" }, encoding: "utf8" as const };
+  const seed = spawnSync(process.execPath, [heavy, "run", "--label", "seed", "--receipt", join(home, "receipt"), "--", process.execPath, "-e", "process.exitCode=3"], options);
+  assert.strictEqual(seed.status, 3, seed.stderr);
+  const queue = join(home, ".local", "state", "agents-kit", "heavy-runs", "state.json");
+  const state = JSON.parse(readFileSync(queue, "utf8"));
+  const record = state.terminal[0];
+  state.discardedThroughSeq = 1;
+  state.discardedThroughTime = record.arrivedAt;
+  record.waitingAt = record.arrivedAt;
+  record.transitions = [{ seq: 2, kind: "waiting", at: record.waitingAt },
+    { seq: 3, kind: "started", at: record.startedAt }, { seq: 4, kind: "finished", at: record.finishedAt }];
+  state.highestSeq = 4;
+  const lost = { ...record, id: "abandoned", ordinal: 2, caller: { ...record.caller, start: "old caller" },
+    result: null, runner: null, command: null, commandPid: null, startedAt: null, finishedAt: null, durationMs: null, endedAt: null,
+    transitions: [{ seq: ++state.highestSeq, kind: "waiting", at: record.waitingAt }] };
+  const identity = spawnSync("ps", ["-p", String(process.pid), "-o", "pgid=,lstart="], options);
+  assert.strictEqual(identity.status, 0, identity.stderr);
+  const match = /^(\d+)\s+(.+)$/.exec(identity.stdout.trim());
+  assert.ok(match);
+  const running = { ...record, id: "running", ordinal: 3, caller: { pid: process.pid, group: Number(match[1]), start: match[2] },
+    endedAt: null, waitingAt: null, finishedAt: null, result: null, durationMs: null, startMono: 0,
+    transitions: [{ seq: ++state.highestSeq, kind: "started", at: record.startedAt }] };
+  state.nextOrdinal = 4;
+  state.active = [lost, running];
+  writeFileSync(queue, JSON.stringify(state));
+  const collect = () => {
+    const result = spawnSync(process.execPath, [heavy, command[1]], options);
+    assert.strictEqual(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const first = collect();
+  assert.strictEqual(first.discardedThroughSeq, 1);
+  assert.strictEqual(first.historyComplete, false);
+  assert.deepStrictEqual(first.terminal[0].transitions.map(event => event.kind), ["waiting", "started", "finished"]);
+  assert.deepStrictEqual(first.clearedIds, ["abandoned"]);
+  assert.deepStrictEqual(first.terminal[1].transitions.map(event => event.kind), ["waiting", "cleared"]);
+  const second = collect();
+  assert.strictEqual(second.highestSeq, first.highestSeq);
+  assert.strictEqual(second.discardedThroughSeq, first.discardedThroughSeq);
+  assert.deepStrictEqual(second.terminal, first.terminal);
+  assert.deepStrictEqual(second.active[0].transitions, first.active[0].transitions);
+  assert.deepStrictEqual(second.clearedIds, []);
+  assert.strictEqual(second.active[0].id, first.active[0].id);
+  assert.strictEqual(second.active[0].phase, "running");
+  assert.ok(second.active[0].durationMs >= first.active[0].durationMs);
+  assert.ok(!existsSync(join(home, ".local/state/agents-kit/secretary")));
+});

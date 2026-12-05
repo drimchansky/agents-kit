@@ -214,7 +214,7 @@ Contract: `references/scripts/secretary-state.md`.
 
 `configuredInterval`, `intervalMinutes`, and `REVIEW_INTERVAL_MS` copy the interval rules of `references/secretary/runbook-maintenance.md` § *Configuration*. They read `secretary.duties["runbook-maintenance"].intervalMinutes`, default to 1440 minutes, and reject malformed known objects. A value must be a positive integer with safe milliseconds and a representable due date and wake minute. Change both together.
 
-`scripts/meeting-sync-state.ts` copies this helper's lock (`sleep`, `readOwner`, `readOwnerFile`, `alive`, `breakStaleLock`, `removeLock`, and `withLock`), a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*. Change both together.
+For every sanctioned copy of this lock and its functions, see `references/maintenance/repository.md` § *Consumer lists*.
 
 ## `scripts/session-triage.ts`
 
@@ -325,4 +325,14 @@ Receipt-backed stages survive interrupted calls; cleanup checks the recorded fil
 Coverage and source-completeness attestations belong to the sync skill. The helper checks those attestations and filesystem observations, not semantic equivalence.
 Interruption guarantees cover process failure, not power-loss durability. External filesystem writers remain subject to the race limits in the caller contract.
 
-Its lock copies `scripts/secretary-state.ts`'s lock, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*. Change both together.
+Its lock follows the sanctioned mirror list in `references/maintenance/repository.md` § *Consumer lists*.
+
+## `scripts/heavy-run.ts`
+
+The caller owns the receipt and reservation. The private runner is another invocation of the same script and accepts permission only over inherited IPC. Its detached process checks its registered identity before spawning the executable in its own group. The runner records the command outcome and waits for settlement acknowledgement while connected. Queue mutations replace one JSON snapshot under the store lock. See the [CLI contract](../scripts/heavy-run.md).
+
+Only the registered runner signals its own group. It retains the observed command outcome before descendant cleanup. A final group KILL also ends the runner; the caller can still recover the committed result. On caller loss the runner continues supervision and leaves the record for reconciliation.
+
+Admission and snapshot reads reconcile from one process listing under the queue lock. A new start identity at the recorded group leader PID establishes group reuse. After leader exit, surviving members retain the reservation even when no original member identity remains provable. Reconciliation observes processes and never signals them.
+
+State validation runs before mutation. Terminal insertion, transition assignment and pruning commit together. The discarded-time watermark takes the maximum outcome time across all pruned records even when wall time regresses.
