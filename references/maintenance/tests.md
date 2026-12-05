@@ -202,4 +202,4 @@ Run the manual wait fixture with a fresh empty temporary home: `HOME="$(mktemp -
 
 The process-tree fixture covers cooperative cancellation, resistant descendants after normal leader exit, and runner supervision after caller loss. The pre-permission fixture holds registration long enough to interrupt the caller before the start message.
 
-Status tests retain 510 synthetic terminal outcomes through the production retention function, including a failed atomic replacement. Separate CLI checks exercise empty, corrupt and filtered snapshots against temporary homes.
+Status tests retain 510 synthetic terminal outcomes through the production retention function, including a failed atomic replacement. Separate CLI checks exercise empty, corrupt and filtered snapshots against temporary homes. Another CLI check reads status under a different `TZ` than a live run and expects that run to stay active.

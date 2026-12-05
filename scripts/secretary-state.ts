@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -45,6 +46,8 @@ const ID_MAX_CHARS = 128;
 const TARGET_MAX_CHARS = 1024;
 const LOCK_ATTEMPTS = 40;
 const LOCK_RETRY_MS = 50;
+const LOCK_CLOCK_SLACK_MS = 5000;
+const LOCK_ABANDONED_MS = 10000;
 const RUNBOOK_ID_HASH_CHARS = 16;
 const RUNBOOK_LABEL_MAX_CHARS = 238;
 const RECORD_DIR_MODE = 0o700;
@@ -1193,10 +1196,39 @@ function alive(pid: number): boolean {
   }
 }
 
+function pidReused(owner: LockOwner): boolean {
+  const checked = Date.now();
+  const listed = spawnSync("ps", ["-p", String(owner.pid), "-o", "etime="], { encoding: "utf8" });
+  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout?.trim() ?? "");
+  const taken = Date.parse(owner.at);
+  if (listed.status !== 0 || elapsed === null || !Number.isFinite(taken)) return false;
+  const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
+  const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
+  return earliestStart > taken + LOCK_CLOCK_SLACK_MS;
+}
+
 function breakStaleLock(dir: string): boolean {
   const owner = readOwner(dir);
-  if (owner === null || alive(owner.pid)) return false;
-  const record = join(dir, "owner.json");
+  if (owner === null) return breakAbandonedLock(dir);
+  if (alive(owner.pid) && !pidReused(owner)) return false;
+  return claimLock(dir, "owner.json", found => found?.token === owner.token);
+}
+
+function breakAbandonedLock(dir: string): boolean {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+    if (Date.now() - lstatSync(dir).mtimeMs < LOCK_ABANDONED_MS) return false;
+  } catch (err) {
+    if (missing(err)) return false;
+    throw err;
+  }
+  const [entry] = entries;
+  return entry !== undefined && claimLock(dir, entry, found => entry !== "owner.json" || found === null);
+}
+
+function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | null) => boolean): boolean {
+  const record = join(dir, entry);
   const claim = join(dir, `claim-${process.pid}-${randomUUID()}.json`);
   try {
     renameSync(record, claim);
@@ -1204,7 +1236,7 @@ function breakStaleLock(dir: string): boolean {
     if (missing(err)) return false;
     throw err;
   }
-  if (readOwnerFile(claim)?.token !== owner.token) {
+  if (!abandoned(readOwnerFile(claim))) {
     try {
       renameSync(claim, record);
     } catch {

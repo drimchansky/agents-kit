@@ -521,7 +521,7 @@ test("the coordinator duty reads retained arrivals, finishes, clearings, and his
   const home = join(TEST_ROOT, "queue-report");
   mkdirSync(home);
   const heavy = join(REPO_DIR, "scripts/heavy-run.ts");
-  const options = { cwd: home, env: { ...process.env, HOME: home, LC_ALL: "C" }, encoding: "utf8" as const };
+  const options = { cwd: home, env: { ...process.env, HOME: home, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8" as const };
   const seed = spawnSync(process.execPath, [heavy, "run", "--label", "seed", "--receipt", join(home, "receipt"), "--", process.execPath, "-e", "process.exitCode=3"], options);
   assert.strictEqual(seed.status, 3, seed.stderr);
   const queue = join(home, ".local", "state", "agents-kit", "heavy-runs", "state.json");

@@ -2,7 +2,7 @@ import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, r
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -204,8 +204,8 @@ test("two simultaneous callers share one empty-queue floor", async t => {
 const treeFixture = fileURLToPath(new URL("./fixtures/heavy-run/process-tree.ts", import.meta.url));
 const cancelFixture = fileURLToPath(new URL("./fixtures/heavy-run/cancel-before.ts", import.meta.url));
 
-function controlled(f: ReturnType<typeof fixture>, script: string, args: string[]) {
-  const child = spawn(process.execPath, [script, ...args], { cwd: f.home, env: f.options.env, stdio: "ignore" });
+function controlled(f: ReturnType<typeof fixture>, script: string, args: string[], env = f.options.env) {
+  const child = spawn(process.execPath, [script, ...args], { cwd: f.home, env, stdio: "ignore" });
   const done = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code, signal) => resolve({ code, signal }));
@@ -278,6 +278,189 @@ test("canceling a waiter leaves a running invocation active", async t => {
   } finally {
     blocker.child.kill("SIGTERM");
     await blocker.done;
+  }
+});
+
+test("queued waiters outlast a held state lock, then run once or honor cancellation", async t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const stateFile = join(store, "state.json");
+  const lock = join(store, "lock");
+  const staged = join(f.home, "held-lock");
+  const release = join(f.home, "release");
+  const receipts = { queued: join(f.home, "queued.json"), canceled: join(f.home, "canceled.json") };
+  const waiting = (label: string) => read(stateFile).active.some(run => run.label === label && run.waitingAt !== null);
+  const command = "const fs=require('node:fs');const t=setInterval(()=>{if(fs.existsSync(process.argv[1]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),20000).unref()";
+  const blocker = controlled(f, helper, ["run", "--label", "blocker", "--receipt", f.receipt, "--", process.execPath, "-e", command, release]);
+  let queued, canceled, held = false;
+  try {
+    await until(() => existsSync(stateFile) && !!read(stateFile).lastStart);
+    queued = start(f, queueFixture, ["fifo", "queued", receipts.queued, process.execPath, "-e", append, f.marker]);
+    await until(() => waiting("queued"));
+    canceled = controlled(f, queueFixture, ["fifo", "canceled", receipts.canceled, process.execPath, "-e", append, f.marker]);
+    await until(() => waiting("canceled"));
+    mkdirSync(staged);
+    writeFileSync(join(staged, "owner.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" }));
+    await until(() => {
+      try {
+        renameSync(staged, lock);
+        return true;
+      } catch (error) {
+        if (error.code !== "EEXIST" && error.code !== "ENOTEMPTY") throw error;
+        return false;
+      }
+    });
+    held = true;
+    await delay(500);
+    canceled.child.kill("SIGTERM");
+    assert.deepEqual(await Promise.race([canceled.done, delay(10000, null)]), { code: 143, signal: null });
+    assert.deepEqual([read(receipts.canceled).launch, read(receipts.canceled).cancellation], ["not-started", "SIGTERM"]);
+    rmSync(lock, { recursive: true, force: true });
+    held = false;
+    assert.equal(existsSync(f.marker), false);
+    writeFileSync(release, "");
+    const result = await queued;
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(readFileSync(f.marker, "utf8"), "x");
+    const receipt = read(receipts.queued);
+    assert.deepEqual([receipt.complete, receipt.launch, receipt.code], [true, "started", 0]);
+  } finally {
+    if (held) rmSync(lock, { recursive: true, force: true });
+    writeFileSync(release, "");
+    canceled?.child.kill("SIGTERM");
+    await Promise.all([blocker.done, queued, canceled?.done]);
+  }
+});
+
+test("a state lock whose owner pid now names a later-started process is reclaimed, while an earlier-started owner keeps it busy however old its directory is", t => {
+  const f = fixture(t);
+  const lock = join(f.home, ".local/state/agents-kit/heavy-runs/lock");
+  const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
+  const hourAgo = new Date(Date.now() - 3600000);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: holder.pid, at: hourAgo.toISOString(), token: "reused" }));
+  const reclaimed = f.run(process.execPath, "-e", append, f.marker);
+  assert.equal(reclaimed.status, 0, reclaimed.stderr.toString());
+  assert.equal(readFileSync(f.marker, "utf8"), "x");
+  assert.equal(existsSync(lock), false);
+  rmSync(f.receipt);
+  mkdirSync(lock);
+  const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
+  writeFileSync(join(lock, "owner.json"), owner);
+  utimesSync(lock, hourAgo, hourAgo);
+  const busy = spawnSync(process.execPath, [helper, "run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker], { ...f.options, timeout: 15000 });
+  assert.equal(busy.status, 125, busy.stderr.toString());
+  assert.match(read(f.receipt).reason, new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`));
+  assert.equal(readFileSync(f.marker, "utf8"), "x");
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+});
+
+test("a state lock stays busy while its live owner's start is unreadable, unparseable or near the lock time, and a dead owner's lock is reclaimed", async t => {
+  const spawned = Date.now();
+  const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
+  const plant = (pid: number, at: string, fakePs?: string) => {
+    const f = fixture(t);
+    const lock = join(f.home, ".local/state/agents-kit/heavy-runs/lock");
+    mkdirSync(lock, { recursive: true });
+    const owner = JSON.stringify({ pid, at, token: "planted" });
+    writeFileSync(join(lock, "owner.json"), owner);
+    if (fakePs !== undefined) {
+      mkdirSync(join(f.home, "bin"));
+      writeFileSync(join(f.home, "bin/ps"), `#!/bin/sh\n${fakePs}\n`, { mode: 0o755 });
+      f.options.env.PATH = `${join(f.home, "bin")}:${process.env.PATH}`;
+    }
+    return { f, lock, owner };
+  };
+  const hourAgo = new Date(Date.now() - 3600000).toISOString();
+  const unreadable = [plant(holder.pid!, hourAgo, "exit 1"), plant(holder.pid!, hourAgo, "echo unreadable")];
+  const ambiguous = [plant(holder.pid!, "not-a-time"), plant(holder.pid!, new Date(spawned - 2000).toISOString())];
+  const [statuses, runs] = await Promise.all([
+    Promise.all(unreadable.map(({ f }) => start(f, helper, ["status"]))),
+    Promise.all(ambiguous.map(({ f }) => start(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker]))),
+  ]);
+  const busy = new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`);
+  for (const [index, result] of statuses.entries()) {
+    assert.equal(result.code, 2, result.stderr);
+    assert.match(result.stderr, busy);
+    assert.equal(readFileSync(join(unreadable[index].lock, "owner.json"), "utf8"), unreadable[index].owner);
+  }
+  for (const [index, result] of runs.entries()) {
+    const { f, lock, owner } = ambiguous[index];
+    assert.equal(result.code, 125, result.stderr);
+    assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch], [true, "not-started"]);
+    assert.match(read(f.receipt).reason, busy);
+    assert.equal(existsSync(f.marker), false);
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+  }
+  const dead = plant(spawnSync(process.execPath, ["-e", ""]).pid!, hourAgo);
+  const reclaimed = dead.f.run(process.execPath, "-e", append, dead.f.marker);
+  assert.equal(reclaimed.status, 0, reclaimed.stderr.toString());
+  assert.equal(readFileSync(dead.f.marker, "utf8"), "x");
+  assert.equal(existsSync(dead.lock), false);
+});
+
+test("an ownerless state lock stays busy until it has been unchanged for ten seconds, then is reclaimed", t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const lock = join(store, "lock");
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const minuteAgo = new Date(Date.now() - 60000);
+  mkdirSync(lock, { recursive: true });
+  const claim = join(lock, `claim-${dead}-interrupted.json`);
+  writeFileSync(claim, JSON.stringify({ pid: dead, at: minuteAgo.toISOString(), token: "dead" }));
+  const busy = f.run(process.execPath, "-e", append, f.marker);
+  assert.equal(busy.status, 125, busy.stderr.toString());
+  assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch], [true, "not-started"]);
+  assert.match(read(f.receipt).reason, /heavy-run queue is busy: .* no readable owner record/);
+  assert.equal(existsSync(f.marker), false);
+  assert.equal(existsSync(claim), true);
+  utimesSync(lock, minuteAgo, minuteAgo);
+  rmSync(f.receipt);
+  const reclaimed = f.run(process.execPath, "-e", append, f.marker);
+  assert.equal(reclaimed.status, 0, reclaimed.stderr.toString());
+  assert.equal(readFileSync(f.marker, "utf8"), "x");
+  assert.equal(existsSync(lock), false);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "");
+  utimesSync(lock, minuteAgo, minuteAgo);
+  rmSync(f.receipt);
+  const unreadable = f.run(process.execPath, "-e", append, f.marker);
+  assert.equal(unreadable.status, 0, unreadable.stderr.toString());
+  assert.equal(readFileSync(f.marker, "utf8"), "xx");
+  assert.equal(existsSync(lock), false);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "{\"pid\":");
+  rmSync(f.receipt);
+  const fresh = f.run(process.execPath, "-e", append, f.marker);
+  assert.equal(fresh.status, 125, fresh.stderr.toString());
+  assert.match(read(f.receipt).reason, /heavy-run queue is busy: .* no readable owner record/);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), "{\"pid\":");
+  utimesSync(lock, minuteAgo, minuteAgo);
+  rmSync(f.receipt);
+  const malformed = f.run(process.execPath, "-e", append, f.marker);
+  assert.equal(malformed.status, 0, malformed.stderr.toString());
+  assert.equal(readFileSync(f.marker, "utf8"), "xxx");
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+
+test("a status read under another time zone leaves a live run active", async t => {
+  const f = fixture(t);
+  const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const zoned = controlled(f, helper, ["run", "--label", "zoned", "--receipt", f.receipt, "--", process.execPath, "-e", "setTimeout(()=>{},20000)"], { ...f.options.env, TZ: "EST5" });
+  try {
+    await until(() => existsSync(stateFile) && !!read(stateFile).lastStart);
+    const result = spawnSync(process.execPath, [helper, "status"], { ...f.options, env: { ...f.options.env, TZ: "JST-9" }, timeout: 15000 });
+    assert.equal(result.status, 0, result.stderr.toString());
+    const report = JSON.parse(result.stdout.toString());
+    assert.deepEqual(report.clearedIds, []);
+    assert.deepEqual(report.active.map(run => [run.label, run.phase]), [["zoned", "running"]]);
+    assert.equal(live(read(stateFile).active[0].commandPid), true);
+  } finally {
+    zoned.child.kill("SIGTERM");
+    await zoned.done;
   }
 });
 for (const mode of ["stray", "orphan"]) {

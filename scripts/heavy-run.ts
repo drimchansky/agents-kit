@@ -1,6 +1,6 @@
 import { execFileSync, fork, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants, cpus, homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -80,6 +80,9 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+const LOCK_CLOCK_SLACK_MS = 5000;
+const LOCK_ABANDONED_MS = 10000;
+
 interface LockOwner {
   readonly pid: number;
   readonly at: string;
@@ -111,10 +114,39 @@ function alive(pid: number): boolean {
   }
 }
 
+function pidReused(owner: LockOwner): boolean {
+  const checked = Date.now();
+  const listed = spawnSync("ps", ["-p", String(owner.pid), "-o", "etime="], { encoding: "utf8" });
+  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout?.trim() ?? "");
+  const taken = Date.parse(owner.at);
+  if (listed.status !== 0 || elapsed === null || !Number.isFinite(taken)) return false;
+  const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
+  const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
+  return earliestStart > taken + LOCK_CLOCK_SLACK_MS;
+}
+
 function breakStaleLock(dir: string): boolean {
   const owner = readOwner(dir);
-  if (owner === null || alive(owner.pid)) return false;
-  const record = join(dir, "owner.json");
+  if (owner === null) return breakAbandonedLock(dir);
+  if (alive(owner.pid) && !pidReused(owner)) return false;
+  return claimLock(dir, "owner.json", found => found?.token === owner.token);
+}
+
+function breakAbandonedLock(dir: string): boolean {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+    if (Date.now() - lstatSync(dir).mtimeMs < LOCK_ABANDONED_MS) return false;
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
+    throw err;
+  }
+  const [entry] = entries;
+  return entry !== undefined && claimLock(dir, entry, found => entry !== "owner.json" || found === null);
+}
+
+function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | null) => boolean): boolean {
+  const record = join(dir, entry);
   const claim = join(dir, `claim-${process.pid}-${randomUUID()}.json`);
   try {
     renameSync(record, claim);
@@ -122,7 +154,7 @@ function breakStaleLock(dir: string): boolean {
     if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
     throw err;
   }
-  if (readOwnerFile(claim)?.token !== owner.token) {
+  if (!abandoned(readOwnerFile(claim))) {
     try {
       renameSync(claim, record);
     } catch {
@@ -304,8 +336,10 @@ function entry(state: State, id: string): Run {
   return state.active.find(run => run.id === id) ?? invalid("reservation is no longer active");
 }
 
+const psEnvironment = () => ({ ...process.env, LC_ALL: "C", TZ: "UTC0" });
+
 function identity(pid: number): Identity {
-  const fields = execFileSync("ps", ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }).trim();
+  const fields = execFileSync("ps", ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment() }).trim();
   const match = /^(\d+)\s+(.+)$/.exec(fields);
   if (!match) invalid("cannot identify process " + pid);
   return { pid, group: Number(match[1]), start: match[2] };
@@ -327,7 +361,7 @@ const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 function processSnapshot(): Identity[] {
   const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,lstart="], {
-    encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024
+    encoding: "utf8", env: psEnvironment(), maxBuffer: 16 * 1024 * 1024
   });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);
@@ -508,6 +542,15 @@ async function launch(id: string, argv: string[], cancellation: AbortSignal, bar
   return observed ?? failure(cause, permission);
 }
 
+function unlessBusy<T>(queued: boolean, work: () => T): T | null {
+  try {
+    return work();
+  } catch (error) {
+    if (queued && error instanceof Error && error.message.startsWith("heavy-run queue is busy:")) return null;
+    throw error;
+  }
+}
+
 async function admit(id: string, label: string, caller: Identity, clock: Clock, signal: AbortSignal) {
   let previous: Sample | null = null;
   let windows: Window[] = [];
@@ -522,7 +565,7 @@ async function admit(id: string, label: string, caller: Identity, clock: Clock, 
       if (typeof window === "string") samplingReason = window;
       windows = typeof window === "string" || window.utilization >= policy.threshold ? [] : [...windows, window].slice(-2);
     }
-    const decision = mutate(state => {
+    const decision = unlessBusy(arrived, () => mutate(state => {
       const current = clock.now();
       const cleared = reconcile(state);
       if (!arrived) {
@@ -549,7 +592,12 @@ async function admit(id: string, label: string, caller: Identity, clock: Clock, 
       }
       generation = state.lastReservation?.id ?? null;
       return { admitted: false, sameGeneration, cleared };
-    }, true);
+    }, true));
+    if (!decision) {
+      previous = reading;
+      await clock.wait(signal);
+      continue;
+    }
     for (const run of decision.cleared) process.stderr.write("heavy-run cleared: " + run.label + " (" + run.id + ")\n");
     if (decision.admitted) return;
     if (!arrived) process.stderr.write("heavy-run waiting: " + label + "\n");
