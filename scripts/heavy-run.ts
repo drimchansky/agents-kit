@@ -425,20 +425,66 @@ async function runner(id: string) {
     const [executable, ...args] = message.argv;
     const child = spawn(executable, args, { stdio: "inherit" });
     let forwarded = false;
+    let terminated = false;
+    let escalating = false;
     let escalation: NodeJS.Timeout | undefined;
-    const remaining = () => groupMembers(self.group).some(pid => pid !== self.pid);
-    const stop = (signal: NodeJS.Signals) => {
+    let failures = 0;
+    const members = () => {
+      try {
+        const pids = groupMembers(self.group).filter(pid => pid !== self.pid);
+        failures = 0;
+        return pids;
+      } catch (error) {
+        if (failures === 0) warn(error);
+        failures++;
+        return null;
+      }
+    };
+    const remaining = () => members()?.length !== 0;
+    const pause = () => delay(Math.min(1000, 50 * 2 ** failures));
+    const escalate = async () => {
+      let refusing = false;
+      for (let pids = members(); pids?.length !== 0; pids = members()) {
+        let refused = false;
+        for (const pid of pids ?? []) {
+          try { process.kill(pid, "SIGKILL"); }
+          catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+            if (!refusing) warn(error);
+            refusing = refused = true;
+          }
+        }
+        if (pids) refusing = refused;
+        await pause();
+      }
+    };
+    const escalateLater = () => {
+      clearTimeout(escalation);
+      escalation = setTimeout(() => {
+        escalating = true;
+        escalate().catch(warn);
+      }, 3000);
+    };
+    const forward = (signal: NodeJS.Signals) => {
       if (forwarded) return;
       forwarded = true;
+      terminated ||= signal === "SIGTERM";
       process.kill(-self.group, signal);
-      escalation = setTimeout(() => {
-        if (remaining()) process.kill(-self.group, "SIGKILL");
-      }, 3000);
+      if (!escalation) escalateLater();
+    };
+    const terminate = () => {
+      if (terminated) return;
+      terminated = true;
+      process.kill(-self.group, "SIGTERM");
+      if (!escalating) escalateLater();
     };
     for (const signal of interrupts) process.on(signal, () => {});
     process.on("message", (control: { id: string; type: string; signal: NodeJS.Signals }) => {
       if (control.id !== id) return;
-      if (control.type === "cancel" && interrupts.some(signal => signal === control.signal)) stop(control.signal);
+      if (control.type === "cancel" && interrupts.some(signal => signal === control.signal)) {
+        forward(control.signal);
+        try { mutate(state => { entry(state, id).cancellation ??= control.signal; }); } catch (error) { warn(error); }
+      }
       if (control.type === "settled" && process.connected) process.disconnect();
     });
     async function report(result: Result) {
@@ -457,8 +503,8 @@ async function runner(id: string) {
       catch (error) { warn(error); }
       send({ type: "result", result });
       if (remaining()) {
-        stop("SIGTERM");
-        while (remaining()) await delay(50);
+        terminate();
+        while (remaining()) await pause();
       }
       clearTimeout(escalation);
       send({ type: "settle" });
@@ -478,8 +524,8 @@ async function runner(id: string) {
       } catch (error) { warn(error); }
       send({ type: "started", pid: child.pid, startedAt });
     });
-    child.once("error", error => report(failure(error)));
-    child.once("exit", (code, signal) => report({ launch: "started", code, signal, reason: null }));
+    child.once("error", error => report(failure(error)).catch(warn));
+    child.once("exit", (code, signal) => report({ launch: "started", code, signal, reason: null }).catch(warn));
   });
   send({ type: "ready", pid: process.pid });
 }
@@ -632,7 +678,7 @@ export async function run(label: string, receipt: string, argv: string[], barrie
       if (index < 0) return;
       const run = state.active[index];
       run.result = result;
-      run.cancellation = control.signal.reason ?? null;
+      run.cancellation ??= control.signal.reason ?? null;
       if (run.runner && groupMembers(run.runner.group).length > 0) return;
       state.active.splice(index, 1);
       retainTerminal(state, run, "finished", Date.now());
