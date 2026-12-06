@@ -27,6 +27,9 @@ Read the applicable branch when triggered. `implement-task §N` refers to that s
     - `to-do`, `executing`, `blocked`, or `in-review`: route to `/implement-task` on that folder. If archived, have the user move it out of Archive by hand first.
     - `done`: if the user reports that a verified outcome regressed, `Acceptance` is missing from a current-format result, or `result.md` is missing, route to `/resume-task`. For that route, have the user move an archived folder out of Archive by hand first. Otherwise offer `/plan-task` for a new task folder or `/implement` without naming the task.
     - `skipped`: offer `/plan-task` for a new task folder. Route to `/implement-task` only if the user explicitly confirms revival under § *Reviving a skipped plan*.
+- **Recorded-done check.** Otherwise, a folder without `plan.md` that `./task-siblings.md` recognizes as recorded done stops `implement` before framing. Report each done record that qualifies.
+    - When the user reports that a verified outcome of that task regressed, route to `/implement` on that folder. Have the user withdraw each done record by hand first.
+    - Otherwise offer `/plan-task` for a new task folder or `/implement` without naming the task.
 - When the folder holds `result.md`, `implement` reads it to identify its format under `./task-layout.md` § *Result format before writing*, without running the loader. A result awaiting conversion stops `implement` before framing. Report the task as needing hand repair. This stop has no route.
 - Read the `**Decision:**` line of `approaches.md` when present. Test each approach-wait entry in `CONTEXT.md` `## Open Questions` under `./task-approaches.md` § *Approach-wait entries*.
 - A pending comparison or an open approach-wait entry stops `implement` before framing. Its route is `/choose-approach`.

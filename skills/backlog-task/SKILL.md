@@ -30,6 +30,7 @@ Apply `./references/workflow/task-relocation.md` § *1. Resolve the target task 
 - **Already archived**: refuse under `./references/workflow/task-archiving.md`'s whole-path-to-store rule. The user must un-archive before retrying. Never transfer Archive directly into Backlog. The opposite terminal-task exit is archive-task's own operation.
 - **Nothing named**: use the one task this session established. With several, or none, list active folders with plan Status or `no plan yet`, then ask. On a model-invoked run, ask for the task before that listing; it walks every registered root (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 - **Recognition**: use `./references/workflow/task-layout.md` § *One task, one flat folder*'s full set, including legacy forms. A ticket/context/goals-only task qualifies; a directory without a recognized file does not. No plan is required merely to hand a recognized task to the entry gate.
+- **Recorded done**: refuse a folder without `plan.md` that `./references/workflow/task-siblings.md` recognizes as recorded done. Report its done record and stop without moving the folder.
 
 Before Step 2, name the resolved SRC and its Backlog destination, and let a model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) ask that as its proposal, moving nothing until the confirmation; a user-invoked run has passed it and moves after the announcement.
 
@@ -65,6 +66,6 @@ On refusal:
 ```markdown
 # backlog-task — <slug>
 
-Not parked: <script's line verbatim>
-<Applicable next action: blocked for a live pause; archive-task for terminal work.>
+Not parked: <script's line verbatim, or Step 1's done record>
+<Applicable next action: blocked for a live pause; archive-task for a terminal plan.>
 ```
