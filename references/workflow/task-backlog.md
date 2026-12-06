@@ -20,6 +20,6 @@ Create `Backlog/`; recognize every existing spelling case-insensitively for scan
 
 ## Planning acts in place; execution activates first
 
-`refine-idea`, `choose-approach`, and `plan-task` work on parked folders without moving them. `implement-task` and `resume-task` offer activation and proceed only after user confirmation moves the folder to its container's parent. Activation is a plain `mv`, offered or manual; a terminal task may instead archive out. Resolving a Backlog slug never activates it.
+`refine-idea`, `choose-approach`, and `plan-task` work on parked folders without moving them. `resume-task` offers activation for any parked task. `implement-task` offers activation when the folder holds `plan.md` or the user asks only for activation. Both skills move the folder to its container's parent only after the user confirms. A direct `implement` run stops at a parked folder and follows the route in `./implement-task-edges.md` § *Existing-task gate*. Activation is a plain `mv`, offered or manual; a terminal task may instead archive out. Resolving a Backlog slug never activates it.
 
 `backlog-task` performs the inbound move through the guarded helper. A permitted manual move lands the same folder. Neither parking nor activation changes group inheritance (`./task-store.md` § *Shared group context*). Read the current chain after activation under `./task-layout.md` § *Reading a resolved folder*; no context rewrite or snapshot accompanies the move.

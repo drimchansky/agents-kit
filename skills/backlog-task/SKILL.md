@@ -18,7 +18,7 @@ Resolve no domain pack; parking has the same protocol for every domain. Read `./
 
 **Use when** a task has deliberately not started and should leave the active list.
 
-**Skip when** work is live: pause through blocked; parking does not pause execution. Finished or abandoned work goes to `archive-task`. Un-parking is a manual move or the activation offered by implement-task/resume-task; this skill is inbound only.
+**Skip when** work is live: pause through blocked; parking does not pause execution. Finished or abandoned work goes to `archive-task`. To activate a parked task, move it manually or accept the offer from `resume-task`. `implement-task` also offers activation if the task has `plan.md` or the user requests activation alone.
 
 ## Process
 
@@ -56,7 +56,7 @@ On success:
 
 Parked `<slug>` → `<dest>` (<observed plan state or no plan yet>).
 Internal `./` links preserved; folder excluded from active listings.
-Move it out of Backlog to activate, or accept implement-task's activation offer.
+Move it out of Backlog or use `/implement-task`. Without `plan.md`, ask it only to activate the task.
 Working-tree only; inspect with `git status` and commit when inside a Git repository.
 ```
 

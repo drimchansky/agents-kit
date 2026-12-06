@@ -5,7 +5,7 @@ My personal collection of skills, agents, and workflows for Claude Code, Codex, 
 ## Features
 
 - **Planning and tasks:** refine ideas, plan work, and keep context and results across sessions.
-- **Implementation and agents:** execute plans and handle smaller changes.
+- **Implementation and agents:** execute plans, or make changes of any size directly without a plan.
 - **[Reviews](./skills/review-code/SKILL.md) and Git:** review code and docs, verify findings, and manage commits and rebases.
 - **Writing:** tickets, status updates, diagrams, proofreading, dictation, and translation.
 - **Knowledge upkeep:** review notes and revisit topics.
