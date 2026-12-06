@@ -822,10 +822,10 @@ export function formatStatus(state: State, snapshotTime: Time, measurement: Wind
     active: state.active.map(describe), terminal: state.terminal.filter(run => selected(run, filter)).map(describe) };
 }
 
-export async function statusReport(filter: Filter, timing: Clock = clock) {
-  const before = sample(timing);
-  await timing.wait();
-  const window = measure(before, sample(timing));
+async function statusReport(filter: Filter) {
+  const before = sample(clock);
+  await clock.wait();
+  const window = measure(before, sample(clock));
   const { state, cleared, snapshotTime } = reconciledSnapshot();
   return formatStatus(state, snapshotTime, window, cleared, filter);
 }
