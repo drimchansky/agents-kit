@@ -25,6 +25,7 @@ const append = "require('node:fs').appendFileSync(process.argv[1], 'x');";
 
 test("empty queue passes cwd, arguments, output bytes and status", t => {
   const f = fixture(t);
+  f.options.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --disable-warning=ExperimentalWarning`;
   const result = f.run(process.execPath, "-e", "require('node:fs').writeFileSync('marker', process.argv[1]); process.stdout.write(Buffer.from([0,255])); process.stderr.write(Buffer.from([254,0])); process.exitCode=3", "x y;$");
   assert.equal(result.status, 3, result.stderr.toString());
   assert.deepEqual(result.stdout, Buffer.from([0, 255]));
@@ -200,6 +201,36 @@ test("two simultaneous callers share one empty-queue floor", async t => {
     for (const result of await Promise.all(calls)) assert.equal(result.code, 0, result.stderr);
   }
   assert.equal(readFileSync(f.marker, "utf8"), "xx");
+});
+
+const heldReservationFixture = fileURLToPath(new URL("./fixtures/heavy-run/held-reservation.ts", import.meta.url));
+test("a waiter discards windows measured before another reservation and stays queued while a reserved run has no confirmed start", async t => {
+  const f = fixture(t);
+  const statePath = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const release = join(f.home, "release");
+  const held = join(f.home, "held.json");
+  const command = "const fs=require('node:fs');const t=setInterval(()=>{if(fs.existsSync(process.argv[1]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),20000).unref()";
+  const blocker = controlled(f, helper, ["run", "--label", "blocker", "--receipt", f.receipt, "--", process.execPath, "-e", command, release]);
+  try {
+    await until(() => existsSync(statePath) && !!read(statePath).lastStart);
+    const result = await start(f, heldReservationFixture, [held]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), [125, 0, 0]);
+  } finally {
+    writeFileSync(release, "");
+    assert.deepEqual(await blocker.done, { code: 0, signal: null });
+  }
+  const state = read(statePath);
+  const runs = Object.fromEntries([...state.active, ...state.terminal].map(run => [run.label, run]));
+  const since = (wall: number) => wall - runs.blocker.startedAt;
+  assert.deepEqual([runs.withdrawn.result.launch, runs.withdrawn.startedAt, since(runs.withdrawn.reservedAt)], ["not-started", null, 30000]);
+  assert.deepEqual(runs.held.admission.map(window => since(window.from.wall)), [30000, 35000]);
+  const holding = Object.fromEntries(read(held).active.map(run => [run.label, run]));
+  assert.deepEqual([holding.held.reservedAt !== null, holding.held.startedAt], [true, null]);
+  assert.deepEqual([holding.waiter.waitingAt !== null, holding.waiter.reservedAt], [true, null]);
+  const started = (run: { transitions: { kind: string; seq: number }[] }) => run.transitions.find(event => event.kind === "started")!.seq;
+  assert.ok(started(runs.waiter) > started(runs.held));
+  assert.deepEqual(runs.waiter.admission.map(window => window.utilization), [0, 0]);
 });
 
 const treeFixture = fileURLToPath(new URL("./fixtures/heavy-run/process-tree.ts", import.meta.url));
@@ -1090,6 +1121,99 @@ test("a forwarded cancellation stays recorded when the caller dies before its fi
     await handle.done;
     if (group && groupSurvivors(group).length) process.kill(-group, "SIGKILL");
   }
+});
+
+test("the guide's heavy_result reruns the command only after status 125 with a complete not-started receipt", { concurrency: true }, async t => {
+  const guide = readFileSync(new URL("../references/workflow/heavy-runs.md", import.meta.url), "utf8");
+  const blocks = [...guide.matchAll(/^```sh\n([\s\S]*?)^```$/gm)].map(match => match[1]).filter(block => block.startsWith("heavy_result() {\n"));
+  assert.equal(blocks.length, 1);
+  const program = blocks[0] + 'collected_status=$1\nreceipt=$2\nshift 2\nheavy_result "$collected_status" "$receipt" "$@"\n';
+  const gated = "const fs=require('node:fs');fs.appendFileSync(process.argv[1],'x');const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),12000).unref()";
+  const prepare = (t: TestContext) => {
+    const f = fixture(t);
+    f.options.env.PATH = `${dirname(process.execPath)}:${process.env.PATH}`;
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    const launch = (argv: string[]) => ["run", "--label", "unit", "--receipt", f.receipt, "--", ...argv];
+    const decide = (status: number, argv: string[]) => {
+      const result = spawnSync("/bin/sh", ["-c", program, "sh", String(status), f.receipt, ...argv], { ...f.options, encoding: "utf8" });
+      return [result.status, result.stderr];
+    };
+    const receipt = () => [read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).cancellation];
+    return { f, stateFile, launch, decide, receipt };
+  };
+  const lose = async (t: TestContext, killed: "caller" | "runner") => {
+    const { f, stateFile, launch, decide, receipt } = prepare(t);
+    const release = join(f.home, "release");
+    const argv = [process.execPath, "-e", gated, f.marker, release];
+    const caller = controlled(f, helper, launch(argv));
+    let group = 0;
+    try {
+      await until(() => existsSync(f.marker));
+      const { runner } = read(stateFile).active[0];
+      group = runner.group;
+      process.kill(killed === "caller" ? caller.child.pid! : runner.pid, "SIGKILL");
+      writeFileSync(release, "");
+      const exit = await caller.done;
+      await until(() => !live(runner.pid));
+      return { exit, receipt, decide: (status: number) => decide(status, argv), runs: () => readFileSync(f.marker, "utf8") };
+    } finally {
+      writeFileSync(release, "");
+      caller.child.kill("SIGKILL");
+      await caller.done;
+      if (group && groupSurvivors(group).length) process.kill(-group, "SIGKILL");
+    }
+  };
+  await Promise.all([
+    t.test("a definite pre-start failure reruns the command once, reports the reason and returns the rerun's status", async t => {
+      const { f, launch, decide, receipt } = prepare(t);
+      writeFileSync(join(f.home, ".local"), "");
+      const argv = [process.execPath, "-e", append + "process.exitCode = 3", f.marker];
+      assert.equal((await start(f, helper, launch(argv))).code, 125);
+      assert.deepEqual([receipt(), existsSync(f.marker)], [[true, "not-started", null], false]);
+      assert.deepEqual(decide(125, argv), [3, "heavy-run queue unavailable: " + read(f.receipt).reason + "\n"]);
+      assert.equal(readFileSync(f.marker, "utf8"), "x");
+    }),
+    t.test("a child exit of 125 is not rerun", async t => {
+      const { f, launch, decide, receipt } = prepare(t);
+      const argv = [process.execPath, "-e", append + "process.exitCode = 125", f.marker];
+      assert.equal((await start(f, helper, launch(argv))).code, 125);
+      assert.deepEqual(receipt(), [true, "started", null]);
+      assert.deepEqual(decide(125, argv), [125, ""]);
+      assert.equal(readFileSync(f.marker, "utf8"), "x");
+    }),
+    t.test("an incomplete receipt left by a killed caller is not rerun", async t => {
+      const outcome = await lose(t, "caller");
+      assert.deepEqual([outcome.exit, outcome.receipt()], [{ code: null, signal: "SIGKILL" }, [false, undefined, undefined]]);
+      assert.deepEqual(outcome.decide(125), [125, ""]);
+      assert.equal(outcome.runs(), "x");
+    }),
+    t.test("a cancellation before launch is not rerun at its signal status or at 125", async t => {
+      const { f, stateFile, launch, decide, receipt } = prepare(t);
+      const blocker = controlled(f, helper, ["run", "--label", "blocker", "--receipt", join(f.home, "blocker.json"), "--", process.execPath, "-e", "setTimeout(()=>{},20000)"]);
+      let waiter: ReturnType<typeof controlled> | undefined;
+      try {
+        await until(() => existsSync(stateFile) && !!read(stateFile).lastStart);
+        const argv = [process.execPath, "-e", append, f.marker];
+        waiter = controlled(f, helper, launch(argv));
+        await until(() => read(stateFile).active.some(run => run.label === "unit" && run.waitingAt !== null));
+        waiter.child.kill("SIGTERM");
+        assert.deepEqual(await waiter.done, { code: 143, signal: null });
+        assert.deepEqual(receipt(), [true, "not-started", "SIGTERM"]);
+        assert.deepEqual([decide(143, argv), decide(125, argv)], [[143, ""], [125, ""]]);
+        assert.equal(existsSync(f.marker), false);
+      } finally {
+        waiter?.child.kill("SIGTERM");
+        blocker.child.kill("SIGTERM");
+        await Promise.all([blocker.done, waiter?.done]);
+      }
+    }),
+    t.test("an unknown launch after runner loss is not rerun at status 1 or at 125", async t => {
+      const outcome = await lose(t, "runner");
+      assert.deepEqual([outcome.exit, outcome.receipt()], [{ code: 1, signal: null }, [true, "unknown", null]]);
+      assert.deepEqual([outcome.decide(1), outcome.decide(125)], [[1, ""], [125, ""]]);
+      assert.equal(outcome.runs(), "x");
+    })
+  ]);
 });
 
 test("interrupting a running process tree leaves a concurrently wrapped command running", async t => {

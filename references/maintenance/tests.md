@@ -198,7 +198,13 @@ Run this procedure only when live model calls are requested. It exercises `refer
 
 `tests/heavy-run.test.ts` runs the wrapper in temporary homes. The barrier fixture kills its own caller at private IPC boundaries and checks registration against the child process group. These cases require local process inspection.
 
+The byte-exact output case adds `--disable-warning=ExperimentalWarning` to `NODE_OPTIONS`, which also reaches the forked runner, so type-stripping warnings cannot enter its stderr.
+
 The held-start fixture takes the state lock at the registration barrier, so the runner's start write meets a busy lock. One case holds the lock for 4.5 seconds while the command runs, longer than one lock attempt budget. After release, the record must gain the spawn-time start before the command ends. The terminal record must keep that start, a duration and `started` before `finished`. Another case lets the command exit during the hold. It releases the lock once the runner's staged lock directory changes, which marks the outcome write's attempt. That write must commit the start before `finished`.
+
+The held-reservation fixture queues three callers on one stepped clock behind a running blocker, and the first withdraws at the ready barrier. The second must admit on two windows measured after that reservation, and the third must stay queued while the second is held there without a confirmed start.
+
+The `heavy_result` case runs the function from `references/workflow/heavy-runs.md` § *Decide whether to retry* with `/bin/sh` against real helper receipts, so an edit to that function can fail it. Only a definite pre-start failure may rerun the command. A child exit of 125, an incomplete receipt, a pre-launch cancellation and an `unknown` launch must not, and the last two also run at status 125 to reach the receipt check.
 
 Run the manual wait fixture with a fresh empty temporary home: `HOME="$(mktemp -d)" node <candidate-kit>/tests/fixtures/heavy-run/host-wait.ts`. In Codex, start it as a persistent command session and collect its exit. In Claude Code, use background execution and collect the task output and exit. Retain the host task ID, output, receipt and queue/start timestamps. The fixture injects busy counters, holds one wrapped command for at least 15 minutes after the other waits, and expects the marker command to exit 3 once. Its final output includes the state and receipt. Keep the temporary home until evidence collection finishes.
 

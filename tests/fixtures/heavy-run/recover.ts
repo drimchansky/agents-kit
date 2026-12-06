@@ -1,9 +1,9 @@
-import { chmodSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { run, reconciledSnapshot } from "../../../scripts/heavy-run.ts";
 const [mode, receipt, marker] = process.argv.slice(2);
-const queue = join(homedir(), ".local/state/agents-kit/heavy-runs");
+const lock = join(homedir(), ".local/state/agents-kit/heavy-runs/lock");
 if (mode === "read") {
   console.log(JSON.stringify(reconciledSnapshot()));
 } else {
@@ -14,8 +14,8 @@ if (mode === "read") {
       process.kill(pid, "SIGKILL");
       await new Promise(resolve => setTimeout(resolve, 50));
     } else {
-      chmodSync(queue, 0o500);
+      writeFileSync(lock, "");
     }
   });
-  if (mode === "store") chmodSync(queue, 0o700);
+  if (mode === "store") rmSync(lock);
 }
