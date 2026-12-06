@@ -27,9 +27,11 @@ Beyond that PR-form head check and Phase 2's PR-comments head comparison, there 
 
 ## Phase 1 — Triage
 
-Execute `../triage-findings/SKILL.md` end to end with the project instructions selected for this run, subject to the merge rule below. Print its **Overview** as the one progress line (`./references/workflow/user-facing-messages.md` § *Blocks*); hold the batch detail for the final Output.
+Execute `../triage-findings/SKILL.md` end to end with the project instructions selected for this run, subject to the classification and merge rules below. Print its **Overview** as the one progress line (`./references/workflow/user-facing-messages.md` § *Blocks*); hold the batch detail for the final Output.
 
-Departing from `../triage-findings/SKILL.md` § *Sources*, merge findings across named sources into one entry only when they share a read target and head. Keep findings with different read targets or heads as separate entries. Each entry then receives one verdict in phase 2 and never carries conflicting verdicts in **Batches**.
+Departing from `../triage-findings/SKILL.md` § *Classify addressed vs unaddressed*, compare PR-mode anchors with `git show <headRefOid>:<path>`, using the `headRefOid` this phase keeps. Do so even when `HEAD` is that head or descends from it. When `git cat-file -e <headRefOid>^{commit}` fails, keep that section's fallback to `isOutdated` alone. Findings from other sources keep that section's rules. Note each PR-mode anchor whose working-tree lines differ from `headRefOid` for **Know**, keeping its bucket.
+
+Departing from `../triage-findings/SKILL.md` § *Sources*, merge findings across named sources into one entry only when their handling matches. They need the same read target, head, and source route under `./references/workflow/verifier-session.md` § *Source and execution*. They need the same PR state, fork status, and checkout agreement, which set the **Execution** line under its § *Packet*. They need the same **Base tip** line there, and the session-review re-check in § *Phase 2 — Verify* must apply to all or none. Keep findings that differ in any of these as separate entries, each verified under its own packet. Each entry then receives one verdict in phase 2 and never carries conflicting verdicts in **Batches**.
 
 **No open findings** makes phase 2 vacuous: skip it and render the Output without verdicts, its **Verified** line reading `Verified: no open findings to verify`, non-open findings still shown under their buckets.
 
@@ -59,5 +61,5 @@ Lists, not tables.
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
 - **Done:** the open findings batched and verified, pointing at **Overview**, **Batches**, and the **Verified** line.
-- **Know:** Inconclusive or Unverified entries, batches verified inline, findings in the `verify` bucket that received no verdict, and any source triage could not fetch, pointing at **Inaccessible context**. When a batch receives `execution: none (fork status unknown)`, name the outcome, its cause, and the fork lookup needed to confirm a non-fork head before project checks.
+- **Know:** Inconclusive or Unverified entries, batches verified inline, findings in the `verify` bucket that received no verdict, PR-mode anchors whose working-tree lines differ from the PR head, and any source triage could not fetch, pointing at **Inaccessible context**. When a batch receives `execution: none (fork status unknown)`, name the outcome, its cause, and the fork lookup needed to confirm a non-fork head before project checks.
 - **Next:** the options are `/fix-findings`, which applies the confirmed fixes and commits each batch, and `/implement-task`, which applies them through a task plan, then `/commit`. Either way, `/review-code` reviews the fixes before merge.
