@@ -1,0 +1,483 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+
+const SKILL = new URL("../skills/address-pr-loop/SKILL.md", import.meta.url);
+const SECTION = readFileSync(SKILL, "utf8").split("\n## The watch\n")[1].split("\n## ")[0];
+const PROGRAM = SECTION.match(/```sh\n([\s\S]+?)```/)?.[1];
+assert.ok(PROGRAM);
+
+function page<T>(nodes: readonly T[], totalCount = nodes.length, next: string | null = null) {
+  return { nodes, totalCount, pageInfo: { endCursor: next, hasNextPage: next !== null } };
+}
+
+function pr(overrides: Record<string, unknown> = {}) {
+  return { data: { repository: { pullRequest: {
+    id: "PR", state: "OPEN", reviewDecision: null, comments: page([]), reviews: page([]),
+    latestOpinionatedReviews: page([]), reviewThreads: page([]), labels: page([]), ...overrides,
+  } } } };
+}
+
+function comment(id: string, body: string, login: string | null = "reviewer") {
+  return { id, body, author: login === null ? null : { login } };
+}
+
+function opinion(state: string, type: string | null = "User") {
+  return { id: `${type}-${state}`, state, author: type === null ? null : { __typename: type } };
+}
+
+function label(name: string) {
+  return { id: `L-${name}`, name };
+}
+
+function thread(comments: ReturnType<typeof page>, isResolved = false) {
+  return { id: "THREAD", isResolved, comments };
+}
+
+const CLOSED = pr({ state: "CLOSED" });
+const MERGED = pr({ state: "MERGED" });
+const FIRST = comment("C1", "Improve error handling");
+const SECOND = comment("C2", "What about a timeout?");
+const EDITED = comment("C1", "Handle this retry too");
+const REQUEST = pr({ comments: page([FIRST]) });
+const HANG = Symbol("hung read");
+
+function environment(dir: string) {
+  return { PATH: `${dir}${delimiter}${process.env.PATH}`, FIXTURE: dir, GH_HOST: "example.com",
+    GH_REPO: "example.com/base/repo", PR_NUMBER: "17", PR_AUTHOR: "writer", HANDLED: join(dir, "handled"),
+    HEARTBEAT: join(dir, "heartbeat"), STOP: join(dir, "stop") };
+}
+
+function run(
+  responses: readonly unknown[], handled: readonly { id: string; body: string }[] = [],
+  { stopAt, program = PROGRAM }: { stopAt?: number; program?: string } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), "address-pr-loop-"));
+  const env = environment(dir);
+  const counter = join(dir, "calls");
+  const slept = join(dir, "slept");
+  try {
+    writeFileSync(env.HANDLED, JSON.stringify(handled));
+    writeFileSync(counter, "0\n");
+    writeFileSync(slept, "0\n");
+    if (stopAt === 0) writeFileSync(env.STOP, "");
+    responses.forEach((response, i) => {
+      if (response === HANG) writeFileSync(join(dir, `hang-${i}`), "");
+      else if (response !== null) writeFileSync(join(dir, `page-${i}`), JSON.stringify(response) + "\n");
+    });
+    writeFileSync(join(dir, "gh"), `#!/bin/sh
+[ "$*" = 'api graphql --hostname example.com --input -' ] || exit 2
+IFS= read -r n < "$FIXTURE/calls"
+printf '%s\\n' "$((n + 1))" > "$FIXTURE/calls"
+IFS= read -r request
+printf '%s' "$request" > "$FIXTURE/request-$n"
+if [ -f "$FIXTURE/hang-$n" ]; then
+  trap '' TERM
+  exec /bin/sleep 30
+fi
+IFS= read -r page < "$FIXTURE/page-$n" || exit 1
+printf '%s' "$page"
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "sleep"), `#!/bin/sh
+IFS= read -r slept < "$FIXTURE/slept"
+if [ $((slept % 60)) -eq 0 ]; then
+  [ -f "$HEARTBEAT" ] && [ ! -s "$HEARTBEAT" ] || exit 2
+  printf 'sleeping' > "$HEARTBEAT"
+else
+  IFS= read -r beat < "$HEARTBEAT"
+  [ "$beat" = sleeping ] || exit 2
+fi
+slept=$((slept + $1))
+printf '%s\\n' "$slept" > "$FIXTURE/slept"
+if [ -n "$STOP_AT" ] && [ "$slept" -ge "$STOP_AT" ]; then
+  : > "$STOP"
+fi
+`, { mode: 0o755 });
+    const result = spawnSync("sh", ["-c", program], {
+      cwd: dir, encoding: "utf8", timeout: 30_000, env: { ...env, STOP_AT: stopAt ? String(stopAt) : "" },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    const seconds = Number(readFileSync(slept, "utf8"));
+    if (stopAt === undefined) {
+      assert.equal(readFileSync(env.HEARTBEAT, "utf8"), "", "terminal iteration touched the heartbeat");
+      assert.equal(seconds % 60, 0, "the watch ended partway through a minute");
+    }
+    const calls = Number(readFileSync(counter, "utf8"));
+    return {
+      output: result.stdout.trimEnd(),
+      seconds,
+      minutes: seconds / 60,
+      requests: Array.from({ length: calls }, (_, i) => JSON.parse(readFileSync(join(dir, `request-${i}`), "utf8"))),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("watch references the existing host shell commands section", () => {
+  const waiting = new URL("../references/workflow/delegated-waiting.md", import.meta.url);
+  assert.match(SECTION, /delegated-waiting\.md[^\n]*§ \*Shell commands\*/);
+  assert.match(readFileSync(waiting, "utf8"), /\n## Shell commands\n/);
+});
+
+test("startup waits five observed quiet minutes for an existing conversation comment", () => {
+  const result = run(Array(6).fill(REQUEST));
+  assert.equal(result.output, "comments: 1");
+  assert.equal(result.minutes, 5);
+  assert.deepEqual(result.requests[0].variables, { owner: "base", name: "repo", number: 17 });
+  const query: string = result.requests[0].query;
+  for (const field of ["comments", "reviews", "reviewThreads", "latestOpinionatedReviews", "labels"]) {
+    assert.match(query, new RegExp(`\\b${field}\\(first: \\d+\\)`));
+  }
+  assert.doesNotMatch(query, /writersOnly:\s*true/);
+});
+
+test("a bot review restarts the quiet interval and an author reply leaves it running", () => {
+  const botReview = comment("R2", "What about a timeout?", "review-bot[bot]");
+  const changed = pr({ comments: page([FIRST]), reviews: page([botReview]) });
+  const authorReply = pr({ comments: page([FIRST, comment("A", "Checking", "writer")]), reviews: page([botReview]) });
+  const result = run([...Array(4).fill(REQUEST), changed, changed, ...Array(4).fill(authorReply)]);
+  assert.equal(result.output, "comments: 2");
+  assert.equal(result.minutes, 9);
+});
+
+test("author comments, blank reviews, resolved threads and unchanged handled versions stay quiet until the restart", () => {
+  const quiet = pr({
+    comments: page([FIRST, comment("A", "Understood", "Writer")]),
+    reviews: page([comment("R", "   ")]), reviewThreads: page([thread(page([SECOND]), true)]),
+  });
+  const result = run(Array(90).fill(quiet), [FIRST]);
+  assert.equal(result.output, "restart: 90 polls");
+  assert.equal(result.minutes, 89);
+});
+
+test("a null-author comment stays pending as a reviewer source and is ignored in a resolved thread", () => {
+  const observed = pr({
+    comments: page([comment("N1", "Please add a test", null)]),
+    reviewThreads: page([thread(page([comment("N2", "Rename this", null)]), true)]),
+  });
+  const result = run(Array(6).fill(observed));
+  assert.equal(result.output, "comments: 1");
+  assert.equal(result.minutes, 5);
+});
+
+test("handling a round's captured version leaves a later thread reply and a conversation arrival eligible", () => {
+  const arrival = comment("C3", "Please consider a cancellation");
+  const next = pr({ reviewThreads: page([thread(page([FIRST, SECOND]))]), comments: page([arrival]) });
+  const result = run(Array(6).fill(next), [FIRST]);
+  assert.equal(result.output, "comments: 2");
+  assert.equal(result.minutes, 5);
+});
+
+test("an edited body on a handled source starts a fresh interval", () => {
+  const changed = pr({ comments: page([EDITED]) });
+  const result = run([REQUEST, ...Array(6).fill(changed)], [FIRST]);
+  assert.equal(result.output, "comments: 1");
+  assert.equal(result.minutes, 6);
+});
+
+test("each previously handled body stays quiet when a source returns to that version", () => {
+  const result = run([...Array(6).fill(REQUEST), MERGED], [FIRST, EDITED]);
+  assert.equal(result.output, "closed: MERGED");
+  assert.equal(result.minutes, 6);
+});
+
+for (const decision of ["APPROVED", null]) {
+  test(`a latest human approval ends an open PR when the decision is ${decision}`, () => {
+    const approved = pr({ reviewDecision: decision, latestOpinionatedReviews: page([opinion("APPROVED")]) });
+    const result = run([approved]);
+    assert.equal(result.output, "approved: human approval");
+    assert.equal(result.minutes, 0);
+  });
+}
+
+for (const [decision, requesterType] of [["APPROVED", "User"], [null, "Bot"]] as const) {
+  test(`a human approval with a ${requesterType} change request qualifies under decision ${decision}`, () => {
+    const reviews = [opinion("APPROVED"), opinion("CHANGES_REQUESTED", requesterType)];
+    const result = run([pr({ reviewDecision: decision, latestOpinionatedReviews: page(reviews) })]);
+    assert.equal(result.output, "approved: human approval");
+    assert.equal(result.minutes, 0);
+  });
+}
+
+test("bot approvals, unknown reviewers, outstanding human changes and a pending required review keep watching", () => {
+  const approved = opinion("APPROVED");
+  const polls = [
+    pr({ reviewDecision: "APPROVED", latestOpinionatedReviews: page([opinion("APPROVED", "Bot")]) }),
+    pr({ reviewDecision: "APPROVED", latestOpinionatedReviews: page([opinion("APPROVED", "Other")]) }),
+    pr({ reviewDecision: "APPROVED", latestOpinionatedReviews: page([approved, opinion("APPROVED", "Other")]) }),
+    pr({ latestOpinionatedReviews: page([approved, opinion("CHANGES_REQUESTED")]) }),
+    pr({ reviewDecision: "REVIEW_REQUIRED", latestOpinionatedReviews: page([approved]) }),
+    pr({ reviewDecision: "CHANGES_REQUESTED", latestOpinionatedReviews: page([approved]) }),
+  ];
+  const result = run([...polls, CLOSED]);
+  assert.equal(result.output, "closed: CLOSED");
+  assert.equal(result.minutes, polls.length);
+});
+
+test("a null-author commented review blocks a human approval without failing the poll", () => {
+  const reviews = page([opinion("APPROVED"), opinion("COMMENTED", null)]);
+  const result = run([...Array(5).fill(pr({ reviewDecision: "APPROVED", latestOpinionatedReviews: reviews })), CLOSED]);
+  assert.equal(result.output, "closed: CLOSED");
+  assert.equal(result.minutes, 5);
+});
+
+test("later opinionated pages can prevent or establish human approval", () => {
+  const initial = (first: ReturnType<typeof opinion>) =>
+    pr({ latestOpinionatedReviews: page([first], 2, "opinion-cursor") });
+  const tail = (last: ReturnType<typeof opinion>) =>
+    ({ data: { node: { latestOpinionatedReviews: page([last], 2) } } });
+  const result = run([
+    initial(opinion("APPROVED")), tail(opinion("CHANGES_REQUESTED")),
+    initial(opinion("APPROVED", "Bot")), tail(opinion("APPROVED")),
+  ]);
+  assert.equal(result.output, "approved: human approval");
+  assert.equal(result.minutes, 1);
+  assert.deepEqual(result.requests[1].variables, { id: "PR", cursor: "opinion-cursor" });
+  assert.match(result.requests[1].query, /latestOpinionatedReviews\(first: \d+, after: \$cursor\)/);
+});
+
+test("a thread comment on a nested continuation remains eligible", () => {
+  const firstPage = pr({ reviewThreads: page([thread(page([FIRST], 2, "comment-cursor"))]) });
+  const tail = { data: { node: { comments: page([SECOND], 2) } } };
+  const result = run(Array.from({ length: 6 }, () => [firstPage, tail]).flat(), [FIRST]);
+  assert.equal(result.output, "comments: 1");
+  assert.equal(result.minutes, 5);
+  assert.deepEqual(result.requests[1].variables, { id: "THREAD", cursor: "comment-cursor" });
+  assert.match(result.requests[1].query, /on PullRequestReviewThread \{ comments\(first: \d+, after: \$cursor\)/);
+});
+
+for (const field of ["comments", "reviews", "reviewThreads"] as const) {
+  test(`an unanswered source on the second ${field} page starts a round`, () => {
+    const head = field === "reviewThreads" ? thread(page([FIRST])) : FIRST;
+    const tail = field === "reviewThreads" ? { ...thread(page([SECOND])), id: "T2" } : SECOND;
+    const firstPage = pr({ [field]: page([head], 2, "next") });
+    const nextPage = { data: { node: { [field]: page([tail], 2) } } };
+    const result = run(Array.from({ length: 6 }, () => [firstPage, nextPage]).flat(), [FIRST]);
+    assert.equal(result.output, "comments: 1");
+    assert.equal(result.minutes, 5);
+    assert.deepEqual(result.requests[1].variables, { id: "PR", cursor: "next" });
+    assert.match(result.requests[1].query, new RegExp(`on PullRequest \\{ ${field}\\(first: \\d+, after: \\$cursor\\)`));
+  });
+}
+
+const WATCHING = "claude-pr-steward-watching";
+const WORKING = "claude-pr-steward-is-working";
+const APPROVAL = page([opinion("APPROVED")]);
+
+for (const name of [WATCHING, WORKING]) {
+  test(`a ${name} label on an open PR ends the watch on the first poll ahead of approval and comments`, () => {
+    const labelled = pr({ comments: page([FIRST]), latestOpinionatedReviews: APPROVAL, labels: page([label(name)]) });
+    const result = run([labelled]);
+    assert.equal(result.output, `steward: ${name}`);
+    assert.equal(result.minutes, 0);
+  });
+}
+
+test("both PR Steward labels are reported and a label added between polls ends the watch", () => {
+  const labelled = pr({ comments: page([FIRST]), labels: page([label("bug"), label(WORKING), label(WATCHING)]) });
+  const result = run([...Array(3).fill(REQUEST), labelled]);
+  assert.equal(result.output, `steward: ${WORKING}, ${WATCHING}`);
+  assert.equal(result.minutes, 3);
+});
+
+test("a PR Steward label on a later labels page ends the watch", () => {
+  const firstPage = pr({ labels: page([label("bug")], 2, "label-cursor") });
+  const tail = { data: { node: { labels: page([label(WATCHING)], 2) } } };
+  const result = run([firstPage, tail]);
+  assert.equal(result.output, `steward: ${WATCHING}`);
+  assert.deepEqual(result.requests[1].variables, { id: "PR", cursor: "label-cursor" });
+  assert.match(result.requests[1].query, /on PullRequest \{ labels\(first: \d+, after: \$cursor\)/);
+});
+
+test("PR Steward labels match in any case and report lowercase sorted names", () => {
+  const labels = page([label("CLAUDE-PR-STEWARD-WATCHING"), label("bug"), label("Claude-PR-Steward-Is-Working")]);
+  const result = run([pr({ labels })]);
+  assert.equal(result.output, `steward: ${WORKING}, ${WATCHING}`);
+  assert.equal(result.minutes, 0);
+});
+
+for (const [state, overrides] of Object.entries({
+  CLOSED: { state: "CLOSED" },
+  approved: { latestOpinionatedReviews: APPROVAL },
+})) {
+  for (const [read, labels] of Object.entries({
+    "missing labels connection": undefined,
+    "short labels page holding a PR Steward label": page([label(WATCHING)], 2),
+  })) {
+    test(`a ${read} on a ${state} PR fails the poll ahead of its outcome`, () => {
+      const result = run(Array(5).fill(pr({ ...overrides, labels })));
+      assert.equal(result.output, "error: five consecutive incomplete GitHub reads");
+      assert.equal(result.minutes, 4);
+    });
+  }
+}
+
+test("a merged PR reports its state ahead of a PR Steward label", () => {
+  const result = run([pr({ state: "MERGED", labels: page([label(WATCHING)]) })]);
+  assert.equal(result.output, "closed: MERGED");
+});
+
+test("unrelated labels keep the existing comment and approval outcomes", () => {
+  const labels = page([
+    label("claude-pr-steward"), label("Claude-PR-Steward-Watching-Old"), label("xclaude-pr-steward-is-working"),
+    label("needs-review"),
+  ]);
+  const comments = run(Array(6).fill(pr({ comments: page([FIRST]), labels })));
+  assert.equal(comments.output, "comments: 1");
+  assert.equal(comments.minutes, 5);
+  const approved = run([pr({ latestOpinionatedReviews: APPROVAL, labels })]);
+  assert.equal(approved.output, "approved: human approval");
+});
+
+test("five consecutive failed reads end with an error and a heartbeat on every iteration", () => {
+  const result = run([null, null, null, null, null]);
+  assert.equal(result.output, "error: five consecutive incomplete GitHub reads");
+  assert.equal(result.minutes, 4);
+});
+
+test("a successful read resets the failure count", () => {
+  const result = run([...Array(4).fill(null), pr(), ...Array(4).fill(null), MERGED]);
+  assert.equal(result.output, "closed: MERGED");
+  assert.equal(result.minutes, 9);
+});
+
+for (const [label, badPages] of Object.entries({
+  "GraphQL errors alongside data": [{ ...REQUEST, errors: [{ message: "partial data" }] }],
+  "missing review decision": [pr({ reviewDecision: undefined })],
+  "missing connection": [pr({ reviews: undefined })],
+  "missing nodes": [pr({ comments: { ...page([]), nodes: undefined } })],
+  "missing page info": [pr({ reviews: { ...page([]), pageInfo: undefined } })],
+  "missing reviewer type": [pr({ latestOpinionatedReviews: page([{ id: "R", state: "APPROVED", author: {} }]) })],
+  "missing opinionated review author": [pr({ latestOpinionatedReviews: page([{ id: "R", state: "COMMENTED" }]) })],
+  "missing comment body": [pr({ comments: page([{ id: "C", author: { login: "reviewer" } }]) })],
+  "missing comment author": [pr({ comments: page([{ id: "C", body: "Fix this" }]) })],
+  "missing resolved thread comment author": [pr({ reviewThreads: page([thread(page([{ id: "C", body: "Fix this" }]), true)]) })],
+  "missing labels connection": [pr({ labels: undefined })],
+  "missing label name": [pr({ labels: page([{ id: "L" }]) })],
+  "empty label name": [pr({ labels: page([{ id: "L", name: "" }]) })],
+  "short final labels page": [pr({ labels: page([{ id: "L", name: "bug" }], 2) })],
+  "failed labels continuation": [pr({ labels: page([{ id: "L", name: "bug" }], 2, "next") }), null],
+  "short final page": [pr({ comments: page([FIRST], 2) })],
+  "missing required cursor": [pr({ reviews: { ...page([SECOND], 2), pageInfo: { hasNextPage: true, endCursor: null } } })],
+  "failed continuation": [pr({ comments: page([FIRST], 2, "next") }), null],
+  "overlapping pages": [pr({ comments: page([FIRST], 2, "next") }), { data: { node: { comments: page([FIRST], 2) } } }],
+  "repeated cursor": [pr({ comments: page([FIRST], 3, "next") }), { data: { node: { comments: page([SECOND], 3, "next") } } }],
+})) {
+  test(`${label} fails the poll without carrying forward observations or quiet time`, () => {
+    const result = run([...Array(4).fill(REQUEST), ...badPages, ...Array(6).fill(REQUEST)]);
+    assert.equal(result.output, "comments: 1");
+    assert.equal(result.minutes, 10);
+    const failed = run(Array.from({ length: 5 }, () => badPages).flat());
+    assert.equal(failed.output, "error: five consecutive incomplete GitHub reads");
+    assert.equal(failed.minutes, 4);
+  });
+}
+
+test("90 quiet polls print a restart and read nothing further", () => {
+  const result = run([...Array(90).fill(pr()), MERGED]);
+  assert.equal(result.output, "restart: 90 polls");
+  assert.equal(result.minutes, 89);
+  assert.equal(result.requests.length, 90);
+});
+
+test("a poll that reads several pages counts once toward the restart bound", () => {
+  const firstPage = pr({ labels: page([label("bug")], 2, "label-cursor") });
+  const tail = { data: { node: { labels: page([label("needs-review")], 2) } } };
+  const result = run([...Array.from({ length: 90 }, () => [firstPage, tail]).flat(), MERGED]);
+  assert.equal(result.output, "restart: 90 polls");
+  assert.equal(result.minutes, 89);
+  assert.equal(result.requests.length, 180);
+});
+
+test("pending comments not yet due at the 90th poll give way to the restart", () => {
+  const result = run([...Array(85).fill(pr()), ...Array(5).fill(REQUEST), MERGED]);
+  assert.equal(result.output, "restart: 90 polls");
+  assert.equal(result.minutes, 89);
+  assert.equal(result.requests.length, 90);
+});
+
+test("failed polls count toward the restart bound", () => {
+  const result = run([...Array.from({ length: 90 }, (_, i) => i % 5 === 4 ? pr() : null), MERGED]);
+  assert.equal(result.output, "restart: 90 polls");
+  assert.equal(result.minutes, 89);
+  assert.equal(result.requests.length, 90);
+});
+
+function failedPolls(first: number, last: number) {
+  return [...Array(first - 1).fill(pr()), ...Array(last - first + 1).fill(null), pr(), MERGED];
+}
+
+for (const [first, last] of [[87, 91], [90, 94]] as const) {
+  test(`failed polls ${first} to ${last} end with the five-failure error instead of a restart`, () => {
+    const result = run(failedPolls(first, last));
+    assert.equal(result.output, "error: five consecutive incomplete GitHub reads");
+    assert.equal(result.minutes, last - 1);
+    assert.equal(result.requests.length, last);
+  });
+}
+
+for (const [first, last] of [[88, 90], [90, 93]] as const) {
+  test(`a successful poll after failed polls ${first} to ${last} prints the restart`, () => {
+    const result = run(failedPolls(first, last));
+    assert.equal(result.output, "restart: 90 polls");
+    assert.equal(result.minutes, last);
+    assert.equal(result.requests.length, last + 1);
+  });
+}
+
+for (const [outcome, last] of Object.entries({
+  "comments: 1": Array(6).fill(REQUEST),
+  "closed: CLOSED": [CLOSED],
+  "approved: human approval": [pr({ latestOpinionatedReviews: APPROVAL })],
+  [`steward: ${WATCHING}`]: [pr({ labels: page([label(WATCHING)]) })],
+  "error: five consecutive incomplete GitHub reads": Array(5).fill(null),
+})) {
+  test(`the ${outcome.split(":")[0]} result due at the 90th poll wins over the restart`, () => {
+    const result = run([...Array(90 - last.length).fill(pr()), ...last, MERGED]);
+    assert.equal(result.output, outcome);
+    assert.equal(result.minutes, 89);
+    assert.equal(result.requests.length, 90);
+  });
+}
+
+for (const [when, stopAt, polls] of [
+  ["before launch", 0, 0],
+  ["at the end of a wait", 60, 1],
+  ["ten seconds into a wait", 70, 2],
+] as const) {
+  test(`a stop file created ${when} ends the watch before the next read and its approval`, () => {
+    const result = run([...Array(polls).fill(pr()), pr({ latestOpinionatedReviews: APPROVAL })], [], { stopAt });
+    assert.equal(result.output, "stopped: call-off");
+    assert.equal(result.seconds, stopAt);
+    assert.equal(result.requests.length, polls);
+  });
+}
+
+test("hung reads that ignore SIGTERM are killed at the two-minute read timeout and fail their polls", () => {
+  assert.equal(Number(PROGRAM.match(/\btimeout: ([\d_]+)/)?.[1].replaceAll("_", "")), 2 * 60 * 1000);
+  const program = PROGRAM.replace(/\btimeout: [\d_]+/, "timeout: 300");
+  assert.notEqual(program, PROGRAM);
+  const result = run(Array(5).fill(HANG), [], { program });
+  assert.equal(result.output, "error: five consecutive incomplete GitHub reads");
+  assert.equal(result.minutes, 4);
+  assert.equal(result.requests.length, 5);
+});
+
+test("a launch without a stop path fails before reading GitHub", () => {
+  const dir = mkdtempSync(join(tmpdir(), "address-pr-loop-"));
+  try {
+    const { STOP, ...env } = environment(dir);
+    const result = spawnSync("sh", ["-c", PROGRAM], { cwd: dir, encoding: "utf8", timeout: 30_000, env });
+    assert.ifError(result.error);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Missing stop path/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
