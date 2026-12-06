@@ -23,7 +23,7 @@ Phase 1 resolves sources under `../triage-findings/SKILL.md` § *Sources* with n
 
 Before triaging session findings, apply **Check the PR-form reviewed head** in `./references/workflow/pr-lookup.md`.
 
-Beyond that PR-form head check, there is no working-tree precondition and no drift re-check: the findings pre-exist, and the `triage-findings` classify step routes a finding whose anchored code changed into **verify**. If the source yields nothing to triage, phase 1 says so and stops.
+Beyond that PR-form head check and Phase 2's PR-comments head comparison, there is no working-tree precondition and no drift re-check: the findings pre-exist, and the `triage-findings` classify step routes a finding whose anchored code changed into **verify**. If the source yields nothing to triage, phase 1 says so and stops.
 
 ## Phase 1 — Triage
 
@@ -39,7 +39,7 @@ Split each open batch for dispatch under `./references/workflow/verifier-session
 
 The **review object** depends on the source:
 
-- **PR comments:** give the selected PR's diff and head. Establish checkout agreement before allowing execution.
+- **PR comments:** give the selected PR's diff and head. Supply the `headRefOid` that Phase 1 kept for that PR as its triage head. A mismatch takes the head-moved outcome under **PR comments** in `./references/workflow/verifier-session.md` § *Source and execution*. Establish checkout agreement before allowing execution.
 - **This session's review findings:** take the head from **Reviewed**. For branch, range, and PR-form reviews, also take the merge-base from that line.
   For a paths review, recover the pathspecs or their full `git ls-files` output from the original review's Setup in this conversation.
   For pathspecs, run `git ls-files --full-name --error-unmatch -- <paths>` at the effective root to obtain the list.
