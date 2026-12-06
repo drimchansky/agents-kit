@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import {
@@ -18,6 +18,7 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -1198,7 +1199,7 @@ test("an earlier clock never writes into an older day directory", () => {
   assert.strictEqual(readEvent(store, 2).seq, 2);
 });
 
-test("the mutation lock reclaims a dead owner's lock and reports a live owner busy", () => {
+test("the mutation lock reclaims a dead owner's lock and reports a live owner busy however old its directory is", (t) => {
   const { home } = fixture("lock");
   const store = openStore(home);
   start(store, "a1", at(0));
@@ -1211,26 +1212,112 @@ test("the mutation lock reclaims a dead owner's lock and reports a live owner bu
   assert.ok(!existsSync(lock), "the reclaimed lock is released after the append");
   assert.ok(readdirSync(store.dir).every((name) => !name.startsWith("lock.")), "no set-aside lock survives");
 
+  const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
   mkdirSync(lock);
-  const owner = JSON.stringify({ pid: process.pid, at: "2026-03-01T00:00:00.000Z", token: "live" });
+  const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
   writeFileSync(join(lock, "owner.json"), owner);
+  const hourAgo = new Date(Date.now() - HOUR_MS);
+  utimesSync(lock, hourAgo, hourAgo);
   const busy = runExpect(2, home, ["append", "--type", "attempt-started", "--json", "-"], JSON.stringify({ attempt: "a2", owner: OWNER, job: "review" }));
-  assert.match(busy.stderr, new RegExp(`busy: .* held by pid ${process.pid}`));
+  assert.match(busy.stderr, new RegExp(`busy: .* held by pid ${holder.pid}`));
   assert.strictEqual(readFileSync(join(lock, "owner.json"), "utf8"), owner, "a live owner's lock is left in place");
   assert.strictEqual((report(home, ["history"]).events as SecretaryEvent[]).length, 2, "history reads take no lock");
   rmSync(lock, { recursive: true });
   assert.strictEqual(report(home, ["status"]).lastSeq, 2);
 
   mkdirSync(lock);
-  const claim = join(lock, `claim-${dead}-reclaiming.json`);
-  writeFileSync(claim, JSON.stringify({ pid: dead, at: "2026-03-01T00:00:00.000Z", token: "dead" }));
-  assert.match(runExpect(2, home, ["status"]).stderr, /busy: .* no readable owner record/);
-  assert.ok(existsSync(claim), "a lock another process is reclaiming is never taken over");
-  rmSync(lock, { recursive: true });
-  mkdirSync(lock);
   assert.strictEqual(report(home, ["status"]).lastSeq, 2, "an empty leftover lock is replaced at once");
   assert.ok(!existsSync(lock));
   assert.ok(readdirSync(store.dir).every((name) => !name.startsWith("lock.")), "no prepared or set-aside lock survives");
+});
+
+test("an ownerless mutation lock stays busy until it has been unchanged for ten seconds, then is reclaimed", () => {
+  const { home } = fixture("ownerless-lock");
+  const store = openStore(home);
+  start(store, "a1", at(0));
+  const lock = join(store.dir, "lock");
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const minuteAgo = new Date(Date.now() - MINUTE_MS);
+
+  mkdirSync(lock);
+  const claim = join(lock, `claim-${dead}-interrupted.json`);
+  writeFileSync(claim, JSON.stringify({ pid: dead, at: minuteAgo.toISOString(), token: "dead" }));
+  assert.match(runExpect(2, home, ["status"]).stderr, /busy: .* no readable owner record/);
+  assert.ok(existsSync(claim), "a recently changed ownerless lock may still be mid-claim, so it is left in place");
+  utimesSync(lock, minuteAgo, minuteAgo);
+  assert.strictEqual(report(home, ["status"]).lastSeq, 1, "an interrupted claim's lock is reclaimed once unchanged past the limit");
+  assert.ok(!existsSync(lock));
+
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "");
+  utimesSync(lock, minuteAgo, minuteAgo);
+  assert.strictEqual(report(home, ["status"]).lastSeq, 1, "an unreadable owner record unchanged past the limit is reclaimed");
+  assert.ok(!existsSync(lock));
+
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "{\"pid\":");
+  assert.match(runExpect(2, home, ["status"]).stderr, /busy: .* no readable owner record/);
+  assert.strictEqual(readFileSync(join(lock, "owner.json"), "utf8"), "{\"pid\":", "a recently changed malformed owner record is left in place");
+  utimesSync(lock, minuteAgo, minuteAgo);
+  assert.strictEqual(report(home, ["status"]).lastSeq, 1, "a malformed owner record unchanged past the limit is reclaimed");
+  assert.ok(!existsSync(lock));
+  assert.ok(readdirSync(store.dir).every((name) => !name.startsWith("lock.")), "no set-aside lock survives");
+});
+
+test("the mutation lock reclaims a lock whose owner pid now names a later-started process", (t) => {
+  const { home } = fixture("reused-lock");
+  const store = openStore(home);
+  start(store, "a1", at(0));
+  const lock = join(store.dir, "lock");
+  const reused = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  t.after(() => reused.kill("SIGKILL"));
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: reused.pid, at: new Date(Date.now() - 3600000).toISOString(), token: "reused" }));
+  assert.strictEqual(report(home, ["status"]).lastSeq, 1, "status proceeds after reclaiming the lock");
+  assert.ok(!existsSync(lock), "the reclaimed lock is released after the status read");
+  assert.ok(readdirSync(store.dir).every((name) => !name.startsWith("lock.")), "no set-aside lock survives");
+});
+
+test("the mutation lock stays busy while its live owner's start is unreadable, unparseable or near the lock time", async (t) => {
+  const spawned = Date.now();
+  const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
+  const hourAgo = new Date(Date.now() - HOUR_MS).toISOString();
+  const variants = [
+    { name: "ps-failed", taken: hourAgo, fakePs: "exit 1" },
+    { name: "ps-unreadable", taken: hourAgo, fakePs: "echo unreadable" },
+    { name: "time-unparseable", taken: "not-a-time" },
+    { name: "near-lock-time", taken: new Date(spawned - 2000).toISOString() },
+  ];
+  const planted = variants.map(({ name, taken, fakePs }) => {
+    const { home } = fixture(`ambiguous-lock-${name}`);
+    const store = openStore(home);
+    start(store, "a1", at(0));
+    const lock = join(store.dir, "lock");
+    mkdirSync(lock);
+    const owner = JSON.stringify({ pid: holder.pid, at: taken, token: "planted" });
+    writeFileSync(join(lock, "owner.json"), owner);
+    const env = { ...process.env, HOME: home };
+    if (fakePs !== undefined) {
+      mkdirSync(join(home, "bin"));
+      writeFileSync(join(home, "bin", "ps"), `#!/bin/sh\n${fakePs}\n`, { mode: 0o755 });
+      env.PATH = `${join(home, "bin")}:${process.env.PATH}`;
+    }
+    return { lock, owner, env };
+  });
+  const results = await Promise.all(planted.map(({ env }) => new Promise<{ code: number | null; stderr: string }>((done, reject) => {
+    const child = spawn(process.execPath, [SCRIPT, "status"], { env, stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", (code) => done({ code, stderr }));
+  })));
+  for (const [index, result] of results.entries()) {
+    assert.strictEqual(result.code, 2, `${variants[index].name}: ${result.stderr}`);
+    assert.match(result.stderr, new RegExp(`busy: .* held by pid ${holder.pid}`));
+    assert.strictEqual(readFileSync(join(planted[index].lock, "owner.json"), "utf8"), planted[index].owner);
+  }
 });
 
 test("a token any earlier attempt started is refused, including after recovery", () => {

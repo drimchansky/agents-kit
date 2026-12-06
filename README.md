@@ -9,7 +9,7 @@ My personal collection of skills, agents, and workflows for Claude Code, Codex, 
 - **[Reviews](./skills/review-code/SKILL.md) and Git:** review code and docs, verify findings, and manage commits and rebases.
 - **Writing:** tickets, status updates, diagrams, proofreading, dictation, and translation.
 - **Knowledge upkeep:** review notes and revisit topics.
-- **[Secretary](./skills/start-secretary/SKILL.md):** maintain a private runbook and sync meeting notes.
+- **[Secretary](./skills/start-secretary/SKILL.md):** maintain a private runbook, sync meeting notes, and optionally report changes in the [heavy-run queue](./references/workflow/heavy-runs.md) for e2e and multi-project Nx commands.
 - **[Shared rules](./CORE_RULES.md):** conventions for engineering, documentation, and task work.
 
 [Browse the skills](./skills/).
