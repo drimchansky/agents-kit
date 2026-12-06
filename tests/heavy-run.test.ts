@@ -1255,11 +1255,45 @@ test("510 outcomes retain 500 with ordered events across tied and backward times
   assert.deepEqual(report.terminal.at(-1).transitions, [
     { seq: 1528, kind: "waiting", at: 511 }, { seq: 1529, kind: "started", at: 510 }, { seq: 1530, kind: "finished", at: 510 }
   ]);
-  const query = time => formatStatus(state, { mono: 1000, wall: 5001 }, "no usable counters", [], time);
+  const query = (time: number) => formatStatus(state, { mono: 1000, wall: 5001 }, "no usable counters", [], { by: "since", time });
   assert.equal(query(510).terminal.length, 1);
   assert.equal(query(5000).historyComplete, false);
   assert.equal(query(5001).historyComplete, true);
   assert.deepEqual(report.utilization, { window: null, reason: "no usable counters" });
+});
+
+function retainedHistory(count: number) {
+  const state = emptyState();
+  for (let n = 1; n <= count; n++) {
+    const run = retainedRun(n, n);
+    state.nextOrdinal++;
+    run.waitingAt = n;
+    run.transitions.push({ kind: "waiting", seq: ++state.highestSeq, at: n }, { kind: "started", seq: ++state.highestSeq, at: n });
+    retainTerminal(state, run, "finished", n);
+  }
+  return state;
+}
+
+test("status after a boundary keeps the header and every active record but only terminal records changed past it", () => {
+  const state = retainedHistory(510);
+  state.active.push(waitingRun(state, 511, 600));
+  state.nextOrdinal++;
+  validateState(state);
+  assert.deepEqual([state.highestSeq, state.discardedThroughSeq], [1531, 30]);
+  const snapshot = (filter: Parameters<typeof formatStatus>[4]) => formatStatus(state, { mono: 1000, wall: 5001 }, "no usable counters", [], filter);
+  const header = ({ terminal, historyComplete, ...rest }: ReturnType<typeof snapshot>) => rest;
+  const full = snapshot(null);
+  const recent = snapshot({ by: "after", seq: state.highestSeq - 5 });
+  assert.deepEqual(recent.terminal.map(r => r.id), ["run-509", "run-510"]);
+  assert.deepEqual(recent.terminal, full.terminal.slice(-2));
+  assert.deepEqual(recent.active.map(r => r.id), ["run-511"]);
+  assert.deepEqual(header(recent), header(full));
+  assert.ok(JSON.stringify(full).length > 32 * 1024);
+  assert.ok(JSON.stringify(recent).length < 4 * 1024, String(JSON.stringify(recent).length));
+  assert.equal(snapshot({ by: "after", seq: 0 }).terminal.length, 500);
+  assert.deepEqual([29, 30, 1531].map(seq => snapshot({ by: "after", seq }).historyComplete), [false, true, true]);
+  const ahead = snapshot({ by: "after", seq: 1532 });
+  assert.deepEqual([ahead.terminal, ahead.active.length, ahead.highestSeq, ahead.historyComplete], [[], 1, 1531, true]);
 });
 
 function waitingRun(state: ReturnType<typeof emptyState>, number: number, time: number) {
@@ -1429,6 +1463,31 @@ test("status CLI filters real terminal outcomes and retains events between reads
   assert.equal(run.settings.spacingMs, 30000);
   assert.ok(run.durationMs >= 0);
   assert.deepEqual(snap(new Date(run.endedAt + 1).toISOString()).terminal, []);
+});
+
+test("status CLI after a boundary prints only later changes from a full retained history and refuses malformed boundaries", t => {
+  const f = fixture(t);
+  const state = retainedHistory(510);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  mkdirSync(store, { recursive: true });
+  writeFileSync(join(store, "state.json"), JSON.stringify(state));
+  const status = (...args: string[]) => spawnSync(process.execPath, [helper, "status", ...args], { ...f.options, timeout: 15000 });
+  const result = status("--after", String(state.highestSeq - 3));
+  assert.equal(result.status, 0, result.stderr.toString());
+  assert.ok(result.stdout.length < 4 * 1024, String(result.stdout.length));
+  const report = JSON.parse(result.stdout.toString());
+  assert.deepEqual(report.terminal.map(r => r.id), ["run-510"]);
+  assert.deepEqual([report.highestSeq, report.discardedThroughSeq, report.historyComplete, report.active], [1530, 30, true, []]);
+  for (const value of ["-1", "1.5", "01", "1e3", "x", "", "9007199254740992"]) {
+    const refused = status("--after", value);
+    assert.equal(refused.status, 2, value);
+    assert.match(refused.stderr.toString(), /--after/, value);
+  }
+  for (const args of [["--after"], ["--after", "1", "--since", "2026-12-02T00:00:00Z"], ["--since", "2026-12-02T00:00:00Z", "--after", "1"]]) {
+    const refused = status(...args);
+    assert.equal(refused.status, 2, args.join(" "));
+    assert.match(refused.stderr.toString(), /--after/, args.join(" "));
+  }
 });
 
 test("run and status act when the script path passes through a symlinked directory", t => {

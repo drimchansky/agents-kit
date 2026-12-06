@@ -520,10 +520,11 @@ test("fixed-clock shared deadlines isolate failed meetings while runbook work co
   assert.throws(() => startMeeting(home, retained, { now: missed }), /not due/);
 });
 
-test("the coordinator duty reads retained arrivals, finishes, clearings, and history coverage from the queue helper", () => {
+test("the coordinator duty's filtered checks read clearings, changes past the boundary, and history coverage from the queue helper", () => {
   const duty = readFileSync(join(REPO_DIR, "references/secretary/heavy-runs.md"), "utf8");
-  const command = /\x60node <retained heavy helper path> ([a-z-]+)\x60/.exec(section(duty, "## Check and report"));
-  assert.ok(command);
+  const calls = [...section(duty, "## Check and report").matchAll(/\x60node <retained heavy helper path> ([^\x60]+)\x60/g)].map(match => match[1]);
+  assert.deepStrictEqual(calls, ["status --since <check start>", "status --after <boundary>"]);
+  const [startupCall, boundaryCall] = calls.map(call => call.split(" ").slice(0, 2));
   const home = join(TEST_ROOT, "queue-report");
   mkdirSync(home);
   const heavy = join(REPO_DIR, "scripts/heavy-run.ts");
@@ -552,25 +553,34 @@ test("the coordinator duty reads retained arrivals, finishes, clearings, and his
   state.nextOrdinal = 4;
   state.active = [lost, running];
   writeFileSync(queue, JSON.stringify(state));
-  const collect = () => {
-    const result = spawnSync(process.execPath, [heavy, command[1]], options);
+  const collect = (call: string[], value: string) => {
+    const result = spawnSync(process.execPath, [heavy, ...call, value], options);
     assert.strictEqual(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   };
-  const first = collect();
-  assert.strictEqual(first.discardedThroughSeq, 1);
-  assert.strictEqual(first.historyComplete, false);
-  assert.deepStrictEqual(first.terminal[0].transitions.map(event => event.kind), ["waiting", "started", "finished"]);
-  assert.deepStrictEqual(first.clearedIds, ["abandoned"]);
-  assert.deepStrictEqual(first.terminal[1].transitions.map(event => event.kind), ["waiting", "cleared"]);
-  const second = collect();
-  assert.strictEqual(second.highestSeq, first.highestSeq);
-  assert.strictEqual(second.discardedThroughSeq, first.discardedThroughSeq);
-  assert.deepStrictEqual(second.terminal, first.terminal);
-  assert.deepStrictEqual(second.active[0].transitions, first.active[0].transitions);
-  assert.deepStrictEqual(second.clearedIds, []);
-  assert.strictEqual(second.active[0].id, first.active[0].id);
-  assert.strictEqual(second.active[0].phase, "running");
-  assert.ok(second.active[0].durationMs >= first.active[0].durationMs);
+  const startup = collect(startupCall, new Date().toISOString());
+  assert.deepStrictEqual([startup.highestSeq, startup.discardedThroughSeq, startup.historyComplete], [7, 1, true]);
+  assert.deepStrictEqual(startup.clearedIds, ["abandoned"]);
+  assert.deepStrictEqual(startup.terminal.map(run => run.id), ["abandoned"]);
+  assert.deepStrictEqual(startup.terminal[0].transitions.map(event => event.kind), ["waiting", "cleared"]);
+  assert.deepStrictEqual(startup.active.map(run => [run.id, run.phase]), [["running", "running"]]);
+  const pruned = JSON.parse(readFileSync(queue, "utf8"));
+  const later = { ...pruned.terminal[0], id: "later", ordinal: 4, transitions: [{ seq: 9, kind: "waiting", at: record.waitingAt },
+    { seq: 10, kind: "started", at: record.startedAt }, { seq: 11, kind: "finished", at: record.finishedAt }] };
+  Object.assign(pruned, { terminal: [later], nextOrdinal: 5, highestSeq: 11, discardedThroughSeq: 8, discardedThroughTime: pruned.terminal[1].endedAt });
+  writeFileSync(queue, JSON.stringify(pruned));
+  const gap = collect(boundaryCall, String(startup.highestSeq));
+  assert.deepStrictEqual([gap.highestSeq, gap.discardedThroughSeq, gap.historyComplete], [11, 8, false]);
+  assert.deepStrictEqual(gap.terminal.map(run => run.id), ["later"]);
+  assert.deepStrictEqual(gap.terminal[0].transitions.map(event => event.kind), ["waiting", "started", "finished"]);
+  assert.deepStrictEqual(gap.clearedIds, []);
+  const quiet = collect(boundaryCall, String(gap.highestSeq));
+  assert.deepStrictEqual([quiet.highestSeq, quiet.discardedThroughSeq, quiet.historyComplete], [11, 8, true]);
+  assert.deepStrictEqual(quiet.terminal, []);
+  assert.deepStrictEqual(quiet.clearedIds, []);
+  assert.deepStrictEqual(quiet.active[0].transitions, startup.active[0].transitions);
+  assert.strictEqual(quiet.active[0].id, "running");
+  assert.strictEqual(quiet.active[0].phase, "running");
+  assert.ok(quiet.active[0].durationMs >= startup.active[0].durationMs);
   assert.ok(!existsSync(join(home, ".local/state/agents-kit/secretary")));
 });

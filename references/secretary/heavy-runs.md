@@ -12,9 +12,9 @@ Apply changed settings at the next secretary start. Editing this entry starts no
 
 ## Check and report
 
-Collect and compare the snapshot before writing queue commentary for any check. The coordinator runs `node <retained heavy helper path> status` once per check. Quote the absolute path and collect stdout, stderr and exit status. Read the [queue snapshot contract](../scripts/heavy-run.md#queue-status). A check takes one CPU measurement window and can clear stale entries. Delegate no job and send no control signal.
+Collect and compare the snapshot before writing queue commentary for any check. The coordinator runs the helper once per check. Without a previous successful boundary, run `node <retained heavy helper path> status --since <check start>`. Give the host time when the check begins as an ISO UTC timestamp, such as `2026-12-06T09:30:00Z`. Otherwise run `node <retained heavy helper path> status --after <boundary>` with the previous successful boundary. Never run unfiltered `status`. Quote the absolute path and collect stdout, stderr and exit status. Read the [queue snapshot contract](../scripts/heavy-run.md#queue-status). A check takes one CPU measurement window and can clear stale entries. Delegate no job and send no control signal.
 
-Require exit 0 and a complete unfiltered snapshot with valid active and terminal records, transition sequences, and coverage watermarks. An unavailable CPU measurement alone leaves the snapshot usable. Refuse a regressing sequence boundary. On failure, report the diagnostic, retain the previous successful boundary and long-run IDs, and set a retry under the coordinator's scheduling rules.
+Require exit 0 and a snapshot with every documented field and valid active and terminal records, transition sequences, and coverage watermarks. An unavailable CPU measurement alone leaves the snapshot usable. Refuse a snapshot whose `highestSeq` is below the previous successful boundary. On failure, report the diagnostic, retain the previous successful boundary and long-run IDs, and set a retry under the coordinator's scheduling rules.
 
 At the first successful check, list current running, starting, cleaning-up and waiting entries with label, cwd and start or arrival time. Skip earlier terminal history. Initialize the boundary to `highestSeq` after producing the report.
 
