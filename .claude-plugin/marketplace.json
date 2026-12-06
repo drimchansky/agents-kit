@@ -8,7 +8,7 @@
     {
       "name": "agents-kit",
       "source": "./",
-      "description": "A personal kit of skills, reviewer, executor, tester, and secretary agents, and a persistent task-folder workflow. Tracks main; no stability promise."
+      "description": "A personal kit of skills, reviewer, verifier, executor, tester, and secretary agents, and a persistent task-folder workflow. Tracks main; no stability promise."
     }
   ]
 }
