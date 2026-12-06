@@ -4,9 +4,9 @@ Read the applicable branch when triggered. `implement-task §N` refers to that s
 
 ## Existing-task gate
 
-`implement-task` §1 and `implement` take this gate before any execution when the request is for an existing task. A gate stop ends the run of the skill it names, and its Handoff names the stop's route as Next. When a stop has no route, its Handoff names the required action and has no Next.
+`implement-task` §1 takes this gate before any execution when the request is for an existing task. `implement` takes it under its §1, only for a request that names a task or explicitly asks for the task this session established. A gate stop ends the run of the skill it names, and its Handoff names the stop's route as Next. When a stop has no route, its Handoff names the required action and has no Next.
 
-- `implement` first resolves the folder under `./task-layout.md` § *Discovery rules for skills*, using **resolve-current-or-ask**. On a model-invoked run, ask for a slug or path before that rule lists tasks. Its listing covers every registered root (`./skill-conventions.md` § *The invocation gate*).
+- `implement` first resolves a named slug or path under `./task-layout.md` § *Discovery rules for skills*. A request that explicitly asks for the task this session established resolves under that section's **resolve-current-or-ask**. On a model-invoked run, ask for a slug or path before that rule lists tasks. Its listing covers every registered root (`./skill-conventions.md` § *The invocation gate*).
 - Check placement before reading approach records. A folder whose immediate parent is named Backlog, in any letter case, is parked (`./task-backlog.md`).
 - An activation-only `implement-task` request stops at this check, before approach reads or any load. It writes nothing but a confirmed move.
     - A folder under an Archive container (`./task-archiving.md`) is archived. Report that and leave it in place. With `plan.md`, follow **Plan status routes** below. Without it, have the user move the folder out of Archive by hand, then run `/implement` there.
@@ -17,7 +17,7 @@ Read the applicable branch when triggered. `implement-task §N` refers to that s
 - An archived folder stops `implement` before framing. Test the whole path for an Archive container under `./task-archiving.md` § *Already archived is asked of the whole path up to the store*. Report the folder as archived and leave it in place. Follow the archived activation-only route above.
 - Otherwise, a parked folder stops `implement` before framing. Name the folder.
     - When it holds `plan.md`, follow **Plan status routes** below.
-    - Without `plan.md`, suggest asking `/implement-task` to activate it only, for direct work through `/implement`. The user can also move it to the container's parent manually and rerun `/implement` there.
+    - Without `plan.md`, suggest an activation-only `/implement-task` request, for direct work through `/implement`. The suggested command carries the handoff token (`./task-layout.md` § *One task, one flat folder*) and the request in words, for example `/implement-task <slug> activate only`. It keeps both, although commands for skills that resolve the session's task otherwise print bare (`./user-facing-messages.md` § *Blocks* → **Handoff**). The user can also move it to the container's parent manually and rerun `/implement` there.
 - Otherwise, `implement` takes the legacy-file check. `implement-task` takes it before loading a folder without `plan.md`.
     - Check for every legacy entry in the recognition set under `./task-layout.md` § *One task, one flat folder*. Also check for a bare `spec.md`, treated as a legacy spec. Inspect entries without following links, for example with `ls -ld`.
     - Any legacy entry stops `implement` before framing and `implement-task` before its planless route. Report each legacy path. A spec that is not already goal-shaped requires hand interpretation. That stop has no route.

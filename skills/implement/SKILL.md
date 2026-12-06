@@ -23,7 +23,7 @@ Apply `./references/workflow/execution-loop.md`, the resolved domain's execution
 
 ## When to Use
 
-Use for a direct change of any size when there is no task folder. For an existing task without a plan, use this skill when the user asks to make the change without one.
+Use for a direct change of any size without a task folder. For an existing task without a plan, use this skill when the user asks to make the change without one.
 
 Executing an existing task's plan uses `implement-task`. Assessment without implementation uses `review-code`.
 
@@ -31,12 +31,13 @@ Executing an existing task's plan uses `implement-task`. Assessment without impl
 
 ### 1. Frame the Ask
 
-When the request is for an existing task, take `./references/workflow/implement-task-edges.md` § *Existing-task gate* before framing. <!-- cold -->
+When the request names a task by slug or path, or explicitly asks to work in the task this session established, take `./references/workflow/implement-task-edges.md` § *Existing-task gate* before framing. <!-- cold -->
+Any other request skips the gate and runs as direct work without a task folder.
 A gate stop ends the run without a frame or edits. Close it with §5's Handoff block: its Awaiting you names what the stop awaits, and its Next names the gate's route.
 
 State each requested item and its verify criterion before implementation. The frame supplies both execution and acceptance contracts.
 
-- After the gate, read the task's `goals.md` and `ticket.md` when present. In `goals.md`, use only current goals under `## Goals`. Exclude `## Retired` (`./references/workflow/task-goals.md` § *The Goals File: Durable IDs, Cited by Step*). Frame each goal and ticket acceptance criterion the request covers as an item criterion, in its recorded wording. List each other one in the frame as outside this run's scope. In §5, list under **Follow-ups** each one the current work products do not meet. <!-- cold -->
+- After the gate, read the task's `goals.md`, `ticket.md`, and `CONTEXT.md` when present. In `goals.md`, use only current goals under `## Goals`. Exclude `## Retired` (`./references/workflow/task-goals.md` § *The Goals File: Durable IDs, Cited by Step*). Frame each goal and ticket acceptance criterion the request covers as an item criterion, in its recorded wording. List each other one in the frame as outside this run's scope. In §5, list under **Follow-ups** each one the current work products do not meet. In `CONTEXT.md`, treat each `## Decisions` line, `## Not Doing (and Why)` entry, and `## MVP Scope` **Out:** bullet as a settled rule (`./references/workflow/context-schema.md`). <!-- cold -->
 - Optionally declare per-item file/directory surfaces when independent parallel work is plausible. Undeclared items delegate serially.
 - Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*). Cleanup that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside an item's area belongs to that item.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
@@ -64,7 +65,7 @@ Respect dependencies. Pause when the user requested inspection between items; ot
 
 #### Execution strategy: every item delegates
 
-Apply `./references/workflow/write-mode-posture.md` to every item. Before launch, complete the `./references/workflow/executor-contract.md` § *Launch packet* items with the original ask, item/criterion, established grounding, and edit surface. That grounding includes each inherited fact or rule from §1 that binds the item.
+Apply `./references/workflow/write-mode-posture.md` to every item. Before launch, complete the `./references/workflow/executor-contract.md` § *Launch packet* items with the original ask, item/criterion, established grounding, and edit surface. That grounding includes each task-level or inherited fact or rule from §1 that binds the item.
 
 Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree. Announce inline exceptions and record them under Executed.
 
