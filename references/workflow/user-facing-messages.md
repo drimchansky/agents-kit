@@ -96,6 +96,8 @@ Write `none` for an empty part. A status asks nothing new. Post each attention r
 
 **GitHub PR review comments.** Each inline comment body, and each body entry for an unanchored finding, opens with its marker: `🔴 Critical` or `🟡 Major` by the finding's severity, `🟢 Minor` for minor findings, `🔵 FYI` for improvements. Any `(Pre-existing)` label follows the marker, then the preserved text and notes. Attribution, verdict, and tier gates stay with `skills/publish-pr-review/SKILL.md`.
 
+**GitHub PR replies.** Answer the reviewer's specific point in plain Markdown. Replies from `../../skills/address-pr-loop/SKILL.md` end with its model and linked skill marker as the final paragraph.
+
 **PR descriptions.** Any Task and link header first, then the explainer sections in `./pr-description.md` (only when drafting a PR description). No markers, no review verdict, no AI footer.
 
 **Jira task drafts.** The ticket structure of `./ticket-format.md` in plain Markdown that pastes into the Jira editor: headings, paragraphs, and `-` bullets, Acceptance Criteria included (`./ticket-format.md` § *Hard rules*). No markers appear in a ticket body.
