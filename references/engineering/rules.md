@@ -46,7 +46,7 @@ Exports that only the same package's own code and tests import are internal stru
 Load the phase recipe:
 
 - `exploration.md`: codebase exploration before planning/review.
-- `planning.md`: planning triggers, vertical slices, size caps, checkpoints.
+- `planning.md`: plan-depth proxies, vertical slices, size caps, checkpoints.
 - `execution.md`: stack/docs, bug reproduction, verification cadence.
 - `verification.md`: outcome/health tiers; scope, acceptance, and batched fixes in `boundary-scope.md`, `acceptance-gate.md`, and `batched-fixes.md`.
 - `review.md`: review lenses, complexity, severity; risk, evidence, and sign-off in `review-evidence.md`.

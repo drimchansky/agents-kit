@@ -38,7 +38,7 @@ Default absent Domain to `engineering`. Load requested phase files from `referen
 
 ## Which skills resolve a domain vs. load a fixed pack
 
-- **Spine skills** resolve the task's Domain, except three that may lack a task folder. `explore` resolves only when relevant and may answer domain-neutrally. `implement` infers from the request. `decompose-task` infers from the source document and stamps each materialized part's seeded `CONTEXT.md`.
+- **Spine skills** resolve the task's Domain. Three that may lack a task folder follow their own rule. `explore` resolves only when relevant and may answer domain-neutrally. `implement` takes the task's Domain when its `CONTEXT.md` exists and infers it from the request otherwise. `decompose-task` infers from the source document and stamps each materialized part's seeded `CONTEXT.md`.
 - **Engineering-only skills** load `references/engineering/`: `commit`, `rebase`, `squash-push`, `review-code`, `update-pr-description`, `publish-pr-review`, `triage-findings`, `verify-issue`, `review-code-triage-verify`, `triage-findings-verify`, and `review-pr-loop`. **Exception:** `commit` loads no pack file and applies only the neutral core, because it writes no code. Its SKILL.md states the applicable Git-mutation rule inline. Pack membership does not require every pack file.
 - **Documentation-contributed skills** load `references/documentation/`: `review-docs` checks accuracy against code and whole-document quality; `prepare-diagram` produces Mermaid diagrams.
 - **Mixed-domain findings:** `fix-findings` applies the engineering pack, documentation pack, or both to each chosen fix according to its edit surface. A finding's anchor does not determine the domain.

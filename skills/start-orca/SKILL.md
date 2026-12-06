@@ -86,7 +86,7 @@ For delegated implementation or review, read `./references/workflow/orca-worker.
 
 Read the current artifacts under `./references/workflow/task-layout.md` § *Reading a resolved folder*. Start with its read-only route. Use `./references/workflow/task-lifecycle.md` for status and required records. Apply `./references/workflow/task-approaches.md` § *Other readers and writers* before planning or dispatch. Surface its holds and the skill that can resolve them.
 
-Select the next eligible stage from the records. When the plan is `skipped`, report it and advance nothing more for this task. When the plan is `done`, consider only a review of its existing result.
+Select the next eligible stage from the records. When the plan is `skipped`, report it and advance nothing more for this task. When the plan is `done`, consider only a review of its existing result. When a task has no plan, check whether it is recorded done under `./references/workflow/task-siblings.md` before selecting a stage. When it is, report the done record and advance nothing more for this task.
 
 Before any worker dispatch for the task, inspect active assignments for its canonical task in every retained kit Run, including group Runs. Match each assignment from its retained spec and its live Dispatch. An active assignment prevents another dispatch. Hold the task when ownership is uncertain, including an executing plan with no attributable worker. Create no Orca Task for a held task. Report the conflict, the owning Run and coordinator, or the evidence needed.
 
