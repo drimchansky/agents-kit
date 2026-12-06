@@ -70,7 +70,7 @@ A delta review carries forward the authenticated login's earlier Critical/Major 
 - **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread.
 - **Approval.** While **Still open** lists an entry or **Findings** holds a finding still present, the review recommends no approval.
 
-## Verify probes
+## Verifier batches
 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
@@ -78,7 +78,7 @@ A verify composite under a resolved delta (`../../skills/review-code-triage-veri
   - A re-entered finding: an earlier finding that § *Earlier findings* **Place** returns to **Findings**, one still present whose thread is resolved.
   - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
   - A defect that **Capture evidence** observed (`../../skills/review-code/SKILL.md` § *Review pass*).
-  - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). The session recognizes it as a finding that cites the base tip's changes, the test the verify shape's base-tip sentences use (`./probe-shape-verify.md`).
+  - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
 - A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.
 
-Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both. Each probe then names the diff its findings came from (`./probe-shape-verify.md`). **Still open** entries take no batch and no verdict.
+Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both. Give each verifier its batch's diff under `./verifier-session.md` § *Packet*. **Still open** entries take no batch and no verdict.
