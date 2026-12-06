@@ -7,6 +7,7 @@ model: inherit
 tools:
   - read_file
   - run_command
+  - manage_task
   - search_web
 ---
 
