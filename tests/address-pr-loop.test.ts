@@ -21,8 +21,11 @@ function pr(overrides: Record<string, unknown> = {}) {
   } } } };
 }
 
-function comment(id: string, body: string, login: string | null = "reviewer") {
-  return { id, body, author: login === null ? null : { login } };
+function comment(
+  id: string, body: string, login: string | null = "reviewer",
+  authorAssociation = "COLLABORATOR", type = "User",
+) {
+  return { id, body, authorAssociation, author: login === null ? null : { login, __typename: type } };
 }
 
 function opinion(state: string, type: string | null = "User") {
@@ -134,11 +137,15 @@ test("startup waits five observed quiet minutes for an existing conversation com
   for (const field of ["comments", "reviews", "reviewThreads", "latestOpinionatedReviews", "labels"]) {
     assert.match(query, new RegExp(`\\b${field}\\(first: \\d+\\)`));
   }
+  for (const field of ["comments", "reviews"]) {
+    assert.match(query, new RegExp(`\\b${field}\\(first: \\d+\\) \\{ nodes \\{ [^}]*\\bauthorAssociation\\b[^}]*\\bauthor \\{[^}]*\\blogin\\b[^}]*\\b__typename\\b`));
+  }
+  assert.match(query, /\breviewThreads\(first: \d+\) \{ nodes \{ id isResolved comments\(first: \d+\) \{ nodes \{ [^}]*\bauthorAssociation\b[^}]*\bauthor \{[^}]*\blogin\b[^}]*\b__typename\b/);
   assert.doesNotMatch(query, /writersOnly:\s*true/);
 });
 
 test("a bot review restarts the quiet interval and an author reply leaves it running", () => {
-  const botReview = comment("R2", "What about a timeout?", "review-bot[bot]");
+  const botReview = comment("R2", "What about a timeout?", "review-bot[bot]", "NONE", "Bot");
   const changed = pr({ comments: page([FIRST]), reviews: page([botReview]) });
   const authorReply = pr({ comments: page([FIRST, comment("A", "Checking", "writer")]), reviews: page([botReview]) });
   const result = run([...Array(4).fill(REQUEST), changed, changed, ...Array(4).fill(authorReply)]);
@@ -156,12 +163,92 @@ test("author comments, blank reviews, resolved threads and unchanged handled ver
   assert.equal(result.minutes, 89);
 });
 
-test("a null-author comment stays pending as a reviewer source and is ignored in a resolved thread", () => {
+test("null-author comments stay quiet without failing the poll regardless of association", () => {
   const observed = pr({
-    comments: page([comment("N1", "Please add a test", null)]),
-    reviewThreads: page([thread(page([comment("N2", "Rename this", null)]), true)]),
+    comments: page([comment("N1", "Please add a test", null, "COLLABORATOR"), comment("N2", "Another note", null, "NONE")]),
+    reviews: page([comment("N3", "Review body", null, "OWNER")]),
+    reviewThreads: page([thread(page([comment("N4", "Thread note", null, "MEMBER")]))]),
   });
-  const result = run(Array(6).fill(observed));
+  const result = run([...Array(6).fill(observed), CLOSED]);
+  assert.equal(result.output, "closed: CLOSED");
+  assert.equal(result.minutes, 6);
+});
+
+for (const [label, eligibleComment] of [
+  ["OWNER User", comment("E1", "Check edge case", "owner-user", "OWNER", "User")],
+  ["MEMBER User", comment("E2", "Check edge case", "member-user", "MEMBER", "User")],
+  ["COLLABORATOR User", comment("E3", "Check edge case", "collab-user", "COLLABORATOR", "User")],
+  ["Bot with NONE association", comment("E4", "Check edge case", "review-bot[bot]", "NONE", "Bot")],
+] as const) {
+  test(`an eligible ${label} comment starts a round`, () => {
+    const result = run(Array(6).fill(pr({ comments: page([eligibleComment]) })));
+    assert.equal(result.output, "comments: 1");
+    assert.equal(result.minutes, 5);
+  });
+}
+
+test("non-bot comments without write access stay quiet and do not reset an active quiet interval", () => {
+  const ineligible = ["NONE", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN"];
+  const outsiderComments = ineligible.map((assoc, i) => comment(`O${i}`, `Outsider ${assoc}`, `outsider-${i}`, assoc, "User"));
+  const quiet = pr({
+    comments: page(outsiderComments.slice(0, 2)),
+    reviews: page(outsiderComments.slice(2, 4)),
+    reviewThreads: page([thread(page(outsiderComments.slice(4)))]),
+  });
+  const quietResult = run([...Array(6).fill(quiet), CLOSED]);
+  assert.equal(quietResult.output, "closed: CLOSED");
+  assert.equal(quietResult.minutes, 6);
+
+  const arriving = ineligible.map((_, i) => pr({
+    comments: page([FIRST, ...outsiderComments.slice(0, i + 1)]),
+  }));
+  const intervalResult = run([REQUEST, ...arriving]);
+  assert.equal(intervalResult.output, "comments: 1");
+  assert.equal(intervalResult.minutes, 5);
+});
+
+test("PR author comments stay quiet case-insensitively even when OWNER or Bot and preserve an active quiet interval", () => {
+  const selfComments = pr({
+    comments: page([comment("A1", "Self owner note", "WRITER", "OWNER", "User")]),
+    reviews: page([comment("A2", "Self bot summary", "Writer", "NONE", "Bot")]),
+    reviewThreads: page([thread(page([comment("A3", "Self bot thread", "wRiTeR", "OWNER", "Bot")]))]),
+  });
+  const quietResult = run([...Array(6).fill(selfComments), CLOSED]);
+  assert.equal(quietResult.output, "closed: CLOSED");
+  assert.equal(quietResult.minutes, 6);
+
+  const withSelfArrivals = pr({
+    comments: page([FIRST, comment("A4", "Author update", "WRITER", "OWNER", "User")]),
+    reviews: page([comment("A5", "Author bot update", "Writer", "NONE", "Bot")]),
+  });
+  const intervalResult = run([REQUEST, REQUEST, withSelfArrivals, withSelfArrivals, withSelfArrivals, withSelfArrivals]);
+  assert.equal(intervalResult.output, "comments: 1");
+  assert.equal(intervalResult.minutes, 5);
+});
+
+test("non-Bot actor types without write access stay quiet and null-author arrivals preserve an active quiet interval", () => {
+  const quiet = pr({
+    comments: page([comment("M1", "Imported note", "ghost-mannequin", "MANNEQUIN", "Mannequin")]),
+    reviews: page([comment("O1", "Org review", "org-account", "NONE", "Organization")]),
+    reviewThreads: page([thread(page([comment("B1", "Lowercase bot type", "fake-bot", "NONE", "bot")]))]),
+  });
+  const quietResult = run([...Array(6).fill(quiet), CLOSED]);
+  assert.equal(quietResult.output, "closed: CLOSED");
+  assert.equal(quietResult.minutes, 6);
+
+  const withDeletedArrival = pr({
+    comments: page([FIRST, comment("N5", "Deleted owner comment", null, "OWNER")]),
+  });
+  const intervalResult = run([REQUEST, REQUEST, withDeletedArrival, withDeletedArrival, withDeletedArrival, withDeletedArrival]);
+  assert.equal(intervalResult.output, "comments: 1");
+  assert.equal(intervalResult.minutes, 5);
+});
+
+test("an eligible Bot reviewer with CONTRIBUTOR association on a review thread starts a round", () => {
+  const botThread = pr({
+    reviewThreads: page([thread(page([comment("B2", "Check null guard", "review-bot[bot]", "CONTRIBUTOR", "Bot")]))]),
+  });
+  const result = run(Array(6).fill(botThread));
   assert.equal(result.output, "comments: 1");
   assert.equal(result.minutes, 5);
 });
@@ -249,7 +336,7 @@ test("a thread comment on a nested continuation remains eligible", () => {
   assert.equal(result.output, "comments: 1");
   assert.equal(result.minutes, 5);
   assert.deepEqual(result.requests[1].variables, { id: "THREAD", cursor: "comment-cursor" });
-  assert.match(result.requests[1].query, /on PullRequestReviewThread \{ comments\(first: \d+, after: \$cursor\)/);
+  assert.match(result.requests[1].query, /on PullRequestReviewThread \{ comments\(first: \d+, after: \$cursor\) \{ nodes \{ [^}]*\bauthorAssociation\b[^}]*\bauthor \{[^}]*\blogin\b[^}]*\b__typename\b/);
 });
 
 for (const field of ["comments", "reviews", "reviewThreads"] as const) {
@@ -262,9 +349,31 @@ for (const field of ["comments", "reviews", "reviewThreads"] as const) {
     assert.equal(result.output, "comments: 1");
     assert.equal(result.minutes, 5);
     assert.deepEqual(result.requests[1].variables, { id: "PR", cursor: "next" });
-    assert.match(result.requests[1].query, new RegExp(`on PullRequest \\{ ${field}\\(first: \\d+, after: \\$cursor\\)`));
+    if (field === "reviewThreads") {
+      assert.match(result.requests[1].query, /on PullRequest \{ reviewThreads\(first: \d+, after: \$cursor\) \{ nodes \{ id isResolved comments\(first: \d+\) \{ nodes \{ [^}]*\bauthorAssociation\b[^}]*\bauthor \{[^}]*\blogin\b[^}]*\b__typename\b/);
+    } else {
+      assert.match(result.requests[1].query, new RegExp(`on PullRequest \\{ ${field}\\(first: \\d+, after: \\$cursor\\) \\{ nodes \\{ [^}]*\\bauthorAssociation\\b[^}]*\\bauthor \\{[^}]*\\blogin\\b[^}]*\\b__typename\\b`));
+    }
   });
 }
+
+test("continuation pages filter ineligible commenters and count eligible bots", () => {
+  const firstPage = pr({ comments: page([FIRST], 4, "next") });
+  const tail = {
+    data: {
+      node: {
+        comments: page([
+          comment("O9", "Drive-by comment", "outsider", "NONE", "User"),
+          comment("N9", "Deleted comment", null, "OWNER"),
+          comment("B9", "Bot suggestion", "review-bot[bot]", "NONE", "Bot"),
+        ], 4),
+      },
+    },
+  };
+  const result = run(Array.from({ length: 6 }, () => [firstPage, tail]).flat(), [FIRST]);
+  assert.equal(result.output, "comments: 1");
+  assert.equal(result.minutes, 5);
+});
 
 const WATCHING = "claude-pr-steward-watching";
 const WORKING = "claude-pr-steward-is-working";
@@ -355,9 +464,26 @@ for (const [label, badPages] of Object.entries({
   "missing page info": [pr({ reviews: { ...page([]), pageInfo: undefined } })],
   "missing reviewer type": [pr({ latestOpinionatedReviews: page([{ id: "R", state: "APPROVED", author: {} }]) })],
   "missing opinionated review author": [pr({ latestOpinionatedReviews: page([{ id: "R", state: "COMMENTED" }]) })],
-  "missing comment body": [pr({ comments: page([{ id: "C", author: { login: "reviewer" } }]) })],
-  "missing comment author": [pr({ comments: page([{ id: "C", body: "Fix this" }]) })],
-  "missing resolved thread comment author": [pr({ reviewThreads: page([thread(page([{ id: "C", body: "Fix this" }]), true)]) })],
+  "missing comment body": [pr({ comments: page([{ id: "C", authorAssociation: "COLLABORATOR", author: { login: "reviewer", __typename: "User" } }]) })],
+  "non-string comment body": [pr({ comments: page([{ id: "C", body: null, authorAssociation: "COLLABORATOR", author: { login: "reviewer", __typename: "User" } }]) })],
+  "non-string body in resolved thread": [pr({ reviewThreads: page([thread(page([{ id: "C", body: null, authorAssociation: "OWNER", author: { login: "reviewer", __typename: "User" } }]), true)]) })],
+  "missing comment author": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR" }]) })],
+  "string comment author": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR", author: "reviewer" }]) })],
+  "array comment author": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR", author: [] }]) })],
+  "missing resolved thread comment author": [pr({ reviewThreads: page([thread(page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR" }]), true)]) })],
+  "missing comment authorAssociation": [pr({ comments: page([{ id: "C", body: "Fix this", author: { login: "reviewer", __typename: "User" } }]) })],
+  "invalid comment authorAssociation": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "ADMIN", author: { login: "reviewer", __typename: "User" } }]) })],
+  "lowercase comment authorAssociation": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "owner", author: { login: "reviewer", __typename: "User" } }]) })],
+  "missing authorAssociation on null-author comment": [pr({ comments: page([{ id: "C", body: "Fix this", author: null }]) })],
+  "invalid authorAssociation on blank PR-author review": [pr({ reviews: page([{ id: "R", body: "   ", authorAssociation: "ADMIN", author: { login: "writer", __typename: "User" } }]) })],
+  "missing resolved thread comment authorAssociation": [pr({ reviewThreads: page([thread(page([{ id: "C", body: "Fix this", author: { login: "reviewer", __typename: "User" } }]), true)]) })],
+  "invalid resolved thread comment authorAssociation": [pr({ reviewThreads: page([thread(page([{ id: "C", body: "Fix this", authorAssociation: "ADMIN", author: { login: "reviewer", __typename: "User" } }]), true)]) })],
+  "missing comment author login": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR", author: { __typename: "User" } }]) })],
+  "empty comment author login": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR", author: { login: "", __typename: "User" } }]) })],
+  "missing comment author type": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR", author: { login: "reviewer" } }]) })],
+  "empty comment author type": [pr({ comments: page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR", author: { login: "reviewer", __typename: "" } }]) })],
+  "missing resolved thread comment author type": [pr({ reviewThreads: page([thread(page([{ id: "C", body: "Fix this", authorAssociation: "COLLABORATOR", author: { login: "reviewer" } }]), true)]) })],
+  "missing authorAssociation on continuation page": [pr({ comments: page([FIRST], 2, "next") }), { data: { node: { comments: page([{ id: "C2", body: "Fix this", author: { login: "reviewer", __typename: "User" } }], 2) } } }],
   "missing labels connection": [pr({ labels: undefined })],
   "missing label name": [pr({ labels: page([{ id: "L" }]) })],
   "empty label name": [pr({ labels: page([{ id: "L", name: "" }]) })],
