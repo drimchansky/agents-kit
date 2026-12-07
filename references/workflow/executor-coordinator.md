@@ -30,7 +30,7 @@ Selected tester returns take `./tester-contract.md` § *Coordinator intake*; the
 
 A pending choice does not excuse an independent failed required check, active blocker, or scope escape.
 
-A pending choice that returns a complete fix's outside part (`./executor-contract.md` § *Execution boundaries*) is not the scope-escape failure. Settle it without asking only when three conditions hold. The part lies inside the packet's area in scope. The edits the widening adds fall in no rule 2 class of `../../CORE_RULES.md` § *Ask Before Assuming*. The widened fix meets the consumer binding's widening condition, when the binding states one. Relaunch the unit with its surface widened to the outside part, and run intake on that relaunch's report with the entries carried forward above. Its surface check uses the widened surface. List the widening in the run's **Settled without asking** block (`./user-facing-messages.md` § *Blocks*). This case is not the third outcome and holds no dependents for a user answer. A parallel-batch member takes the widened relaunch route in `./parallel-batch.md` § *Coordinator-side parallel batch*, gate 2. An outside part that fails any of the three conditions takes the third outcome, and the resume above still applies. An "extend" answer relaunches the unit with its surface widened to the outside part. A "defer" answer records the outside part as an Open findings entry under `./task-writes.md`, or in the run's report when no task exists.
+A pending choice that returns a complete fix's outside part (`./executor-contract.md` § *Execution boundaries*) is not the scope-escape failure. Settle it without asking only when three conditions hold. The part lies inside the packet's area in scope. The edits the widening adds fall in no rule 2 class of `../../CORE_RULES.md` § *Ask Before Assuming*. The widened fix meets the consumer binding's widening condition, when the binding states one. Relaunch the unit with its surface widened to the outside part, and run intake on that relaunch's report with the entries carried forward above. Its surface check uses the widened surface. List the widening in the run's **Settled without asking** block (`./user-facing-messages.md` § *Blocks*). This case is not the third outcome and holds no dependents for a user answer. A parallel-batch member takes the widened relaunch route in `./parallel-batch.md` § *Coordinator-side parallel batch*, gate 2. An outside part that fails any of the three conditions takes the third outcome, and the resume above still applies. An "extend" answer relaunches the unit with its surface widened to the outside part. A "defer" answer for implement-task records the outside part as an Open findings entry under `./task-writes.md`. fix-findings records it the same way when task ownership and consent are established (`fix-findings` § *Task record*), otherwise in its run report. implement lists it under §5's **Follow-ups** in its chat report and writes no task file.
 
 **Placement decides whose proof counts.** Shared-tree units, serial or segment on any selected engine, supply executor-owned check proof when all four evidence fields (`./executor-contract.md` § *Evidence report*) exist, roots match the packet, and the surface check passes. Accept that proof without rerunning except in the closed set below. Assigned coordinator checks still run before advancement. Worktree proof predates incorporation and requires full integrated re-proof at parallel-batch gate 3.
 
@@ -59,10 +59,10 @@ One plan step from a task folder.
 
 ### implement
 
-One session-framed item; no task folder exists.
+Execute one session-framed item without a saved plan. Write only work products.
 
 - **Unit:** the item and criterion framed by implement §1.
-- **Packet:** item, criterion, edit surface, original user ask with its scope as the area in scope, and session grounding unavailable to the executor. Use the session's inferred domain.
+- **Packet:** item, criterion, edit surface, original user ask with its scope as the area in scope, and session grounding unavailable to the executor. Domain comes from an existing task's CONTEXT Domain header, default engineering. Without a `CONTEXT.md`, infer it from the request.
 - **Edit surface:** the `implement` entry in `./executor-contract.md` § *Consumers*.
 - **Fallback:** inline execution.
 - **Merge order:** frame order.

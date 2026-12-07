@@ -29,7 +29,9 @@ Read `./references/workflow/execution-loop.md` before working; §4 and §7 bind 
 
 ## When to Use
 
-**Use when** the user asks to implement, execute, run, carry out, or resume a task or its plan, by task folder, by `plan.md`, or by a task already established in this session. **Skip when** no task folder exists yet (`plan-task`), the work is too small for a plan (`implement`), or the plan is still being iterated on. A plan whose `**Status:**` is `skipped` runs only after the user confirms reviving it; never silently run an abandoned plan. On confirmation, §3 takes the registered `skipped → executing` revive (`./references/workflow/task-lifecycle.md`).
+If the user asks only to activate a task, the request is activation-only. Go directly to §1, even when no plan exists.
+
+**Use when** the user asks to implement, execute, run, carry out, or resume a task or its plan, by task folder, by `plan.md`, or by a task already established in this session. **Skip when** no task folder exists yet and the user has not asked to skip planning (`plan-task`), no plan exists and the user wants the change made without one (`implement`), the user asks to create the missing plan (follow §1's planless route), or the plan is still being iterated on. A plan whose `**Status:**` is `skipped` runs only after the user confirms reviving it; never silently run an abandoned plan. On confirmation, §3 takes the registered `skipped → executing` revive (`./references/workflow/task-lifecycle.md`).
 
 ## Process
 
@@ -41,14 +43,22 @@ Establish ground truth per `./references/workflow/execution-loop.md` § *Ground 
 
 **Resolve the folder** per the **resolve-current-or-ask** rules in `./references/workflow/task-layout.md`, and announce the resolved folder before this run's first write.
 
-A folder under `Backlog/` takes the activation offer in `./references/workflow/implement-task-edges.md` § *Activating a backlogged task*. <!-- cold -->
+An activation-only request stops after resolution, wherever the folder sits, under `./references/workflow/implement-task-edges.md` § *Existing-task gate*. It writes nothing but a confirmed move and never loads, repairs, or executes. <!-- cold -->
+
+Otherwise, before any load, a folder under `Backlog/` takes the parked-folder rules in `./references/workflow/implement-task-edges.md` § *Existing-task gate*. <!-- cold -->
+
+If the folder lacks `plan.md`, take the legacy-file check in `./references/workflow/implement-task-edges.md` § *Existing-task gate* before loading it. <!-- cold -->
+
+For a folder lacking `plan.md`, next take `./references/workflow/implement-task-edges.md` § *Existing-task gate* → **Recorded-done check** before loading it. If the folder is recorded done, stop without loading or writing and close with §9's Handoff. <!-- cold -->
 
 **Then load it** in the order `./references/workflow/task-layout.md` § *Reading a resolved folder* fixes:
 
-- Report the loader's `applied`, `mappings`, and `unresolved` before relying on its returned `state`. A null `state` with no readable plan routes by any `approaches.md` decision and open approach-wait entry under `./references/workflow/task-approaches.md` § *Other readers and writers*, else to `plan-task`. A failed repair stops execution. Unresolved structure cannot count as complete goal coverage.
-- `approaches.md`, when present: read its `**Decision:**` line and any plan `## Open Questions` entry citing it. When it reads `selected`, also read the decision anchor its `## Current decision` cites and the plan's `## Approach` citation. Also read each approach-wait entry in the task's `CONTEXT.md` `## Open Questions` and test whether it is open (`./references/workflow/task-approaches.md` § *Approach-wait entries*). Launch no step that `./references/workflow/task-approaches.md` § *Other readers and writers* holds. Stop before a held step and close with §9's Handoff block, pointing at what the hold awaits. The block's Next is `/plan-task` for that section's approach-citation stop, else `/choose-approach`. When it is the first step this run would launch, stop before any status flip or worktree re-entry. The sole exception is a confirmed `skipped` revival: take only §3's revival and reload, then apply this hold.
+- Report the loader's `applied`, `mappings`, and `unresolved` before relying on its returned `state`. A null `state` with no readable plan takes the planless route: `plan-task`, or `choose-approach` when the approach reads below find a pending comparison or an open approach-wait entry. A failed repair stops execution. Unresolved structure cannot count as complete goal coverage.
+- When `approaches.md` is present or the task's `CONTEXT.md` `## Open Questions` holds an approach-wait entry, take the approach reads in `./references/workflow/implement-task-edges.md` § *Existing-task gate*. <!-- cold -->
+- `approaches.md`, when present: also read any plan `## Open Questions` entry citing it. When it reads `selected`, also read the decision anchor its `## Current decision` cites and the plan's `## Approach` citation.
+- Launch no step that `./references/workflow/task-approaches.md` § *Other readers and writers* holds. Stop before a held step and close with §9's Handoff block, pointing at what the hold awaits. The block's Next is `/plan-task` for that section's approach-citation stop, else `/choose-approach`. When it is the first step this run would launch, stop before any status flip or worktree re-entry. The sole exception is a confirmed `skipped` revival: take only §3's revival and reload, then apply this hold.
 - `goals.md` missing: stop and tell the user. Never invent goals.
-- `CONTEXT.md`: its header for `**Domain:**`; the approach-wait entries the bullet above reads; its prose when a step's packet (§4) turns on it. Read each `## Decisions` line as a settled rule.
+- `CONTEXT.md`: its header for `**Domain:**`; the approach-wait entries the existing-task gate tests; its prose when a step's packet (§4) turns on it. Read each `## Decisions` line as a settled rule.
 - Read shared grounding from the folder's current location on every invocation. Resolve material contradictions before dependent steps or acceptance under § *Correcting Grounding Where It's Wrong*. Record both statements and sources. Unresolved material contradictions or impactful choices take `../../CORE_RULES.md` § *Ask Before Assuming* before dependent writes.
 - `ticket.md` is the product-facing ask; the gate runs against `goals.md`, not the ticket.
 - A `currentState` block or any checked step means a prior session got partway: pick up there, never redoing completed steps. Then branch on the plan status (`./references/workflow/task-lifecycle.md`):
@@ -185,12 +195,12 @@ Write finalization health in Acceptance's `**Health:**` field: the full record w
 
 ### 9. Hand Off
 
-Close each completed run with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*), composed after §8's *Before presenting* summary. A step-by-step pause, a **Blocked** stop, §1's sibling-citation stop, and §1's approach hold close with it too.
+Close each completed run with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*), composed after §8's *Before presenting* summary. A step-by-step pause, a **Blocked** stop, §1's recorded-done stop, §1's sibling-citation stop, and §1's approach hold close with it too.
 
-- **Done:** the steps and checkpoints this run completed and the plan status reached, each pointing at its `result.md` section.
+- **Done:** the steps and checkpoints this run completed and the plan status reached, each pointing at its `result.md` section. After §1's recorded-done stop, name each qualifying done record with its file link and state that the run wrote nothing.
 - **Know:** goals short of `met` and verification still outstanding, pointing at `## Acceptance` or `## In review`. Name the task's handoff token, the task branch and worktree, checkpoint and final commits, uncommitted changes, and a refused removal's reason. Name each surface a grounding correction changed.
-- **Awaiting you:** what the result's `## Blocked` section needs or awaits, pointing at it and repeating none of its choice details. After §1's sibling-citation stop, what the first step awaits and any user action, named as in §4's **Source** binding. Include §4's manual commit-record action for awaiting-commit stops. After §1's approach hold, what that hold awaits: the pending approach choice, the gating `## Open Questions` entry, the open approach-wait entry, or the plan revision the approach-citation stop needs.
-- **Next:** `/implement-task` continues after a pause or an `executing` stop, resumes once a blocker clears or §1's awaited citation is met, and re-gates an `in-review` plan once its awaited verification is reported. Once implementation is complete (`in-review` or `done`) and the task branch is unmerged, `/review-code` reviews committed work. When automatic commits were off, `/commit` takes staged changes first. A `done` plan whose work merged takes `/archive-task`. After §1's approach hold, `/choose-approach` takes a pending comparison, a gating `## Open Questions` entry, or an open approach-wait entry, and `/plan-task` takes the approach-citation stop.
+- **Awaiting you:** what the result's `## Blocked` section needs or awaits, pointing at it and repeating none of its choice details. After §1's sibling-citation stop, what the first step awaits and any user action, named as in §4's **Source** binding. Include §4's manual commit-record action for awaiting-commit stops. After §1's approach hold, what that hold awaits: the pending approach choice, the gating `## Open Questions` entry, the open approach-wait entry, or the plan revision the approach-citation stop needs. After §1's recorded-done stop on a reported regression, name withdrawing each qualifying done record by hand, pointing at its file.
+- **Next:** `/implement-task` continues after a pause or an `executing` stop, resumes once a blocker clears or §1's awaited citation is met, and re-gates an `in-review` plan once its awaited verification is reported. Once implementation is complete (`in-review` or `done`) and the task branch is unmerged, `/review-code` reviews committed work. When automatic commits were off, `/commit` takes staged changes first. A `done` plan whose work merged takes `/archive-task`. After §1's approach hold, `/choose-approach` takes a pending comparison, a gating `## Open Questions` entry, or an open approach-wait entry, and `/plan-task` takes the approach-citation stop. After §1's recorded-done stop, route a reported regression to `/plan-task` or `/implement` on that folder once each record is withdrawn. For any other §1 recorded-done stop, offer `/plan-task <new-slug>` for a new task folder.
 
 ## Correcting Grounding Where It's Wrong
 

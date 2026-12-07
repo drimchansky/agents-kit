@@ -46,9 +46,9 @@ With no recorded live branch, `implement-task` §4 **Source** repeats those bran
 
 A sibling without a plan in the same parent, not under `<parent>/Archive/`, meets a citation of itself or of one of its steps once it is recorded done. A done-record line in the parent's `GROUP_CONTEXT.md` qualifies under `./task-store.md` § *Shared group context*. A dated line under its own `CONTEXT.md` `## Decisions` can instead record its work as done, or the ticket its Scope line in the parent's `GROUP_CONTEXT.md` names. An answered entry still under its own `## Open Questions` can record either as done too.
 
-Siblings share no sibling-level context file or cross-folder links. Duplicate needed facts into each context when no applicable ancestor holds them. Within a registered root, cite group-wide constraints from `GROUP_CONTEXT.md` (`./task-store.md` § *Shared group context*). Name and source each inherited fact; every folder remains independently discoverable, movable, and archivable.
+Siblings share no sibling-level context file or cross-folder links. Duplicate needed facts into each context when no applicable ancestor holds them. Within a registered root, cite group-wide constraints from `GROUP_CONTEXT.md` (`./task-store.md` § *Shared group context*). Name and source each inherited fact; every folder remains independently discoverable and movable, and a folder with a plan remains archivable.
 
-Keep one effort's siblings in one parent. Finished parts move under `<parent>/Archive/`; unstarted parts park under `<parent>/Backlog/` (`./task-archiving.md`, `./task-backlog.md`).
+Keep one effort's siblings in one parent. Finished parts with a plan move under `<parent>/Archive/`; unstarted parts park under `<parent>/Backlog/` (`./task-archiving.md`, `./task-backlog.md`). A recorded-done part without a plan stays in its parent, where its done record still meets sibling citations.
 
 Choose and materialize cuts through `./decomposition.md` and `decompose-task`.
 
