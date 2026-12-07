@@ -1205,6 +1205,10 @@ function claimerAlive(entry: string, changedAt: number): boolean {
   return alive(pid) && !pidReused(pid, changedAt);
 }
 
+function ownerAlive(owner: LockOwner): boolean {
+  return alive(owner.pid) && !pidReused(owner.pid, Date.parse(owner.at));
+}
+
 function pidReused(pid: number, atMs: number): boolean {
   if (!Number.isFinite(atMs)) return false;
   const checked = Date.now();
@@ -1220,7 +1224,7 @@ function breakStaleLock(dir: string): boolean {
   const owner = readOwner(dir);
   if (owner === null) return breakAbandonedLock(dir);
   const abandonedOwn = owner.pid === process.pid && abandonedLockTokens.has(owner.token);
-  if (!abandonedOwn && alive(owner.pid) && !pidReused(owner.pid, Date.parse(owner.at))) return false;
+  if (!abandonedOwn && ownerAlive(owner)) return false;
   const reclaimed = claimLock(dir, "owner.json", found => found?.token === owner.token);
   if (reclaimed && abandonedOwn) abandonedLockTokens.delete(owner.token);
   return reclaimed;
@@ -1239,7 +1243,9 @@ function breakAbandonedLock(dir: string): boolean {
   }
   if (entries.some(entry => claimerAlive(entry, changedAt))) return false;
   const [entry] = entries;
-  return entry !== undefined && claimLock(dir, entry, found => entry !== "owner.json" || found === null);
+  if (entry === undefined) return false;
+  if (entry === "owner.json") return claimLock(dir, entry, found => found === null);
+  return claimLock(dir, entry, found => found === null || !entry.startsWith("claim-") || !ownerAlive(found));
 }
 
 function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | null) => boolean): boolean {
@@ -1252,6 +1258,7 @@ function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | nu
     throw err;
   }
   if (!abandoned(readOwnerFile(claim))) {
+    if (entry !== "owner.json" && restoreOwner(dir, claim)) return false;
     try {
       renameSync(claim, record);
     } catch {
@@ -1260,6 +1267,16 @@ function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | nu
     return false;
   }
   removeLock(dir);
+  return true;
+}
+
+function restoreOwner(dir: string, claim: string): boolean {
+  try {
+    linkSync(claim, join(dir, "owner.json"));
+  } catch {
+    return false;
+  }
+  rmSync(claim, { force: true });
   return true;
 }
 

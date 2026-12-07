@@ -1,6 +1,6 @@
 import { execFileSync, fork, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants, cpus, homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -123,6 +123,10 @@ function claimerAlive(entry: string, changedAt: number): boolean {
   return alive(pid) && !pidReused(pid, changedAt);
 }
 
+function ownerAlive(owner: LockOwner): boolean {
+  return alive(owner.pid) && !pidReused(owner.pid, Date.parse(owner.at));
+}
+
 function pidReused(pid: number, atMs: number): boolean {
   if (!Number.isFinite(atMs)) return false;
   const checked = Date.now();
@@ -138,7 +142,7 @@ function breakStaleLock(dir: string): boolean {
   const owner = readOwner(dir);
   if (owner === null) return breakAbandonedLock(dir);
   const abandonedOwn = owner.pid === process.pid && abandonedLockTokens.has(owner.token);
-  if (!abandonedOwn && alive(owner.pid) && !pidReused(owner.pid, Date.parse(owner.at))) return false;
+  if (!abandonedOwn && ownerAlive(owner)) return false;
   const reclaimed = claimLock(dir, "owner.json", found => found?.token === owner.token);
   if (reclaimed && abandonedOwn) abandonedLockTokens.delete(owner.token);
   return reclaimed;
@@ -157,7 +161,9 @@ function breakAbandonedLock(dir: string): boolean {
   }
   if (entries.some(entry => claimerAlive(entry, changedAt))) return false;
   const [entry] = entries;
-  return entry !== undefined && claimLock(dir, entry, found => entry !== "owner.json" || found === null);
+  if (entry === undefined) return false;
+  if (entry === "owner.json") return claimLock(dir, entry, found => found === null);
+  return claimLock(dir, entry, found => found === null || !entry.startsWith("claim-") || !ownerAlive(found));
 }
 
 function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | null) => boolean): boolean {
@@ -170,6 +176,7 @@ function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | nu
     throw err;
   }
   if (!abandoned(readOwnerFile(claim))) {
+    if (entry !== "owner.json" && restoreOwner(dir, claim)) return false;
     try {
       renameSync(claim, record);
     } catch {
@@ -178,6 +185,16 @@ function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | nu
     return false;
   }
   removeLock(dir);
+  return true;
+}
+
+function restoreOwner(dir: string, claim: string): boolean {
+  try {
+    linkSync(claim, join(dir, "owner.json"));
+  } catch {
+    return false;
+  }
+  rmSync(claim, { force: true });
   return true;
 }
 
@@ -752,7 +769,11 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
       }
     } catch (error) { disconnect(error); }
   });
+  const waiting = new AbortController();
+  const reclaiming = reclaimAbandonedLock(waiting.signal);
   await collected;
+  waiting.abort();
+  await reclaiming;
   cancellation.removeEventListener("abort", cancel);
   if (permission && !cleaned && !settled) {
     if (group === null || command === null) {
@@ -788,6 +809,20 @@ async function writeWhenFree(record: (state: State) => void, signal?: AbortSigna
     await backoff(attempt, signal).catch(() => {});
   }
   return false;
+}
+
+async function reclaimAbandonedLock(stop: AbortSignal) {
+  let failing = false;
+  for (let attempt = 0; !stop.aborted; attempt++) {
+    await backoff(attempt, stop).catch(() => {});
+    if (stop.aborted || abandonedLockTokens.size === 0) continue;
+    try {
+      if (unlessBusy(() => withLock(join(dir(), "lock"), () => true))) failing = false;
+    } catch (error) {
+      if (!failing) warn(error);
+      failing = true;
+    }
+  }
 }
 
 async function admit({ id, label, caller }: { id: string; label: string; caller: Identity }, clock: Clock, signal: AbortSignal) {
