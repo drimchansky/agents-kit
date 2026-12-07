@@ -7,7 +7,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const helper = fileURLToPath(new URL("../scripts/heavy-run.ts", import.meta.url));
 const barrier = fileURLToPath(new URL("./fixtures/heavy-run/barrier.ts", import.meta.url));
@@ -244,6 +244,47 @@ test("a waiter discards windows measured before another reservation and stays qu
   const started = (run: { transitions: { kind: string; seq: number }[] }) => run.transitions.find(event => event.kind === "started")!.seq;
   assert.ok(started(runs.waiter) > started(runs.held));
   assert.deepEqual(runs.waiter.admission.map(window => window.utilization), [0, 0]);
+});
+
+test("a waiter checks window freshness after its process listing: a stepped clock jumps six seconds during the listing", async t => {
+  const f = fixture(t);
+  const statePath = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+  const release = join(f.home, "release");
+  const armed = join(f.home, "armed");
+  const stalled = join(f.home, "stalled");
+  const waiter = join(f.home, "waiter.mjs");
+  psShim(f, `if [ "$1" = -ax ] && [ -e '${armed}' ]; then mv '${armed}' '${stalled}'; fi`);
+  writeFileSync(waiter, `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [state, armed, stalled, receipt] = process.argv.slice(2);
+const base = JSON.parse(readFileSync(state, "utf8")).lastStart;
+let tick = 0;
+const at = origin => origin + 5000 * tick + (existsSync(stalled) ? 6000 : 0);
+process.exitCode = await run({ label: "waiter", receipt, argv: [process.execPath, "-e", ""] }, { timing: {
+  now: () => ({ wall: at(base.wall), mono: at(base.mono) }),
+  counters: () => [{ model: "fixture", times: { user: 0, idle: 100 * tick, nice: 0, sys: 0, irq: 0 } }],
+  wait: async () => {
+    await delay(25);
+    if (++tick === 6) writeFileSync(armed, "");
+    if (tick > 9) throw new Error("missed the first reservation after the stalled listing");
+  }
+} });
+`);
+  const command = "const fs=require('node:fs');const t=setInterval(()=>{if(fs.existsSync(process.argv[1]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),20000).unref()";
+  const blocker = controlled(f, helper, ["run", "--label", "blocker", "--receipt", f.receipt, "--", process.execPath, "-e", command, release]);
+  try {
+    await until(() => existsSync(statePath) && !!read(statePath).lastStart);
+    const result = await start(f, waiter, [statePath, armed, stalled, join(f.home, "waiter.json")]);
+    assert.equal(result.code, 0, result.stderr);
+  } finally {
+    writeFileSync(release, "");
+    assert.deepEqual(await blocker.done, { code: 0, signal: null });
+  }
+  const state = read(statePath);
+  const runs = Object.fromEntries([...state.active, ...state.terminal].map(run => [run.label, run]));
+  const since = (wall: number) => wall - runs.blocker.startedAt;
+  assert.deepEqual([since(runs.waiter.reservedAt), ...runs.waiter.admission.map(window => since(window.from.wall))], [51000, 41000, 46000]);
 });
 
 const treeFixture = fileURLToPath(new URL("./fixtures/heavy-run/process-tree.ts", import.meta.url));

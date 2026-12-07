@@ -609,100 +609,124 @@ export function reconciledSnapshot() {
   return mutate(state => ({ state, cleared: reconcile(state), snapshotTime: now() }), { skipUnchanged: true });
 }
 
+type Supervision = {
+  id: string; child: ReturnType<typeof spawn>; group: ReturnType<typeof commandGroup>; confirmed: Time | undefined; command: Identity | null;
+  forwarded: boolean; terminated: boolean; cleaned: boolean; escalating: boolean; escalation: NodeJS.Timeout | undefined;
+  finishing: AbortController; start: ((state: State) => void) | undefined; starting: Promise<unknown> | undefined;
+};
+
+function notify(id: string, value: object) {
+  if (process.connected) process.send!({ id, ...value }, () => {});
+}
+
+function checkRegistration(id: string) {
+  const registered = entry(readState(), id).runner;
+  const self = identity(process.pid);
+  if (registered?.pid !== self.pid || registered.start !== self.start || registered.group !== self.pid) invalid("runner registration mismatch");
+}
+
+function spawnCommand(id: string, argv: string[]): Supervision {
+  const [executable, ...args] = argv;
+  const child = spawn(executable, args, { detached: true, stdio: "inherit" });
+  let confirmed: Time | undefined;
+  if (child.pid !== undefined) {
+    confirmed = now();
+    notify(id, { type: "started", pid: child.pid, started: confirmed });
+  }
+  const supervision: Supervision = {
+    id, child, group: commandGroup(child.pid, () => supervision.command), confirmed, command: null,
+    forwarded: false, terminated: false, cleaned: false, escalating: false, escalation: undefined,
+    finishing: new AbortController(), start: undefined, starting: undefined
+  };
+  return supervision;
+}
+
+function escalateLater(supervision: Supervision) {
+  clearTimeout(supervision.escalation);
+  supervision.escalation = setTimeout(() => {
+    supervision.escalating = true;
+    supervision.group.escalate().catch(warn);
+  }, TERM_GRACE_MS);
+}
+
+function forward(supervision: Supervision, signal: NodeJS.Signals) {
+  if (supervision.forwarded) return;
+  supervision.forwarded = true;
+  supervision.terminated ||= signal === "SIGTERM";
+  if (!supervision.cleaned) supervision.group.deliver(signal);
+  if (!supervision.cleaned && !supervision.escalation) escalateLater(supervision);
+}
+
+function terminate(supervision: Supervision) {
+  if (supervision.terminated) return;
+  supervision.terminated = true;
+  supervision.group.deliver("SIGTERM");
+  if (!supervision.escalating) escalateLater(supervision);
+}
+
+function markCleaned(supervision: Supervision) {
+  supervision.cleaned = true;
+  clearTimeout(supervision.escalation);
+  notify(supervision.id, { type: "cleaned" });
+}
+
+function handleControl(supervision: Supervision, control: { id: string; type: string; signal: NodeJS.Signals }) {
+  if (control.id !== supervision.id) return;
+  if (control.type === "cancel" && interrupts.some(signal => signal === control.signal)) {
+    forward(supervision, control.signal);
+    writeWhenFree(state => { entry(state, supervision.id).cancellation ??= control.signal; }).catch(warn);
+  }
+  if (control.type === "settled" && process.connected) process.disconnect();
+}
+
+function recordSpawn(supervision: Supervision) {
+  const { id, child } = supervision;
+  const at = supervision.confirmed ?? now();
+  if (supervision.confirmed === undefined) notify(id, { type: "started", pid: child.pid, started: at });
+  try { supervision.command = processSnapshot().find(row => row.pid === child.pid) ?? null; } catch (error) { warn(error); }
+  if (supervision.command) notify(id, { type: "command", command: supervision.command });
+  supervision.start = state => recordStart(state, entry(state, id), at, child.pid ?? null, supervision.command);
+  supervision.starting = writeWhenFree(supervision.start, supervision.finishing.signal).catch(warn);
+}
+
+function recordOutcome(supervision: Supervision, result: Result, finish?: Time) {
+  return writeWhenFree(state => {
+    supervision.start?.(state);
+    const run = entry(state, supervision.id);
+    run.result = result;
+    if (finish) recordFinish(state, run, finish);
+  }).catch(warn);
+}
+
+async function report(supervision: Supervision, result: Result, finish?: Time) {
+  supervision.finishing.abort();
+  notify(supervision.id, { type: "result", result, finish });
+  const cleanup = supervision.group.remaining();
+  if (cleanup) terminate(supervision);
+  else markCleaned(supervision);
+  await supervision.starting;
+  const writing = recordOutcome(supervision, result, finish);
+  if (cleanup) {
+    while (supervision.group.remaining()) await supervision.group.pause();
+    markCleaned(supervision);
+  }
+  await writing;
+  notify(supervision.id, { type: "settle" });
+}
+
 async function runner(id: string) {
   if (!process.send || !process.connected) invalid("runner requires private IPC");
-  const send = (value: object) => {
-    if (process.connected) process.send!({ id, ...value }, () => {});
-  };
   process.once("message", (message: { id: string; type: string; argv: string[] }) => {
     if (message.id !== id || message.type !== "start") invalid("invalid runner permission");
-    const registered = entry(readState(), id).runner;
-    const self = identity(process.pid);
-    if (registered?.pid !== self.pid || registered.start !== self.start || registered.group !== self.pid) invalid("runner registration mismatch");
-    const [executable, ...args] = message.argv;
-    const child = spawn(executable, args, { detached: true, stdio: "inherit" });
-    let confirmed: Time | undefined;
-    if (child.pid !== undefined) {
-      confirmed = now();
-      send({ type: "started", pid: child.pid, started: confirmed });
-    }
-    let command: Identity | null = null;
-    const { deliver, remaining, pause, escalate } = commandGroup(child.pid, () => command);
-    let forwarded = false;
-    let terminated = false;
-    let cleaned = false;
-    let escalating = false;
-    let escalation: NodeJS.Timeout | undefined;
-    const escalateLater = () => {
-      clearTimeout(escalation);
-      escalation = setTimeout(() => {
-        escalating = true;
-        escalate().catch(warn);
-      }, TERM_GRACE_MS);
-    };
-    const forward = (signal: NodeJS.Signals) => {
-      if (forwarded) return;
-      forwarded = true;
-      terminated ||= signal === "SIGTERM";
-      if (!cleaned) deliver(signal);
-      if (!cleaned && !escalation) escalateLater();
-    };
-    const terminate = () => {
-      if (terminated) return;
-      terminated = true;
-      deliver("SIGTERM");
-      if (!escalating) escalateLater();
-    };
+    checkRegistration(id);
+    const supervision = spawnCommand(id, message.argv);
     for (const signal of interrupts) process.on(signal, () => {});
-    process.on("message", (control: { id: string; type: string; signal: NodeJS.Signals }) => {
-      if (control.id !== id) return;
-      if (control.type === "cancel" && interrupts.some(signal => signal === control.signal)) {
-        forward(control.signal);
-        writeWhenFree(state => { entry(state, id).cancellation ??= control.signal; }).catch(warn);
-      }
-      if (control.type === "settled" && process.connected) process.disconnect();
-    });
-    const finishing = new AbortController();
-    let start: ((state: State) => void) | undefined;
-    let starting: Promise<unknown> | undefined;
-    async function report(result: Result, finish?: Time) {
-      finishing.abort();
-      send({ type: "result", result, finish });
-      const cleanup = remaining();
-      if (cleanup) terminate();
-      else {
-        cleaned = true;
-        clearTimeout(escalation);
-        send({ type: "cleaned" });
-      }
-      await starting;
-      const writing = writeWhenFree(state => {
-        start?.(state);
-        const run = entry(state, id);
-        run.result = result;
-        if (finish) recordFinish(state, run, finish);
-      }).catch(warn);
-      if (cleanup) {
-        while (remaining()) await pause();
-        cleaned = true;
-        clearTimeout(escalation);
-        send({ type: "cleaned" });
-      }
-      await writing;
-      send({ type: "settle" });
-    }
-    child.once("spawn", () => {
-      const at = confirmed ?? now();
-      if (confirmed === undefined) send({ type: "started", pid: child.pid, started: at });
-      try { command = processSnapshot().find(row => row.pid === child.pid) ?? null; } catch (error) { warn(error); }
-      if (command) send({ type: "command", command });
-      start = state => recordStart(state, entry(state, id), at, child.pid ?? null, command);
-      starting = writeWhenFree(start, finishing.signal).catch(warn);
-    });
-    child.once("error", error => report(failure(error)).catch(warn));
-    child.once("exit", (code, signal) => report({ launch: "started", code, signal, reason: null }, now()).catch(warn));
+    process.on("message", control => handleControl(supervision, control));
+    supervision.child.once("spawn", () => recordSpawn(supervision));
+    supervision.child.once("error", error => report(supervision, failure(error)).catch(warn));
+    supervision.child.once("exit", (code, signal) => report(supervision, { launch: "started", code, signal, reason: null }, now()).catch(warn));
   });
-  send({ type: "ready", pid: process.pid });
+  notify(id, { type: "ready", pid: process.pid });
 }
 
 async function launch(id: string, argv: string[], { cancellation, barrier }: { cancellation: AbortSignal; barrier?: Barrier }): Promise<{ result: Result; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
@@ -842,7 +866,6 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
     }
     let inspection: unknown;
     const decide = () => mutate(state => {
-      const current = clock.now();
       let cleared: Run[];
       try {
         cleared = reconcile(state);
@@ -851,6 +874,7 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
         inspection = error;
         return null;
       }
+      const current = clock.now();
       if (!arrived) {
         state.active.push({ id, label, cwd: process.cwd(), arrivedAt: current.wall, caller, runner: null,
           ordinal: state.nextOrdinal++, reservedAt: null, waitingAt: null, admission: null, samplingReason: null,
