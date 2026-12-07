@@ -1446,6 +1446,24 @@ describe("a clean install into an empty home", () => {
     );
   });
 
+  test("all three hosts install a verifier definition carrying the role name and contract citation the session's launch checks read", () => {
+    for (const [host, home, citation] of [
+      ["Claude Code", scenario.claude, /`references\/workflow\/verifier-contract\.md`/],
+      ["Antigravity", scenario.antigravity, /`~\/\.local\/share\/agents-kit\/references\/workflow\/verifier-contract\.md`/],
+    ] as const) {
+      const [header, body = ""] = readFileSync(join(home, "agents", "verifier.md"), "utf8").split("\n---\n");
+      assert.match(header, /^name: verifier$/m, `the installed ${host} verifier must carry the role name its launch selects by`);
+      assert.match(body, citation, `the installed ${host} verifier body must cite the contract, or the session treats the adapter as not installed`);
+    }
+    const codex = readFileSync(join(scenario.codex, "agents", "verifier.toml"), "utf8");
+    assert.match(codex, /^name = "verifier"$/m, "the installed Codex verifier must carry the role name its launch selects by");
+    assert.match(
+      codex,
+      /^developer_instructions = """(?:(?!""")[\s\S])*~\/\.codex\/references\/workflow\/verifier-contract\.md/m,
+      "the installed Codex verifier's developer_instructions must cite the contract, or the session treats the adapter as not installed",
+    );
+  });
+
   test("installed Codex agent TOML definitions parse without permission overrides", (t: TestContext) => {
     const probe = observeTomlParse(scenario.codex);
     if (probe.interpreter === null) {
@@ -1544,29 +1562,29 @@ describe("a user directory at a live skill name, then removed", () => {
   });
 });
 
-for (const role of ["executor", "tester"]) describe(`unmarked ${role} definitions beside unrelated agents, installed twice`, () => {
+for (const role of ["executor", "tester", "verifier"]) describe(`unmarked ${role} definitions beside unrelated agents, installed twice`, () => {
   const scenario = useScenario(`${role}-collision`);
-  let executor: ExecutorCollision;
+  let collision: ExecutorCollision;
   before(() => {
-    executor = frozen(observeAgentCollision(scenario, role));
+    collision = frozen(observeAgentCollision(scenario, role));
   });
 
   test(`unmarked ${role} collisions are reported and byte-preserved in all three homes`, () => {
-    assert.strictEqual(executor.skips, 3, "all three homes must report their executor collision skipped");
-    assertNoProblems(executor.claude, "an unmarked Claude executor is the user's file");
-    assertNoProblems(executor.codex, "an unmarked Codex executor is the user's file");
-    assertNoProblems(executor.antigravity, "an unmarked Antigravity executor is the user's file");
+    assert.strictEqual(collision.skips, 3, `all three homes must report their ${role} collision skipped`);
+    assertNoProblems(collision.claude, `an unmarked Claude ${role} is the user's file`);
+    assertNoProblems(collision.codex, `an unmarked Codex ${role} is the user's file`);
+    assertNoProblems(collision.antigravity, `an unmarked Antigravity ${role} is the user's file`);
   });
 
   test("unrelated agents remain byte-preserved in all three homes", () => {
-    assertNoProblems(executor.unrelatedClaude, "a Claude agent the kit never ships is out of its reach");
-    assertNoProblems(executor.unrelatedCodex, "a Codex agent the kit never ships is out of its reach");
-    assertNoProblems(executor.unrelatedAntigravity, "an Antigravity agent the kit never ships is out of its reach");
+    assertNoProblems(collision.unrelatedClaude, "a Claude agent the kit never ships is out of its reach");
+    assertNoProblems(collision.unrelatedCodex, "a Codex agent the kit never ships is out of its reach");
+    assertNoProblems(collision.unrelatedAntigravity, "an Antigravity agent the kit never ships is out of its reach");
   });
 
   test("native collisions and unrelated agents remain byte-preserved on reinstall", () => {
-    assert.strictEqual(executor.reinstall.skips, 3, "the collisions must stay skipped on a second run");
-    assertNoProblems(executor.reinstall.problems, "a rerun must not reclaim what the first run refused");
+    assert.strictEqual(collision.reinstall.skips, 3, "the collisions must stay skipped on a second run");
+    assertNoProblems(collision.reinstall.problems, "a rerun must not reclaim what the first run refused");
   });
 });
 
