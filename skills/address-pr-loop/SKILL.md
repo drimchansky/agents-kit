@@ -13,7 +13,7 @@ argument-hint: '[PR number or URL; defaults to the PR of the checked-out branch]
 
 A typed command or confirmation of Setup's proposal grants standing consent for the listed writes on the selected PR. Ask again only for a finding that needs the author's decision. Each round may commit, push, and reply under this consent.
 
-A PR Steward label is `claude-pr-steward-watching` or `claude-pr-steward-is-working`, as observed in Claude Code 2.1.336. Either label means PR Steward, a Claude Code cloud agent, has the PR. Tell the author that PR Steward has the PR whenever a label stops the loop.
+A PR Steward label is `claude-pr-steward-watching` or `claude-pr-steward-is-working`, as observed in Claude Code 2.1.336. Match both names in any case. Either label means PR Steward, a Claude Code cloud agent, has the PR. Tell the author that PR Steward has the PR whenever a label stops the loop.
 
 ## Setup
 
