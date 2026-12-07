@@ -107,7 +107,7 @@ fi
     assert.equal(result.stderr, "");
     const seconds = Number(readFileSync(slept, "utf8"));
     if (stopAt === undefined) {
-      assert.equal(readFileSync(env.HEARTBEAT, "utf8"), "", "terminal iteration touched the heartbeat");
+      assert.equal(readFileSync(env.HEARTBEAT, "utf8"), "", "terminal iteration did not clear the heartbeat");
       assert.equal(seconds % 60, 0, "the watch ended partway through a minute");
     }
     const calls = Number(readFileSync(counter, "utf8"));
