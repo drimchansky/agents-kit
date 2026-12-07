@@ -25,10 +25,12 @@ Resolve the source in this order:
 
 **PR mode.** Use the given number or URL, else `gh pr view --json number,url,title,state` for the current branch's open PR. If `gh` is missing or the repo has no GitHub remote, say so and stop.
 
-Fetch all three comment sources:
+Read the opening head with `gh pr view <target> --json headRefOid`, then fetch all three comment sources in this order:
 
 - **Review threads:** `node <kit-root>/scripts/pr-comments.ts <pr-number-or-url>`, with `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`* <!-- cold -->. Read its JSON per `./references/scripts/pr-comments.md`. Resolution status has no other source: if the kit root, the script, `node`, or `gh` is unavailable, say so and stop. `paginationComplete: false` means a prefix of the review: report the gap under **Inaccessible context**, never as a clean fetch.
-- **Review summary bodies** and **general PR comments:** `gh pr view <target> --json reviews,comments`. They carry no resolution state; treat a non-empty body as **open** unless a later comment clearly supersedes it.
+- **Review summary bodies** and **general PR comments:** `gh pr view <target> --json headRefOid,reviews,comments`. They carry no resolution state; treat a non-empty body as **open** unless a later comment clearly supersedes it. Its `headRefOid` is the closing head.
+
+When the closing head differs from the opening head, discard this fetch and repeat it once, starting from the opening head read. When the repeat's two heads also differ, stop with `PR head moved during fetch (<opening-head> -> <closing-head>)` from the repeat, and classify nothing. A failed head read also stops triage, naming the cause. Keep the matching `headRefOid` for anchor classification below.
 
 **Session findings.** Take each finding as the review emitted it: severity, any `Pre-existing` label, `file:line`, recommendation. Do not re-review or re-rank. A verify composite's findings are its **Batches**, read per `./references/workflow/verify-pipeline.md` § *Reading Batches downstream*.
 
@@ -43,6 +45,7 @@ Every finding lands in exactly one bucket: **open**, **verify**, or **addressed*
 - Unresolved thread whose last comment is the PR author acknowledging the fix → **Verify**.
 - Any anchored finding whose code changed after it was produced (thread `isOutdated: true`, blame on those lines, or a quoted snippet that no longer matches) → **Verify**. Code unchanged, or nothing to establish "after" by → **open**.
   For session findings whose **Reviewed** line names `in <host>/<owner>/<repo>#<n>`, run `git merge-base --is-ancestor <head-sha> HEAD` with that line's head SHA. When it succeeds, `HEAD` is the reviewed head or descends from it: classify against the working tree. When it fails, compare those findings' anchors with `git show <head-sha>:<path>`, not the working tree.
+  For PR-mode findings, run `git merge-base --is-ancestor <headRefOid> HEAD`. When it succeeds, classify against the working tree. When it fails, check `git cat-file -e <headRefOid>^{commit}`. When that succeeds, compare anchors with `git show <headRefOid>:<path>`. Otherwise rely on `isOutdated` alone, and never compare against an unrelated working tree.
 - No anchor and no resolution state → **open**, unless its own source shows it superseded → **addressed**.
 
 ## Batch
@@ -62,4 +65,4 @@ Close with the Handoff block (`./references/workflow/user-facing-messages.md` §
 
 - **Done:** the open findings batched by concern, pointing at **Overview** and **Batches**.
 - **Know:** likely-handled findings to confirm, pointing at **Verify**, and a partial or failed fetch, pointing at **Inaccessible context**.
-- **Next:** `/fix-findings` applies the batches and commits each one. It applies eligible Confirmed fixes and low-risk non-functional fixes without asking, and picks among their fixes when the options differ only technically. It asks once whether to include `Pre-existing` findings, and asks you to pick an option for the rest. `/triage-findings-verify <source>` first verifies each open batch in a read-only probe.
+- **Next:** `/fix-findings` applies the batches and commits each one. It applies eligible Confirmed fixes and low-risk non-functional fixes without asking, and picks among their fixes when the options differ only technically. It asks once whether to include `Pre-existing` findings, and asks you to pick an option for the rest. `/triage-findings-verify <source>` sends each open batch to a verifier that may run the project's checks.
