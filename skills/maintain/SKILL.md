@@ -108,7 +108,7 @@ Judge matched candidates only under `./references/workflow/task-delivery-edges.m
 
 When the health helper or Node is unavailable, skip both script probes and state why. A non-repository root skips its status line with the reason. Do not report skipped probes as clean.
 
-**Gate — archive the finished tasks.** For each `done-unarchived` finding, preview the location-relative move from `./references/workflow/task-archiving.md`: `<parent>/<slug>/ → <parent>/Archive/<slug>/`. Check each destination for collision before proposing it. Drop collisions and Phase 1 needs-judgment folders to the judgment list. Also drop folders whose immediate parent is Backlog, matched case-insensitively (`./references/workflow/task-backlog.md`); this batch does not decide their route out of Backlog.
+**Gate — archive the finished tasks.** For each `done-unarchived` finding, preview the location-relative move from `./references/workflow/task-archiving.md`: `<parent>/<slug>/ → <parent>/Archive/<slug>/`. Check each destination for collision before proposing it. Drop collisions and Phase 1 needs-judgment folders to the judgment list. Also drop folders whose immediate parent is Backlog, matched case-insensitively (`./references/workflow/task-backlog.md`); this batch does not decide their route out of Backlog. Leave other folders without `plan.md` out of the batch. Report each as finished in place: a recorded-done part without a plan stays in its parent (`./references/workflow/task-siblings.md`).
 
 On one confirmation, move exactly the previewed batch; declining moves nothing. A plain `mv` may perform the contracted whole-folder move. Change no contents or internal `./` links.
 
@@ -118,7 +118,7 @@ On one confirmation, move exactly the previewed batch; declining moves nothing. 
 
 ## Phase 3 — List the active tasks
 
-List kit task leaves through Phase 1's group traversal, excluding Archive and Backlog case-insensitively (`task-archiving.md`, `task-backlog.md`). Read terminal states from `./references/workflow/status-transitions.md` at run time and include non-terminal plans. Recognized folders without a plan count as active; label them `no plan yet`.
+List kit task leaves through Phase 1's group traversal, excluding Archive and Backlog case-insensitively (`task-archiving.md`, `task-backlog.md`). Read terminal states from `./references/workflow/status-transitions.md` at run time and include non-terminal plans. Take `./references/workflow/implement-task-edges.md` § *Existing-task gate* → **Recorded-done check** for each recognized folder without a plan. List each recorded-done folder as `no plan; recorded done` with one file that records it. Other recognized folders without a plan count as active; label them `no plan yet`.
 
 Use paths for grouped tasks whose slugs cannot resolve in an unregistered canonical root (`./references/workflow/task-layout.md` § *Discovery rules for skills*). Omit groups, strays, and needs-judgment folders. This phase only lists the handoff set; it reads no task Domain.
 
@@ -162,8 +162,8 @@ Use lists, not tables. Confine writes to the resolved kit/task roots, listed lin
 - **Targets:** resolved kit and task roots with labels; every absent registered path named as skipped.
 - **Format:** `N conformant, M structurally-fixable, K needs-judgment`; each issue and whether fixes applied or were declined. Include strays and unsupported expected rules. Report a missing canonical root as no sweep.
 - **Health:** findings grouped by `check`, or `skipped (<reason>)`. Attribute labels from absolute `root`, not the display prefix. Apply lifecycle exemptions from **Archived and backlogged folders** in `./references/scripts/health-check.md`.
-  - `stale`: path, plan status, and age with the mtime caveat.
-  - `done-unarchived`: path, terminal status, and archive outcome: applied, declined, collision, or backlogged judgment item.
+  - `stale`: path, plan status, and age with the mtime caveat. Label a folder Phase 3 lists as `no plan; recorded done` as finished in place.
+  - `done-unarchived`: path, terminal status, and archive outcome: applied, declined, collision, backlogged judgment item, or finished in place without a plan.
   - `started-in-backlog`: path and live or unjudgeable status; the user decides whether location or lifecycle is wrong.
   - `unknown-status`: plan path and unrecognized value for manual remapping.
   - `legacy-result-status`: result path and value as inert inventory; propose no repair (`./references/workflow/task-lifecycle.md` § *`result.md` — no status field*).
@@ -201,10 +201,11 @@ Use a bare slug only where `./references/workflow/task-layout.md` § *One task, 
 
 - For `result-shape`, identify the format under `./references/workflow/task-layout.md` § *Result format before writing*. Report legacy records as needing hand repair, with no route. For a current-format result with `overfull-result-record` findings, route the task once to `/resume-task <slug>` or `/review-task <slug>`. These skills move the extra lines from every overfull section into the task's history. For a skipped plan, report those overfull sections with no route, as needing a revive first under `./references/workflow/task-writes.md` § *Evidence and consent*. Route damaged current records to `/resume-task <slug>` for evidence-based repair, or `/implement-task <slug>` when execution must establish a blocker or pending verification. If the format is uncertain, report the diagnostic and the evidence needed to choose a route. Use the same disposition for related link and Current state findings.
 - Report folder size findings as accepted, with no route. Documentation deliverables in an oversized folder may need their author.
-- Route remaining dead-anchor, goal-id, no-current-state, and active tasks to `/resume-task <slug>` for task drift, adding `-s` only when the user requests a source check. Route a no-plan task by its `approaches.md` decision under `./references/workflow/task-approaches.md` § *Other readers and writers*, using `/choose-approach <slug>` or `/plan-task <slug>`. Use `/plan-task <slug>` for a no-plan task without a comparison.
+- Route remaining dead-anchor, goal-id, no-current-state, and active tasks to `/resume-task <slug>` for task drift, adding `-s` only when the user requests a source check. Route a `no plan yet` task by its `approaches.md` decision under `./references/workflow/task-approaches.md` § *Other readers and writers*, using `/choose-approach <slug>` or `/plan-task <slug>`. Use `/plan-task <slug>` for a `no plan yet` task without a comparison.
 - Route dead-citation there only when `resume-task` may correct its citing file. Hand-repair deliverables and skipped-plan tasks under `./references/workflow/task-writes.md`.
 - Hand-rewrite citation-form findings under `./references/workflow/one-home.md` § *One home per fact*. An outside-store target requires moving it into a walked root or registering its root. A citation to the store root itself must name something it holds; neither case is fixed by rewriting form alone.
-- Let the user decide stale tasks: `/resume-task <slug>` or archive once finished. For started-in-backlog, activate with `mv` under `./references/workflow/task-backlog.md` if work is underway, otherwise repair lifecycle. Archive backlogged terminal tasks by hand out of Backlog once confirmed.
+- Give a task Phase 3 lists as `no plan; recorded done` no route, including for its `stale` or `done-unarchived` finding. Report it as finished in place.
+- Let the user decide other stale tasks: `/resume-task <slug>` or archive once finished. For started-in-backlog, activate with `mv` under `./references/workflow/task-backlog.md` if work is underway, otherwise repair lifecycle. Archive backlogged terminal tasks by hand out of Backlog once confirmed.
 - Hand-rename duplicate slugs and repoint citations. Hand-rename or relocate nested-task content to restore discovery. Resolve judgment folders manually; remove strays only after confirmation.
 - Have the user land dirty/unpushed work in non-removable husks and rerun maintenance; force neither removal command.
 - For a husk with the missing-PR-head refusal, have the user fetch `refs/pull/<n>/head` and rerun maintenance (`./references/workflow/task-delivery-edges.md` § *Removal*). <!-- cold -->
