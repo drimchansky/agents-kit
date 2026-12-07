@@ -18,7 +18,7 @@ Resolve no domain pack; parking has the same protocol for every domain. Read `./
 
 **Use when** a task has deliberately not started and should leave the active list.
 
-**Skip when** work is live: pause through blocked; parking does not pause execution. Finished or abandoned work goes to `archive-task`. To activate a parked task, move it manually or accept the offer from `resume-task`. `implement-task` also offers activation if the task has `plan.md` or the user requests activation alone.
+**Skip when** work is live: pause through blocked; parking does not pause execution. Finished or abandoned work with a plan goes to `archive-task`. A recorded-done task without a plan stays in its parent. To activate a parked task, move it manually or accept the offer from `resume-task`. `implement-task` also offers activation if the task has `plan.md` or the user requests activation alone.
 
 ## Process
 
@@ -67,5 +67,5 @@ On refusal:
 # backlog-task — <slug>
 
 Not parked: <script's line verbatim, or Step 1's done record>
-<Applicable next action: blocked for a live pause; archive-task for a terminal plan.>
+<Applicable next action: blocked for a live pause; archive-task for a terminal plan; for a recorded-done task without a plan, leave it in its parent, where its done record keeps meeting sibling dependencies.>
 ```
