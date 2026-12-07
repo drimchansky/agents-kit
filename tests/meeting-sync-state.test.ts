@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -540,10 +541,10 @@ test("publication winning before stop survives while late deletion and completio
   assert.equal(status(f.home, f.retained, NOW).active, null);
 });
 
-function meetingCli(home: string, command: string, request: unknown) {
-  return spawnSync(process.execPath, [join(import.meta.dirname, "../scripts/meeting-sync-state.ts"), command, "-"], { encoding: "utf8", env: { ...process.env, HOME: home }, input: JSON.stringify(request) });
+function meetingCli(home: string, command: string, request: unknown, env?: NodeJS.ProcessEnv) {
+  return spawnSync(process.execPath, [join(import.meta.dirname, "../scripts/meeting-sync-state.ts"), command, "-"], { encoding: "utf8", env: { ...process.env, HOME: home, ...env }, input: JSON.stringify(request) });
 }
-test("the meeting lock reclaims a dead owner's lock and reports a live owner busy", () => {
+test("the meeting lock reclaims a dead owner's lock and reports a live owner busy however old its directory is", t => {
   const f = fixture();
   const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
   const lock = join(store, "lock");
@@ -553,17 +554,389 @@ test("the meeting lock reclaims a dead owner's lock and reports a live owner bus
   const token = start(f.home, f.retained, { now: NOW });
   assert.equal(existsSync(lock), false);
   assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
   mkdirSync(lock);
-  const owner = JSON.stringify({ pid: process.pid, at: "2026-03-01T00:00:00.000Z", token: "live" });
+  const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
   writeFileSync(join(lock, "owner.json"), owner);
+  const hourAgo = new Date(Date.now() - 3600000);
+  utimesSync(lock, hourAgo, hourAgo);
   const busy = meetingCli(f.home, "finish", { retained: f.retained, token, outcome: "stopped" });
   assert.equal(busy.status, 2);
-  assert.match(busy.stderr, new RegExp(`busy: .* held by pid ${process.pid}`));
+  assert.match(busy.stderr, new RegExp(`busy: .* held by pid ${holder.pid}`));
   assert.throws(() => create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW }), /busy/);
   assert.equal(existsSync(join(f.folder, "prep.md")), false);
   assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
   rmSync(lock, { recursive: true });
   assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+});
+test("an ownerless meeting lock stays busy until it has been unchanged for ten seconds, then is reclaimed", () => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const minuteAgo = new Date(Date.now() - 60000);
+  mkdirSync(lock, { recursive: true });
+  const claim = join(lock, `claim-${dead}-interrupted.json`);
+  writeFileSync(claim, JSON.stringify({ pid: dead, at: minuteAgo.toISOString(), token: "dead" }));
+  const busy = meetingCli(f.home, "start", { retained: f.retained });
+  assert.equal(busy.status, 2);
+  assert.match(busy.stderr, /busy: .* no readable owner record/);
+  assert.equal(existsSync(claim), true);
+  utimesSync(lock, minuteAgo, minuteAgo);
+  const reclaimed = meetingCli(f.home, "start", { retained: f.retained });
+  assert.equal(reclaimed.status, 0, reclaimed.stderr);
+  assert.equal(existsSync(lock), false);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "");
+  utimesSync(lock, minuteAgo, minuteAgo);
+  assert.equal(status(f.home, f.retained).active?.token, JSON.parse(reclaimed.stdout).token);
+  assert.equal(existsSync(lock), false);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "{\"pid\":");
+  assert.throws(() => status(f.home, f.retained), /busy: .* no readable owner record/);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), "{\"pid\":");
+  utimesSync(lock, minuteAgo, minuteAgo);
+  assert.equal(status(f.home, f.retained).active?.token, JSON.parse(reclaimed.stdout).token);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("an ownerless meeting lock stays busy while its claimer is alive, however old its directory is, and is reclaimed once the claimer dies", async t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const claimer = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => claimer.kill("SIGKILL"));
+  mkdirSync(join(f.home, "bin"));
+  writeFileSync(join(f.home, "bin/ps"), "#!/bin/sh\necho 02:00:00\n", { mode: 0o755 });
+  const env = { PATH: `${join(f.home, "bin")}:${process.env.PATH}` };
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const hourAgo = new Date(Date.now() - 3600000);
+  mkdirSync(lock, { recursive: true });
+  const claim = join(lock, `claim-${claimer.pid}-stalled.json`);
+  writeFileSync(claim, JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+  utimesSync(lock, hourAgo, hourAgo);
+  const busy = meetingCli(f.home, "start", { retained: f.retained }, env);
+  assert.equal(busy.status, 2, busy.stderr);
+  assert.match(busy.stderr, /busy: .* no readable owner record/);
+  assert.equal(existsSync(claim), true);
+  claimer.kill("SIGKILL");
+  await once(claimer, "exit");
+  utimesSync(lock, hourAgo, hourAgo);
+  const reclaimed = meetingCli(f.home, "start", { retained: f.retained }, env);
+  assert.equal(reclaimed.status, 0, reclaimed.stderr);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("an ownerless meeting lock with multiple claims stays busy while its claimer is alive and not reused, and is reclaimed once all claimers are dead or reused", async t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const reused = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  const stalled = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => {
+    reused.kill("SIGKILL");
+    stalled.kill("SIGKILL");
+  });
+  const realPs = spawnSync("/bin/sh", ["-c", "command -v ps"], { encoding: "utf8" }).stdout.trim();
+  mkdirSync(join(f.home, "bin"));
+  writeFileSync(join(f.home, "bin/ps"), `#!/bin/sh\nif [ "$1" = -p ] && [ "$2" = '${stalled.pid}' ] && [ "$4" = etime= ]; then echo 02:00:00; exit 0; fi\nexec '${realPs}' "$@"\n`, { mode: 0o755 });
+  const env = { PATH: `${join(f.home, "bin")}:${process.env.PATH}` };
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const hourAgo = new Date(Date.now() - 3600000);
+  const body = JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" });
+  mkdirSync(lock, { recursive: true });
+  const claims = [
+    join(lock, `claim-${dead}-dead.json`),
+    join(lock, `claim-${reused.pid}-reused.json`),
+    join(lock, `claim-${stalled.pid}-stalled.json`),
+  ];
+  for (const claim of claims) writeFileSync(claim, body);
+  utimesSync(lock, hourAgo, hourAgo);
+  const busy = meetingCli(f.home, "start", { retained: f.retained }, env);
+  assert.equal(busy.status, 2, busy.stderr);
+  assert.match(busy.stderr, /busy: .* no readable owner record/);
+  for (const claim of claims) assert.equal(existsSync(claim), true);
+  stalled.kill("SIGKILL");
+  await once(stalled, "exit");
+  utimesSync(lock, hourAgo, hourAgo);
+  const reclaimed = meetingCli(f.home, "start", { retained: f.retained }, env);
+  assert.equal(reclaimed.status, 0, reclaimed.stderr);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  assert.doesNotThrow(() => process.kill(reused.pid!, 0));
+});
+test("an ownerless meeting lock whose claimer pid now names a later-started process is reclaimed, while an unreadable or near-lock-time claimer keeps it busy", async t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const reused = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => reused.kill("SIGKILL"));
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const hourAgo = new Date(Date.now() - 3600000);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, `claim-${reused.pid}-reused.json`), JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+  utimesSync(lock, hourAgo, hourAgo);
+  const token = start(f.home, f.retained, { now: NOW });
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+  assert.doesNotThrow(() => process.kill(reused.pid!, 0));
+
+  const withinSlackStart = Math.floor((hourAgo.getTime() + 2000) / 1000);
+  const variants = [
+    { name: "ps-failed", fakePs: "exit 1" },
+    { name: "ps-unreadable", fakePs: "echo unreadable" },
+    { name: "near-lock-time", fakePs: `e=$(( $(date +%s) - ${withinSlackStart} )); printf '%02d:%02d:%02d\\n' $((e/3600)) $((e%3600/60)) $((e%60))` },
+  ];
+  const planted = variants.map(({ fakePs }) => {
+    const v = fixture();
+    const vLock = join(v.home, ".local/state/agents-kit/secretary/meeting-sync", v.retained.store, "lock");
+    mkdirSync(vLock, { recursive: true });
+    const claim = join(vLock, `claim-${reused.pid}-ambiguous.json`);
+    writeFileSync(claim, JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+    utimesSync(vLock, hourAgo, hourAgo);
+    mkdirSync(join(v.home, "bin"));
+    writeFileSync(join(v.home, "bin/ps"), `#!/bin/sh\n${fakePs}\n`, { mode: 0o755 });
+    const env = { ...process.env, HOME: v.home, PATH: `${join(v.home, "bin")}:${process.env.PATH}` };
+    return { f: v, claim, env };
+  });
+  const results = await Promise.all(planted.map(({ f: v, env }) => new Promise<{ code: number | null; stderr: string }>((done, reject) => {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../scripts/meeting-sync-state.ts"), "start", "-"], { env, stdio: ["pipe", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => done({ code, stderr }));
+    child.stdin.end(JSON.stringify({ retained: v.retained }));
+  })));
+  for (const [index, result] of results.entries()) {
+    assert.equal(result.code, 2, `${variants[index].name}: ${result.stderr}`);
+    assert.match(result.stderr, /busy: .* no readable owner record/);
+    assert.equal(existsSync(planted[index].claim), true);
+  }
+});
+test("an ownerless meeting lock whose dead claimer's claim holds a live owner's record returns that record to owner.json, and is reclaimed once that owner is reused or dead", async t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const hourAgo = new Date(Date.now() - 3600000);
+  const claim = join(lock, `claim-${dead}-interrupted.json`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(claim, JSON.stringify({ pid: holder.pid, at: hourAgo.toISOString(), token: "reused" }));
+  utimesSync(lock, hourAgo, hourAgo);
+  const token = start(f.home, f.retained, { now: NOW });
+  assert.equal(existsSync(lock), false);
+  mkdirSync(lock);
+  const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
+  writeFileSync(claim, owner);
+  utimesSync(lock, hourAgo, hourAgo);
+  const busy = meetingCli(f.home, "finish", { retained: f.retained, token, outcome: "stopped" });
+  assert.equal(busy.status, 2, busy.stderr);
+  assert.match(busy.stderr, new RegExp(`busy: .* held by pid ${holder.pid}`));
+  assert.deepEqual(readdirSync(lock), ["owner.json"]);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+  holder.kill("SIGKILL");
+  await once(holder, "exit");
+  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("an ownerless meeting lock whose dead claimer's claim holds an empty or malformed record is reclaimed once unchanged for ten seconds", () => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const hourAgo = new Date(Date.now() - 3600000);
+  for (const body of ["", "{\"pid\":", JSON.stringify({ pid: process.pid, at: new Date().toISOString() })]) {
+    mkdirSync(lock, { recursive: true });
+    writeFileSync(join(lock, `claim-${dead}-interrupted.json`), body);
+    utimesSync(lock, hourAgo, hourAgo);
+    const reclaimed = meetingCli(f.home, "status", { retained: f.retained });
+    assert.equal(reclaimed.status, 0, `${JSON.stringify(body)}: ${reclaimed.stderr}`);
+    assert.equal(existsSync(lock), false);
+  }
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("an ownerless meeting lock whose dead claimer's claim holds a live owner's record keeps it while recently changed, and never puts it back over an unreadable owner.json", t => {
+  const f = fixture();
+  const lock = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store, "lock");
+  const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const name = `claim-${dead}-interrupted.json`;
+  const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, name), owner);
+  const fresh = meetingCli(f.home, "start", { retained: f.retained });
+  assert.equal(fresh.status, 2, fresh.stderr);
+  assert.match(fresh.stderr, /busy: .* no readable owner record/);
+  assert.deepEqual(readdirSync(lock), [name]);
+  assert.equal(readFileSync(join(lock, name), "utf8"), owner);
+  writeFileSync(join(lock, "owner.json"), "");
+  const hourAgo = new Date(Date.now() - 3600000);
+  utimesSync(lock, hourAgo, hourAgo);
+  const occupied = meetingCli(f.home, "start", { retained: f.retained });
+  assert.equal(occupied.status, 2, occupied.stderr);
+  assert.match(occupied.stderr, /busy: .* no readable owner record/);
+  assert.deepEqual(readdirSync(lock), [name, "owner.json"]);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), "");
+  assert.equal(readFileSync(join(lock, name), "utf8"), owner);
+  rmSync(lock, { recursive: true });
+  assert.equal(status(f.home, f.retained, NOW).active, null);
+});
+test("a meeting lock abandoned during release whose dead claimer's claim holds the releaser's record returns it to owner.json, keeps other processes waiting, and is reclaimed by its releaser", () => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const claim = join(lock, `claim-${dead}-interrupted.json`);
+  const token = start(f.home, f.retained, { now: NOW });
+  create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
+    renameSync(join(lock, "owner.json"), claim);
+  } });
+  const record = readFileSync(claim, "utf8");
+  assert.equal(JSON.parse(record).pid, process.pid);
+  const hourAgo = new Date(Date.now() - 3600000);
+  utimesSync(lock, hourAgo, hourAgo);
+  const otherProcess = meetingCli(f.home, "status", { retained: f.retained });
+  assert.equal(otherProcess.status, 2, otherProcess.stderr);
+  assert.match(otherProcess.stderr, new RegExp(`busy: .* held by pid ${process.pid}`));
+  assert.deepEqual(readdirSync(lock), ["owner.json"]);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), record);
+  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("a meeting lock released while a contender holds its owner record is removed once the record returns", async () => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const restore = "const [lock] = process.argv.slice(1); setTimeout(() => require('node:fs').renameSync(lock + '/claim-' + process.pid + '-race.json', lock + '/owner.json'), 100)";
+  const token = start(f.home, f.retained, { now: NOW });
+  let returned: Promise<unknown[]> | undefined;
+  create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
+    const contender = spawn(process.execPath, ["-e", restore, lock], { stdio: "ignore" });
+    returned = once(contender, "exit");
+    renameSync(join(lock, "owner.json"), join(lock, `claim-${contender.pid}-race.json`));
+  } });
+  assert.deepEqual(await returned, [0, null]);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  assert.equal(readFileSync(join(f.folder, "prep.md"), "utf8"), "prep");
+  const next = meetingCli(f.home, "status", { retained: f.retained });
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(JSON.parse(next.stdout).active.token, token);
+});
+test("a meeting lock abandoned during release is reclaimed by its releaser once the owner record returns", t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => contender.kill("SIGKILL"));
+  const claim = join(lock, `claim-${contender.pid}-stalled.json`);
+  const token = start(f.home, f.retained, { now: NOW });
+  create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
+    renameSync(join(lock, "owner.json"), claim);
+  } });
+  assert.equal(existsSync(claim), true);
+  renameSync(claim, join(lock, "owner.json"));
+  const returned = readFileSync(join(lock, "owner.json"), "utf8");
+  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), returned);
+  assert.throws(() => status(f.home, f.retained, NOW), /secretary records are busy:/);
+  rmSync(lock, { recursive: true, force: true });
+});
+test("a meeting lock abandoned during release stays busy for other processes, other live pids, and unabandoned own-pid tokens, and still reclaims after an unseen claim", t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => contender.kill("SIGKILL"));
+  const aside = join(lock, "aside.json");
+  const token = start(f.home, f.retained, { now: NOW });
+  create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
+    renameSync(join(lock, "owner.json"), aside);
+  } });
+  const saved = JSON.parse(readFileSync(aside, "utf8")) as { pid: number; at: string; token: string };
+  assert.equal(saved.pid, process.pid);
+  rmSync(aside);
+  const otherPid = JSON.stringify({ pid: contender.pid, at: saved.at, token: saved.token });
+  writeFileSync(join(lock, "owner.json"), otherPid);
+  assert.throws(() => status(f.home, f.retained, NOW), /secretary records are busy:/);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), otherPid);
+  const ownHeld = JSON.stringify({ pid: process.pid, at: saved.at, token: "held" });
+  writeFileSync(join(lock, "owner.json"), ownHeld);
+  assert.throws(() => status(f.home, f.retained, NOW), /secretary records are busy:/);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), ownHeld);
+  const returned = JSON.stringify(saved);
+  writeFileSync(join(lock, "owner.json"), returned);
+  const otherProcess = meetingCli(f.home, "status", { retained: f.retained });
+  assert.equal(otherProcess.status, 2, otherProcess.stderr);
+  assert.match(otherProcess.stderr, new RegExp(`busy: .* held by pid ${process.pid}`));
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), returned);
+  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("the meeting lock reclaims a lock whose owner pid now names a later-started process", t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const reused = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => reused.kill("SIGKILL"));
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: reused.pid, at: new Date(Date.now() - 3600000).toISOString(), token: "reused" }));
+  const token = start(f.home, f.retained, { now: NOW });
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+});
+test("the meeting lock stays busy while its live owner's start is unreadable, unparseable or near the lock time", async t => {
+  const spawned = Date.now();
+  const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
+  const hourAgo = new Date(Date.now() - 3600000).toISOString();
+  const variants = [
+    { name: "ps-failed", taken: hourAgo, fakePs: "exit 1" },
+    { name: "ps-unreadable", taken: hourAgo, fakePs: "echo unreadable" },
+    { name: "time-unparseable", taken: "not-a-time" },
+    { name: "near-lock-time", taken: new Date(spawned - 2000).toISOString() },
+  ];
+  const planted = variants.map(({ taken, fakePs }) => {
+    const f = fixture();
+    const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+    const lock = join(store, "lock");
+    mkdirSync(lock, { recursive: true });
+    const owner = JSON.stringify({ pid: holder.pid, at: taken, token: "planted" });
+    writeFileSync(join(lock, "owner.json"), owner);
+    const env = { ...process.env, HOME: f.home };
+    if (fakePs !== undefined) {
+      mkdirSync(join(f.home, "bin"));
+      writeFileSync(join(f.home, "bin/ps"), `#!/bin/sh\n${fakePs}\n`, { mode: 0o755 });
+      env.PATH = `${join(f.home, "bin")}:${process.env.PATH}`;
+    }
+    return { f, lock, owner, env };
+  });
+  const results = await Promise.all(planted.map(({ f, env }) => new Promise<{ code: number | null; stderr: string }>((done, reject) => {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../scripts/meeting-sync-state.ts"), "start", "-"], { env, stdio: ["pipe", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => done({ code, stderr }));
+    child.stdin.end(JSON.stringify({ retained: f.retained }));
+  })));
+  for (const [index, result] of results.entries()) {
+    const { lock, owner } = planted[index];
+    assert.equal(result.code, 2, `${variants[index].name}: ${result.stderr}`);
+    assert.match(result.stderr, new RegExp(`busy: .* held by pid ${holder.pid}`));
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+  }
 });
 
 for (const mutation of ["create", "archive", "remove"] as const) {

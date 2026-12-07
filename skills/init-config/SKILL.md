@@ -30,9 +30,11 @@ Inspect a runbook directory only when runbook setup is requested. Use the suppli
 
 For runbook-only or duty-only requests, skip task-root and kit-checkout discovery and preserve their configured entries. A cadence-only request also preserves `runbookRoot` without probing it or requiring a path. Without that key the duty stays disabled; setting an interval starts no review. Combined task-root setup continues with discovery below.
 
-For requested duty setup, read `./references/secretary/runbook-maintenance.md` § *Configuration*. Configure only `secretary.duties["runbook-maintenance"].intervalMinutes`; add no enablement flag. An omitted interval preserves an existing value; without one, leave the key omitted and report the effective default. An explicit request to restore the default removes only that leaf. Preserve unknown nested keys and future duties when changing or removing it.
+For requested runbook duty setup, read `./references/secretary/runbook-maintenance.md` § *Configuration*. Configure only `secretary.duties["runbook-maintenance"].intervalMinutes`; add no enablement flag. An omitted interval preserves an existing value; without one, leave the key omitted and report the effective default. An explicit request to restore the default removes only that leaf. Preserve unknown nested keys and future duties when changing or removing it.
 
 Validate the proposed interval before preview under the duty's configuration rules and `./references/scripts/secretary-state.md` § *Status* wake calculation. Use one captured clock in a read-only calculation; open no secretary records and start no job or wake. Reject nonnumeric, fractional, nonpositive, unsafe, or unrepresentable values without coercion. Show a malformed known container's current value and obtain the user's explicit repair choice before replacing it.
+
+For heavy-run setup, read `./references/secretary/heavy-runs.md` § *Configuration*. Enable it by adding an empty duty object when absent. Setting its interval also enables the duty; include this change in the preview. Preserve an existing object's unknown fields. An omitted interval keeps its current value. Restoring the default removes only `intervalMinutes`. Disable only on the user's explicit request to remove the duty entry; show the entire entry that removal would delete. Apply the interval validation and malformed-container repair gate above. Skip path and checkout discovery for this duty alone.
 
 For meeting setup, read `./references/secretary/meeting-sync.md` § *Configuration*. Change only the requested `secretary.duties["meeting-sync"].folder` and `.intervalMinutes` fields.
 Inspect only a supplied meeting folder's directory identity and readability; read no notes and create no directory.
@@ -75,9 +77,11 @@ Without config, every discovered root is new. For task-root setup, explain disco
 
 When runbook setup was requested, include its current and proposed path and availability in the delta. Preserve unrelated entries, including `taskRoots` and `kitRoot` during runbook-only setup. Changing or removing an existing runbook path requires the user's explicit choice.
 
+For heavy-run setup, show current and proposed enablement, interval, effective default, and when a restart will apply the change.
+
 For meeting setup, show the current and proposed folder, its availability, and the meeting duty activation state.
 
-For duty setup, show the current and proposed interval, its effective default when omitted, and whether the existing runbook setting enables the duty. Explain that an active secretary retains its startup settings until stop and restart.
+For runbook duty setup, show the current and proposed interval, its effective default when omitted, and whether the existing runbook setting enables the duty. Explain that an active secretary retains its startup settings until stop and restart.
 
 For review-defaults setup, show each requested key's current and proposed value. Say that stored check names apply in every repository on this machine. Say that an ignored check that fails no longer blocks approval.
 

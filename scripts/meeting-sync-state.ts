@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -100,11 +101,16 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+const LOCK_CLOCK_SLACK_MS = 5000;
+const LOCK_ABANDONED_MS = 10000;
+
 interface LockOwner {
   readonly pid: number;
   readonly at: string;
   readonly token: string;
 }
+
+const abandonedLockTokens = new Set<string>();
 
 function readOwner(dir: string): LockOwner | null {
   return readOwnerFile(join(dir, "owner.json"));
@@ -131,10 +137,58 @@ function alive(pid: number): boolean {
   }
 }
 
+function claimerAlive(entry: string, changedAt: number): boolean {
+  const claimer = /^claim-(\d+)-/.exec(entry);
+  if (claimer === null) return false;
+  const pid = Number(claimer[1]);
+  return alive(pid) && !pidReused(pid, changedAt);
+}
+
+function ownerAlive(owner: LockOwner): boolean {
+  return alive(owner.pid) && !pidReused(owner.pid, Date.parse(owner.at));
+}
+
+function pidReused(pid: number, atMs: number): boolean {
+  if (!Number.isFinite(atMs)) return false;
+  const checked = Date.now();
+  const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8" });
+  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout?.trim() ?? "");
+  if (listed.status !== 0 || elapsed === null) return false;
+  const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
+  const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
+  return earliestStart > atMs + LOCK_CLOCK_SLACK_MS;
+}
+
 function breakStaleLock(dir: string): boolean {
   const owner = readOwner(dir);
-  if (owner === null || alive(owner.pid)) return false;
-  const record = join(dir, "owner.json");
+  if (owner === null) return breakAbandonedLock(dir);
+  const abandonedOwn = owner.pid === process.pid && abandonedLockTokens.has(owner.token);
+  if (!abandonedOwn && ownerAlive(owner)) return false;
+  const reclaimed = claimLock(dir, "owner.json", found => found?.token === owner.token);
+  if (reclaimed && abandonedOwn) abandonedLockTokens.delete(owner.token);
+  return reclaimed;
+}
+
+function breakAbandonedLock(dir: string): boolean {
+  let entries: string[];
+  let changedAt: number;
+  try {
+    entries = readdirSync(dir);
+    changedAt = lstatSync(dir).mtimeMs;
+    if (Date.now() - changedAt < LOCK_ABANDONED_MS) return false;
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
+    throw err;
+  }
+  if (entries.some(entry => claimerAlive(entry, changedAt))) return false;
+  const [entry] = entries;
+  if (entry === undefined) return false;
+  if (entry === "owner.json") return claimLock(dir, entry, found => found === null);
+  return claimLock(dir, entry, found => found === null || !entry.startsWith("claim-") || !ownerAlive(found));
+}
+
+function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | null) => boolean): boolean {
+  const record = join(dir, entry);
   const claim = join(dir, `claim-${process.pid}-${randomUUID()}.json`);
   try {
     renameSync(record, claim);
@@ -142,7 +196,8 @@ function breakStaleLock(dir: string): boolean {
     if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
     throw err;
   }
-  if (readOwnerFile(claim)?.token !== owner.token) {
+  if (!abandoned(readOwnerFile(claim))) {
+    if (entry !== "owner.json" && restoreOwner(dir, claim)) return false;
     try {
       renameSync(claim, record);
     } catch {
@@ -154,6 +209,16 @@ function breakStaleLock(dir: string): boolean {
   return true;
 }
 
+function restoreOwner(dir: string, claim: string): boolean {
+  try {
+    linkSync(claim, join(dir, "owner.json"));
+  } catch {
+    return false;
+  }
+  rmSync(claim, { force: true });
+  return true;
+}
+
 function removeLock(dir: string): void {
   const aside = `${dir}.stale-${process.pid}-${randomUUID()}`;
   try {
@@ -162,6 +227,24 @@ function removeLock(dir: string): void {
     return;
   }
   rmSync(aside, { recursive: true, force: true });
+}
+
+function claimHolds(dir: string, token: string): boolean {
+  try {
+    return readdirSync(dir).some(entry => entry.startsWith("claim-") && readOwnerFile(join(dir, entry))?.token === token);
+  } catch {
+    return false;
+  }
+}
+
+function releaseLock(dir: string, token: string): void {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (readOwner(dir)?.token === token) return removeLock(dir);
+    if (!claimHolds(dir, token)) break;
+    sleep(50);
+  }
+  if (readOwner(dir)?.token === token) return removeLock(dir);
+  abandonedLockTokens.add(token);
 }
 
 function withLock<T>(dir: string, work: () => T): T {
@@ -197,7 +280,7 @@ function withLock<T>(dir: string, work: () => T): T {
   try {
     return work();
   } finally {
-    if (readOwner(dir)?.token === owner.token) removeLock(dir);
+    releaseLock(dir, owner.token);
   }
 }
 

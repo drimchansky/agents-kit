@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -304,6 +304,12 @@ test("contract and duty cite their required workflow and helper contracts", () =
   }
 });
 
+test("setup takes the heavy helper from the duty's configuration, which links the session launch guide", () => {
+  const heavy = readFileSync(join(REPO_DIR, "references", "secretary", "heavy-runs.md"), "utf8");
+  assert.ok(section(SKILL, "## Setup").includes("`./references/secretary/heavy-runs.md` § *Configuration*"), "Setup cites the heavy duty's configuration for its helper");
+  assert.ok(section(heavy, "## Configuration").includes("](../workflow/heavy-runs.md)"), "the heavy duty's configuration links the guide sessions launch through");
+});
+
 for (const changed of ["retargeted", "malformed", "deleted"] as const) {
   test(`retained lifecycle commands review, read, recover, apply, and stop after config is ${changed}`, () => {
     const { home, runbook } = configuredHome(`retained-lifecycle-${changed}`);
@@ -512,4 +518,82 @@ test("fixed-clock shared deadlines isolate failed meetings while runbook work co
   finishMeeting(home, retained, { token: coalesced, outcome: "complete", now: missed });
   assert.strictEqual(meetingStatus(home, retained, missed).eligible, missed + 3600000);
   assert.throws(() => startMeeting(home, retained, { now: missed }), /not due/);
+});
+
+test("the coordinator duty's filtered checks read clearings, changes past the boundary, and history coverage from the queue helper", () => {
+  const duty = readFileSync(join(REPO_DIR, "references/secretary/heavy-runs.md"), "utf8");
+  const calls = [...section(duty, "## Check and report").matchAll(/\x60node <retained heavy helper path> ([^\x60]+)\x60/g)].map(match => match[1]);
+  assert.deepStrictEqual(calls, ["status --since <check start>", "status --after <boundary>"]);
+  const [startupCall, boundaryCall] = calls.map(call => call.split(" ").slice(0, 2));
+  const home = join(TEST_ROOT, "queue-report");
+  mkdirSync(home);
+  const heavy = join(REPO_DIR, "scripts/heavy-run.ts");
+  const options = { cwd: home, env: { ...process.env, HOME: home, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8" as const };
+  const seed = spawnSync(process.execPath, [heavy, "run", "--label", "seed", "--receipt", join(home, "receipt"), "--", process.execPath, "-e", "process.exitCode=3"], options);
+  assert.strictEqual(seed.status, 3, seed.stderr);
+  const queue = join(home, ".local", "state", "agents-kit", "heavy-runs", "state.json");
+  const state = JSON.parse(readFileSync(queue, "utf8"));
+  const record = state.terminal[0];
+  state.discardedThroughSeq = 1;
+  state.discardedThroughTime = record.arrivedAt;
+  record.waitingAt = record.arrivedAt;
+  record.transitions = [{ seq: 2, kind: "waiting", at: record.waitingAt },
+    { seq: 3, kind: "started", at: record.startedAt }, { seq: 4, kind: "finished", at: record.finishedAt }];
+  state.highestSeq = 4;
+  const lost = { ...record, id: "abandoned", ordinal: 2, caller: { ...record.caller, start: "old caller" },
+    result: null, runner: null, command: null, commandPid: null, startedAt: null, finishedAt: null, durationMs: null, endedAt: null,
+    transitions: [{ seq: ++state.highestSeq, kind: "waiting", at: record.waitingAt }] };
+  const identity = spawnSync("ps", ["-p", String(process.pid), "-o", "pgid=,lstart="], options);
+  assert.strictEqual(identity.status, 0, identity.stderr);
+  const match = /^(\d+)\s+(.+)$/.exec(identity.stdout.trim());
+  assert.ok(match);
+  const running = { ...record, id: "running", ordinal: 3, caller: { pid: process.pid, group: Number(match[1]), start: match[2] },
+    endedAt: null, waitingAt: null, finishedAt: null, result: null, durationMs: null, startMono: 0,
+    transitions: [{ seq: ++state.highestSeq, kind: "started", at: record.startedAt }] };
+  state.nextOrdinal = 4;
+  state.active = [lost, running];
+  writeFileSync(queue, JSON.stringify(state));
+  const collect = (call: string[], value: string) => {
+    const result = spawnSync(process.execPath, [heavy, ...call, value], options);
+    assert.strictEqual(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const startup = collect(startupCall, new Date().toISOString());
+  assert.deepStrictEqual([startup.highestSeq, startup.discardedThroughSeq, startup.historyComplete], [7, 1, true]);
+  assert.deepStrictEqual(startup.clearedIds, ["abandoned"]);
+  assert.deepStrictEqual(startup.terminal.map(run => run.id), ["abandoned"]);
+  assert.deepStrictEqual(startup.terminal[0].transitions.map(event => event.kind), ["waiting", "cleared"]);
+  assert.deepStrictEqual(startup.active.map(run => [run.id, run.phase]), [["running", "running"]]);
+  const pruned = JSON.parse(readFileSync(queue, "utf8"));
+  const later = { ...pruned.terminal[0], id: "later", ordinal: 4, transitions: [{ seq: 9, kind: "waiting", at: record.waitingAt },
+    { seq: 10, kind: "started", at: record.startedAt }, { seq: 11, kind: "finished", at: record.finishedAt }] };
+  Object.assign(pruned, { terminal: [later], nextOrdinal: 5, highestSeq: 11, discardedThroughSeq: 8, discardedThroughTime: pruned.terminal[1].endedAt });
+  writeFileSync(queue, JSON.stringify(pruned));
+  const gap = collect(boundaryCall, String(startup.highestSeq));
+  assert.deepStrictEqual([gap.highestSeq, gap.discardedThroughSeq, gap.historyComplete], [11, 8, false]);
+  assert.deepStrictEqual(gap.terminal.map(run => run.id), ["later"]);
+  assert.deepStrictEqual(gap.terminal[0].transitions.map(event => event.kind), ["waiting", "started", "finished"]);
+  assert.deepStrictEqual(gap.clearedIds, []);
+  const quiet = collect(boundaryCall, String(gap.highestSeq));
+  assert.deepStrictEqual([quiet.highestSeq, quiet.discardedThroughSeq, quiet.historyComplete], [11, 8, true]);
+  assert.deepStrictEqual(quiet.terminal, []);
+  assert.deepStrictEqual(quiet.clearedIds, []);
+  assert.deepStrictEqual(quiet.active[0].transitions, startup.active[0].transitions);
+  assert.strictEqual(quiet.active[0].id, "running");
+  assert.strictEqual(quiet.active[0].phase, "running");
+  assert.ok(quiet.active[0].durationMs >= startup.active[0].durationMs);
+  assert.deepStrictEqual([startup.storeId, gap.storeId], [quiet.storeId, quiet.storeId]);
+  const kept = { boundary: quiet.highestSeq, storeId: quiet.storeId };
+  renameSync(queue, `${queue}.refused`);
+  for (let n = 0; n < 6; n++) {
+    const ran = spawnSync(process.execPath, [heavy, "run", "--label", `after-${n}`, "--receipt", join(home, `receipt-${n}`), "--", process.execPath, "-e", "0"], options);
+    assert.strictEqual(ran.status, 0, ran.stderr);
+  }
+  const restart = collect(boundaryCall, String(kept.boundary));
+  assert.ok(restart.highestSeq >= kept.boundary, "the restarted queue reaches the kept boundary");
+  assert.deepStrictEqual([restart.historyComplete, restart.terminal.map(run => run.label)], [true, ["after-5"]]);
+  assert.notStrictEqual(restart.storeId, kept.storeId);
+  const restartRule = section(duty, "## Check and report").split("\n\n").find(paragraph => paragraph.includes("restarted"));
+  assert.ok(restartRule?.includes("`storeId`") && restartRule.includes("`highestSeq`"), "the restart rule compares the queue's storeId and highestSeq with the kept boundary");
+  assert.ok(!existsSync(join(home, ".local/state/agents-kit/secretary")));
 });
