@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -582,5 +582,18 @@ test("the coordinator duty's filtered checks read clearings, changes past the bo
   assert.strictEqual(quiet.active[0].id, "running");
   assert.strictEqual(quiet.active[0].phase, "running");
   assert.ok(quiet.active[0].durationMs >= startup.active[0].durationMs);
+  assert.deepStrictEqual([startup.storeId, gap.storeId], [quiet.storeId, quiet.storeId]);
+  const kept = { boundary: quiet.highestSeq, storeId: quiet.storeId };
+  renameSync(queue, `${queue}.refused`);
+  for (let n = 0; n < 6; n++) {
+    const ran = spawnSync(process.execPath, [heavy, "run", "--label", `after-${n}`, "--receipt", join(home, `receipt-${n}`), "--", process.execPath, "-e", "0"], options);
+    assert.strictEqual(ran.status, 0, ran.stderr);
+  }
+  const restart = collect(boundaryCall, String(kept.boundary));
+  assert.ok(restart.highestSeq >= kept.boundary, "the restarted queue reaches the kept boundary");
+  assert.deepStrictEqual([restart.historyComplete, restart.terminal.map(run => run.label)], [true, ["after-5"]]);
+  assert.notStrictEqual(restart.storeId, kept.storeId);
+  const restartRule = section(duty, "## Check and report").split("\n\n").find(paragraph => paragraph.includes("restarted"));
+  assert.ok(restartRule?.includes("`storeId`") && restartRule.includes("`highestSeq`"), "the restart rule compares the queue's storeId and highestSeq with the kept boundary");
   assert.ok(!existsSync(join(home, ".local/state/agents-kit/secretary")));
 });

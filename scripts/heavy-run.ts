@@ -22,7 +22,7 @@ type Cpu = Pick<ReturnType<typeof cpus>[number], "model" | "times">;
 type Sample = { time: Time; cores: Cpu[] | null };
 type Window = { from: Time; to: Time; utilization: number };
 type State = {
-  highestSeq: number; discardedThroughSeq: number; discardedThroughTime: number | null;
+  storeId: string; highestSeq: number; discardedThroughSeq: number; discardedThroughTime: number | null;
   active: Run[]; terminal: Run[]; nextOrdinal: number; lastReservation: { id: string; at: number } | null; lastStart: Time | null;
 };
 export const policy = { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 } as const;
@@ -275,7 +275,7 @@ export function replaceJson(path: string, value: unknown, beforeRename?: () => v
 }
 
 export function emptyState(): State {
-  return { active: [], terminal: [], nextOrdinal: 1, lastReservation: null, lastStart: null,
+  return { storeId: randomUUID(), active: [], terminal: [], nextOrdinal: 1, lastReservation: null, lastStart: null,
     highestSeq: 0, discardedThroughSeq: 0, discardedThroughTime: null };
 }
 
@@ -316,6 +316,7 @@ function checkResult(result: Result, check: ReturnType<typeof checker>) {
 export function validateState(state: State) {
   const header = checker(() => "invalid heavy-run state header");
   header(object(state), "not an object");
+  header(state.storeId === undefined || (typeof state.storeId === "string" && state.storeId.length > 0), "storeId");
   header(Array.isArray(state.active), "active");
   header(Array.isArray(state.terminal), "terminal");
   header(state.terminal.length <= 500, "terminal holds more than 500 records");
@@ -434,24 +435,32 @@ export function retainTerminal(state: State, run: Run, kind: "finished" | "clear
   }
 }
 
-function readState(): State {
+function loadState(): { state: State; unsaved: boolean } {
   const path = join(dir(), "state.json");
+  let state: State;
   try {
     const file = lstatSync(path);
     if (!file.isFile()) invalid("heavy-run state must be a regular file");
-    return validateState(JSON.parse(readFileSync(path, "utf8")));
+    state = validateState(JSON.parse(readFileSync(path, "utf8")));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return emptyState();
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { state: emptyState(), unsaved: true };
     throw err;
   }
+  const unsaved = state.storeId === undefined;
+  state.storeId ??= randomUUID();
+  return { state, unsaved };
+}
+
+function readState(): State {
+  return loadState().state;
 }
 
 function mutate<T>(work: (state: State) => T, { skipUnchanged = false }: { skipUnchanged?: boolean } = {}): T {
   return withLock(join(dir(), "lock"), () => {
-    const state = readState();
+    const { state, unsaved } = loadState();
     const before = skipUnchanged ? JSON.stringify(state.active) : null;
     const result = work(state);
-    if (skipUnchanged && before === JSON.stringify(state.active)) return result;
+    if (skipUnchanged && !unsaved && before === JSON.stringify(state.active)) return result;
     replaceJson(join(dir(), "state.json"), state);
     return result;
   });
@@ -729,7 +738,7 @@ async function runner(id: string) {
   notify(id, { type: "ready", pid: process.pid });
 }
 
-async function launch(id: string, argv: string[], { cancellation, barrier }: { cancellation: AbortSignal; barrier?: Barrier }): Promise<{ result: Result; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
+async function launch(id: string, argv: string[], { cancellation, barrier }: { cancellation: AbortSignal; barrier?: Barrier }): Promise<{ result: Result; cleaned: boolean; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
   let permission = false;
   let cleaned = false;
   let settled = false;
@@ -807,13 +816,16 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
         command ??= current.command;
       } catch (error) { warn(error); }
     }
-    if (group !== null) await finishCleanup(group, command);
+    if (group !== null) {
+      await finishCleanup(group, command);
+      cleaned = true;
+    }
   }
-  if (observed) return { result: observed, group, command, started, finish };
+  if (observed) return { result: observed, cleaned, group, command, started, finish };
   if (permission) {
     try { observed = entry(readState(), id).result ?? undefined; } catch (error) { warn(error); }
   }
-  return { result: observed ?? failure(cause, { uncertain: permission }), group, command, started, finish };
+  return { result: observed ?? failure(cause, { uncertain: permission }), cleaned, group, command, started, finish };
 }
 
 function unlessBusy<T>(work: () => T): T | null {
@@ -932,6 +944,7 @@ export async function run({ label, receipt, argv }: { label: string; receipt: st
     return [signal, handler] as const;
   });
   let result: Result;
+  let cleaned = false;
   let group: number | null = null;
   let command: Identity | null = null;
   let started: Time | null = null;
@@ -941,9 +954,11 @@ export async function run({ label, receipt, argv }: { label: string; receipt: st
     const caller = identity(process.pid);
     await admit({ id, label, caller }, timing, control.signal);
     control.signal.throwIfAborted();
-    ({ result, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier }));
+    ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier }));
   } catch (error) { result = failure(error); }
+  let unlisted: unknown = null;
   const conclude = (state: State) => {
+    unlisted = null;
     const index = state.active.findIndex(run => run.id === id);
     if (index < 0) return;
     const run = state.active[index];
@@ -953,13 +968,26 @@ export async function run({ label, receipt, argv }: { label: string; receipt: st
     run.command ??= command;
     if (started) recordStart(state, run, started, group, command);
     if (finish) recordFinish(state, run, finish);
-    if (run.commandPid !== null && groupMembers(run.commandPid, run.command).length > 0) return;
+    if (!cleaned && run.commandPid !== null) {
+      try {
+        if (groupMembers(run.commandPid, run.command).length > 0) return;
+      } catch (error) {
+        unlisted = error;
+        return;
+      }
+    }
     state.active.splice(index, 1);
     retainTerminal(state, run, "finished", finish?.wall ?? Date.now());
   };
   try {
     if (result.launch === "not-started") mutate(conclude);
     else await writeWhenFree(conclude);
+    for (let failures = 0; unlisted !== null; failures++) {
+      if (failures === 0) warn(unlisted);
+      if (result.launch === "not-started") break;
+      await backoff(failures);
+      await writeWhenFree(conclude);
+    }
   } catch (error) { warn(error); }
   if (result.reason) warn(result.reason);
   try {
@@ -1022,7 +1050,7 @@ export function formatStatus({ state, cleared, snapshotTime }: { state: State; c
       admissionReason: measured ? "two low windows" : terminal && launch === "not-started" ? "never started"
         : run.admission === "floor" ? "floor" : "unavailable", transitions: run.transitions };
   };
-  return { snapshotAt: snapshotTime.wall, highestSeq: state.highestSeq, discardedThroughSeq: state.discardedThroughSeq,
+  return { snapshotAt: snapshotTime.wall, storeId: state.storeId, highestSeq: state.highestSeq, discardedThroughSeq: state.discardedThroughSeq,
     discardedThroughTime: state.discardedThroughTime, historyComplete: historyComplete(state, filter),
     settings: policy, lastReservation: state.lastReservation, lastStart: state.lastStart, clearedIds: cleared.map(run => run.id),
     utilization: typeof measurement === "string" ? { window: null, reason: measurement } : { window: measurement, reason: null },
