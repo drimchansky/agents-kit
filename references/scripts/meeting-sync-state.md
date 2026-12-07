@@ -76,7 +76,7 @@ Stopped or superseded tokens cannot publish, reconcile, delete, or finish. Stop 
 
 The store resides under `~/.local/state/agents-kit/secretary/meeting-sync/<store>/` with private records. Its parent directories may be symlinks; the store directory itself must be a physical directory.
 Stop, start, completion, publication, reconciliation, and deletion use one mutation lock.
-Locks record process ownership; only a proven dead owner permits reclamation. Unknown ownership reports busy.
+Locks record process ownership; a proven dead owner permits reclamation. A non-empty lock with no readable owner record reports busy until its directory has gone ten seconds unchanged, and is then reclaimed. A reclaiming process's claim in it keeps it busy while any process has the claim's pid, however old the directory is. An empty leftover lock is replaced at once. Other unknown ownership reports busy.
 Creation links a privately staged file into an absent destination; existing files remain unchanged.
 Private staging uses the destination filesystem. No replacement fallback is permitted.
 Root, parent, and staging identities are rechecked before publication.

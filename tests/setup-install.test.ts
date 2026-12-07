@@ -1409,7 +1409,7 @@ describe("a clean install into an empty home", () => {
   test("all three hosts install regular secretary duties and no helper scripts, and only Claude Code and Codex install a secretary adapter", () => {
     for (const home of hostHomes(scenario)) {
       const sharedRoot = home === scenario.antigravity ? scenario.antigravityShared : home;
-      for (const duty of ["runbook-maintenance", "meeting-sync"]) {
+      for (const duty of ["runbook-maintenance", "meeting-sync", "heavy-runs"]) {
         const relative = join("references", "secretary", `${duty}.md`);
         const installed = join(sharedRoot, relative);
         assert.strictEqual(pathKind(installed), "file", `${installed} must be a regular file`);
@@ -1417,7 +1417,9 @@ describe("a clean install into an empty home", () => {
       }
       const contract = readFileSync(join(sharedRoot, "references", "workflow", "secretary-contract.md"), "utf8");
       assert.match(contract, /\.\.\/secretary\/meeting-sync\.md/);
+      assert.doesNotMatch(contract, /heavy-runs/);
       const coordinator = readFileSync(join(home, "skills", "start-secretary", "SKILL.md"), "utf8");
+      assert.match(coordinator, /references\/secretary\/heavy-runs\.md/);
       assert.match(coordinator, /<kit-root>\/scripts\/meeting-sync-state\.ts/);
       assert.match(coordinator, /task-store\.md.*Resolving `<kit-root>`/);
       assert.strictEqual(pathKind(join(home, "scripts")), "absent");
