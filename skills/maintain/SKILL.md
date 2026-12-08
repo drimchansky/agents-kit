@@ -10,9 +10,9 @@ argument-hint: '[kit path and/or task-root path — defaults to the registered r
 
 **Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
-Run five phases in order: kit task-format sweep, health sweep, active-task listing, session analysis, and review-miss reporting. Work on task envelopes, lifecycle bookkeeping, store artifacts, and session logs. Read GitHub pull requests the authenticated user reviewed or authored. Handle task-content drift in the Handoff's Next under `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
+Run five phases in order: kit task-format sweep, health sweep, active-task listing, session analysis, and review-miss reporting. Work on task envelopes, lifecycle bookkeeping, store artifacts, and session logs. Read GitHub pull requests the authenticated user reviewed or authored only after the user answers yes to Phase 5's question on that run. Handle task-content drift in the Handoff's Next under `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
 
-Report first. Apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*), only the `.maintain-last-run` and `.review-misses-last-run` markers update without confirmation, as derived run metadata. Preview and confirm every other mutation separately, or hand it off: format fixes, archive moves, installation, worktree removals, findings-file writes, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
+Report first. Apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*), only the `.maintain-last-run` and `.review-misses-last-run` markers update without a confirmation of their own, as derived run metadata. Preview and confirm every other mutation separately, or hand it off: format fixes, archive moves, installation, worktree removals, findings-file writes, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
 
 The only Git writes are confirmed removal of spent task worktrees and their branches, or recorded branches whose worktrees are gone. The removal predicate may first run `git fetch origin <default-branch>`, updating only that remote-tracking ref. Never add, commit, push, checkout, stash, or revert in any repository. Report dirty paths for the user to handle.
 
@@ -20,7 +20,7 @@ Every phase runs inline under its cited contracts. Print one progress line (`./r
 
 ## Setup — resolve targets
 
-Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Include the GitHub reads of PRs the authenticated user reviewed or authored. Name both automatic marker writes under `~/.local/state/agents-kit/` (`.maintain-last-run` and `.review-misses-last-run`) and the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run asks this scope proposal as a question and waits for confirmation before any sweep or GitHub call (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. Both retain the per-item confirmations above. Read `./references/workflow/task-store.md` § *The root registry*.
+Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Include the GitHub reads of PRs the authenticated user reviewed or authored, and say they wait for Phase 5's own question on every run. Name both automatic marker writes under `~/.local/state/agents-kit/` (`.maintain-last-run` and `.review-misses-last-run`) and the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run asks this scope proposal as a question and waits for confirmation before any sweep (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. Both retain the per-item confirmations above and Phase 5's question. Read `./references/workflow/task-store.md` § *The root registry*.
 
 - **Kit root:** use the source checkout, with an argument holding `setup.ts` overriding configuration. When resolving the configured checkout, apply `./references/workflow/task-store.md` § *Resolving `<kit-root>`* without its plugin fallback. No installed home or plugin root can substitute: later phases act on the checkout's task store and Git state.
 - **Task roots:** use all configured `taskRoots` with their labels; other path arguments add task roots. Name each absent registered path as skipped and continue with the rest.
@@ -159,13 +159,17 @@ On confirmation, create the state directory if needed and write only that file. 
 
 **Window.** Read the single instant in `~/.local/state/agents-kit/.review-misses-last-run` as the start. If the marker is absent or invalid, including a future instant, use the instant 30 days before the current UTC time. Report the start and which source supplied it.
 
-**GitHub read.** Run the helper with a ten-minute overall limit. At the limit, cancel only this invocation's helper and its children. Read its JSON using `./references/scripts/review-misses.md`.
+**Gate — read GitHub.** On every run, model-invoked and user-invoked alike, ask one yes/no question before any `gh` call. Name the searches for PRs the authenticated login reviewed or authored, across every repository that login can read. Also name the reads of those PRs, the window start, and the `.review-misses-last-run` marker write. Confirming the Setup scope proposal or invoking the skill does not answer this question.
+
+On no, run no helper and report `skipped (declined)` in **Review misses**. Preserve the previous marker bytes or leave an absent marker absent. Continue to Output with the earlier phases' results. Never report a declined phase as clean.
+
+**GitHub read.** After a yes, run the helper with a ten-minute overall limit. At the limit, cancel only this invocation's helper and its children. Read its JSON using `./references/scripts/review-misses.md`.
 
 ```
 node <kit-root>/scripts/review-misses.ts --since <window-start>
 ```
 
-**Outcome.** If the helper fails, times out, is interrupted, or returns missing or invalid output, report `skipped` and the reason in **Review misses**. Identify an unavailable or unauthenticated `gh` or a failed search from the helper's error. Omit review and comment bodies from diagnostics. Continue to Output with the earlier phases' results.
+**Outcome.** A declined gate reports `skipped (declined)`. If the helper fails, times out, is interrupted, or returns missing or invalid output, report `skipped` and the reason in **Review misses**. Identify an unavailable or unauthenticated `gh` or a failed search from the helper's error. Omit review and comment bodies from diagnostics. Continue to Output with the earlier phases' results.
 
 For a valid report with `complete: false`, label it `partial`. Name each affected search or PR and what its `diagnostics` say was missed. Render the available rows and mark totals provisional. Explain that rows may repeat on retry and persistent incompleteness can hold the marker indefinitely.
 
@@ -179,7 +183,7 @@ Give the date-based estimate (`approximateOldLineFindings`) separately. For each
 
 State that an old-line finding is only a candidate miss because a newer change elsewhere may have caused it. History rewrites can hide earlier coverage. Delta reviews reduce opportunities to recover older findings. Reposted findings can appear as late findings.
 
-**Marker.** Only after successfully rendering a valid report with `complete: true`, write its exact `until` as the marker's single line. Create the state directory if needed. Write to a unique temporary file in that directory and rename it atomically over the marker. Report a failed write or replacement and remove this run's temporary file if it remains. On every failure, interruption, skipped or partial report, preserve the previous marker bytes or leave an absent marker absent.
+**Marker.** Only after successfully rendering a valid report with `complete: true`, write its exact `until` as the marker's single line. Create the state directory if needed. Write to a unique temporary file in that directory and rename it atomically over the marker. Report a failed write or replacement and remove this run's temporary file if it remains. On every decline, failure, interruption, skipped or partial report, preserve the previous marker bytes or leave an absent marker absent.
 
 ## Output
 
@@ -215,7 +219,7 @@ Use lists, not tables. Confine writes to the resolved kit/task roots, listed lin
   - `remainder`: all member paths of failed/missing probe returns and beyond-top groups, with the helper's remainder count and sampleOmitted count. Distinguish completed uncertain reviews from unread work.
   - `findings file`: written path or declined, nothing written.
   - `marker`: updated date or not updated with skipped/partial-read reason.
-- **Review misses:** Phase 5's window and source, totals, PRs, thread links, caveats, and marker outcome. Report skips with their reason and partial reports with diagnostics and provisional totals.
+- **Review misses:** Phase 5's window and source, totals, PRs, thread links, caveats, and marker outcome. Report skips with their reason, including `skipped (declined)` for a declined gate, and partial reports with diagnostics and provisional totals.
 - **Deferred (not yet wired):** memory GC, including deduplication of memory silos and the `MEMORY.md` index, awaits a procedure. Run no store-index refresh; no standing listing artifact exists (`./references/workflow/task-store.md` § *Store-level artifacts*).
 
 Close with one Handoff block for the whole run (`./references/workflow/user-facing-messages.md` § *Blocks*):
