@@ -98,6 +98,8 @@ Write `none` for an empty part. A status asks nothing new. Post each attention r
 
 **GitHub PR review comments.** Each inline comment body, and each body entry for an unanchored finding, opens with its marker: `🔴 Critical` or `🟡 Major` by the finding's severity, `🟢 Minor` for minor findings, `🔵 FYI` for improvements. Any `(Pre-existing)` label follows the marker, then the preserved text and notes. Attribution, verdict, and tier gates stay with `skills/publish-pr-review/SKILL.md`.
 
+`findingMarker` in `scripts/review-misses.ts` reads the `(Pre-existing)` label only where it opens the text after any marker, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
+
 **GitHub PR replies.** Answer the reviewer's specific point in plain Markdown. Replies from `../../skills/address-pr-loop/SKILL.md` end with its model and linked skill marker as the final paragraph.
 
 **PR descriptions.** Any Task and link header first, then the explainer sections in `./pr-description.md` (only when drafting a PR description). No markers, no review verdict, no AI footer.
