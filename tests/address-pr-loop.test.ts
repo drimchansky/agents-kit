@@ -130,7 +130,7 @@ test("watch references the existing host shell commands section", () => {
 
 test("startup waits five observed quiet minutes for an existing conversation comment", () => {
   const result = run(Array(6).fill(REQUEST));
-  assert.equal(result.output, "comments: 1");
+  assert.equal(result.output, "comments: 1 (C1)");
   assert.equal(result.minutes, 5);
   assert.deepEqual(result.requests[0].variables, { owner: "base", name: "repo", number: 17 });
   const query: string = result.requests[0].query;
@@ -149,7 +149,7 @@ test("a bot review restarts the quiet interval and an author reply leaves it run
   const changed = pr({ comments: page([FIRST]), reviews: page([botReview]) });
   const authorReply = pr({ comments: page([FIRST, comment("A", "Checking", "writer")]), reviews: page([botReview]) });
   const result = run([...Array(4).fill(REQUEST), changed, changed, ...Array(4).fill(authorReply)]);
-  assert.equal(result.output, "comments: 2");
+  assert.equal(result.output, "comments: 2 (C1, R2)");
   assert.equal(result.minutes, 9);
 });
 
@@ -182,7 +182,7 @@ for (const [label, eligibleComment] of [
 ] as const) {
   test(`an eligible ${label} comment starts a round`, () => {
     const result = run(Array(6).fill(pr({ comments: page([eligibleComment]) })));
-    assert.equal(result.output, "comments: 1");
+    assert.equal(result.output, `comments: 1 (${eligibleComment.id})`);
     assert.equal(result.minutes, 5);
   });
 }
@@ -203,7 +203,7 @@ test("non-bot comments without write access stay quiet and do not reset an activ
     comments: page([FIRST, ...outsiderComments.slice(0, i + 1)]),
   }));
   const intervalResult = run([REQUEST, ...arriving]);
-  assert.equal(intervalResult.output, "comments: 1");
+  assert.equal(intervalResult.output, "comments: 1 (C1)");
   assert.equal(intervalResult.minutes, 5);
 });
 
@@ -222,7 +222,7 @@ test("PR author comments stay quiet case-insensitively even when OWNER or Bot an
     reviews: page([comment("A5", "Author bot update", "Writer", "NONE", "Bot")]),
   });
   const intervalResult = run([REQUEST, REQUEST, withSelfArrivals, withSelfArrivals, withSelfArrivals, withSelfArrivals]);
-  assert.equal(intervalResult.output, "comments: 1");
+  assert.equal(intervalResult.output, "comments: 1 (C1)");
   assert.equal(intervalResult.minutes, 5);
 });
 
@@ -240,7 +240,7 @@ test("non-Bot actor types without write access stay quiet and null-author arriva
     comments: page([FIRST, comment("N5", "Deleted owner comment", null, "OWNER")]),
   });
   const intervalResult = run([REQUEST, REQUEST, withDeletedArrival, withDeletedArrival, withDeletedArrival, withDeletedArrival]);
-  assert.equal(intervalResult.output, "comments: 1");
+  assert.equal(intervalResult.output, "comments: 1 (C1)");
   assert.equal(intervalResult.minutes, 5);
 });
 
@@ -249,7 +249,7 @@ test("an eligible Bot reviewer with CONTRIBUTOR association on a review thread s
     reviewThreads: page([thread(page([comment("B2", "Check null guard", "review-bot[bot]", "CONTRIBUTOR", "Bot")]))]),
   });
   const result = run(Array(6).fill(botThread));
-  assert.equal(result.output, "comments: 1");
+  assert.equal(result.output, "comments: 1 (B2)");
   assert.equal(result.minutes, 5);
 });
 
@@ -257,14 +257,14 @@ test("handling a round's captured version leaves a later thread reply and a conv
   const arrival = comment("C3", "Please consider a cancellation");
   const next = pr({ reviewThreads: page([thread(page([FIRST, SECOND]))]), comments: page([arrival]) });
   const result = run(Array(6).fill(next), [FIRST]);
-  assert.equal(result.output, "comments: 2");
+  assert.equal(result.output, "comments: 2 (C2, C3)");
   assert.equal(result.minutes, 5);
 });
 
 test("an edited body on a handled source starts a fresh interval", () => {
   const changed = pr({ comments: page([EDITED]) });
   const result = run([REQUEST, ...Array(6).fill(changed)], [FIRST]);
-  assert.equal(result.output, "comments: 1");
+  assert.equal(result.output, "comments: 1 (C1)");
   assert.equal(result.minutes, 6);
 });
 
@@ -272,6 +272,50 @@ test("each previously handled body stays quiet when a source returns to that ver
   const result = run([...Array(6).fill(REQUEST), MERGED], [FIRST, EDITED]);
   assert.equal(result.output, "closed: MERGED");
   assert.equal(result.minutes, 6);
+});
+
+const CRLF = comment("C1", "Please handle the retry\r\nwhen the token expires");
+
+test("a handled record holding the exact CRLF body keeps that source quiet until the restart", () => {
+  const result = run(Array(90).fill(pr({ comments: page([CRLF]) })), [CRLF]);
+  assert.equal(result.output, "restart: 90 polls");
+  assert.equal(result.minutes, 89);
+});
+
+test("a handled record with LF line endings for a CRLF body leaves that source pending by ID", () => {
+  const retyped = { id: CRLF.id, body: CRLF.body.replaceAll("\r\n", "\n") };
+  const result = run(Array(6).fill(pr({ comments: page([CRLF]) })), [retyped]);
+  assert.equal(result.output, "comments: 1 (C1)");
+  assert.equal(result.minutes, 5);
+});
+
+test("handled records match only the same ID and byte-identical body, without trimming or Unicode normalization", () => {
+  const walkthrough = comment(
+    "BOT", "<!-- walkthrough start -->\r\n## Summary 🐇\r\n\r\n- Café retries ✅\r\n<!-- end -->\r\n",
+    "review-bot[bot]", "NONE", "Bot",
+  );
+  const trailing = comment("W", "Rename the helper ");
+  const composed = comment("U", "Caf\u00e9 naming");
+  const moved = comment("X", "Improve error handling");
+  const result = run(Array(6).fill(pr({ comments: page([trailing, composed, moved]), reviews: page([walkthrough]) })), [
+    walkthrough,
+    { id: "W", body: "Rename the helper" },
+    { id: "U", body: "Cafe\u0301 naming" },
+    { id: "Y", body: moved.body },
+  ]);
+  assert.equal(result.output, "comments: 3 (U, W, X)");
+  assert.equal(result.minutes, 5);
+});
+
+test("pending source IDs are listed in plain string order across conversation, review and thread sources", () => {
+  const sources = pr({
+    comments: page([comment("a9", "Check the retry count")]),
+    reviews: page([comment("B1", "Consider a timeout")]),
+    reviewThreads: page([thread(page([comment("a10", "Guard the null case")]))]),
+  });
+  const result = run(Array(6).fill(sources));
+  assert.equal(result.output, "comments: 3 (B1, a10, a9)");
+  assert.equal(result.minutes, 5);
 });
 
 for (const decision of ["APPROVED", null]) {
@@ -333,7 +377,7 @@ test("a thread comment on a nested continuation remains eligible", () => {
   const firstPage = pr({ reviewThreads: page([thread(page([FIRST], 2, "comment-cursor"))]) });
   const tail = { data: { node: { comments: page([SECOND], 2) } } };
   const result = run(Array.from({ length: 6 }, () => [firstPage, tail]).flat(), [FIRST]);
-  assert.equal(result.output, "comments: 1");
+  assert.equal(result.output, "comments: 1 (C2)");
   assert.equal(result.minutes, 5);
   assert.deepEqual(result.requests[1].variables, { id: "THREAD", cursor: "comment-cursor" });
   assert.match(result.requests[1].query, /on PullRequestReviewThread \{ comments\(first: \d+, after: \$cursor\) \{ nodes \{ [^}]*\bauthorAssociation\b[^}]*\bauthor \{[^}]*\blogin\b[^}]*\b__typename\b/);
@@ -346,7 +390,7 @@ for (const field of ["comments", "reviews", "reviewThreads"] as const) {
     const firstPage = pr({ [field]: page([head], 2, "next") });
     const nextPage = { data: { node: { [field]: page([tail], 2) } } };
     const result = run(Array.from({ length: 6 }, () => [firstPage, nextPage]).flat(), [FIRST]);
-    assert.equal(result.output, "comments: 1");
+    assert.equal(result.output, "comments: 1 (C2)");
     assert.equal(result.minutes, 5);
     assert.deepEqual(result.requests[1].variables, { id: "PR", cursor: "next" });
     if (field === "reviewThreads") {
@@ -371,7 +415,7 @@ test("continuation pages filter ineligible commenters and count eligible bots", 
     },
   };
   const result = run(Array.from({ length: 6 }, () => [firstPage, tail]).flat(), [FIRST]);
-  assert.equal(result.output, "comments: 1");
+  assert.equal(result.output, "comments: 1 (B9)");
   assert.equal(result.minutes, 5);
 });
 
@@ -438,7 +482,7 @@ test("unrelated labels keep the existing comment and approval outcomes", () => {
     label("needs-review"),
   ]);
   const comments = run(Array(6).fill(pr({ comments: page([FIRST]), labels })));
-  assert.equal(comments.output, "comments: 1");
+  assert.equal(comments.output, "comments: 1 (C1)");
   assert.equal(comments.minutes, 5);
   const approved = run([pr({ latestOpinionatedReviews: APPROVAL, labels })]);
   assert.equal(approved.output, "approved: human approval");
@@ -497,7 +541,7 @@ for (const [label, badPages] of Object.entries({
 })) {
   test(`${label} fails the poll without carrying forward observations or quiet time`, () => {
     const result = run([...Array(4).fill(REQUEST), ...badPages, ...Array(6).fill(REQUEST)]);
-    assert.equal(result.output, "comments: 1");
+    assert.equal(result.output, "comments: 1 (C1)");
     assert.equal(result.minutes, 10);
     const failed = run(Array.from({ length: 5 }, () => badPages).flat());
     assert.equal(failed.output, "error: five consecutive incomplete GitHub reads");
@@ -558,7 +602,7 @@ for (const [first, last] of [[88, 90], [90, 93]] as const) {
 }
 
 for (const [outcome, last] of Object.entries({
-  "comments: 1": Array(6).fill(REQUEST),
+  "comments: 1 (C1)": Array(6).fill(REQUEST),
   "closed: CLOSED": [CLOSED],
   "approved: human approval": [pr({ latestOpinionatedReviews: APPROVAL })],
   [`steward: ${WATCHING}`]: [pr({ labels: page([label(WATCHING)]) })],
