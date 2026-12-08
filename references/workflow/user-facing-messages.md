@@ -36,6 +36,8 @@ Each item carries exactly one marker, at its start. A finding whose source suppl
 - `Nit:` and `Optional:` render `🟢 Minor`.
 - `FYI:` renders `🔵 FYI`.
 
+`findingMarker` in `scripts/review-misses.ts` mirrors the severity and FYI markers and their legacy prefixes. Keep it in sync when changing them.
+
 ## Blocks
 
 - **Headline.** Optional. One sentence, outcome first.
@@ -95,6 +97,8 @@ Write `none` for an empty part. A status asks nothing new. Post each attention r
 **Intermediate progress.** One progress line per update while delegated or long-running work is in flight (`./delegated-waiting.md` § *How to wait*). Per-finding text and verdicts wait for the final response; aggregate counts may appear in progress lines.
 
 **GitHub PR review comments.** Each inline comment body, and each body entry for an unanchored finding, opens with its marker: `🔴 Critical` or `🟡 Major` by the finding's severity, `🟢 Minor` for minor findings, `🔵 FYI` for improvements. Any `(Pre-existing)` label follows the marker, then the preserved text and notes. Attribution, verdict, and tier gates stay with `skills/publish-pr-review/SKILL.md`.
+
+`findingMarker` in `scripts/review-misses.ts` reads the `(Pre-existing)` label only where it opens the text after any marker, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 
 **GitHub PR replies.** Answer the reviewer's specific point in plain Markdown. Replies from `../../skills/address-pr-loop/SKILL.md` end with its model and linked skill marker as the final paragraph.
 

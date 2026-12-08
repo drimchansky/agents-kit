@@ -154,6 +154,12 @@ Contract: `references/scripts/pr-comments.md`.
 
 **Why the entry check goes through `realpath`.** Only direct execution may fetch; tests import the pure layer without network effects. Node leaves `process.argv[1]` as typed but resolves `import.meta.url`. Without normalization, a symlinked invocation compares unequal, looks like an import, and silently does nothing.
 
+## `scripts/review-misses.ts`
+
+Contract: `references/scripts/review-misses.md`.
+
+Keep one `Reader` for the report. It shares the request limit across PR and blame reads and reuses blame for the same snapshot and path. Count classified events before selecting rows so count-only cases contribute to repository and overall totals. Keep `reviewKind` and `findingMarker` aligned with their prose owners in `references/maintenance/repository.md` § *Consumer lists*.
+
 ## `scripts/secretary-state.ts`
 
 Contract: `references/scripts/secretary-state.md`.
