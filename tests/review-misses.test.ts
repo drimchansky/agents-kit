@@ -20,6 +20,8 @@ const secret = "PRIVATE COMMENT SENTINEL";
 type Row = Record<string, unknown>;
 const page = (nodes: unknown[] = [], totalCount = nodes.length, next: string | null = null) =>
   ({ nodes, totalCount, pageInfo: { hasNextPage: next !== null, endCursor: next } });
+const events = (nodes: unknown[] = [], filteredCount = nodes.length, next: string | null = null) =>
+  ({ ...page(nodes, 154, next), filteredCount });
 const scan = (nodes: Row[], complete = true) => ({ nodes, complete });
 const hit = (n: number, repo = "123/456") => ({ id: "P" + n, number: n, repository: { nameWithOwner: repo } });
 const commit = (oid: string, ...parents: string[]) => ({ oid, committedDate: before, parents: page(parents.map(oid => ({ oid }))) });
@@ -36,6 +38,29 @@ const pull = (n: number, fields: Row = {}) => ({ id: "P" + n, number: n, author:
   url: "https://example.test/123/456/pull/" + n, reviews: page(), reviewThreads: page(), commits: page(), ...fields });
 
 type Call = { operation: string; vars: Record<string, string>; query: string; args: string[] };
+function graphqlCall(args: string[]): Call {
+  assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
+  const vars: Record<string, string> = {};
+  for (let i = 2; i < args.length; i += 2) {
+    const split = args[i + 1].indexOf("=");
+    const key = args[i + 1].slice(0, split);
+    assert.equal(args[i], key === "number" ? "-F" : "-f");
+    vars[key] = args[i + 1].slice(split + 1);
+  }
+  const query = vars.query;
+  assert.doesNotMatch(query, /\bmutation\b/i);
+  return { operation: /^query (\w+)/.exec(query)![1], vars, query, args };
+}
+function compareCall(args: string[]): Call {
+  assert.equal(args.length, 6);
+  assert.deepEqual([args[0], args[1], args[2], args[4]], ["api", "--method", "GET", "--jq"]);
+  const path = /^repos\/([^/]+)\/([^/]+)\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)\?per_page=100&page=([1-9]\d*)$/.exec(args[3]);
+  assert.ok(path, args[3]);
+  for (const field of [/\.total_commits\b/, /\.sha\b/, /\.parents\b/, /\.commit\.committer\.date\b/]) assert.match(args[5], field);
+  assert.doesNotMatch(args[5], /message|author|files|patch|stats/);
+  const [, owner, repo, base, head, number] = path;
+  return { operation: "Compare", vars: { owner, repo, base, head, page: number }, query: args[5], args };
+}
 function fakeGh(reply: (call: Call) => unknown | Promise<unknown>) {
   const calls: Call[] = [];
   let active = 0;
@@ -43,18 +68,7 @@ function fakeGh(reply: (call: Call) => unknown | Promise<unknown>) {
   const reader = new Reader(async (args, options) => {
     assert.equal(options.timeout, 60_000);
     assert.equal(options.maxBuffer, 64 * 1024 * 1024);
-    assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
-    const vars: Record<string, string> = {};
-    for (let i = 2; i < args.length; i += 2) {
-      const split = args[i + 1].indexOf("=");
-      const key = args[i + 1].slice(0, split);
-      assert.equal(args[i], key === "number" ? "-F" : "-f");
-      vars[key] = args[i + 1].slice(split + 1);
-    }
-    const query = vars.query;
-    assert.doesNotMatch(query, /\bmutation\b/i);
-    const operation = /^query (\w+)/.exec(query)![1];
-    const call = { operation, vars, query, args };
+    const call = args[1] === "graphql" ? graphqlCall(args) : compareCall(args);
     calls.push(call);
     active++;
     peak = Math.max(peak, active);
@@ -182,7 +196,8 @@ test("named diagnostics cover partial errors, timeouts, caps, missing nodes and 
   const report = await readReport(window, fake.reader);
   assert.equal(report.complete, false);
   const diagnostics = report.diagnostics.join("\n");
-  for (const issue of ["reviews: GraphQL error", "reviews: missing node", "reviews: missing or repeated cursor", "reviewThreads: read failed", "commits: read 250 of 251"]) {
+  for (const issue of ["reviews: GraphQL error", "reviews: missing node", "reviews: missing or repeated cursor", "reviewThreads: read failed",
+    "commits: read 250 of 251", "commits: compare missing base or head commit"]) {
     assert.ok(diagnostics.includes("123/456#1: " + issue), issue);
   }
   assert.doesNotMatch(JSON.stringify(report), new RegExp(secret));
@@ -194,6 +209,110 @@ test("named diagnostics cover partial errors, timeouts, caps, missing nodes and 
   assert.equal(endless.calls.filter(call => call.operation === "Pullcommits").length, 19);
   const invalid = await readReport(window, fixture(pull(1, { additions: null })).reader);
   assert.deepEqual([invalid.found, invalid.read, invalid.complete], [1, 0, false]);
+});
+
+const sha = (n: number) => n.toString(16).padStart(40, "0");
+const chain = Array.from({ length: 263 }, (_, i) => commit(sha(i + 1), sha(i)));
+const compared = chain.map(({ oid, committedDate, parents }) => ({ oid, committedDate, parents: parents.nodes.map(parent => parent.oid) }));
+const long = (fields: Row = {}) => pull(1, { baseRefOid: sha(0), headRefOid: sha(263),
+  commits: page(chain.slice(0, 250).map(commit => ({ commit })), 263), reviews: page([review("head", { commit: chain[262] })]),
+  reviewThreads: page([opener("t", { originalCommit: chain[254] })]), ...fields });
+const comparePage = (call: Call, total = 263, list = compared) => {
+  assert.equal(call.operation, "Compare");
+  assert.deepEqual([call.vars.owner, call.vars.repo, call.vars.base, call.vars.head], ["123", "456", sha(0), sha(263)]);
+  const start = (Number(call.vars.page) - 1) * 100;
+  return { total_commits: total, commits: list.slice(start, start + 100) };
+};
+
+test("a PR commit list cut short at 250 of 263 reads every commit through REST compare", async () => {
+  const fake = fixture(long(), call => comparePage(call));
+  const report = await readReport(window, fake.reader);
+  assert.deepEqual(report.diagnostics, []);
+  assert.equal(report.complete, true);
+  assert.deepEqual(fake.calls.filter(call => call.operation === "Compare").map(call => call.vars.page), ["1", "2", "3"]);
+  assert.equal(report.requests, fake.calls.length);
+  assert.deepEqual(report.pullRequests[0].threads.map(row => [row.id, row.class]), [["t", "at-reviewed-head"]]);
+});
+
+test("compare reads that cannot prove the whole commit list name a partial diagnostic", async () => {
+  const undated = compared.map((row, i) => i === 7 ? { ...row, committedDate: null } : row);
+  for (const [reply, reason, pages] of [
+    [(call: Call) => comparePage(call, 264), "commits: compare total 264 differs from 263", 1],
+    [(call: Call) => { if (call.vars.page === "2") throw Error(secret); return comparePage(call); }, "commits: compare page 2 failed", 3],
+    [(call: Call) => call.vars.page === "3" ? { total_commits: 263, commits: null } : comparePage(call), "commits: compare page 3 failed", 3],
+    [(call: Call) => call.vars.page === "2" ? comparePage(call, 264) : comparePage(call), "commits: compare total 264 differs from 263", 3],
+    [(call: Call) => comparePage(call, 263, compared.slice(0, 262)), "commits: compare read 262 of 263", 3],
+  ] as const) {
+    const fake = fixture(long(), reply);
+    const report = await readReport(window, fake.reader);
+    assert.equal(report.complete, false);
+    assert.deepEqual(report.diagnostics, ["123/456#1: commits: read 250 of 263", "123/456#1: " + reason].sort());
+    assert.equal(fake.calls.filter(call => call.operation === "Compare").length, pages);
+    assert.equal(report.requests, fake.calls.length);
+    assert.deepEqual(report.pullRequests[0].threads.map(row => [row.id, row.class]), [["t", "commit-unknown"]]);
+    assert.doesNotMatch(JSON.stringify(report), new RegExp(secret));
+  }
+  const malformed = await readReport(window, fixture(long(), call => comparePage(call, 263, undated)).reader);
+  assert.equal(malformed.complete, false);
+  assert.deepEqual(malformed.diagnostics, ["123/456#1: commits: missing commit date for " + sha(8)]);
+  for (const [fields, reason] of [
+    [{ commits: page(chain.slice(0, 250).map(commit => ({ commit })), 2001) }, "commits: compare skipped above 2,000 commits"],
+    [{ headRefOid: null }, "commits: compare missing base or head commit"],
+  ] as const) {
+    const fake = fixture(long(fields));
+    const report = await readReport(window, fake.reader);
+    assert.equal(report.complete, false);
+    assert.ok(report.diagnostics.includes("123/456#1: " + reason), reason);
+    assert.equal(fake.calls.some(call => call.operation === "Compare"), false);
+  }
+  const withErrors = fakeGh(call => call.operation === "Viewer" ? { data: { viewer: { login: "me" } } } :
+    call.operation === "Search" ? { data: { search: page([hit(1)]) } } :
+    { ...dataPull(long()), errors: [{ path: ["repository", "pullRequest", "commits", "nodes", 3, "commit", "oid"], message: secret }] });
+  const noFallback = await readReport(window, withErrors.reader);
+  assert.ok(noFallback.diagnostics.includes("123/456#1: commits: read 250 of 263"));
+  assert.ok(noFallback.diagnostics.includes("123/456#1: commits: GraphQL error"));
+  assert.equal(withErrors.calls.some(call => call.operation === "Compare"), false);
+});
+
+test("a 2,000-commit PR reads all 20 compare pages through the shared six-slot scheduler", async () => {
+  const all = Array.from({ length: 2000 }, (_, i) => ({ oid: sha(i + 1), committedDate: before, parents: [sha(i)] }));
+  const fake = fixture(long({ headRefOid: sha(2000), commits: page(chain.slice(0, 250).map(commit => ({ commit })), 2000) }), async call => {
+    await delay(2);
+    assert.deepEqual([call.operation, call.vars.base, call.vars.head], ["Compare", sha(0), sha(2000)]);
+    const start = (Number(call.vars.page) - 1) * 100;
+    return { total_commits: 2000, commits: all.slice(start, start + 100) };
+  });
+  const report = await readReport(window, fake.reader);
+  assert.deepEqual(report.diagnostics, []);
+  assert.equal(report.complete, true);
+  assert.deepEqual(fake.calls.filter(call => call.operation === "Compare").map(call => Number(call.vars.page)).sort((a, b) => a - b),
+    Array.from({ length: 20 }, (_, i) => i + 1));
+  assert.equal(fake.peak(), 6);
+  assert.equal(report.requests, fake.calls.length);
+});
+
+test("commit reads that fail before a normal short end keep their diagnostics and never fall back to compare", async () => {
+  const nodes = (from: number, to: number) => chain.slice(from, to).map(commit => ({ commit }));
+  for (const [commits, next, reason] of [
+    [page(nodes(0, 100), 263, "c"), () => { throw Error(secret); }, "commits: read failed"],
+    [page(nodes(0, 100), 263, "c"), () => dataPull({ commits: page(nodes(100, 200), 263, "c") }), "commits: missing or repeated cursor"],
+    [page(nodes(0, 1), 263, "c0"), (call: Call) => {
+      const n = Number(call.vars.cursor.slice(1)) + 1;
+      return dataPull({ commits: page(nodes(n, n + 1), 263, "c" + n) });
+    }, "commits: page limit reached"],
+    [page([...nodes(0, 250), { commit: null }], 263), () => { throw Error("unexpected request"); }, "commits: missing node"],
+  ] as const) {
+    const fake = fixture(long({ commits }), call => {
+      assert.equal(call.operation, "Pullcommits");
+      return next(call);
+    });
+    const report = await readReport(window, fake.reader);
+    assert.equal(report.complete, false);
+    assert.ok(report.diagnostics.includes("123/456#1: " + reason), reason);
+    assert.equal(fake.calls.some(call => call.operation === "Compare"), false, reason);
+    assert.equal(report.requests, fake.calls.length);
+    assert.doesNotMatch(JSON.stringify(report), new RegExp(secret));
+  }
 });
 
 test("search errors on single results are diagnostics and page-level search errors stay fatal", async () => {
@@ -411,7 +530,7 @@ test("overlap uses published coordinates and approval uses strict earlier submis
     reviewThreads: page(threads) });
   const fake = fixture(initial, ({ vars, operation }) => {
     assert.equal(operation, "Pulldismissals");
-    return dataPull({ dismissals: vars.cursor ? page([{ id: "e", review: { id: "dismissed" }, previousReviewState: "APPROVED" }], 1) : page([], 1, "d") });
+    return dataPull({ dismissals: vars.cursor ? events([{ id: "e", review: { id: "dismissed" }, previousReviewState: "APPROVED" }]) : events([], 1, "d") });
   });
   const report = await readReport(window, fake.reader);
   assert.deepEqual(report.diagnostics, []);
@@ -430,10 +549,29 @@ test("overlap uses published coordinates and approval uses strict earlier submis
   assert.equal(rows.get("no-line")?.line, null);
   assert.equal(rows.get("no-line")?.overlap, null);
   assert.equal(rows.get("no-line")?.overlapReason, "missing display line");
-  const missing = await readReport(window, fixture(initial, () => dataPull({ dismissals: page() })).reader);
+  const missing = await readReport(window, fixture(initial, () => dataPull({ dismissals: events() })).reader);
   assert.equal(missing.complete, false);
   assert.ok(missing.diagnostics.includes("123/456#1: thread fifteen: incomplete approval history"));
   assert.equal(missing.pullRequests[0].threads.find(r => r.id === "fifteen")?.afterApproval, null);
+});
+
+test("dismissal reads count filtered events instead of the whole timeline", async () => {
+  const initial = pull(1, { author: { login: "me" }, reviews: page([review("dismissed", { state: "DISMISSED" })]),
+    reviewThreads: page([opener("later")]) });
+  const fake = fixture(initial, ({ operation, query }) => {
+    assert.equal(operation, "Pulldismissals");
+    assert.match(query, /itemTypes:\[REVIEW_DISMISSED_EVENT\]/);
+    return dataPull({ dismissals: events([{ id: "e", review: { id: "dismissed" }, previousReviewState: "APPROVED" }]) });
+  });
+  const report = await readReport(window, fake.reader);
+  assert.deepEqual(report.diagnostics, []);
+  assert.equal(report.complete, true);
+  assert.equal(report.pullRequests[0].threads[0].afterApproval, true);
+  const short = await readReport(window, fixture(initial, ({ vars }) => dataPull({ dismissals: vars.cursor ?
+    events([{ id: "e", review: { id: "dismissed" }, previousReviewState: "APPROVED" }], 2) :
+    events([{ id: "f", review: { id: "other" }, previousReviewState: "COMMENTED" }], 3, "d") })).reader);
+  assert.deepEqual(short.diagnostics, ["123/456#1: dismissals: read 2 of 3"]);
+  assert.equal(short.complete, false);
 });
 
 test("incomplete histories preserve proven ancestry and approvals without guessing missing identities or negative walks", async () => {
@@ -790,4 +928,27 @@ test("shared blame keeps PR membership local and count-only findings contribute 
   ]), [["x/a", 2, 1, 0], ["x/b", 1, 0, 1]]);
   assert.deepEqual([report.totals.laterRoundFindings, report.totals.oldLineFindings,
     report.totals.approximateOldLineFindings, report.totals.blame["new-code"]], [3, 0, 1, 1]);
+});
+
+test("commits read through compare complete PR membership and graph nodes for a before-round-1 finding", async () => {
+  const initial = long({
+    reviews: page([review("first", { commit: chain[255], submittedAt: firstSubmission }), review("second", { commit: chain[262], submittedAt: secondSubmission })]),
+    reviewThreads: page([mine("finding", "second", { originalCommit: chain[262] })]),
+  });
+  const run = (fail: boolean) => {
+    const fake = fixture(initial, call => {
+      if (call.operation === "Blame") return blameData([range(10, 10, commit(sha(0)))]);
+      if (fail && call.vars.page === "2") throw Error(secret);
+      return comparePage(call);
+    });
+    return readReport(window, fake.reader);
+  };
+  const report = await run(false);
+  assert.deepEqual(report.diagnostics, []);
+  assert.equal(report.complete, true);
+  assert.deepEqual(report.pullRequests[0].findings.map(row => [row.id, row.class, row.round]), [["finding", "before-round-1", 2]]);
+  const failed = await run(true);
+  assert.equal(failed.complete, false);
+  assert.equal(failed.totals.blame["before-round-1"], 0);
+  assert.equal(failed.totals.laterRoundFindings, 1);
 });

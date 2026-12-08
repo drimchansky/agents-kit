@@ -158,7 +158,9 @@ Contract: `references/scripts/pr-comments.md`.
 
 Contract: `references/scripts/review-misses.md`.
 
-Keep one `Reader` for the report. It shares the request limit across PR and blame reads and reuses blame for the same snapshot and path. Count classified events before selecting rows so count-only cases contribute to repository and overall totals. Keep `reviewKind` and `findingMarker` aligned with their prose owners in `references/maintenance/repository.md` § *Consumer lists*.
+Keep one `Reader` for the report. It shares the request limit across PR, compare and blame reads and reuses blame for the same snapshot and path. Count classified events before selecting rows so count-only cases contribute to repository and overall totals. Keep `reviewKind` and `findingMarker` aligned with their prose owners in `references/maintenance/repository.md` § *Consumer lists*.
+
+GitHub's GraphQL and REST PR commit lists stop at 250 commits, while `totalCount` keeps the full count. Paginated REST compare of `baseRefOid...headRefOid` lists every commit. A short list that ended without another read problem therefore falls back to it. `Reader.compare` puts `per_page` and `page` in the path and sends no fields, because `gh api` switches to POST when given any. Its `--jq` projection keeps file patches, messages and authors out of stdout. Walking `Commit.history` from the head has no stopping point at the PR boundary. GraphQL `Ref.compare` needs refs that merged PRs often lose.
 
 ## `scripts/secretary-state.ts`
 
