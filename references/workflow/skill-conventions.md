@@ -49,6 +49,7 @@ A modal flag modifies one phase; scattered conditionals suggest a misclassified 
 
 - `review-code-triage-verify` — review a PR, branch, range, or path set; batch findings; verify each batch.
 - `triage-findings-verify` — batch existing findings, then verify each batch.
+- `address-pr-loop` — on the author's open PR, verify and fix unanswered requests, push concern commits, and post replies. Stop on human approval under the skill's review-decision rule, closure, merge, a PR Steward label, call-off, or ten rounds. Each round reports its commits, pushes, replies, and unanswered comments with reasons.
 - `maintain` — format sweep, health sweep, active-task listing, then session analysis. Its phases run inline without invoking sibling skills. Its Handoff routes task-content drift to `resume-task`. This composite has no base skill.
 - `decompose-task` — propose ordered sibling parts from an approved source; after confirmation, materialize each through `prepare-ticket` and seeded `CONTEXT.md`.
 - `review-pr-loop` — review a PR and publish available findings before waiting for checks, then watch its head. Whole-phase iteration: the cap is 10 passes; a clean pass ends after an evidence-eligible verdict, and a closed PR ends it too. Each pass displays progress, provenance, evidence state, and every submission or its no-submission reason. It pins `publish-pr-review`'s supplied tiers and selection, with publishing consent from its own gate. Engineer confirmation follows `../engineering/review-evidence.md`. PR checks substitute for verification scripts while evidence capture remains active. Its head checks run inside the review phase under § *The rule*'s supervision exception.
@@ -99,10 +100,11 @@ Name cross-project, registered-root, or installed-state sweep scope in the propo
 **Confirm-gated skills:**
 
 - `implement` — the user's preference for explicit invocation; the proposal is its § *1. Frame the Ask*.
-- `fix-findings` — the user's preference for explicit invocation; the proposal is its § *The Gate: Auto vs Ask*.
+- `fix-findings` — the user's preference for explicit invocation; the proposal is its § *The Gate: Auto vs Ask*. A round of `address-pr-loop` carries its bounded consent into the selected fixes on its pinned PR. The inclusion and Ask gates still apply.
 - `explore` — the user's preference for explicit invocation; the proposal is its § *Determine Scope*.
 - `update-pr-description` — a publishing write with no preview of its own; the proposal for a matching draft is its § *Preconditions — stop if unmet*, and for a description it drafts, its § *Drafting path*.
 - `review-pr-loop` — a publishing write with no preview of its own; the proposal is its § *Setup*.
+- `address-pr-loop` — pushes commits and posts replies under the author's account without preview. Its proposal is in § *Setup*.
 - `archive-task` — a filing write with no preview of its own; the proposal is its § *1. Resolve the target task folder*.
 - `backlog-task` — a filing write with no preview of its own; the proposal is its § *1. Resolve the target task folder*.
 - `sync-meeting-notes` — a filing write with no preview of its own; the proposal is its § *Resolve the folder*.
@@ -124,7 +126,7 @@ Skills that gate their own write another way stay off the roster:
 
 Other skills produce local work or chat output, or preview their own write, as `decompose-task` does.
 
-`skills/commit/SKILL.md`, `skills/rebase/SKILL.md`, and `skills/squash-push/SKILL.md` require an explicit request for their Git operations, including natural language. Skill selection alone authorizes none of those writes. An explicit request to implement an engineering task grants checkpoint and final commits under `./task-delivery.md` § *Checkpoint and final commits*; through the second door, only the commit gates a proposal named. When `implement-task` runs `commit` there, that request is the explicit request `commit` requires. A `fix-findings` run grants concern-batch commits only under `skills/fix-findings/SKILL.md` § *Batch commits*. There, the invoked skill's invocation through either door is the explicit request `commit` requires. Through the second door, the proposal must have named the batch commits, or the one commit under `-1`. Those sanctions change nothing on this roster.
+`skills/commit/SKILL.md`, `skills/rebase/SKILL.md`, and `skills/squash-push/SKILL.md` require an explicit request for their Git operations, including natural language. Skill selection alone authorizes none of those writes. An explicit request to implement an engineering task grants checkpoint and final commits under `./task-delivery.md` § *Checkpoint and final commits*; through the second door, only the commit gates a proposal named. When `implement-task` runs `commit` there, that request is the explicit request `commit` requires. A `fix-findings` run grants concern-batch commits only under `skills/fix-findings/SKILL.md` § *Batch commits*. There, the invoked skill's invocation through either door is the explicit request `commit` requires. Through the second door, the proposal must have named the batch commits, or the one commit under `-1`. § *Batch commits* also accepts the `address-pr-loop` caller grant as that request. Those sanctions change nothing on this roster.
 
 An open skill using invocation as consent states the user/model split beside that permission. Apply `./task-writes.md` § *Evidence and consent* for task writes, or `./executor-routing.md` § *The registry and its authorization* for write-mode consumers.
 
