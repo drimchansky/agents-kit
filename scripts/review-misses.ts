@@ -63,18 +63,21 @@ const sections = {
   } }`,
   commits: `commits(first:100, after:$cursor) { totalCount ${infoFields} nodes { commit { ${commitFields} } } }`,
   dismissals: `dismissals:timelineItems(first:100, after:$cursor, itemTypes:[REVIEW_DISMISSED_EVENT]) {
-    totalCount ${infoFields} nodes { ... on ReviewDismissedEvent { id previousReviewState review { id } } }
+    filteredCount ${infoFields} nodes { ... on ReviewDismissedEvent { id previousReviewState review { id } } }
   }`,
 };
 
 type Section = keyof typeof sections;
 function pullQuery(section?: Section) {
-  const selection = section ? sections[section] : `id number url author { login } additions deletions
+  const selection = section ? sections[section] : `id number url author { login } additions deletions baseRefOid headRefOid
     ${sections.reviews} ${sections.reviewThreads} ${sections.commits}`;
   return `query Pull${section ?? ""}($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
     repository(owner:$owner, name:$repo) { pullRequest(number:$number) { ${selection} } }
   }`;
 }
+
+const compareFields = "{total_commits: .total_commits, commits: [.commits[] | " +
+  "{oid: .sha, committedDate: .commit.committer.date, parents: [.parents[].sha]}]}";
 
 const executeGh: Execute = (args, options) => new Promise((resolve, reject) => {
   execFile("gh", args, { ...options, encoding: "utf8" }, (error, stdout) => {
@@ -104,15 +107,11 @@ export class Reader {
     this.signal = signal;
   }
 
-  async query(query: string, fields: Fields = {}): Promise<ObjectFields> {
+  private async run(args: string[]): Promise<ObjectFields> {
     if (this.active === 6) await new Promise<void>((resolve) => this.waiting.push(resolve));
     else this.active++;
     try {
       this.signal?.throwIfAborted();
-      const args = ["api", "graphql", "-f", `query=${query}`];
-      for (const [name, value] of Object.entries(fields)) {
-        args.push(typeof value === "number" ? "-F" : "-f", name + "=" + value);
-      }
       this.requests++;
       return record(JSON.parse(await this.execute(args, { timeout: 60000, maxBuffer: 64 * 1024 * 1024, signal: this.signal })));
     } finally {
@@ -120,6 +119,19 @@ export class Reader {
       if (next) next();
       else this.active--;
     }
+  }
+
+  query(query: string, fields: Fields = {}) {
+    const args = ["api", "graphql", "-f", `query=${query}`];
+    for (const [name, value] of Object.entries(fields)) {
+      args.push(typeof value === "number" ? "-F" : "-f", name + "=" + value);
+    }
+    return this.run(args);
+  }
+
+  compare(repository: string, base: string, head: string, page: number) {
+    const path = `repos/${repository}/compare/${base}...${head}?per_page=100&page=${page}`;
+    return this.run(["api", "--method", "GET", path, "--jq", compareFields]);
   }
 
   blame(host: string, repository: string, oid: string, path: string) {
@@ -144,7 +156,8 @@ function checked(response: ObjectFields) {
 }
 
 type PageRead = (cursor?: string) => Promise<unknown>;
-async function collectPages(read: PageRead, key: (node: ObjectFields) => string | null, warn: Notice, search = false) {
+async function collectPages(read: PageRead, key: (node: ObjectFields) => string | null, warn: Notice, search = false,
+  total: "totalCount" | "filteredCount" = "totalCount", short: Notice = warn) {
   const nodes = new Map<string, ObjectFields>();
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -154,11 +167,12 @@ async function collectPages(read: PageRead, key: (node: ObjectFields) => string 
   for (let page = 1; ; page++) {
     const connection = record(await read(cursor));
     const info = record(connection.pageInfo);
-    if (!Array.isArray(connection.nodes) || !count(connection.totalCount) || typeof info.hasNextPage !== "boolean") {
+    const size = connection[total];
+    if (!Array.isArray(connection.nodes) || !count(size) || typeof info.hasNextPage !== "boolean") {
       fail("missing connection data");
       break;
     }
-    expected = Math.max(expected, connection.totalCount);
+    expected = Math.max(expected, size);
     for (const raw of connection.nodes) {
       const node = record(raw);
       const id = key(node);
@@ -172,8 +186,11 @@ async function collectPages(read: PageRead, key: (node: ObjectFields) => string 
     cursor = info.endCursor as string;
     seen.add(cursor);
   }
-  if (nodes.size < expected) fail(`read ${nodes.size} of ${expected}`);
-  return { nodes: [...nodes.values()], complete };
+  if (nodes.size < expected) {
+    (complete ? short : warn)(`read ${nodes.size} of ${expected}`);
+    complete = false;
+  }
+  return { nodes: [...nodes.values()], complete, expected };
 }
 
 interface Target { id: string; repository: string; number: number }
@@ -227,6 +244,42 @@ function readCommit(raw: unknown, warn: Notice): Commit | null {
   const date = instant(node.committedDate);
   if (!date) warn("missing commit date for " + oid);
   return { oid, date, parents: known, complete };
+}
+
+async function compareCommits(reader: Reader, repository: string, refs: ObjectFields, expected: number, issue: Notice) {
+  const base = string(refs.baseRefOid), head = string(refs.headRefOid);
+  if (!base || !head || !/^[0-9a-f]+$/.test(base) || !/^[0-9a-f]+$/.test(head)) {
+    issue("compare missing base or head commit");
+    return null;
+  }
+  if (expected > 2000) { issue("compare skipped above 2,000 commits"); return null; }
+  const readPage = async (page: number) => {
+    let response: ObjectFields = {};
+    try { response = await reader.compare(repository, base, head, page); } catch {}
+    const total = response.total_commits;
+    if (!count(total) || !Array.isArray(response.commits)) throw new Error(`compare page ${page} failed`);
+    if (total !== expected) throw new Error(`compare total ${total} differs from ${expected}`);
+    return response.commits as unknown[];
+  };
+  let rows: unknown[];
+  try {
+    const first = await readPage(1);
+    const rest = await Promise.all(Array.from({ length: Math.ceil(expected / 100) - 1 }, (_, i) => readPage(i + 2)));
+    rows = [first, ...rest].flat();
+  } catch (error) {
+    issue((error as Error).message);
+    return null;
+  }
+  const commits = new Map<string, Commit>();
+  for (const raw of rows) {
+    const row = record(raw);
+    const parents = Array.isArray(row.parents) ? row.parents : null;
+    const commit = readCommit({ oid: row.oid, committedDate: row.committedDate, parents: parents &&
+      { totalCount: parents.length, nodes: parents.map(oid => ({ oid })), pageInfo: { hasNextPage: false } } }, issue);
+    if (commit) commits.set(commit.oid, commit);
+  }
+  if (commits.size !== expected) { issue(`compare read ${commits.size} of ${expected}`); return null; }
+  return [...commits.values()];
 }
 
 type ReviewKind = "manual" | "full" | "delta" | "range";
@@ -352,12 +405,15 @@ async function readPull(reader: Reader, hit: Target, scope: Scope) {
   const size = first.additions + first.deletions;
   const section = async (name: Section, initial: boolean) => {
     let pageError = false;
+    let errored = false;
+    let short = null as string | null;
     const issue = (reason: string) => warn(name + ": " + reason);
     const noteErrors = (errors: unknown[]) => {
       for (const error of errors) {
         const path = record(error).path;
         if (Array.isArray(path) && path.length > 2 && path[2] !== name) continue;
         issue("GraphQL error");
+        errored = true;
         if (!Array.isArray(path) || path[3] !== "nodes" || typeof path[4] !== "number" || path.length <= 5) pageError = true;
       }
     };
@@ -369,14 +425,20 @@ async function readPull(reader: Reader, hit: Target, scope: Scope) {
         if (Array.isArray(response.errors)) noteErrors(response.errors);
         return unwrap(record(response.data))[name];
       } catch { issue("read failed"); return null; }
-    }, node => string(name === "commits" ? record(node.commit).oid : node.id), issue);
-    return { ...result, complete: result.complete && !pageError };
+    }, node => string(name === "commits" ? record(node.commit).oid : node.id), issue, false,
+      name === "dismissals" ? "filteredCount" : "totalCount", reason => { short = reason; });
+    const recoverable = name === "commits" && !errored ? short : null;
+    if (short && !recoverable) issue(short);
+    return { ...result, complete: result.complete && !pageError, short: recoverable };
   };
   const [reviews, threads, commits] = await Promise.all([section("reviews", true), section("reviewThreads", true), section("commits", true)]);
   const history = normalizeHistory({ login, window, threads, submissions: reviews, warn });
-  const prCommits = commits.nodes.flatMap(node => readCommit(node.commit, warn) ?? []);
+  const commitIssue = (reason: string) => warn("commits: " + reason);
+  const compared = commits.short ? await compareCommits(reader, hit.repository, first, commits.expected, commitIssue) : null;
+  if (commits.short && !compared) commitIssue(commits.short);
+  const prCommits = compared ?? commits.nodes.flatMap(node => readCommit(node.commit, warn) ?? []);
   return { ...hit, role: sameLogin(author, login) ? "own" as const : "reviewed" as const, url, author, size,
-    ...history, prCommits, commitsComplete: commits.complete, readDismissals: () => section("dismissals", false) };
+    ...history, prCommits, commitsComplete: compared !== null || commits.complete, readDismissals: () => section("dismissals", false) };
 }
 
 type Pull = NonNullable<Awaited<ReturnType<typeof readPull>>>;
