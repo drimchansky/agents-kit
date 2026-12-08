@@ -108,11 +108,11 @@ test("coverage, heads, reply-only reviews and historical inputs use the whole el
     review("later", { submittedAt: window.until }), review("other", { author: { login: "author" } }),
   ]);
   const nodes = [opener("mixed", { pullRequestReview: { id: "mixed" } })];
-  const normalized = normalizeHistory("me", window, scan(nodes), submissions, assert.fail);
+  const normalized = normalizeHistory({ login: "me", window, threads: scan(nodes), submissions, warn: assert.fail });
   assert.deepEqual(normalized.reviews.map(r => [r.id, r.kind, r.head]), [
     ["a", "full", "A"], ["b", "delta", "A"], ["c", "range", "A"], ["d", "manual", null], ["e", "manual", "A"], ["mixed", "manual", "A"],
   ]);
-  assert.ok(normalizeHistory("me", window, scan(nodes, false), submissions, assert.fail).reviews.some(r => r.id === "reply"));
+  assert.ok(normalizeHistory({ login: "me", window, threads: scan(nodes, false), submissions, warn: assert.fail }).reviews.some(r => r.id === "reply"));
 });
 
 test("publication time owns exact adjacent windows and malformed timestamps omit submitted openers", () => {
@@ -122,9 +122,8 @@ test("publication time owns exact adjacent windows and malformed timestamps omit
     opener("malformed", { publishedAt: "2026-02-30T00:00:00Z" })]);
   const warnings: string[] = [];
   for (const [interval, expected] of [[window, "start"], [next, "draft"]] as const) {
-    const normalized = normalizeHistory("me", interval, threads, scan([]), why => warnings.push(why));
+    const normalized = normalizeHistory({ login: "me", window: interval, threads, submissions: scan([]), warn: why => warnings.push(why) });
     assert.deepEqual(normalized.openers.filter(row => inWindow(row.publishedAt, interval)).map(o => o.id), [expected]);
-    assert.equal(normalized.openersComplete, false);
   }
   assert.equal(warnings.length, 4);
   assert.ok(warnings.every(w => w.includes("publication time")));

@@ -183,7 +183,9 @@ function target(node: ObjectFields): Target | null {
   return { id: node.id as string, repository, number: node.number };
 }
 
-async function discover(reader: Reader, login: string, window: Window, diagnostics: Set<string>) {
+interface Scope { login: string; window: Window; diagnostics: Set<string> }
+async function discover(reader: Reader, scope: Scope) {
+  const { login, window, diagnostics } = scope;
   const lists = await Promise.all(["reviewed-by", "author"].map(async (qualifier) => {
     const q = `is:pr ${qualifier}:${login} updated:>=${window.since.split(".")[0]}Z`;
     const name = qualifier + " search";
@@ -244,14 +246,46 @@ interface OpenerPosition {
 }
 interface ReviewGap { submittedAt: string | null; coverage: boolean; approval: boolean }
 type Page = Awaited<ReturnType<typeof collectPages>>;
-export function normalizeHistory(login: string, window: Window, threads: Page, submissions: Page, warn: Notice) {
+interface ReviewSources {
+  login: string; window: Window; submissions: Page; openingReviews: ReadonlySet<string>; allOpeningReviewsKnown: boolean;
+  commitOid: (value: unknown, onError: Notice) => string | null; warn: Notice;
+}
+function normalizeReviews({ login, window, submissions, openingReviews, allOpeningReviewsKnown, commitOid, warn }: ReviewSources) {
+  const reviewGaps: ReviewGap[] = submissions.complete ? [] : [{ submittedAt: null, coverage: true, approval: true }];
+  const reviews: Review[] = [];
+  for (const node of submissions.nodes) {
+    if (node.state === "PENDING" || node.submittedAt === null) continue;
+    const head = commitOid(node.commit, warn);
+    const submittedAt = instant(node.submittedAt);
+    if (submittedAt && timeCompare(submittedAt, window.until) >= 0) continue;
+    const author = loginOf(node.author);
+    if (author && !sameLogin(author, login)) continue;
+    const id = string(node.id);
+    const state = string(node.state);
+    const kind = typeof node.body === "string" ? reviewKind(node.body) : null;
+    const commentCount = record(node.comments).totalCount;
+    const replyOnly = id && state === "COMMENTED" && typeof node.body === "string" && !node.body.trim() &&
+      count(commentCount) && commentCount > 0 && allOpeningReviewsKnown && !openingReviews.has(id);
+    if (!submittedAt || !author || !id || !state || !kind) {
+      const reason = !submittedAt ? "missing or invalid submission time" : !author ? "missing author" : "missing review fields";
+      warn(`review ${node.id}: ${reason}`);
+      reviewGaps.push({ submittedAt, coverage: !replyOnly && kind !== "range", approval: !state || state === "APPROVED" || state === "DISMISSED" });
+      continue;
+    }
+    if (!count(commentCount)) warn(`review ${id}: missing review comment count`);
+    if (!replyOnly) reviews.push({ id, state, submittedAt, head, kind });
+  }
+  reviews.sort((a, b) => timeCompare(a.submittedAt, b.submittedAt) || cmp(a.id, b.id));
+  return { reviews, reviewGaps };
+}
+interface HistorySources { login: string; window: Window; threads: Page; submissions: Page; warn: Notice }
+export function normalizeHistory(sources: HistorySources) {
+  const { login, window, threads, submissions, warn } = sources;
   const openers: Opener[] = [];
   const commits: Commit[] = [];
   const openingReviews = new Set<string>();
   const positions: OpenerPosition[] = [];
-  const reviewGaps: ReviewGap[] = submissions.complete ? [] : [{ submittedAt: null, coverage: true, approval: true }];
   let allOpeningReviewsKnown = threads.complete;
-  let openersComplete = threads.complete;
   function commitOid(value: unknown, onError: Notice) {
     const commit = readCommit(value, onError);
     if (commit) commits.push(commit);
@@ -261,7 +295,7 @@ export function normalizeHistory(login: string, window: Window, threads: Page, s
     const comments = record(thread.comments).nodes;
     const comment = record(Array.isArray(comments) ? comments[0] : null);
     const id = string(comment.id);
-    const issue = (reason: string) => { openersComplete = false; warn(`thread ${thread.id}: ${reason}`); };
+    const issue = (reason: string) => warn(`thread ${thread.id}: ${reason}`);
     if (comment.state === "PENDING") continue;
     const publishedAt = instant(comment.publishedAt);
     const author = loginOf(comment.author);
@@ -290,35 +324,13 @@ export function normalizeHistory(login: string, window: Window, threads: Page, s
       diffSide: string(thread.diffSide), subjectType: string(thread.subjectType), author, bot: actor === "Bot",
       publishedAt, url, reviewId, commit: oid, body: comment.body });
   }
-  const reviews: Review[] = [];
-  for (const node of submissions.nodes) {
-    if (node.state === "PENDING" || node.submittedAt === null) continue;
-    const head = commitOid(node.commit, warn);
-    const submittedAt = instant(node.submittedAt);
-    if (submittedAt && timeCompare(submittedAt, window.until) >= 0) continue;
-    const author = loginOf(node.author);
-    if (author && !sameLogin(author, login)) continue;
-    const id = string(node.id);
-    const state = string(node.state);
-    const kind = typeof node.body === "string" ? reviewKind(node.body) : null;
-    const commentCount = record(node.comments).totalCount;
-    const replyOnly = id && state === "COMMENTED" && typeof node.body === "string" && !node.body.trim() &&
-      count(commentCount) && commentCount > 0 && allOpeningReviewsKnown && !openingReviews.has(id);
-    if (!submittedAt || !author || !id || !state || !kind) {
-      const reason = !submittedAt ? "missing or invalid submission time" : !author ? "missing author" : "missing review fields";
-      warn(`review ${node.id}: ${reason}`);
-      reviewGaps.push({ submittedAt, coverage: !replyOnly && kind !== "range", approval: !state || state === "APPROVED" || state === "DISMISSED" });
-      continue;
-    }
-    if (!count(commentCount)) warn(`review ${id}: missing review comment count`);
-    if (!replyOnly) reviews.push({ id, state, submittedAt, head, kind });
-  }
-  reviews.sort((a, b) => timeCompare(a.submittedAt, b.submittedAt) || cmp(a.id, b.id));
+  const { reviews, reviewGaps } = normalizeReviews({ login, window, submissions, openingReviews, allOpeningReviewsKnown, commitOid, warn });
   openers.sort((a, b) => timeCompare(a.publishedAt, b.publishedAt) || cmp(a.id, b.id));
-  return { reviews, reviewGaps, openers, openersComplete, positions, positionsComplete: threads.complete, commits };
+  return { reviews, reviewGaps, openers, positions, positionsComplete: threads.complete, commits };
 }
 
-async function readPull(reader: Reader, hit: Target, login: string, window: Window, diagnostics: Set<string>) {
+async function readPull(reader: Reader, hit: Target, scope: Scope) {
+  const { login, window, diagnostics } = scope;
   const warn = (why: string) => diagnostics.add(hit.repository + "#" + hit.number + ": " + why);
   const [owner, repo] = hit.repository.split("/");
   const fields = { owner, repo, number: hit.number };
@@ -361,7 +373,7 @@ async function readPull(reader: Reader, hit: Target, login: string, window: Wind
     return { ...result, complete: result.complete && !pageError };
   };
   const [reviews, threads, commits] = await Promise.all([section("reviews", true), section("reviewThreads", true), section("commits", true)]);
-  const history = normalizeHistory(login, window, threads, reviews, warn);
+  const history = normalizeHistory({ login, window, threads, submissions: reviews, warn });
   const prCommits = commits.nodes.flatMap(node => readCommit(node.commit, warn) ?? []);
   return { ...hit, role: sameLogin(author, login) ? "own" as const : "reviewed" as const, url, author, size,
     ...history, prCommits, commitsComplete: commits.complete, readDismissals: () => section("dismissals", false) };
@@ -445,7 +457,9 @@ export function commitGraph(commits: Commit[]) {
 const timingClasses = ["before-first-review", "at-reviewed-head", "newer-commit", "commit-unknown"] as const;
 type Timing = typeof timingClasses[number];
 
-export function threadTiming(oid: string | null, earlier: Review[], reviewsComplete: boolean, graph: ReturnType<typeof commitGraph>): Timing {
+interface TimingEvidence { earlier: Review[]; reviewsComplete: boolean; graph: ReturnType<typeof commitGraph> }
+export function threadTiming(oid: string | null, evidence: TimingEvidence): Timing {
+  const { earlier, reviewsComplete, graph } = evidence;
   const covering = earlier.filter(review => review.kind !== "range");
   if (covering.length === 0) return reviewsComplete ? "before-first-review" : "commit-unknown";
   if (covering.some(review => graph.ancestor(oid, review.head) === true)) return "at-reviewed-head";
@@ -511,7 +525,9 @@ export function findingMarker(body: string) {
 
 interface Round { head: string; firstSubmission: string }
 interface Finding { opener: Opener; round: number; earlier: Round[] }
-function laterFindings(pull: Pull, login: string, window: Window, warn: Notice) {
+interface PullScope { login: string; window: Window; warn: Notice }
+function laterFindings(pull: Pull, scope: PullScope) {
+  const { login, window, warn } = scope;
   const findings: Finding[] = [];
   if (pull.role === "own") return findings;
   const reviews = new Map(pull.reviews.map(review => [review.id, review]));
@@ -550,8 +566,9 @@ type BlameClass = keyof ReturnType<typeof blameCounts>;
 type BlameResult = { class: BlameClass; reason: string | null };
 const unavailable = (reason: string): BlameResult => ({ class: "blame-unavailable", reason });
 
-export function classifyBlame(commit: Commit, earlier: Round[], membership: Set<string>, complete: boolean,
-  graph: ReturnType<typeof commitGraph>): BlameResult {
+interface BlameEvidence { earlier: Round[]; membership: Set<string>; complete: boolean; graph: ReturnType<typeof commitGraph> }
+export function classifyBlame(commit: Commit, evidence: BlameEvidence): BlameResult {
+  const { earlier, membership, complete, graph } = evidence;
   const outside = complete && !membership.has(commit.oid);
   const firstTime = earlier[0].firstSubmission;
   const firstHeads = earlier.filter(round => round.firstSubmission === firstTime);
@@ -574,7 +591,9 @@ export function classifyBlame(commit: Commit, earlier: Round[], membership: Set<
 }
 
 type Anchor = { file?: BlameFile; reason: string } | { file: BlameFile; commit: Commit };
-async function findingAnchor(opener: Opener, reader: Reader, repository: string, warn: Notice): Promise<Anchor> {
+interface AnchorSource { reader: Reader; repository: string; warn: Notice }
+async function findingAnchor(opener: Opener, source: AnchorSource): Promise<Anchor> {
+  const { reader, repository, warn } = source;
   const { diffSide, subjectType, originalLine, commit, path } = opener;
   if (subjectType !== "LINE") return { reason: "no line-level anchor" };
   if (diffSide !== "RIGHT") return { reason: "no right-side anchor" };
@@ -614,14 +633,15 @@ function addTotals(target: ReturnType<typeof totals>, source: ReturnType<typeof 
   for (const key of Object.keys(source.blame) as BlameClass[]) target.blame[key] += source.blame[key];
 }
 
-async function analyzeThreads(pull: Pull, graph: ReturnType<typeof commitGraph>, login: string, window: Window, warn: Notice) {
+async function analyzeThreads(pull: Pull, graph: ReturnType<typeof commitGraph>, scope: PullScope) {
+  const { login, window, warn } = scope;
   const counts = totals();
   const listed = [];
   for (const opener of pull.openers) {
     if (!inWindow(opener.publishedAt, window) || sameLogin(opener.author, login) || sameLogin(opener.author, pull.author)) continue;
     const earlier = pull.reviews.filter(review => timeCompare(review.submittedAt, opener.publishedAt) < 0);
     const gaps = pull.reviewGaps.filter(gap => !gap.submittedAt || timeCompare(gap.submittedAt, opener.publishedAt) < 0);
-    const timing = threadTiming(opener.commit, earlier, !gaps.some(gap => gap.coverage), graph);
+    const timing = threadTiming(opener.commit, { earlier, reviewsComplete: !gaps.some(gap => gap.coverage), graph });
     counts.threads[pull.role][timing]++;
     if (pull.role === "own") counts.ownThreads++;
     else if (timing === "at-reviewed-head") counts.atReviewedHead++;
@@ -651,7 +671,8 @@ async function analyzeThreads(pull: Pull, graph: ReturnType<typeof commitGraph>,
   return { threads, counts };
 }
 
-async function analyzePulls(pulls: Pull[], reader: Reader, login: string, window: Window, diagnostics: Set<string>) {
+async function analyzePulls(pulls: Pull[], reader: Reader, scope: Scope) {
+  const { login, window, diagnostics } = scope;
   const byRepo = new Map<string, Pull[]>();
   for (const pull of pulls) {
     const group = byRepo.get(pull.repository) ?? [];
@@ -662,9 +683,9 @@ async function analyzePulls(pulls: Pull[], reader: Reader, login: string, window
     group.sort((a, b) => a.number - b.number || cmp(a.id, b.id));
     const prepared = await Promise.all(group.map(async pull => {
       const warn = (why: string) => diagnostics.add(repository + "#" + pull.number + ": " + why);
-      const candidates = laterFindings(pull, login, window, warn);
+      const candidates = laterFindings(pull, { login, window, warn });
       const anchored = await Promise.all(candidates.map(async finding => ({ ...finding,
-        anchor: await findingAnchor(finding.opener, reader, repository, warn) })));
+        anchor: await findingAnchor(finding.opener, { reader, repository, warn }) })));
       const files = new Set(anchored.flatMap(({ anchor }) => anchor.file ?? []));
       const commits = [...pull.prCommits, ...pull.commits, ...[...files].flatMap(file => file.ranges.map(range => range.commit))];
       return { pull, warn, anchored, commits };
@@ -674,10 +695,10 @@ async function analyzePulls(pulls: Pull[], reader: Reader, login: string, window
       for (const commit of commits) {
         if (graph.invalid.has(commit.oid)) warn("malformed commit graph at " + commit.oid);
       }
-      const { counts, threads } = await analyzeThreads(pull, graph, login, window, warn);
+      const { counts, threads } = await analyzeThreads(pull, graph, { login, window, warn });
       const membership = new Set(pull.prCommits.map(commit => commit.oid));
       const findings = anchored.flatMap(({ opener, round, earlier, anchor }) => {
-        const result = "commit" in anchor ? classifyBlame(anchor.commit, earlier, membership, pull.commitsComplete, graph) :
+        const result = "commit" in anchor ? classifyBlame(anchor.commit, { earlier, membership, complete: pull.commitsComplete, graph }) :
           unavailable(anchor.reason);
         counts.blame[result.class]++;
         if (result.class === "new-code") return [];
@@ -707,10 +728,11 @@ export async function readReport(window: Window, reader = new Reader(), reposito
     login = viewer;
   } catch (error) { throw new Exit(1, error instanceof Error && error.message === "gh executable missing" ? error.message : "could not read authenticated gh login"); }
   const diagnostics = new Set<string>();
-  const discovered = await discover(reader, login, window, diagnostics);
+  const scope = { login, window, diagnostics };
+  const discovered = await discover(reader, scope);
   const hits = repositories ? discovered.filter(hit => repositories.has(hit.repository)) : discovered;
-  const pulls = (await Promise.all(hits.map(hit => readPull(reader, hit, login, window, diagnostics)))).filter(pull => pull !== null);
-  const analysis = await analyzePulls(pulls, reader, login, window, diagnostics);
+  const pulls = (await Promise.all(hits.map(hit => readPull(reader, hit, scope)))).filter(pull => pull !== null);
+  const analysis = await analyzePulls(pulls, reader, scope);
   return { ...window, login, found: hits.length, read: pulls.length, complete: diagnostics.size === 0,
     diagnostics: [...diagnostics].sort(), requests: reader.requests, ...analysis };
 }
