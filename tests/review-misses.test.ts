@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import childProcess, { spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -192,6 +193,90 @@ test("named diagnostics cover partial errors, timeouts, caps, missing nodes and 
   assert.deepEqual([invalid.found, invalid.read, invalid.complete], [1, 0, false]);
 });
 
+test("search errors on single results are diagnostics and page-level search errors stay fatal", async () => {
+  const searches = (response: unknown) => fakeGh(({ operation, vars }) => {
+    if (operation === "Viewer") return { data: { viewer: { login: "me" } } };
+    if (operation === "Pull") return dataPull(pull(Number(vars.number)));
+    return vars.q.includes("author:") ? { data: { search: page() } } : response;
+  });
+  const data = { search: page([hit(1), null, hit(2)]) };
+  const nodeError = { type: "FORBIDDEN", path: ["search", "nodes", 1], message: secret };
+  const report = await readReport(window, searches({ data, errors: [nodeError] }).reader);
+  assert.deepEqual([report.found, report.read, report.complete], [2, 2, false]);
+  assert.deepEqual(report.diagnostics, ["reviewed-by search: GraphQL error", "reviewed-by search: missing node", "reviewed-by search: read 2 of 3"]);
+  assert.doesNotMatch(JSON.stringify(report), new RegExp(secret));
+  for (const response of [
+    { data, errors: [{ message: secret }] }, { data, errors: [{ path: ["search"] }] }, { data, errors: [{ path: ["viewer", "nodes", 1] }] },
+    { data, errors: [nodeError, { message: secret }] }, { data, errors: { message: secret } }, { data: null, errors: [nodeError] },
+  ]) {
+    await assert.rejects(readReport(window, searches(response).reader), { code: 1, message: "reviewed-by search failed" });
+  }
+});
+
+test("result-level search errors on a later page, nested paths and both searches add one diagnostic per search", async () => {
+  const fake = fakeGh(({ operation, vars }) => {
+    if (operation === "Viewer") return { data: { viewer: { login: "me" } } };
+    if (operation === "Pull") return dataPull(pull(Number(vars.number)));
+    if (vars.q.includes("author:")) return { data: { search: page([null, hit(3)]) }, errors: [{ path: ["search", "nodes", 0], message: secret }] };
+    if (!vars.cursor) return { data: { search: page([hit(1)], 4, "s") } };
+    return { data: { search: page([null, hit(2), null], 4) }, errors: [
+      { path: ["search", "nodes", 0], message: secret }, { path: ["search", "nodes", 2, "repository", "nameWithOwner"], message: secret },
+    ] };
+  });
+  const report = await readReport(window, fake.reader);
+  assert.deepEqual([report.found, report.read, report.complete], [3, 3, false]);
+  assert.deepEqual(report.diagnostics, [
+    "author search: GraphQL error", "author search: missing node", "author search: read 1 of 2",
+    "reviewed-by search: GraphQL error", "reviewed-by search: missing node", "reviewed-by search: read 2 of 4",
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), new RegExp(secret));
+});
+
+test("page-level search errors on a later page, the author search, a bare nodes path or a missing search stay fatal", async () => {
+  const clean = { data: { search: page() } };
+  const searches = (reviewer: (cursor?: string) => unknown, author: unknown = clean) => fakeGh(({ operation, vars }) => {
+    if (operation === "Viewer") return { data: { viewer: { login: "me" } } };
+    if (operation === "Pull") return dataPull(pull(Number(vars.number)));
+    return vars.q.includes("author:") ? author : reviewer(vars.cursor);
+  });
+  const failed = { code: 1, message: "reviewed-by search failed" };
+  const laterPage = (cursor?: string) => cursor ? { data: { search: page([hit(2)], 2) }, errors: [{ path: ["search"], message: secret }] } :
+    { data: { search: page([hit(1)], 2, "s") } };
+  await assert.rejects(readReport(window, searches(laterPage).reader), failed);
+  for (const response of [
+    { data: { search: page([hit(1)]) }, errors: [{ path: ["search", "nodes"], message: secret }] },
+    { data: {}, errors: [{ path: ["search", "nodes", 0], message: secret }] },
+  ]) await assert.rejects(readReport(window, searches(() => response).reader), failed);
+  const author = { data: { search: page([hit(1)]) }, errors: [{ path: ["search"], message: secret }] };
+  await assert.rejects(readReport(window, searches(() => clean, author).reader), { code: 1, message: "author search failed" });
+  const empty = await readReport(window, searches(() => ({ data: { search: page([hit(1)]) }, errors: [] })).reader);
+  assert.deepEqual([empty.found, empty.read, empty.complete, empty.diagnostics], [1, 1, true, []]);
+});
+
+test("CLI keeps a partial report for result-level search errors and exits 1 for page-level ones", t => {
+  const dir = mkdtempSync(join(tmpdir(), "review-misses-cli-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const gh = (errors: unknown) => writeFileSync(join(dir, "gh"), `#!/bin/sh
+case "$4$6" in
+  "query=query Viewer"*) echo '{"data":{"viewer":{"login":"me"}}}' ;;
+  "query=query Search"*reviewed-by:*) echo '${JSON.stringify({ data: { search: page([hit(1), null]) }, errors })}'; exit 1 ;;
+  "query=query Search"*) echo '${JSON.stringify({ data: { search: page() } })}' ;;
+  "query=query Pull"*) echo '${JSON.stringify(dataPull(pull(1)))}' ;;
+esac
+`, { mode: 0o755 });
+  const run = () => spawnSync(process.execPath, ["scripts/review-misses.ts", "--since", "2025-01-01"], { encoding: "utf8", env: { PATH: dir } });
+  gh([{ path: ["search", "nodes", 1], message: secret }]);
+  const partial = run();
+  assert.deepEqual([partial.status, partial.stderr], [0, ""]);
+  assert.ok(!partial.stdout.includes(secret));
+  const report = JSON.parse(partial.stdout);
+  assert.deepEqual([report.found, report.read, report.complete], [1, 1, false]);
+  assert.ok(report.diagnostics.includes("reviewed-by search: GraphQL error"));
+  gh([{ path: ["search"], message: secret }]);
+  const fatal = run();
+  assert.deepEqual([fatal.status, fatal.stdout, fatal.stderr], [1, "", "[review-misses] reviewed-by search failed\n"]);
+});
+
 test("CLI usage and fatal failures return one reason, no stdout and no comment text", t => {
   const dir = mkdtempSync(join(tmpdir(), "review-misses-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -229,6 +314,32 @@ esac
   assert.equal(success.stderr, "");
   assert.ok(!success.stdout.includes(secret));
   assert.equal(JSON.parse(success.stdout).pullRequests[0].threads[0].id, "other");
+});
+
+test("CLI SIGTERM during the login read or a search reports only the interruption", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "review-misses-cli-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const started = join(dir, "started");
+  const wait = `echo '${secret}' >&2; : > '${started}'; exec /bin/sleep 10`;
+  for (const script of [
+    `case "$4" in "query=query Viewer"*) ${wait} ;; esac\nexit 1`,
+    `case "$4" in "query=query Viewer"*) echo '{"data":{"viewer":{"login":"me"}}}' ;; "query=query Search"*) ${wait} ;; *) exit 1 ;; esac`,
+  ]) {
+    rmSync(started, { force: true });
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    const child = spawn(process.execPath, ["scripts/review-misses.ts", "--since", "2025-01-01"], { env: { PATH: dir } });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", chunk => stdout += chunk);
+    child.stderr.on("data", chunk => stderr += chunk);
+    const closed = once(child, "close");
+    while (!existsSync(started) && child.exitCode === null) await delay(10);
+    child.kill("SIGTERM");
+    const [status] = await closed;
+    assert.equal(status, 1);
+    assert.equal(stdout, "");
+    assert.equal(stderr, "[review-misses] report interrupted\n");
+  }
 });
 
 test("both roles count all timing classes once and list only the required rows", async () => {

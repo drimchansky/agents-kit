@@ -189,7 +189,13 @@ async function discover(reader: Reader, login: string, window: Window, diagnosti
     const name = qualifier + " search";
     try {
       const pages = await collectPages(async (cursor) => {
-        const data = checked(await reader.query(searchQuery, cursor ? { q, cursor } : { q }));
+        const response = await reader.query(searchQuery, cursor ? { q, cursor } : { q });
+        const nodeErrors = Array.isArray(response.errors) && response.errors.length > 0 && response.errors.every(error => {
+          const path = record(error).path;
+          return Array.isArray(path) && path[0] === "search" && path[1] === "nodes" && count(path[2]);
+        });
+        if (nodeErrors) diagnostics.add(name + ": GraphQL error");
+        const data = nodeErrors ? record(response.data) : checked(response);
         if (!data.search) throw new Error("missing search");
         return data.search;
       }, (node) => string(node.id), why => diagnostics.add(name + ": " + why), true);
@@ -718,7 +724,9 @@ async function main() {
   process.once("SIGTERM", cancel);
   process.once("SIGINT", cancel);
   try {
-    const report = await readReport(window, new Reader(executeGh, controller.signal));
+    const report = await readReport(window, new Reader(executeGh, controller.signal)).catch((error: unknown) => {
+      throw controller.signal.aborted ? new Exit(1, "report interrupted") : error;
+    });
     if (controller.signal.aborted) throw new Exit(1, "report interrupted");
     process.stdout.write(JSON.stringify(report) + "\n");
   } finally {
