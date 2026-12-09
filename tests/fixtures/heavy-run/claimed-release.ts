@@ -10,7 +10,7 @@ const lock = join(store, "lock");
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "contend") {
   const [caller, trigger, restored] = args;
-  const name = `claim-${process.pid}-held.json`;
+  const name = `aside-${process.pid}-held.json`;
   for (;;) {
     const staged = readdirSync(store).find(entry => entry.startsWith(`lock.new-${caller}-`));
     try {
@@ -25,9 +25,9 @@ if (mode === "contend") {
   renameSync(lock, aside);
   rmSync(aside, { recursive: true, force: true });
   while (!existsSync(trigger)) await delay(25);
-  const claim = join(lock, name);
-  const found = { entries: readdirSync(lock), pid: JSON.parse(readFileSync(claim, "utf8")).pid };
-  renameSync(claim, join(lock, "owner.json"));
+  const held = join(lock, name);
+  const found = { entries: readdirSync(lock), pid: JSON.parse(readFileSync(held, "utf8")).pid };
+  renameSync(held, join(lock, "owner.json"));
   writeFileSync(restored, JSON.stringify(found));
 } else {
   const [receipt, pids, trigger, restored, ...command] = args;

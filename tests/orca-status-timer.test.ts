@@ -16,14 +16,24 @@ const NOW = new Date(Date.UTC(2026, 0, 1, 12, 0, 0));
 const WAIT_LIMIT_MS = 15_000;
 const armedTimers: { readonly pid: number; readonly token: string }[] = [];
 const decoys = new Set<ChildProcess>();
+const members = new Set<number>();
+
+function fireMarker(token: string): string {
+  return `orca-status-timer.ts fire --run ${RUN} --token ${token}`;
+}
 
 function isOwnedTimer(pid: number, token: string): boolean {
   const listing = spawnSync("ps", ["-ww", "-p", String(pid), "-o", "command="], { encoding: "utf8" });
-  return listing.status === 0 && listing.stdout.includes(`orca-status-timer.ts fire --run ${RUN} --token ${token}`);
+  return listing.status === 0 && listing.stdout.includes(fireMarker(token));
 }
 
 after(() => {
   for (const child of decoys) child.kill("SIGKILL");
+  for (const pid of members) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  }
   for (const { pid, token } of armedTimers) {
     if (!isOwnedTimer(pid, token)) continue;
     try {
@@ -104,12 +114,18 @@ function retarget(f: Fixture, token: string, pid: number): void {
   writeFileSync(path, `${JSON.stringify({ ...record, pid })}\n`);
 }
 
-function decoy(): number {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+function decoy(script = "setInterval(() => {}, 1000)", args: readonly string[] = [], detached = true): number {
+  const child = spawn(process.execPath, ["-e", script, ...args], { detached, stdio: "ignore" });
   child.unref();
   assert.ok(child.pid !== undefined);
   decoys.add(child);
   return child.pid;
+}
+
+function groupOf(pid: number): number {
+  const listing = spawnSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" });
+  assert.strictEqual(listing.status, 0, `ps found no process ${pid}`);
+  return Number(listing.stdout.trim());
 }
 
 function exitCode(run: () => unknown): number | undefined {
@@ -216,6 +232,51 @@ describe("timer lifecycle", { concurrency: true }, () => {
     assert.strictEqual(isAlive(pid), true, "the fixture expects the real timer process to survive");
     await waitFor(() => !isAlive(pid), "the surviving timer process to reach its deadline and exit");
     assert.deepStrictEqual(calls(f), []);
+  });
+
+  test("cancel signals the timer's process group, so a member the timer started stops with it", async () => {
+    const f = fixture();
+    const { token } = arm(f, 60_000).timer;
+    const started = join(f.home, "member");
+    const leader = decoy(
+      "const member = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); require('node:fs').writeFileSync(process.argv[1], String(member.pid)); setInterval(() => {}, 1000)",
+      [started, fireMarker(token)],
+    );
+    await waitFor(() => existsSync(started) && Number(readFileSync(started, "utf8")) > 0, "the fixture timer to start its group member");
+    const member = Number(readFileSync(started, "utf8"));
+    members.add(member);
+    assert.deepStrictEqual([groupOf(leader), groupOf(member)], [leader, leader]);
+    retarget(f, token, leader);
+
+    const cancelled = json(f, ["cancel", "--run", RUN]);
+
+    assert.strictEqual(cancelled.timer.state, "cancelled");
+    assert.strictEqual(cancelled.process, "stopped");
+    await waitFor(() => !isAlive(leader), "the fixture timer to be gone");
+    await waitFor(() => !isAlive(member), "the fixture timer's group member to be gone");
+  });
+
+  test("cancel reports stopped and leaves unsignalled a process that names the timer but leads no group with its id", async () => {
+    const f = fixture();
+    const { token } = arm(f, 60_000).timer;
+    const signals = join(f.home, "signals");
+    const unrelated = decoy(
+      "const fs = require('node:fs'); process.on('SIGTERM', () => fs.writeFileSync(process.argv[1], 'SIGTERM')); fs.writeFileSync(process.argv[1], 'ready'); setInterval(() => {}, 1000)",
+      [signals, fireMarker(token)],
+      false,
+    );
+    await waitFor(() => existsSync(signals), "the decoy to install its signal handler");
+    assert.notStrictEqual(groupOf(unrelated), unrelated);
+    assert.strictEqual(isOwnedTimer(unrelated, token), true);
+    retarget(f, token, unrelated);
+
+    const cancelled = json(f, ["cancel", "--run", RUN]);
+
+    assert.strictEqual(cancelled.timer.state, "cancelled");
+    assert.strictEqual(cancelled.process, "stopped");
+    await delay(500);
+    assert.strictEqual(readFileSync(signals, "utf8"), "ready", "cancel signalled a process that leads no group with the recorded id");
+    assert.strictEqual(isAlive(unrelated), true);
   });
 
   test("an unclaimed timer that is no longer the Run's current token sends nothing at its deadline", async () => {

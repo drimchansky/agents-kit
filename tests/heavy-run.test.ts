@@ -1,9 +1,10 @@
-import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, validateState, withLock } from "../scripts/heavy-run.ts";
+import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -1120,71 +1121,128 @@ test("an ownerless state lock whose dead claimer's claim holds a live owner's re
   assert.equal(readFileSync(join(lock, name), "utf8"), owner);
 });
 
-test("a state lock abandoned during release whose dead claimer's claim holds the releaser's record returns it to owner.json, keeps other processes waiting, and is reclaimed by its releaser", t => {
+test("a state lock released while a dead claimer's claim holds its owner record is removed in one call and records no abandoned token", t => {
   const f = fixture(t);
   const store = join(f.home, ".local/state/agents-kit/heavy-runs");
   const lock = join(store, "lock");
   const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-  const claim = join(lock, `claim-${dead}-interrupted.json`);
+  const claim = join(lock, `claim-${dead}-stalled.json`);
   mkdirSync(store, { recursive: true });
+  let record = "";
+  let claimedAt = 0;
   withLock(lock, () => {
     renameSync(join(lock, "owner.json"), claim);
+    record = readFileSync(claim, "utf8");
+    claimedAt = performance.now();
   });
-  const record = readFileSync(claim, "utf8");
-  assert.equal(JSON.parse(record).pid, process.pid);
-  const hourAgo = new Date(Date.now() - 3600000);
-  utimesSync(lock, hourAgo, hourAgo);
-  const otherProcess = spawnSync(process.execPath, [helper, "run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker], { ...f.options, timeout: 15000 });
-  assert.equal(otherProcess.status, 125, otherProcess.stderr.toString());
-  assert.match(read(f.receipt).reason, new RegExp(`heavy-run queue is busy: .* held by pid ${process.pid}`));
-  assert.equal(existsSync(f.marker), false);
-  assert.deepEqual(readdirSync(lock), ["owner.json"]);
+  const elapsed = performance.now() - claimedAt;
+  assert.ok(elapsed < 1000, `release took ${elapsed} ms`);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), record);
+  assert.throws(() => withLock(lock, () => "again"), new RegExp(`heavy-run queue is busy: .* held by pid ${process.pid}`));
   assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), record);
-  assert.equal(withLock(lock, () => "reclaimed"), "reclaimed");
-  assert.equal(existsSync(lock), false);
-  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  rmSync(lock, { recursive: true, force: true });
 });
 
-test("a state lock released while a contender holds its owner record is removed once the record returns", async t => {
-  const f = fixture(t);
-  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
-  const lock = join(store, "lock");
-  const restore = "const [lock] = process.argv.slice(1); setTimeout(() => require('node:fs').renameSync(lock + '/claim-' + process.pid + '-race.json', lock + '/owner.json'), 100)";
-  mkdirSync(store, { recursive: true });
-  let returned: Promise<unknown[]> | undefined;
-  withLock(lock, () => {
-    const contender = spawn(process.execPath, ["-e", restore, lock], { stdio: "ignore" });
-    returned = once(contender, "exit");
-    renameSync(join(lock, "owner.json"), join(lock, `claim-${contender.pid}-race.json`));
-  });
-  assert.deepEqual(await returned, [0, null]);
-  assert.equal(existsSync(lock), false);
-  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
-  const next = f.run(process.execPath, "-e", append, f.marker);
-  assert.equal(next.status, 0, next.stderr.toString());
-  assert.equal(readFileSync(f.marker, "utf8"), "x");
-});
-
-test("a state lock abandoned during release is reclaimed by its releaser once the owner record returns", t => {
+test("a state lock released while a live contender's claim holds its owner record beside another claim is removed in one call", t => {
   const f = fixture(t);
   const store = join(f.home, ".local/state/agents-kit/heavy-runs");
   const lock = join(store, "lock");
   const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
   t.after(() => contender.kill("SIGKILL"));
-  const claim = join(lock, `claim-${contender.pid}-stalled.json`);
   mkdirSync(store, { recursive: true });
+  let claimedAt = 0;
   withLock(lock, () => {
-    renameSync(join(lock, "owner.json"), claim);
+    writeFileSync(join(lock, `claim-${contender.pid}-a.json`), JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "other" }));
+    renameSync(join(lock, "owner.json"), join(lock, `claim-${contender.pid}-b.json`));
+    claimedAt = performance.now();
   });
-  assert.equal(existsSync(claim), true);
-  renameSync(claim, join(lock, "owner.json"));
-  const returned = readFileSync(join(lock, "owner.json"), "utf8");
-  assert.equal(withLock(lock, () => "reclaimed"), "reclaimed");
+  const elapsed = performance.now() - claimedAt;
+  assert.ok(elapsed < 1000, `release took ${elapsed} ms`);
   assert.equal(existsSync(lock), false);
   assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
-  mkdirSync(lock);
-  writeFileSync(join(lock, "owner.json"), returned);
-  assert.throws(() => withLock(lock, () => "again"), /heavy-run queue is busy:/);
+});
+
+test("a state lock released while its owner record is gone and a claim holds another token stays in place with that claim", t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const lock = join(store, "lock");
+  const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => contender.kill("SIGKILL"));
+  const name = `claim-${contender.pid}-successor.json`;
+  const other = JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "successor" });
+  mkdirSync(store, { recursive: true });
+  withLock(lock, () => {
+    renameSync(join(lock, "owner.json"), join(store, "moved.json"));
+    writeFileSync(join(lock, name), other);
+  });
+  assert.deepEqual(readdirSync(lock), [name]);
+  assert.equal(readFileSync(join(lock, name), "utf8"), other);
+  rmSync(lock, { recursive: true, force: true });
+});
+
+test("a contender whose claim of an abandoned state lock vanishes before its read takes the lock once nothing replaced it", t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const lock = join(store, "lock");
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), "");
+  const hourAgo = new Date(Date.now() - 3600000);
+  utimesSync(lock, hourAgo, hourAgo);
+  const original = fs.readFileSync;
+  let released = false;
+  t.mock.method(fs, "readFileSync", (...args: Parameters<typeof readFileSync>) => {
+    if (!released && String(args[0]).startsWith(join(lock, `claim-${process.pid}-`))) {
+      released = true;
+      renameSync(lock, join(store, "released"));
+      rmSync(join(store, "released"), { recursive: true, force: true });
+    }
+    return original(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(withLock(lock, () => "taken"), "taken");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(released, true);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+
+test("a contender whose claim of an abandoned state lock vanishes before its read leaves the lock that replaced it", t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const lock = join(store, "lock");
+  const successor = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "successor" });
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), "");
+  const hourAgo = new Date(Date.now() - 3600000);
+  utimesSync(lock, hourAgo, hourAgo);
+  const original = fs.readFileSync;
+  let released = false;
+  t.mock.method(fs, "readFileSync", (...args: Parameters<typeof readFileSync>) => {
+    if (!released && String(args[0]).startsWith(join(lock, `claim-${process.pid}-`))) {
+      released = true;
+      renameSync(lock, join(store, "released"));
+      mkdirSync(lock);
+      writeFileSync(join(lock, "owner.json"), successor);
+    }
+    return original(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => withLock(lock, () => "taken"), new RegExp(`heavy-run queue is busy: .* held by pid ${process.pid}`));
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(released, true);
+  assert.deepEqual(readdirSync(lock), ["owner.json"]);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), successor);
   rmSync(lock, { recursive: true, force: true });
 });
 
@@ -1220,6 +1278,24 @@ test("a state lock abandoned during release stays busy for other processes, othe
   assert.equal(withLock(lock, () => "reclaimed"), "reclaimed");
   assert.equal(existsSync(lock), false);
   assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+
+test("a state lock acquisition whose store turns read-only between staging and rename reports the lock error, not the staged directory's removal", t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const lock = join(store, "lock");
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" }));
+  psShim(f, `case "$*" in *etime=*) chmod 500 '${store}';; esac`);
+  try {
+    const result = f.run(process.execPath, "-e", append, f.marker);
+    assert.equal(result.status, 125, result.stderr.toString());
+    assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch], [true, "not-started"]);
+    assert.match(read(f.receipt).reason, /^Error: cannot create lock .*\/heavy-runs\/lock: Error: EACCES/);
+    assert.equal(existsSync(f.marker), false);
+  } finally {
+    chmodSync(store, 0o700);
+  }
 });
 
 test("a status read under another time zone leaves a live run active", async t => {
@@ -2637,10 +2713,10 @@ function claimedRelease(f: ReturnType<typeof fixture>, trigger: string, leader: 
 }
 function assertRestoredCallerRecord(claimed: ReturnType<typeof claimedRelease>) {
   const { contender } = read(claimed.pids);
-  assert.deepEqual(read(claimed.restored), { entries: [`claim-${contender}-held.json`], pid: claimed.handle.child.pid });
+  assert.deepEqual(read(claimed.restored), { entries: [`aside-${contender}-held.json`], pid: claimed.handle.child.pid });
 }
 
-test("a registration release that gives up while another process holds the caller's owner record lets the run finish once that record returns", async t => {
+test("a registration release that finds the caller's owner record nowhere lets the run finish once another process returns that record", async t => {
   const f = fixture(t);
   const store = join(f.home, ".local/state/agents-kit/heavy-runs");
   const claimed = claimedRelease(f, join(f.home, "started"), "require('node:fs').writeFileSync(process.argv[1], String(process.pid)); process.exitCode = 23");
@@ -2685,7 +2761,7 @@ for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 12
   });
 }
 
-test("a caller whose registration's owner record stays claimed keeps waiting without busy warnings, warns once for a failure streak, and finishes once the record returns", async t => {
+test("a caller whose registration's owner record stays under another name keeps waiting without busy warnings, warns once for a failure streak, and finishes once the record returns", async t => {
   const f = fixture(t);
   const store = join(f.home, ".local/state/agents-kit/heavy-runs");
   const lock = join(store, "lock");
@@ -2697,26 +2773,27 @@ test("a caller whose registration's owner record stays claimed keeps waiting wit
     await until(() => claimed.commandGroup() > 0);
     const group = claimed.commandGroup();
     const caller = claimed.handle.child.pid;
-    const claim = `claim-${read(claimed.pids).contender}-held.json`;
-    await waiting(3000);
+    const held = `aside-${read(claimed.pids).contender}-held.json`;
     assert.equal(read(f.receipt).complete, false);
-    assert.deepEqual(readdirSync(lock), [claim]);
-    assert.equal(read(join(lock, claim)).pid, caller);
-    const status = spawnSync(process.execPath, [helper, "status"], { ...f.options, timeout: 15000 });
-    assert.equal(status.status, 2, status.stderr.toString());
-    assert.match(status.stderr.toString(), /heavy-run queue is busy: .* no readable owner record/);
-    assert.deepEqual(readdirSync(lock), [claim]);
+    assert.deepEqual(readdirSync(lock), [held]);
+    assert.equal(read(join(lock, held)).pid, caller);
+    const status = spawn(process.execPath, [helper, "status"], { cwd: f.home, env: f.options.env, stdio: ["ignore", "ignore", "pipe"] });
+    let statusStderr = "";
+    status.stderr.on("data", chunk => { statusStderr += chunk; });
+    const statusExit = once(status, "exit");
     chmodSync(store, 0o500);
     try {
-      await waiting(5000);
+      await waiting(2000);
     } finally {
       chmodSync(store, 0o700);
     }
     writeFileSync(finish, "");
     await until(() => groupSurvivors(group).length === 0);
-    await waiting(2000);
+    assert.equal(await Promise.race([claimed.handle.done.then(() => "ended"), statusExit.then(() => "waiting")]), "waiting");
+    assert.deepEqual(await statusExit, [2, null], statusStderr);
+    assert.match(statusStderr, /heavy-run queue is busy: .* no readable owner record/);
     assert.equal(read(f.receipt).complete, false);
-    assert.deepEqual(readdirSync(lock), [claim]);
+    assert.deepEqual(readdirSync(lock), [held]);
     writeFileSync(go, "");
     assert.deepEqual(await Promise.race([claimed.handle.done, delay(15000, null, { ref: false })]), { code: 9, signal: null });
     assert.deepEqual(receiptFields(read(f.receipt)), [true, "started", 9, null, null]);
@@ -2730,28 +2807,6 @@ test("a caller whose registration's owner record stays claimed keeps waiting wit
     assert.equal(stderr.split("\n").filter(line => line.includes(`lock.new-${caller}-`)).length, 1, stderr);
   } finally {
     if (existsSync(store)) chmodSync(store, 0o700);
-    await claimed.stop();
-  }
-});
-
-test("a caller whose registration's owner record is left in a dead claimer's claim finishes the run once that record returns to owner.json", async t => {
-  const f = fixture(t);
-  const lock = join(f.home, ".local/state/agents-kit/heavy-runs/lock");
-  const claimed = claimedRelease(f, join(f.home, "go"), "require('node:fs').writeFileSync(process.argv[1], String(process.pid)); process.exitCode = 4");
-  try {
-    await until(() => claimed.commandGroup() > 0);
-    const { contender } = read(claimed.pids);
-    process.kill(contender, "SIGKILL");
-    await until(() => !live(contender));
-    assert.deepEqual(readdirSync(lock), [`claim-${contender}-held.json`]);
-    assert.deepEqual(await Promise.race([claimed.handle.done, delay(30000, null, { ref: false })]), { code: 4, signal: null });
-    assert.deepEqual(receiptFields(read(f.receipt)), [true, "started", 4, null, null]);
-    const { state, cleared } = snapshot(f);
-    assert.deepEqual([cleared, state.active], [[], []]);
-    assert.deepEqual(state.terminal.map(run => [run.label, run.clearedAt, run.startedAt !== null, run.result]),
-      [["claimed release", null, true, { launch: "started", code: 4, signal: null, reason: null }]]);
-    assert.equal(existsSync(lock), false);
-  } finally {
     await claimed.stop();
   }
 });
@@ -2838,6 +2893,138 @@ test("runner loss before its start write leaves the caller to TERM the group nam
     assert.deepEqual([outcome?.result.launch, outcome?.commandPid], ["unknown", leader]);
   } finally {
     if (held) rmSync(lock, { recursive: true, force: true });
+    await handle.done;
+    if (leader && live(leader)) process.kill(leader, "SIGKILL");
+  }
+});
+
+test("a caller killed at its first takeover listing after runner loss before the start write leaves the group recorded without a start, so status keeps the run until the group empties", async t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const stateFile = join(store, "state.json");
+  const lock = join(store, "lock");
+  const arm = join(f.home, "arm");
+  const fired = join(f.home, "fired");
+  psShim(f, `if [ "$1" = -ax ] && [ -e '${arm}' ] && [ "$PPID" = "$(cat '${arm}')" ]; then mv '${arm}' '${fired}'; kill -KILL "$PPID"; exit 1; fi`);
+  const leader = join(f.home, "leader");
+  const signals = join(f.home, "signals");
+  const handle = controlled(f, heldStartFixture, [f.receipt, process.execPath, "-e", timedRecording, leader, signals]);
+  let held = true;
+  let runnerPid = 0;
+  let leaderPid = 0;
+  try {
+    await until(() => existsSync(leader) && Number(readFileSync(leader, "utf8")) > 0 && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
+    leaderPid = Number(readFileSync(leader, "utf8"));
+    const { id, runner } = read(stateFile).active[0];
+    runnerPid = runner.pid;
+    await until(() => readdirSync(store).some(name => name.startsWith(`lock.new-${runnerPid}-`)));
+    const before = read(stateFile);
+    assert.deepEqual([before.active[0].commandPid, before.active[0].startedAt], [null, null]);
+    process.kill(runnerPid, "SIGKILL");
+    writeFileSync(arm, String(handle.child.pid));
+    rmSync(lock, { recursive: true, force: true });
+    held = false;
+    assert.deepEqual(await Promise.race([handle.done, delay(10000, null)]), { code: null, signal: "SIGKILL" });
+    assert.equal(existsSync(fired), true);
+    assert.equal(existsSync(signals), false);
+    assert.equal(read(f.receipt).complete, false);
+    const state = read(stateFile);
+    assert.deepEqual(state.active.map(run => [run.id, run.commandPid, run.command?.pid, run.startedAt]), [[id, leaderPid, leaderPid, null]]);
+    assert.deepEqual(state.lastStart, before.lastStart);
+    const surviving = snapshot(f);
+    assert.deepEqual([surviving.cleared, surviving.state.active.map(run => run.id)], [[], [id]]);
+    process.kill(-leaderPid, "SIGKILL");
+    await until(() => groupSurvivors(leaderPid).length === 0);
+    const emptied = snapshot(f);
+    assert.deepEqual([emptied.cleared.map(run => run.id), emptied.state.active], [[id], []]);
+    const cleared = emptied.state.terminal.find(run => run.id === id);
+    assert.deepEqual([cleared?.result.launch, cleared?.startedAt, cleared?.clearedAt !== null], ["unknown", null, true]);
+  } finally {
+    if (held) rmSync(lock, { recursive: true, force: true });
+    handle.child.kill("SIGKILL");
+    await handle.done;
+    if (runnerPid && live(runnerPid)) process.kill(runnerPid, "SIGKILL");
+    if (leaderPid && groupSurvivors(leaderPid).length) process.kill(-leaderPid, "SIGKILL");
+  }
+});
+
+test("a caller's group record that meets a busy lock keeps retrying after SIGINT and commits before the takeover's first listing", async t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const stateFile = join(store, "state.json");
+  const lock = join(store, "lock");
+  const arm = join(f.home, "arm");
+  const fired = join(f.home, "fired");
+  psShim(f, `if [ "$1" = -ax ] && [ -e '${arm}' ] && [ "$PPID" = "$(cat '${arm}')" ]; then mv '${arm}' '${fired}'; kill -KILL "$PPID"; exit 1; fi`);
+  const leader = join(f.home, "leader");
+  const signals = join(f.home, "signals");
+  const handle = controlled(f, heldStartFixture, [f.receipt, process.execPath, "-e", timedRecording, leader, signals]);
+  const caller = handle.child.pid!;
+  const staged = () => readdirSync(store).filter(name => name.startsWith(`lock.new-${caller}-`));
+  let held = true;
+  let runnerPid = 0;
+  let leaderPid = 0;
+  try {
+    await until(() => existsSync(leader) && Number(readFileSync(leader, "utf8")) > 0 && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
+    leaderPid = Number(readFileSync(leader, "utf8"));
+    const { id, runner } = read(stateFile).active[0];
+    runnerPid = runner.pid;
+    await until(() => readdirSync(store).some(name => name.startsWith(`lock.new-${runnerPid}-`)));
+    process.kill(runnerPid, "SIGKILL");
+    writeFileSync(arm, String(caller));
+    await until(() => staged().length > 0);
+    const seen = new Set(staged());
+    process.kill(caller, "SIGINT");
+    for (let retry = 0; retry < 2; retry++) {
+      await until(() => existsSync(fired) || staged().some(name => !seen.has(name)));
+      assert.equal(existsSync(fired), false);
+      for (const name of staged()) seen.add(name);
+    }
+    rmSync(lock, { recursive: true, force: true });
+    held = false;
+    assert.deepEqual(await Promise.race([handle.done, delay(10000, null)]), { code: null, signal: "SIGKILL" });
+    assert.equal(existsSync(fired), true);
+    assert.deepEqual(read(stateFile).active.map(run => [run.id, run.commandPid, run.startedAt]), [[id, leaderPid, null]]);
+  } finally {
+    if (held) rmSync(lock, { recursive: true, force: true });
+    handle.child.kill("SIGKILL");
+    await handle.done;
+    if (runnerPid && live(runnerPid)) process.kill(runnerPid, "SIGKILL");
+    if (leaderPid && groupSurvivors(leaderPid).length) process.kill(-leaderPid, "SIGKILL");
+  }
+});
+
+test("a group record that fails for a reason other than a busy lock warns, and the caller's takeover still empties the group", async t => {
+  const f = fixture(t);
+  const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+  const stateFile = join(store, "state.json");
+  const lock = join(store, "lock");
+  const ready = join(f.home, "ready");
+  const signals = join(f.home, "signals");
+  const errors = join(f.home, "stderr");
+  const command = "const fs=require('node:fs');process.on('SIGTERM',()=>{fs.writeFileSync(process.argv[2],'SIGTERM');process.exit(0)});fs.writeFileSync(process.argv[1],String(process.pid));setTimeout(()=>{},20000)";
+  const output = openSync(errors, "w");
+  const handle = controlled(f, heldStartFixture, [f.receipt, process.execPath, "-e", command, ready, signals], f.options.env, output);
+  closeSync(output);
+  let held = true;
+  let leader = 0;
+  try {
+    await until(() => existsSync(ready) && Number(readFileSync(ready, "utf8")) > 0);
+    leader = Number(readFileSync(ready, "utf8"));
+    const { runner } = read(stateFile).active[0];
+    await until(() => readdirSync(store).some(name => name.startsWith(`lock.new-${runner.pid}-`)));
+    process.kill(runner.pid, "SIGKILL");
+    renameSync(stateFile, join(store, "aside.json"));
+    rmSync(lock, { recursive: true, force: true });
+    held = false;
+    assert.deepEqual(await Promise.race([handle.done, delay(10000, null)]), { code: 1, signal: null });
+    assert.equal(readFileSync(signals, "utf8"), "SIGTERM");
+    assert.deepEqual([groupSurvivors(leader), live(leader)], [[], false]);
+    assert.deepEqual(receiptFields(read(f.receipt)), [true, "unknown", null, null, null]);
+    assert.equal(readFileSync(errors, "utf8").match(/reservation is no longer active/g)?.length, 2);
+  } finally {
+    if (held) rmSync(lock, { recursive: true, force: true });
+    handle.child.kill("SIGKILL");
     await handle.done;
     if (leader && live(leader)) process.kill(leader, "SIGKILL");
   }
@@ -3177,7 +3364,7 @@ test("status CLI filters real terminal outcomes and retains events between reads
   assert.deepEqual(snap(new Date(run.endedAt + 1).toISOString()).terminal, []);
 });
 
-test("status CLI after a boundary prints only later changes from a full retained history and refuses malformed boundaries", t => {
+test("status CLI after a boundary prints only later changes from a full retained history and refuses a malformed boundary", t => {
   const f = fixture(t);
   const state = retainedHistory(510);
   const store = join(f.home, ".local/state/agents-kit/heavy-runs");
@@ -3190,15 +3377,17 @@ test("status CLI after a boundary prints only later changes from a full retained
   const report = JSON.parse(result.stdout.toString());
   assert.deepEqual(report.terminal.map(r => r.id), ["run-510"]);
   assert.deepEqual([report.highestSeq, report.discardedThroughSeq, report.historyComplete, report.active], [1530, 30, true, []]);
+  const refused = status("--after", "x");
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr.toString(), /^Error: expected a non-negative integer sequence for --after$/m);
+});
+
+test("status filters refuse malformed --after values, a missing value and a combination with --since", () => {
   for (const value of ["-1", "1.5", "01", "1e3", "x", "", "9007199254740992"]) {
-    const refused = status("--after", value);
-    assert.equal(refused.status, 2, value);
-    assert.match(refused.stderr.toString(), /--after/, value);
+    assert.throws(() => statusFilter(["--after", value]), { message: "expected a non-negative integer sequence for --after" }, value);
   }
   for (const args of [["--after"], ["--after", "1", "--since", "2026-12-02T00:00:00Z"], ["--since", "2026-12-02T00:00:00Z", "--after", "1"]]) {
-    const refused = status(...args);
-    assert.equal(refused.status, 2, args.join(" "));
-    assert.match(refused.stderr.toString(), /--after/, args.join(" "));
+    assert.throws(() => statusFilter(args), { message: "expected status [--since <ISO time> | --after <seq>]" }, args.join(" "));
   }
 });
 

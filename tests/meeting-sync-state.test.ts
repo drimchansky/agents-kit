@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
 import { once } from "node:events";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -787,69 +788,130 @@ test("an ownerless meeting lock whose dead claimer's claim holds a live owner's 
   rmSync(lock, { recursive: true });
   assert.equal(status(f.home, f.retained, NOW).active, null);
 });
-test("a meeting lock abandoned during release whose dead claimer's claim holds the releaser's record returns it to owner.json, keeps other processes waiting, and is reclaimed by its releaser", () => {
+test("a meeting lock released while a dead claimer's claim holds its owner record is removed in one call and records no abandoned token", () => {
   const f = fixture();
   const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
   const lock = join(store, "lock");
   const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-  const claim = join(lock, `claim-${dead}-interrupted.json`);
+  const claim = join(lock, `claim-${dead}-stalled.json`);
   const token = start(f.home, f.retained, { now: NOW });
+  let record = "";
+  let claimedAt = 0;
   create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
     renameSync(join(lock, "owner.json"), claim);
+    record = readFileSync(claim, "utf8");
+    claimedAt = performance.now();
   } });
-  const record = readFileSync(claim, "utf8");
-  assert.equal(JSON.parse(record).pid, process.pid);
-  const hourAgo = new Date(Date.now() - 3600000);
-  utimesSync(lock, hourAgo, hourAgo);
-  const otherProcess = meetingCli(f.home, "status", { retained: f.retained });
-  assert.equal(otherProcess.status, 2, otherProcess.stderr);
-  assert.match(otherProcess.stderr, new RegExp(`busy: .* held by pid ${process.pid}`));
-  assert.deepEqual(readdirSync(lock), ["owner.json"]);
-  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), record);
-  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
-  assert.equal(existsSync(lock), false);
-  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
-});
-test("a meeting lock released while a contender holds its owner record is removed once the record returns", async () => {
-  const f = fixture();
-  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
-  const lock = join(store, "lock");
-  const restore = "const [lock] = process.argv.slice(1); setTimeout(() => require('node:fs').renameSync(lock + '/claim-' + process.pid + '-race.json', lock + '/owner.json'), 100)";
-  const token = start(f.home, f.retained, { now: NOW });
-  let returned: Promise<unknown[]> | undefined;
-  create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
-    const contender = spawn(process.execPath, ["-e", restore, lock], { stdio: "ignore" });
-    returned = once(contender, "exit");
-    renameSync(join(lock, "owner.json"), join(lock, `claim-${contender.pid}-race.json`));
-  } });
-  assert.deepEqual(await returned, [0, null]);
-  assert.equal(existsSync(lock), false);
-  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  const elapsed = performance.now() - claimedAt;
+  assert.ok(elapsed < 1000, `release took ${elapsed} ms`);
   assert.equal(readFileSync(join(f.folder, "prep.md"), "utf8"), "prep");
-  const next = meetingCli(f.home, "status", { retained: f.retained });
-  assert.equal(next.status, 0, next.stderr);
-  assert.equal(JSON.parse(next.stdout).active.token, token);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), record);
+  assert.throws(() => status(f.home, f.retained, NOW), new RegExp(`secretary records are busy: .* held by pid ${process.pid}`));
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), record);
+  rmSync(lock, { recursive: true, force: true });
 });
-test("a meeting lock abandoned during release is reclaimed by its releaser once the owner record returns", t => {
+test("a meeting lock released while a live contender's claim holds its owner record beside another claim is removed in one call", t => {
   const f = fixture();
   const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
   const lock = join(store, "lock");
   const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
   t.after(() => contender.kill("SIGKILL"));
-  const claim = join(lock, `claim-${contender.pid}-stalled.json`);
   const token = start(f.home, f.retained, { now: NOW });
+  let claimedAt = 0;
   create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
-    renameSync(join(lock, "owner.json"), claim);
+    writeFileSync(join(lock, `claim-${contender.pid}-a.json`), JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "other" }));
+    renameSync(join(lock, "owner.json"), join(lock, `claim-${contender.pid}-b.json`));
+    claimedAt = performance.now();
   } });
-  assert.equal(existsSync(claim), true);
-  renameSync(claim, join(lock, "owner.json"));
-  const returned = readFileSync(join(lock, "owner.json"), "utf8");
-  assert.equal(status(f.home, f.retained, NOW).active?.token, token);
+  const elapsed = performance.now() - claimedAt;
+  assert.ok(elapsed < 1000, `release took ${elapsed} ms`);
+  assert.equal(readFileSync(join(f.folder, "prep.md"), "utf8"), "prep");
   assert.equal(existsSync(lock), false);
   assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
-  mkdirSync(lock);
-  writeFileSync(join(lock, "owner.json"), returned);
-  assert.throws(() => status(f.home, f.retained, NOW), /secretary records are busy:/);
+});
+test("a meeting lock released while its owner record is gone and a claim holds another token stays in place with that claim", t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+  t.after(() => contender.kill("SIGKILL"));
+  const name = `claim-${contender.pid}-successor.json`;
+  const other = JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "successor" });
+  const token = start(f.home, f.retained, { now: NOW });
+  create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
+    renameSync(join(lock, "owner.json"), join(store, "moved.json"));
+    writeFileSync(join(lock, name), other);
+  } });
+  assert.equal(readFileSync(join(f.folder, "prep.md"), "utf8"), "prep");
+  assert.deepEqual(readdirSync(lock), [name]);
+  assert.equal(readFileSync(join(lock, name), "utf8"), other);
+  rmSync(lock, { recursive: true, force: true });
+});
+test("a contender whose claim of an abandoned meeting lock vanishes before its read takes the lock once nothing replaced it", t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const token = start(f.home, f.retained, { now: NOW });
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), "");
+  const hourAgo = new Date(Date.now() - 3600000);
+  utimesSync(lock, hourAgo, hourAgo);
+  const original = fs.readFileSync;
+  let released = false;
+  t.mock.method(fs, "readFileSync", (...args: Parameters<typeof readFileSync>) => {
+    if (!released && String(args[0]).startsWith(join(lock, `claim-${process.pid}-`))) {
+      released = true;
+      renameSync(lock, join(store, "released"));
+      rmSync(join(store, "released"), { recursive: true, force: true });
+    }
+    return original(...args);
+  });
+  syncBuiltinESMExports();
+  let active: string | undefined;
+  try {
+    active = status(f.home, f.retained, NOW).active?.token;
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(released, true);
+  assert.equal(active, token);
+  assert.equal(existsSync(lock), false);
+  assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("a contender whose claim of an abandoned meeting lock vanishes before its read leaves the lock that replaced it", t => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  const successor = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "successor" });
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), "");
+  const hourAgo = new Date(Date.now() - 3600000);
+  utimesSync(lock, hourAgo, hourAgo);
+  const original = fs.readFileSync;
+  let released = false;
+  t.mock.method(fs, "readFileSync", (...args: Parameters<typeof readFileSync>) => {
+    if (!released && String(args[0]).startsWith(join(lock, `claim-${process.pid}-`))) {
+      released = true;
+      renameSync(lock, join(store, "released"));
+      mkdirSync(lock);
+      writeFileSync(join(lock, "owner.json"), successor);
+    }
+    return original(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => status(f.home, f.retained, NOW), new RegExp(`secretary records are busy: .* held by pid ${process.pid}`));
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(released, true);
+  assert.deepEqual(readdirSync(lock), ["owner.json"]);
+  assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), successor);
   rmSync(lock, { recursive: true, force: true });
 });
 test("a meeting lock abandoned during release stays busy for other processes, other live pids, and unabandoned own-pid tokens, and still reclaims after an unseen claim", t => {
@@ -883,6 +945,22 @@ test("a meeting lock abandoned during release stays busy for other processes, ot
   assert.equal(status(f.home, f.retained, NOW).active?.token, token);
   assert.equal(existsSync(lock), false);
   assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+});
+test("a meeting lock acquisition whose store turns read-only between staging and rename reports the lock error, not the staged directory's removal", () => {
+  const f = fixture();
+  const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+  const lock = join(store, "lock");
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" }));
+  mkdirSync(join(f.home, "bin"));
+  writeFileSync(join(f.home, "bin/ps"), `#!/bin/sh\nchmod 500 '${store}'\n`, { mode: 0o755 });
+  try {
+    const result = meetingCli(f.home, "status", { retained: f.retained }, { PATH: `${join(f.home, "bin")}:${process.env.PATH}` });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /^cannot create lock .*\/lock: Error: EACCES: permission denied, rename /);
+  } finally {
+    chmodSync(store, 0o700);
+  }
 });
 test("the meeting lock reclaims a lock whose owner pid now names a later-started process", t => {
   const f = fixture();

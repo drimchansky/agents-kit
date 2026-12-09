@@ -41,12 +41,12 @@ stdout is `{run,timer}`. `timer` is null when the Run has no timer. Otherwise it
 
 `cancel` claims the current token so its process can no longer send. It prints `{run,timer,process}`, with `timer` viewed after the claim. When the Run has no timer, `timer` and `process` are null. `process` is one of:
 
-- `stopped`: the recorded process was signalled and is gone.
-- `signalled`: the recorded process was signalled and was still present after two seconds. It can no longer send.
+- `stopped`: the recorded process's group was signalled and the process is gone, or no process group with the recorded id existed and nothing was signalled.
+- `signalled`: the recorded process's group was signalled and the process was still present after two seconds. It can no longer send.
 - `not-running`: no process with the recorded id and this timer's command line exists. Nothing was signalled.
 - `untouched`: the token was already claimed. A `sending` or `sent` state means a wake may still arrive with this token.
 
-Cancel signals a process only when its command line names this Run and token. It never signals another process.
+Cancel signals only after a process with the recorded id shows this Run and token on its command line. It then sends SIGTERM to the process group with that id, which the timer process leads. A process that leads no such group receives no signal.
 
 ## State
 
