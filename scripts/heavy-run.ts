@@ -1,6 +1,6 @@
 import { execFileSync, fork, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants, cpus, homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -175,7 +175,9 @@ function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | nu
     if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
     throw err;
   }
-  if (!abandoned(readOwnerFile(claim))) {
+  const found = readOwnerFile(claim);
+  if (found === null && !existsSync(claim)) return false;
+  if (!abandoned(found)) {
     if (entry !== "owner.json" && restoreOwner(dir, claim)) return false;
     try {
       renameSync(claim, record);
@@ -217,11 +219,7 @@ function claimHolds(dir: string, token: string): boolean {
 }
 
 function releaseLock(dir: string, token: string): void {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (readOwner(dir)?.token === token) return removeLock(dir);
-    if (!claimHolds(dir, token)) break;
-    sleep(50);
-  }
+  if (readOwner(dir)?.token === token || claimHolds(dir, token)) return removeLock(dir);
   if (readOwner(dir)?.token === token) return removeLock(dir);
   abandonedLockTokens.add(token);
 }
@@ -233,7 +231,9 @@ export function withLock<T>(dir: string, work: () => T): T {
     mkdirSync(staged, { mode: 0o700 });
     writeFileSync(join(staged, "owner.json"), JSON.stringify(owner), { flag: "wx", mode: 0o600 });
   } catch (err) {
-    rmSync(staged, { recursive: true, force: true });
+    try {
+      rmSync(staged, { recursive: true, force: true });
+    } catch {}
     invalid(`cannot prepare lock ${staged}: ${String(err)}`);
   }
   let held = false;
@@ -249,7 +249,11 @@ export function withLock<T>(dir: string, work: () => T): T {
       }
     }
   } finally {
-    if (!held) rmSync(staged, { recursive: true, force: true });
+    if (!held) {
+      try {
+        rmSync(staged, { recursive: true, force: true });
+      } catch {}
+    }
   }
   if (!held) {
     const holder = readOwner(dir);
@@ -414,6 +418,11 @@ function recordStart(state: State, run: Run, started: Time, commandPid: number |
   run.startMono = started.mono;
   transition(state, run, "started", started.wall);
   state.lastStart = started;
+}
+
+function recordGroup(run: Run, commandPid: number, command: Identity | null) {
+  run.commandPid ??= commandPid;
+  if (command?.pid === run.commandPid) run.command ??= command;
 }
 
 function recordFinish(state: State, run: Run, finish: Time) {
@@ -817,6 +826,8 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
       } catch (error) { warn(error); }
     }
     if (group !== null) {
+      const commandPid = group;
+      await writeWhenFree(state => recordGroup(entry(state, id), commandPid, command)).catch(warn);
       await finishCleanup(group, command);
       cleaned = true;
     }
@@ -1015,7 +1026,7 @@ function afterSeq(value: string) {
   return seq;
 }
 
-function statusFilter(args: string[]): Filter {
+export function statusFilter(args: string[]): Filter {
   if (args.length === 0) return null;
   const [flag, value] = args;
   if (args.length === 2 && flag === "--since") return { by: "since", time: sinceTime(value) };

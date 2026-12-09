@@ -266,7 +266,7 @@ function pause(ms: number): void {
 function stopProcess(record: TimerRecord): ProcessOutcome {
   if (!isOwnedRunning(record)) return "not-running";
   try {
-    process.kill(record.pid, "SIGTERM");
+    process.kill(-record.pid, "SIGTERM");
   } catch (err) {
     if (errorCode(err) === "ESRCH") return "stopped";
     fail(`cannot stop timer process ${record.pid}: ${describe(err)}`);

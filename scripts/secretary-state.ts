@@ -5,6 +5,7 @@ import {
   chmodSync,
   closeSync,
   constants,
+  existsSync,
   fchmodSync,
   fstatSync,
   linkSync,
@@ -1257,7 +1258,9 @@ function claimLock(dir: string, entry: string, abandoned: (found: LockOwner | nu
     if (missing(err)) return false;
     throw err;
   }
-  if (!abandoned(readOwnerFile(claim))) {
+  const found = readOwnerFile(claim);
+  if (found === null && !existsSync(claim)) return false;
+  if (!abandoned(found)) {
     if (entry !== "owner.json" && restoreOwner(dir, claim)) return false;
     try {
       renameSync(claim, record);
@@ -1299,11 +1302,7 @@ function claimHolds(dir: string, token: string): boolean {
 }
 
 function releaseLock(dir: string, token: string): void {
-  for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
-    if (readOwner(dir)?.token === token) return removeLock(dir);
-    if (!claimHolds(dir, token)) break;
-    sleep(LOCK_RETRY_MS);
-  }
+  if (readOwner(dir)?.token === token || claimHolds(dir, token)) return removeLock(dir);
   if (readOwner(dir)?.token === token) return removeLock(dir);
   abandonedLockTokens.add(token);
 }
@@ -1316,7 +1315,9 @@ function withLock<T>(store: Store, work: () => T): T {
     mkdirSync(staged, { mode: RECORD_DIR_MODE });
     writeFileSync(join(staged, "owner.json"), JSON.stringify(owner), { flag: "wx", mode: RECORD_FILE_MODE });
   } catch (err) {
-    rmSync(staged, { recursive: true, force: true });
+    try {
+      rmSync(staged, { recursive: true, force: true });
+    } catch {}
     fail(`cannot prepare lock ${staged}: ${describe(err)}`);
   }
   let held = false;
@@ -1332,7 +1333,11 @@ function withLock<T>(store: Store, work: () => T): T {
       }
     }
   } finally {
-    if (!held) rmSync(staged, { recursive: true, force: true });
+    if (!held) {
+      try {
+        rmSync(staged, { recursive: true, force: true });
+      } catch {}
+    }
   }
   if (!held) {
     const holder = readOwner(dir);
