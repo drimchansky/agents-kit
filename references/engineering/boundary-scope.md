@@ -99,7 +99,7 @@ A command whose precondition is external infrastructure (a database, running ser
 
 ## Run independent recipe commands concurrently
 
-The recipe's commands do not consume one another's results, so launch them together: one invocation of a runner that takes several targets (`nx run-many -t lint typecheck test`), and the rest as parallel tool calls or background processes collected before judging (`../workflow/delegated-waiting.md` § *How to wait*).
+The recipe's commands do not consume one another's results, so launch them together: one invocation of a runner that takes several targets (`nx run-many -t lint typecheck test`), and the rest as parallel tool calls or background processes collected before judging (`../workflow/delegated-waiting.md` § *How to wait*). Run the `nx run-many` invocation through the [heavy-run queue](../workflow/heavy-runs.md).
 
 **Launch infra-bound commands after every other command has finished** (§ *Infra-bound commands*), whatever those results, since their container, database, or service start can time out under the other commands' load and read as red. Keep them out of the other commands' runner invocation.
 

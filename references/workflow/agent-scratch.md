@@ -4,7 +4,7 @@ Where delegated reviewers, verifiers, probes, executors, and testers keep scratc
 
 ## Assignment
 
-The host's scratch area is the shared scratch root. On Antigravity, use `/tmp` instead of `<appDataDir>/brain/<conversation-id>/scratch`. Subagents run in separate conversation sandboxes and cannot access the coordinator's brain directory. Before each reviewer, verifier, probe, executor, or tester launch, create one directory under the shared scratch root:
+The host's scratch area is the shared scratch root. On Codex, use `${TMPDIR:-/tmp}`. On Antigravity, use `/tmp` instead of `<appDataDir>/brain/<conversation-id>/scratch`. Subagents run in separate conversation sandboxes and cannot access the coordinator's brain directory. Before each reviewer, verifier, probe, executor, or tester launch, create one directory under the shared scratch root:
 
 ```bash
 mktemp -d "<shared scratch root>/<role>-XXXXXX"

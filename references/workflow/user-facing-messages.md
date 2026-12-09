@@ -4,7 +4,13 @@ Markers, Blocks, and Surface adapters govern final chat responses, progress upda
 
 ## Plain wording
 
-The Plain wording rules, scope, and exclusions are in `../../CORE_RULES.md` § *Communication*. They add no marker or Handoff requirements.
+Plain wording's scope and exclusions are in `../../CORE_RULES.md` § *Communication*. This section owns its drafting rules, which add no marker or Handoff requirements:
+
+- Before saving or returning a draft, revise its wording under these rules. State the actor's action or observable result directly. Prefer ordinary verbs and literal relationships to nominalizations and unnecessary abstractions.
+- Remove repetition, artificial contrasts, staged emphasis, candor framing, and closing restatements when they add no meaning.
+- Replace structural metaphors with the relationship they describe. Keep necessary technical terms; use context rather than a replacement dictionary.
+- Compare the revised draft with its source. Preserve facts, conditions, permissions, comparisons, uncertainty, negation, thresholds, identifiers, and logical scope. Add no claims or recommendations.
+- Preserve quotations, commands, code, required formats, recorded decisions, delivery identifiers, and explicitly requested tone or language. When adapting source text, preserve its intended tone and simplify wording the request does not require verbatim.
 
 Wording examples; § *Blocks* still governs Handoff structure:
 
@@ -13,7 +19,7 @@ Wording examples; § *Blocks* still governs Handoff structure:
 
 ## Finding entry wording
 
-When preparing a new review finding for people, keep the raw return and draft a separate finding under the Plain wording rules (`../../CORE_RULES.md` § *Communication*). Compare it with its source before accepting the wording: preserve severity, locator, the `Pre-existing` label, recommendation, impact, certainty, and every distinct claim. Change wording without inferring a new fix or cause.
+When preparing a new review finding for people, keep the raw return and draft a separate finding under § *Plain wording*. Compare it with its source before accepting the wording: preserve severity, locator, the `Pre-existing` label, recommendation, impact, certainty, and every distinct claim. Change wording without inferring a new fix or cause.
 
 Prepare once before triage, verification, or publication, even when chat display waits. Apply this also to candidates first raised during verification, before the session verifies and adopts them. Preparation assigns no verdict and adopts no candidate.
 
@@ -24,7 +30,7 @@ Downstream copy rules preserve the prepared text. Their existing marker, corrobo
 A marker is a text label with a fixed emoji before it. The pair reads the same on every host without color; the emoji never stands alone, and the label never takes another emoji.
 
 - Severity: `🔴 Critical`, `🟡 Major`, `🟢 Minor`. Meaning: `../engineering/review.md` § *Calibrate Severity*.
-- Progress and outcome: `🔵 In progress` for launched or still-running work; `⚠️ Silent` for a watched background command whose measured silence has reached its interval (`./delegated-waiting.md` § *How to wait*); `✅ Complete` for collected work.
+- Progress and outcome: `🔵 In progress` for launched or still-running work; `⏳ Queued` for work waiting for its turn to start; `⚠️ Silent` for a watched background command whose measured silence has reached its interval (`./delegated-waiting.md` § *How to wait*); `✅ Complete` for collected work.
 - Informational PR note: `🔵 FYI`.
 - Fact verification: `✅ Verified`, `❌ Incorrect`, `⚠️ Unverified`.
 
