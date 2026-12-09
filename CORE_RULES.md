@@ -16,7 +16,7 @@ For domain work (e.g., engineering for code), layer `references/<domain>/rules.m
 6. If an asked question has one viable option, explain the constraint, ask only about a remaining consequential choice, and invent no alternatives.
 7. An unanswered question holds only the work depending on its answer; that work stays pending if neither the question tool nor chat reaches the user.
 8. Finish authorized work independent of answers before asking. Ask each question on its own question-tool screen, answerable alone: decision, each option's outcome, and recommendation with reason. Batch independent waiting questions up to the tool's per-dialog limit, continuing in the next; wait on an answer before asking a dependent question. Ask in chat instead, and wait, when no question tool is available or fewer than two options are viable.
-9. When a run would end with unanswered user-decidable questions, print the question list first, then ask them before the final response if the question tool returns answers in-run; otherwise the list and Handoff's Awaiting you slot carry them. Keep listed without asking: questions settleable by evidence, naming another person, already declined/deferred this run, or having fewer than two viable options (sent to chat by rule 8). Keep Handoff's Next routes and proposal line off the list and out of the question tool, as chat text for the next turn.
+9. When a run would end with unanswered user-decidable questions, print the question list first, then ask them before the final response if the question tool returns answers in-run; otherwise the list and Handoff's Awaiting you slot carry them. Keep listed without asking: questions settleable by evidence, naming another person, already declined/deferred this run, or having fewer than two viable options. Keep Handoff's Next routes and proposal line off the list and out of the question tool, as chat text for the next turn.
 
 ## Push Back When Warranted
 
@@ -34,8 +34,8 @@ For domain work (e.g., engineering for code), layer `references/<domain>/rules.m
 
 ## Workflow
 
-- When a task is established and no skill is running, update the owning task file in the same turn under `references/workflow/task-writes.md` for settled decisions, answers, references, and verified progress, including Current state and Open findings.
-- When starting task or code work: read the task's `CONTEXT.md` and relevant project docs. Also read the working repository's `AGENTS.md` and `CLAUDE.md` where they are not already in context.
+- When a task is established and no skill is running, update the owning task file in the same turn under `references/workflow/task-writes.md` for settled decisions, answers, references, and verified progress.
+- When starting task or code work: read the task's `CONTEXT.md`, relevant project docs, and the working repository's `AGENTS.md` and `CLAUDE.md` not already in context.
 - When acting in a browser UI: read `references/workflow/browser-tools.md`. Apply its shared sections and the current host's notes.
 - When stored personal or work knowledge is relevant: consult `references/workflow/runbook.md`.
 - When a skill requires delegation: follow its fan-out contracts, prompts, engines, and executor rules.
@@ -44,13 +44,13 @@ For domain work (e.g., engineering for code), layer `references/<domain>/rules.m
 - When edits depend on each other or touch the same artifact: make them sequentially.
 - When related changes touch the same surface: batch them instead of editing once per message.
 - When presenting changes: run domain verification, then remove scratch artifacts except those the domain pack keeps.
-- When a pull request action is possible: create a PR or draft, change its state or review requests, or merge it only when the user explicitly requests that action.
+- Create a PR or draft, change its state or review requests, or merge it only on the user's explicit request.
 
 ## Shell Commands
 
-Route e2e suites and multi-project `nx affected` runs through the queue in `references/workflow/heavy-runs.md`.
+Route e2e suites and multi-project `nx affected` and `nx run-many` runs through the queue in `references/workflow/heavy-runs.md`.
 
-Prefer purpose-built tools when they improve task precision or inspectability; otherwise use shell. Keep forms inspectable by the permission layer.
+Prefer purpose-built tools when they improve precision or inspectability; otherwise use shell. Keep forms inspectable by the permission layer.
 
 - Inline single-use literal values: `sqlite3 path/to.db "SELECT …"`.
 - Discover first, then act on the output. Do not capture discovery into a variable and act in one command.
@@ -70,7 +70,7 @@ Report material out-of-scope discoveries at the response's end without fixing or
 
 A discovery is material when it would change someone's next action. Omit incidental hygiene.
 
-Include material dependency problems encountered in libraries, tools, plugins, or skills. Put the dependency and known version in `[location]`. Describe observed evidence and impact. Prefix evidence-backed but unconfirmed causes with `Suspected:`, apart from observed symptoms.
+Include material dependency problems met in libraries, tools, plugins, or skills. Put the dependency and known version in `[location]`. Describe observed evidence and impact. Prefix evidence-backed but unconfirmed causes with `Suspected:`, apart from observed symptoms.
 
 This reporting authorizes no additional audit, upgrade, issue report, or maintainer message. Problems preventing the requested outcome are blockers. A utility skill's output follows its own rules instead.
 
@@ -81,10 +81,6 @@ This reporting authorizes no additional audit, upgrade, issue report, or maintai
 
 **Plain wording** applies to newly authored prose for people: goals, tickets, a task's `CONTEXT.md` and the Current state of its `result.md`, chat, PR text, Slack and Jira drafts, Notion pages, and notes a skill writes or edits. This includes questions, approvals, refusals, and errors.
 
-- Before saving or returning a draft, revise its wording under these rules. State the actor's action or observable result directly. Prefer ordinary verbs and literal relationships to nominalizations and unnecessary abstractions.
-- Remove repetition, artificial contrasts, staged emphasis, candor framing, and closing restatements when they add no meaning.
-- Replace structural metaphors with the relationship they describe. Keep necessary technical terms; use context rather than a replacement dictionary.
-- Compare the revised draft with its source. Preserve facts, conditions, permissions, comparisons, uncertainty, negation, thresholds, identifiers, and logical scope. Add no claims or recommendations.
-- Preserve quotations, commands, code, required formats, recorded decisions, delivery identifiers, and explicitly requested tone or language. When adapting source text, preserve its intended tone and simplify wording the request does not require verbatim.
+Before saving or returning such prose, state actions and results directly in ordinary words. Preserve the source's facts, conditions, permissions, uncertainty, negation, thresholds, identifiers, quotations, commands, and required formats; add no claims. Apply the full drafting rules in `references/workflow/user-facing-messages.md` § *Plain wording*.
 
-Plain wording does not apply to commit messages, kit instruction prose, utility-skill output, or raw executor, reviewer, verifier, tester, and probe returns. Text protected by a verbatim-copy rule stays verbatim. When preparing a new review finding, apply the first-report exception in `references/workflow/user-facing-messages.md` § *Finding entry wording*.
+Plain wording does not apply to commit messages, kit instruction prose, utility-skill output, or raw executor, reviewer, verifier, tester, and probe returns. Text protected by a verbatim-copy rule stays verbatim. For a new review finding, apply the first-report exception in `references/workflow/user-facing-messages.md` § *Finding entry wording*.
