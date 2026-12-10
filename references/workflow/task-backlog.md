@@ -1,6 +1,8 @@
 # Parking Unstarted Tasks in a Backlog (Optional)
 
-Manually move an unstarted task relative to its parent, excluding it from active listings (`./task-layout.md`):
+Before suggesting or making a manual parking move, compare the most specific store roots containing the current and proposed task paths. If the roots differ, leave the task in place. Explain that a direct child of a registered `Backlog` root stays active and may inherit different group context (`./task-store.md` § *Shared group context*).
+
+When both paths select the same root or both are outside every store, park an unstarted task under its parent's `Backlog/`. This excludes it from active listings (`./task-layout.md`).
 
 ```
 <parent>/<slug>/  →  <parent>/Backlog/<slug>/
