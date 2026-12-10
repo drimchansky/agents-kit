@@ -14,7 +14,7 @@ Creating a fresh folder directly under Backlog is permitted and needs no Archive
 
 ## Recognizing the directory is case-insensitive
 
-Create `Backlog/`; recognize every existing spelling case-insensitively for scans, slug fallback, and already-parked checks. Only the task's immediate parent establishes parked state. `maintain` normalizes stray lowercase spelling.
+Create `Backlog/` and recognize existing spellings case-insensitively for scans, slug fallback, and parked checks. A task is parked only when its immediate parent is named Backlog. Within a store, that parent must be strictly below the most specific containing store root. A registered root named Backlog keeps its direct tasks active. Outside every store, the immediate parent's name alone decides. `maintain` normalizes stray lowercase spelling.
 
 `BACKLOG_DIR` in `scripts/lifecycle-constants.ts` is a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 

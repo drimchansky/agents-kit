@@ -19,7 +19,9 @@ node scripts/health-check.ts --installs <kit-root> <home> [<home>...]
 
 `nested-task` alone descends into claimed tasks, including archived ones, listing hidden task descendants (`../workflow/task-store.md` § *Shared group context*). Apply container-before-recognition classification (§ *The root registry* there), regardless of misfiled role files.
 
-`done-unarchived` includes terminal tasks in Backlog. `started-in-backlog` covers a plan past to-do, a plan without parseable status, or a planless folder holding result.md.
+`done-unarchived` includes terminal tasks in Backlog. Its `detail` ends with `parked in Backlog/ — belongs in Archive/` for parked tasks and `outside Archive/` for other tasks. The walked root's own name does not affect placement.
+
+`started-in-backlog` covers a plan past to-do, a plan without parseable status, or a planless folder holding result.md.
 
 Age uses the newest scanned `.md` mtime; unreadable files contribute nothing, potentially making a folder look older. Cloning or bulk touches reset ages, so a young mtime does not prove recent work.
 

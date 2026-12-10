@@ -932,6 +932,24 @@ test("a group file sitting directly in a lifecycle container neither blocks the 
   assert.deepStrictEqual(groupFileHashes(store), before, "the group files stay unchanged and unmoved");
 });
 
+for (const name of ["bAcKlOg", "aRcHiVe"]) {
+  test(`an explicit path to ${name} refuses the whole container even with a terminal plan`, () => {
+    const parent = area(`container-path-${name}`);
+    const container = writeTask(join(parent, name));
+    const child = writeTask(join(container, "unfinished"), { [PLAN]: plan("to-do") });
+
+    const { stdout, stderr } = runMove(1, [container, "--to", "archive"]);
+    assert.strictEqual(stdout, "");
+    assert.strictEqual(stderr, `${container} is a lifecycle container. Refusing to move it.\n`);
+    assert.deepStrictEqual(readdirSync(parent), [name]);
+    assert.deepStrictEqual(readdirSync(container).sort(), [NOTE, PLAN, "unfinished"]);
+    assertUnmoved(container);
+    assertUnmoved(child);
+    assert.strictEqual(readFileSync(join(container, PLAN), "utf8"), plan("done"));
+    assert.strictEqual(readFileSync(join(child, PLAN), "utf8"), plan("to-do"));
+  });
+}
+
 test("a role file sitting directly in a lifecycle container neither hides the tasks below it nor makes it a match", () => {
   const home = area("container-role-file-home");
   const store = area("container-role-file-store");

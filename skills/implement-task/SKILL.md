@@ -45,7 +45,7 @@ Establish ground truth per `./references/workflow/execution-loop.md` § *Ground 
 
 An activation-only request stops after resolution, wherever the folder sits, under `./references/workflow/implement-task-edges.md` § *Existing-task gate*. It writes nothing but a confirmed move and never loads, repairs, or executes. <!-- cold -->
 
-Otherwise, before any load, a folder under `Backlog/` takes the parked-folder rules in `./references/workflow/implement-task-edges.md` § *Existing-task gate*. <!-- cold -->
+Otherwise, check for a parked folder before any load under `./references/workflow/implement-task-edges.md` § *Existing-task gate*. <!-- cold -->
 
 If the folder lacks `plan.md`, take the legacy-file check in `./references/workflow/implement-task-edges.md` § *Existing-task gate* before loading it. <!-- cold -->
 

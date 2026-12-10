@@ -7,7 +7,7 @@ Read the applicable branch when triggered. `implement-task §N` refers to that s
 `implement-task` §1 takes this gate before any execution when the request is for an existing task. `implement` takes it under its §1, only for a request that names a task or explicitly asks for the task this session established. A gate stop ends the run of the skill it names, and its Handoff names the stop's route as Next. When a stop has no route, its Handoff names the required action and has no Next.
 
 - `implement` first resolves a named slug or path under `./task-layout.md` § *Discovery rules for skills*. A request that explicitly asks for the task this session established resolves under that section's **resolve-current-or-ask**. On a model-invoked run, ask for a slug or path before that rule lists tasks. Its listing covers every registered root (`./skill-conventions.md` § *The invocation gate*). When a named slug or path resolves to no task folder under that section, report that no task matched. A path whose contents are not a recognized task also matches none. Ask whether to run the request as direct work without a task folder. A model-invoked run asks this in `implement` §1's single proposal question. On a yes, `implement` skips the rest of this gate and runs as direct work. Otherwise, the gate stops.
-- Check placement before reading approach records. A folder whose immediate parent is named Backlog, in any letter case, is parked (`./task-backlog.md`).
+- Before reading approach records, check whether the folder is parked under `./task-backlog.md` § *Recognizing the directory is case-insensitive*.
 - An activation-only `implement-task` request stops at this check, before approach reads or any load. It writes nothing but a confirmed move.
     - A folder under an Archive container (`./task-archiving.md`) is archived. Report that and leave it in place. With `plan.md`, follow **Plan status routes** below. Without it, have the user move the folder out of Archive by hand, then run `/implement` there.
     - Otherwise, a parked folder takes the activation offer in § *Activating a backlogged task*. Without `plan.md`, it first takes the **Recorded-done check** below. A recorded-done folder stops on that check's `implement-task` routes, with no offer and no move.
@@ -47,7 +47,7 @@ Otherwise take the registered `skipped → executing` edge (`./task-lifecycle.md
 
 ## Activating a backlogged task
 
-At resume-task resolution, detect an immediate parent named Backlog case-insensitively (`./task-backlog.md`). `implement-task` reaches this offer through § *Existing-task gate*.
+At resume-task resolution, offer activation only for a parked folder under `./task-backlog.md` § *Recognizing the directory is case-insensitive*. `implement-task` reaches this offer through § *Existing-task gate*.
 
 Offer activation to the container's parent, naming both locations. Execution cannot run in parked folders (`./task-backlog.md` § *Planning acts in place; execution activates first*).
 

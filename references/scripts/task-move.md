@@ -26,6 +26,6 @@ Expand configured tildes and resolve physical root identities before searching. 
 
 Absent or non-directory registered roots warn and skip. Any unreadable directory in a present search root, including the root itself or a canonical container, aborts every root's lookup with exit 2 before moving. A present unreadable registry likewise aborts slug lookup. Missing/non-directory canonical roots and absent registry contribute no search entries; continue with remaining roots. Incomplete lookup never establishes uniqueness.
 
-Both forms require task contents recognized by `scripts/lifecycle-constants.ts`, as in the health walk. Position cannot qualify a folder. No recognized slug match exits 2; an unrecognized path exits 1.
+An explicit path to an Archive or Backlog directory, matched case-insensitively, exits 1 before task files are checked. Both forms require task contents recognized by `scripts/lifecycle-constants.ts`, as in the health walk. Position cannot qualify a folder. No recognized slug match exits 2; an unrecognized path exits 1.
 
 Rename the whole folder once. Read its listing and plan status. Preserve contents and internal `./` links.

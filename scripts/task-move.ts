@@ -70,6 +70,10 @@ function readdirNames(dir: string): string[] {
   }
 }
 
+function isLifecycleContainer(name: string): boolean {
+  return ARCHIVE_DIR.test(name) || BACKLOG_DIR.test(name);
+}
+
 function holdsTaskFiles(entries: readonly Dirent[]): boolean {
   return holdsRoleFile(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
 }
@@ -252,7 +256,7 @@ function resolveSlug(slug: string): Resolved {
     const matchIn = (dir: string, entries: readonly Dirent[]): void => {
       for (const entry of entries) {
         if (!entry.isDirectory() || entry.name !== slug) continue;
-        if (ARCHIVE_DIR.test(entry.name) || BACKLOG_DIR.test(entry.name)) continue;
+        if (isLifecycleContainer(entry.name)) continue;
         const child = join(dir, entry.name);
         if (holdsTaskFiles(readOrRefuse(child) ?? [])) record(child, canonicalIdentity);
       }
@@ -260,7 +264,7 @@ function resolveSlug(slug: string): Resolved {
     matchIn(canonical, canonicalEntries);
     for (const entry of canonicalEntries) {
       if (!entry.isDirectory()) continue;
-      if (!ARCHIVE_DIR.test(entry.name) && !BACKLOG_DIR.test(entry.name)) continue;
+      if (!isLifecycleContainer(entry.name)) continue;
       const container = join(canonical, entry.name);
       const containerEntries = readOrRefuse(container);
       if (containerEntries !== null) matchIn(container, containerEntries);
@@ -356,11 +360,12 @@ function main(): void {
   if (srcKind === "symlink") refuse(`${src} is a symlink. Refusing to move a symlinked task folder.`);
   if (srcKind !== "dir") refuse(`${src} is not a directory.`);
 
+  const slug = basename(src);
+  if (isLifecycleContainer(slug)) refuse(`${src} is a lifecycle container. Refusing to move it.`);
   if (!isTaskFolder(src)) {
     refuse(`${src} holds no task file, so it is not a task folder. Refusing to move it.`);
   }
 
-  const slug = basename(src);
   let parent = dirname(src);
   const root = resolved?.root ?? boundingRoot(src);
   const archived = archiveAncestor(src, root);
