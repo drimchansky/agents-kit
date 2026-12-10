@@ -28,4 +28,6 @@ Absent or non-directory registered roots warn and skip. Any unreadable directory
 
 An explicit path to an Archive or Backlog directory, matched case-insensitively, exits 1 before task files are checked. Both forms require task contents recognized by `scripts/lifecycle-constants.ts`, as in the health walk. Position cannot qualify a folder. No recognized slug match exits 2; an unrecognized path exits 1.
 
+After resolution, either form exits 1 if the task has an immediate child directory named Archive or Backlog, in any case. This check ignores files and symlinks.
+
 Rename the whole folder once. Read its listing and plan status. Preserve contents and internal `./` links.

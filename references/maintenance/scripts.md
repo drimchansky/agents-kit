@@ -250,7 +250,7 @@ Contract: `references/scripts/task-move.md`.
 
 **Why slug resolution refuses what it cannot read.** Reads deciding slug uniqueness treat `ENOENT` and `ENOTDIR` as silent absence. Other errors conceal possible matches: name path and cause, then exit 2 before renaming. Testing whether one folder holds a role file tolerates an empty answer; proving uniqueness does not. Otherwise an unreadable group could hide a duplicate and let the wrong match move.
 
-Apply this policy to the canonical root, registry file, and all registered roots, because each can conceal candidates. Tolerant readers such as `readdirNames` and `isTaskFolder`'s listing remain only outside resolution. Missing roots warn instead of refusing: they conceal nothing, and one registry can serve several machines (`references/workflow/task-store.md` § *The root registry*).
+Apply this policy to the canonical root, registry file, and all registered roots, because each can conceal candidates. Only reads after resolution may treat an unreadable listing as empty. Missing roots warn instead of refusing: they conceal nothing, and one registry can serve several machines (`references/workflow/task-store.md` § *The root registry*).
 
 Task-state imports `taskGroupDir` from task-move to find siblings within the same store boundary used for archiving. Only direct invocation runs the mover.
 

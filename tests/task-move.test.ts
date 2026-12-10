@@ -142,6 +142,33 @@ test("a done task archives into a fresh Archive/ beside it", () => {
   assert.deepStrictEqual(containers(parent), ["Archive"], "a created container is capitalized");
 });
 
+for (const [route, directory] of [["path", "bAcKlOg"], ["slug", "aRcHiVe"]]) {
+  test(`a finished task with its own ${directory} directory stays in place by ${route}`, () => {
+    const project = area(`archive-task-parent-${route}`);
+    const store = join(project, ".agents", "tasks");
+    const src = writeTask(join(store, "finished"));
+    const child = writeTask(join(src, directory, "unfinished"), { [PLAN]: plan("to-do") });
+    const subject = route === "path" ? src : basename(src);
+    const { stdout, stderr } = runMove(1, [subject, "--to", "archive"], { cwd: project });
+    assert.strictEqual(stdout, "");
+    assertIncludes(stderr, join(src, directory), "the refusal identifies the child directory");
+    assertUnmoved(src);
+    assertUnmoved(child);
+    assert.deepStrictEqual(readdirSync(store), ["finished"], "the archive destination was never created");
+  });
+}
+
+test("only immediate lifecycle directories make a task a parent", () => {
+  const store = area("archive-nonparent");
+  const src = writeTask(join(store, "finished"), { [PLAN]: plan("done"), Backlog: "notes" });
+  const external = writeTask(area("archive-link-target"), { [PLAN]: plan("to-do") });
+  symlinkSync(external, join(src, "Archive"));
+  mkdirSync(join(src, "notes", "Backlog"), { recursive: true });
+  const { stdout } = runMove(0, [src, "--to", "archive"]);
+  assertMoved(stdout, src, join(store, "Archive", "finished"));
+  assertUnmoved(external);
+});
+
 test("move eligibility reads live status after comment-contained fences", () => {
   for (const marker of ["```", "~~~"]) for (const eol of ["\n", "\r\n"]) {
     for (const [status, exit] of [["done", 0], ["blocked", 1]] as const) {

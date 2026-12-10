@@ -79,12 +79,11 @@ function holdsTaskFiles(entries: readonly Dirent[]): boolean {
   return holdsRoleFile(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
 }
 
-function isTaskFolder(path: string): boolean {
-  if (entryKind(path) !== "dir") return false;
+function taskEntries(path: string): Dirent[] {
   try {
-    return holdsTaskFiles(readdirSync(path, { withFileTypes: true }));
+    return readdirSync(path, { withFileTypes: true });
   } catch {
-    return false;
+    return [];
   }
 }
 
@@ -314,8 +313,7 @@ interface Status {
   readonly raw: string | null;
 }
 
-function readPlanStatus(dir: string): Status | null {
-  const names = readdirNames(dir);
+function readPlanStatus(dir: string, names: readonly string[]): Status | null {
   const name = names.includes("plan.md") ? "plan.md" : names.find((name) => name.endsWith(".plan.md") && name !== ".plan.md");
   if (name === undefined) return null;
   const file = join(dir, name);
@@ -341,8 +339,8 @@ function readPlanStatus(dir: string): Status | null {
   return { value: token, raw: cleaned };
 }
 
-function requireTerminal(src: string): void {
-  const status = readPlanStatus(src);
+function requireTerminal(src: string, names: readonly string[]): void {
+  const status = readPlanStatus(src, names);
   const terminal = [...TERMINAL_STATUSES].join(" or ");
   if (status === null) refuse(`${src} has no plan.md, so it cannot be confirmed finished. Only a ${terminal} task archives.`);
   if (!TERMINAL_STATUSES.has(status.value)) {
@@ -370,14 +368,17 @@ function main(): void {
 
   const slug = basename(src);
   if (isLifecycleContainer(slug)) refuse(`${src} is a lifecycle container. Refusing to move it.`);
-  if (!isTaskFolder(src)) {
+  const entries = taskEntries(src);
+  if (!holdsTaskFiles(entries)) {
     refuse(`${src} holds no task file, so it is not a task folder. Refusing to move it.`);
   }
+  const child = entries.find((entry) => entry.isDirectory() && isLifecycleContainer(entry.name));
+  if (child) refuse(`Refusing to archive a task parent containing ${join(src, child.name)}.`);
 
   const root = resolved?.root ?? boundingRoot(src);
   const archived = archiveAncestor(src, root);
   if (archived) refuse(`${src} is already archived under ${archived}.`);
-  requireTerminal(src);
+  requireTerminal(src, entries.map((entry) => entry.name));
 
   const parent = taskGroupDir(src, root);
   const containerName = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
