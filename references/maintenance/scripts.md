@@ -254,7 +254,7 @@ Apply this policy to the canonical root, registry file, and all registered roots
 
 Task-state takes one `taskStoreIdentities` snapshot per sibling scan. It uses `boundingRoot` for the task, containers, and candidates, and passes the task's owner to `taskGroupDir`. Both helpers therefore agree on the physical store even when the registry names an alias. Only direct invocation runs the mover.
 
-Path arguments read the registry tolerantly for the containing bound and the store protection check. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line. Health-check calls task-move's `archivePlacement` with the supplied physical root identities. This keeps the proposed destination, source protection, and store ownership checks in step with the mover.
+Path arguments read the registry tolerantly for the containing bound and the store protection check. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line.
 
 ### Why physical identity is settled before ambiguity is
 

@@ -12,7 +12,7 @@ argument-hint: '[kit path and/or task-root path — defaults to the registered r
 
 Run five phases in order: kit task-format sweep, health sweep, active-task listing, session analysis, and review-miss reporting. Work on task envelopes, lifecycle bookkeeping, store artifacts, and session logs. Read GitHub pull requests the authenticated user reviewed or authored only after the user answers yes to Phase 5's question on that run. Handle task-content drift in the Handoff's Next under `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
 
-Report first. Apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*), only the `.maintain-last-run` and `.review-misses-last-run` markers update without a confirmation of their own, as derived run metadata. Preview and confirm every other mutation separately, or hand it off: format fixes, archive moves, installation, worktree removals, findings-file writes, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
+Report first. Apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*), only the `.maintain-last-run` and `.review-misses-last-run` markers update without a confirmation of their own, as derived run metadata. Preview and confirm every other mutation separately, or hand it off: format fixes, installation, worktree removals, findings-file writes, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
 
 The only Git writes are confirmed removal of spent task worktrees and their branches, or recorded branches whose worktrees are gone. The removal predicate may first run `git fetch origin <default-branch>`, updating only that remote-tracking ref. Never add, commit, push, checkout, stash, or revert in any repository. Report dirty paths for the user to handle.
 
@@ -23,7 +23,7 @@ Every phase runs inline under its cited contracts. Print one progress line (`./r
 Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Include the GitHub reads of PRs the authenticated user reviewed or authored, and say they wait for Phase 5's own question on every run. Name both automatic marker writes under `~/.local/state/agents-kit/` (`.maintain-last-run` and `.review-misses-last-run`) and the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run asks this scope proposal as a question and waits for confirmation before any sweep (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. Both retain the per-item confirmations above and Phase 5's question. Read `./references/workflow/task-store.md` § *The root registry*.
 
 - **Kit root:** use the source checkout, with an argument holding `setup.ts` overriding configuration. When resolving the configured checkout, apply `./references/workflow/task-store.md` § *Resolving `<kit-root>`* without its plugin fallback. No installed home or plugin root can substitute: later phases act on the checkout's task store and Git state.
-- **Task roots:** use all configured `taskRoots` with their labels; other path arguments add task roots. Report absent registered paths as skipped for scanning. Pass them to the Phase 2 task check so it can check archive destinations.
+- **Task roots:** collect the kit's canonical `<kit-root>/.agents/tasks`, all configured `taskRoots` with their labels, and any additional task-root arguments. Resolve them to distinct absolute paths. Report each missing path once as skipped. Keep roots with access errors in the task probe so it can report incomplete coverage.
 
 Without configuration, name `~/.config/agents-kit/config.json` and `/init-config`, then continue on the kit's canonical root (`./references/workflow/task-layout.md` § *One task, one flat folder*). With no kit root either, say so and stop. Do not guess task roots.
 
@@ -69,15 +69,15 @@ Preview all operations as concrete `old → new` lines. On the phase's single co
 
 ## Phase 2 — Health sweep (tasks, installs, git, worktrees)
 
-Run the four probes below. Interpret `scripts/health-check.ts` JSON through `./references/scripts/health-check.md`, including `unreadablePaths`. Findings do not establish coverage; `scanned` is a floor when `unreadable` is non-zero. Detection changes no disk content; the three confirmed gates below are this phase's only content writes.
+Run the probes below. Interpret `scripts/health-check.ts` JSON through `./references/scripts/health-check.md`, including `unreadablePaths`. Findings do not establish coverage; `scanned` is a floor when `unreadable` is non-zero. Detection changes no disk content; the confirmed gates below are this phase's only content writes.
 
 **Tasks:**
 
 ```
-node <kit-root>/scripts/health-check.ts --task-max-kb <KB> <kit-root>/.agents/tasks <every resolved task root>
+node <kit-root>/scripts/health-check.ts --task-max-kb <KB> <root> [<root>...]
 ```
 
-Pass all roots in one run, including the kit's canonical root exactly once regardless of registration. Read the folder budget from `./references/workflow/task-layout.md` § *One task, one flat folder*. Pass its current value; retain the script's default stale threshold by omitting `--stale-days`.
+Pass the roots remaining after Setup together in one run. If none remain, report the task probe as skipped and continue with the other probes. Read the folder budget from `./references/workflow/task-layout.md` § *One task, one flat folder*. Pass its current value; retain the script's default stale threshold by omitting `--stale-days`.
 
 Attribute each finding by its absolute `root`, never its basename-prefixed display `path`. Report ages with the caveat that `.md` mtimes reset on cloning or bulk touches; youth is not evidence of recent work.
 
@@ -107,10 +107,6 @@ Read terminal states from `./references/workflow/status-transitions.md` at run t
 Judge matched candidates only under `./references/workflow/task-delivery-edges.md` § *Removal*, including its missing-worktree handling. An entry neither merged nor terminal is live work and omitted. Report terminal-but-unmerged entries without offering removal. Where `./references/workflow/task-delivery-edges.md` § *Removal* gives such an entry its missing-PR-head refusal, report that refusal as the entry's reason. Other failed predicates yield `not removable (<predicate>)`; only candidates passing the removal checks reach the gate. This contract loads only when candidates exist. <!-- cold -->
 
 When the health helper or Node is unavailable, skip both script probes and state why. A non-repository root skips its status line with the reason. Do not report skipped probes as clean.
-
-**Gate — archive the finished tasks.** Read each `done-unarchived` finding's `detail`. When archiving would move a task store or cross stores, report the reason with its store paths and leave the task in place. Send parked tasks to the judgment list for their route out of Backlog (`./references/workflow/task-backlog.md`). For tasks reported as `outside Archive/`, preview the location-relative move from `./references/workflow/task-archiving.md`: `<parent>/<slug>/ → <parent>/Archive/<slug>/`. Check each destination for collision before proposing it. Send collisions and Phase 1 needs-judgment folders to the judgment list. Leave other folders without `plan.md` out of the batch. Report each as finished in place: a recorded-done part without a plan stays in its parent (`./references/workflow/task-siblings.md`).
-
-On one confirmation, pass each previewed task's absolute path to the archive helper in `./references/scripts/task-move.md`. Report any refusal. Declining moves nothing.
 
 **Gate — rerun `setup.ts`.** Withhold this gate when the plugin manages `~/.claude`: `setup.ts` always writes all three homes, so every Claude skill would be listed twice. Report any Codex or Antigravity drift with that reason. Preview drifted paths grouped by home. Before confirmation, warn that `node <kit-root>/setup.ts` replaces installed skills and references (`~/.local/share/agents-kit` for Antigravity) beneath live sessions, including this one. Also warn that it rewrites `~/.claude/rules/agents-kit-core-rules.md`, `~/.gemini/config/rules/agents-kit-core-rules.md`, and the core-rules block in `~/.codex/AGENTS.md`. It also rewrites `~/.claude/settings.json` as reformatted JSON holding the kit's `SubagentStart` entry. Label every drift whose health-check detail names a user action as the user's fix in the preview. A `setup.ts` rerun cannot clear it; see `./references/scripts/health-check.md` § *`--installs` mode* for the cases. Run only on confirmation and only as a whole installation; there is no per-path mode. Declining leaves all three homes unchanged. Retain drift findings in Output either way.
 
@@ -189,11 +185,11 @@ State that an old-line finding is only a candidate miss because a newer change e
 
 Use lists, not tables. Confine writes to the resolved kit/task roots, listed linked worktrees, state directory, and confirmed installation homes, apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*). Apply the narrower phase-specific scopes above.
 
-- **Targets:** resolved kit and task roots with labels; every absent registered path named as skipped.
+- **Targets:** resolved kit and task roots with labels and each missing task root marked as skipped.
 - **Format:** `N conformant, M structurally-fixable, K needs-judgment`; each issue and whether fixes applied or were declined. Include strays and unsupported expected rules. Report a missing canonical root as no sweep.
 - **Health:** findings grouped by `check`, or `skipped (<reason>)`. Attribute labels from absolute `root`, not the display prefix. Apply lifecycle exemptions from **Archived and backlogged folders** in `./references/scripts/health-check.md`.
   - `stale`: path, plan status, and age with the mtime caveat. Label a folder Phase 3 lists as `no plan; recorded done` as finished in place.
-  - `done-unarchived`: path, terminal status, and archive outcome: applied, declined, refused with reason, collision, backlogged judgment item, or finished in place because it lacks a plan or archiving would move or cross stores.
+  - `done-unarchived`: report each finished task’s path, terminal status, and location from the finding.
   - `started-in-backlog`: path and live or unjudgeable status; the user decides whether location or lifecycle is wrong.
   - `unknown-status`: plan path and unrecognized value for manual remapping.
   - `legacy-result-status`: result path and value as inert inventory; propose no repair (`./references/workflow/task-lifecycle.md` § *`result.md` — no status field*).
@@ -208,7 +204,7 @@ Use lists, not tables. Confine writes to the resolved kit/task roots, listed lin
   - `nested-task`: claimed folder and hidden task descendants; propose no move.
   - `coverage`: when unreadable is non-zero, name every absolute `unreadablePaths` entry as unseen coverage and attribute it by path.
 - **Installs:** one line per home with drift count, clean, never installed, or plugin-managed, plus installation outcome. Name unreadable paths and qualify coverage; unreadable content cannot support a bare clean verdict.
-- **Git:** one line per read tree, identified by its path, with dirty paths or clean. Add this run's subsequent writes, including archive moves, findings, and markers, explicitly labelled as such; no second status read is needed.
+- **Git:** one line per read tree, identified by its path, with dirty paths or clean. Add this run's subsequent writes, including findings and markers, explicitly labelled as such; no second status read is needed.
 - **Worktrees:** each husk's path or `no worktree (branch only)`, branch, merge proof or `terminal, unmerged (report only)`, and outcome. For `./references/workflow/task-delivery-edges.md` § *Removal*'s missing-PR-head refusal, extend that label to `terminal, unmerged (report only; PR head <headRefOid> missing locally, fetch refs/pull/<n>/head)`. Use removed, declined, partially removed with surviving branch, or not removable with reason. Include out-of-scope and ambiguous entries, naming competing folders; report none when no source yields a husk. <!-- cold -->
 - **Active kit tasks:** Phase 3's list for handoff, without analysis.
 - **Sessions:** window, findings, or skipped reason.
@@ -236,7 +232,8 @@ Use a bare slug only where `./references/workflow/task-layout.md` § *One task, 
 - Route dead-citation there only when `resume-task` may correct its citing file. Hand-repair deliverables and skipped-plan tasks under `./references/workflow/task-writes.md`.
 - Hand-rewrite citation-form findings under `./references/workflow/one-home.md` § *One home per fact*. An outside-store target requires moving it into a walked root or registering its root. A citation to the store root itself must name something it holds; neither case is fixed by rewriting form alone.
 - Give a task Phase 3 lists as `no plan; recorded done` no route, including for its `stale` or `done-unarchived` finding. Report it as finished in place.
-- Let the user decide other stale tasks: `/resume-task <slug>` or archive once finished. For started-in-backlog, activate with `mv` under `./references/workflow/task-backlog.md` if work is underway, otherwise repair lifecycle. Archive backlogged terminal tasks by hand out of Backlog once confirmed.
+- Leave every `done-unarchived` task in place. Give the finding no archive handoff.
+- Route other stale tasks to `/resume-task <slug>`. For started-in-backlog, activate with `mv` under `./references/workflow/task-backlog.md` if work is underway, otherwise repair lifecycle.
 - Hand-rename duplicate slugs and repoint citations. Hand-rename or relocate nested-task content to restore discovery. Resolve judgment folders manually; remove strays only after confirmation.
 - Have the user land dirty/unpushed work in non-removable husks and rerun maintenance; force neither removal command.
 - For a husk with the missing-PR-head refusal, have the user fetch `refs/pull/<n>/head` and rerun maintenance (`./references/workflow/task-delivery-edges.md` § *Removal*). <!-- cold -->
