@@ -20,7 +20,7 @@ import {
 import { lastResultLink, resultShapeDiagnostics, resultStepByAnchor, taskState } from "./task-state.ts";
 import { markdownLines, sameDiagnostic, validateGoalStructure, withoutCodeSpans, type StructureDiagnostic } from "./goal-structure.ts";
 import { readTaskMarkdown, type TaskMarkdown } from "./task-repair.ts";
-import { archivePlacement, rootHolding } from "./task-move.ts";
+import { archivePlacement, archiveStores, rootHolding, storeRoot } from "./task-move.ts";
 
 process.stdout.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code !== "EPIPE" && err.code !== "ENOTCONN") throw err;
@@ -524,13 +524,13 @@ function legacyResultStatusFinding(task: Task): UnrootedFinding | null {
   };
 }
 
-function doneUnarchivedFinding(task: Task, rootIdentities: readonly string[]): UnrootedFinding | null {
+function doneUnarchivedFinding(task: Task, stores: ReturnType<typeof archiveStores>): UnrootedFinding | null {
   if (task.archived) return null;
   const { value, source } = lifecycleStatus(task);
   if (!TERMINAL_STATUSES.has(value)) return null;
   const origin = task.plan ? "" : ` (derived from ${source})`;
 
-  const { conflict } = archivePlacement(task.dir, rootIdentities);
+  const { conflict } = archivePlacement(task.dir, stores);
   const place = conflict ?? (task.backlogged ? "parked in Backlog/ — belongs in Archive/" : "outside Archive/");
   return { check: "done-unarchived", path: task.path, detail: `${value}${origin}, ${place}` };
 }
@@ -1538,10 +1538,12 @@ if (installs) {
   const bySlug = new Map<string, SlugHolder[]>();
   const walkedTasks = new Map<TaskRoot, Task[]>();
   const taskRoots = new Map<string, TaskRoot>();
+  const suppliedRoots: ReturnType<typeof storeRoot>[] = [];
   for (const rootArg of roots) {
+    const root = storeRoot(resolve(rootArg));
+    suppliedRoots.push(root);
     if (!isDirectory(rootArg, "root")) continue;
-    const dir = resolve(rootArg);
-    const canonical = physicalPath(dir);
+    const { path: dir, identity: canonical } = root;
     if (taskRoots.has(canonical)) {
       warnings.push(`skipping root already covered by another: ${rootArg}`);
       continue;
@@ -1550,6 +1552,7 @@ if (installs) {
     taskRoots.set(canonical, { supplied: dir, display, canonical, entries: listEntries(canonical, display) });
   }
   const rootIdentities = [...taskRoots.keys()];
+  const stores = archiveStores(suppliedRoots);
   for (const root of taskRoots.values()) {
     const tasks = collect(root, taskRoots);
     walkedTasks.set(root, tasks);
@@ -1573,7 +1576,7 @@ if (installs) {
       rootFindings.push(...resultShapeFindings(task));
       const single = [
         staleFinding(task, now, staleDays),
-        doneUnarchivedFinding(task, rootIdentities),
+        doneUnarchivedFinding(task, stores),
         startedInBacklogFinding(task),
         nestedTaskFinding(task),
       ];

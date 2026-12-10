@@ -2753,6 +2753,25 @@ test("citations cross a symlinked inner root in either direction and argument or
   }
 });
 
+test("the archive preview preserves every configured store route", () => {
+  const outer = join(TEST_ROOT, "preview-routes");
+  const store = join(TEST_ROOT, "external", "store");
+  const src = join(outer, "finished");
+  const other = join(outer, "unrelated");
+  writeTaskFolder(src, DONE_PLAN);
+  writeTaskFolder(other, DONE_PLAN);
+  writeTaskFolder(join(store, "active"));
+  symlinkSync("../../external", join(src, "via"));
+  symlinkSync(join(src, "via"), join(TEST_ROOT, "preview-entry"));
+  symlinkSync(store, join(other, "unused"));
+  const configured = join(TEST_ROOT, "preview-entry", "store");
+  const { report } = runCheck([outer, store, configured]);
+  assert.strictEqual(findingDetail(report, "done-unarchived", "preview-routes/finished"),
+    `done, archiving would move task store ${configured}`);
+  assert.strictEqual(findingDetail(report, "done-unarchived", "preview-routes/unrelated"), "done, outside Archive/");
+  assert.strictEqual(report.scanned, 3);
+});
+
 test("the archive preview reports a destination owned by a different supplied store", () => {
   const outer = join(TEST_ROOT, "archive-preview");
   const inner = join(outer, "aRchIvE");
@@ -2766,6 +2785,25 @@ test("the archive preview reports a destination owned by a different supplied st
     `done, archiving would cross task stores (from ${realpathSync(outer)} to ${realpathSync(inner)})`,
   );
   assert.strictEqual(findingDetail(report, "done-unarchived", "archive-preview-alias/local"), "done, outside Archive/");
+});
+
+test("a missing registered archive owns its proposed destination even through an aliased parent", () => {
+  const store = join(TEST_ROOT, "preview-missing");
+  const alias = join(TEST_ROOT, "preview-missing-alias");
+  const unrelated = join(store, "group", "unrelated");
+  writeTaskFolder(join(store, "finished"), DONE_PLAN);
+  writeTaskFolder(unrelated, DONE_PLAN);
+  symlinkSync(store, alias);
+  for (const parent of [store, alias]) {
+    const archive = join(parent, "Archive");
+    const absent = join(unrelated, "absent-store");
+    const { report } = runCheck([store, archive, absent]);
+    assert.strictEqual(findingDetail(report, "done-unarchived", "preview-missing/finished"),
+      `done, archiving would cross task stores (from ${realpathSync(store)} to ${join(realpathSync(store), "Archive")})`);
+    assert.strictEqual(findingDetail(report, "done-unarchived", "preview-missing/group/unrelated"), "done, outside Archive/");
+    assert.deepStrictEqual(report.unreadablePaths, [archive, absent]);
+    assert.strictEqual(report.scanned, 2);
+  }
 });
 
 test("a supplied root below a pruned or claimed directory is scanned independently", () => {

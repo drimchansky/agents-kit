@@ -382,6 +382,27 @@ test("a finished task parked in a backlog archives out of the backlog, never int
 });
 
 for (const form of ["path", "slug"]) {
+  test(`archiving by ${form} preserves every configured store route`, () => {
+    const parent = area(`archive-store-route-${form}`);
+    const outer = join(parent, "tasks");
+    const src = writeTask(join(outer, "finished"));
+    const other = writeTask(join(outer, "unrelated"));
+    const store = join(parent, "external", "store");
+    const active = writeTask(join(store, "active"), { [PLAN]: plan("executing") });
+    symlinkSync("../../external", join(src, "via"));
+    symlinkSync(join(src, "via"), join(parent, "entry"));
+    symlinkSync(store, join(other, "unused"));
+    const configured = join(parent, "entry", "store");
+    const options = { cwd: parent, env: registryEnv(join(parent, "home"), [outer, store, configured]) };
+    const { stderr } = runMove(1, [form === "path" ? src : basename(src), "--to", "archive"], options);
+    assertIncludes(stderr, configured, "the refusal names the configured route");
+    assertUnmoved(src);
+    assert.strictEqual(realpathSync(join(configured, "active")), active);
+    assert.deepStrictEqual(containers(outer), []);
+    const moved = runMove(0, [form === "path" ? other : basename(other), "--to", "archive"], options);
+    assertMoved(moved.stdout, other, join(outer, "Archive", basename(other)));
+  });
+
   test(`archiving by ${form} preserves a registered store at or below the source`, () => {
     const parent = area(`archive-protected-store-${form}`);
     const outer = join(parent, "tasks");
