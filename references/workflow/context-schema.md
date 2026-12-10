@@ -1,6 +1,6 @@
 # CONTEXT.md Schema
 
-The section layout of a task's `CONTEXT.md`, the static grounding beside `goals.md`, `plan.md`, `result.md`, and the optional `ticket.md`, `approaches.md`, `observations.md`, and `history.md`. When a section name or optionality changes, check the readers and writers of these sections: `review-task`, `implement-task`, `implement`, `resume-task`, `plan-task`, `start-group`, `start-orca`, `./implement-task-edges.md`, `./task-writes.md`, `./task-siblings.md`, and `scripts/sweep-scope.ts`. The write rules in `./task-writes.md` name the grounding sections, References, Open Questions, and Decisions. `scripts/sweep-scope.ts` uses References and Open Questions to bound a source check.
+The section layout of a task's `CONTEXT.md`, the static grounding beside `goals.md`, `plan.md`, `result.md`, and the optional `ticket.md`, `approaches.md`, `observations.md`, and `history.md`. When a section name or optionality changes, check the readers and writers of these sections: `review-task`, `implement-task`, `implement`, `resume-task`, `plan-task`, `start-group`, `./implement-task-edges.md`, `./task-writes.md`, `./task-siblings.md`, and `scripts/sweep-scope.ts`. The write rules in `./task-writes.md` name the grounding sections, References, Open Questions, and Decisions. `scripts/sweep-scope.ts` uses References and Open Questions to bound a source check.
 
 ## The schema
 

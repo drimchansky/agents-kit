@@ -1,9 +1,9 @@
 # `scripts/task-move.ts`
 
-Move one recognized task into its location-relative Archive or Backlog container (`../workflow/task-archiving.md`, `../workflow/task-backlog.md`). Archive requires a terminal plan. The **unstarted entry gate** for Backlog admits a planless folder only without result.md, or a plan at to-do. Refuse executing/blocked/in-review as live work, done/skipped with an archive pointer, and unknown status as unplaceable. Values come from `scripts/lifecycle-constants.ts`, the sanctioned copy of `../workflow/task-lifecycle.md` § *Status values*.
+Archive one recognized task with a terminal plan at the destination in `../workflow/task-archiving.md`. Read the terminal statuses from `scripts/lifecycle-constants.ts`, the sanctioned copy of `../workflow/task-lifecycle.md` § *Status values*.
 
 ```
-node scripts/task-move.ts <slug-or-path> --to archive|backlog
+node scripts/task-move.ts <slug-or-path> --to archive
 ```
 
 **Contract.** Success prints `moved <src> -> <dest>` to stdout, both paths absolute, and exits 0. Refusal prints one reason to stderr and exits 1 with no disk changes. Exit 2 means bad usage, no/ambiguous slug match, incomplete store lookup, or unexpected failure, with one stderr line.
@@ -28,4 +28,4 @@ Absent or non-directory registered roots warn and skip. Any unreadable directory
 
 Both forms require task contents recognized by `scripts/lifecycle-constants.ts`, as in the health walk. Position cannot qualify a folder. No recognized slug match exits 2; an unrecognized path exits 1.
 
-Rename the whole folder once. Read its listing and plan status; test result.md existence only. Preserve contents and internal `./` links.
+Rename the whole folder once. Read its listing and plan status. Preserve contents and internal `./` links.

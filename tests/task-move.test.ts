@@ -57,7 +57,6 @@ function plan(status: string): string {
   return `# a task\n\n**Status:** ${status}\n`;
 }
 
-const RESULT = "# a result\n\n## Current state\n\n_Updated:_ 2026-01-01\n";
 const LEGACY_RESULT = "# a result\n\n**Status:** done\n\n## Current state\n\n_Updated:_ 2026-01-01\n";
 
 function area(name: string): string {
@@ -145,12 +144,12 @@ test("a done task archives into a fresh Archive/ beside it", () => {
 
 test("move eligibility reads live status after comment-contained fences", () => {
   for (const marker of ["```", "~~~"]) for (const eol of ["\n", "\r\n"]) {
-    for (const [status, target, exit] of [["done", "archive", 0], ["to-do", "backlog", 0], ["blocked", "archive", 1], ["blocked", "backlog", 1]] as const) {
-      const parent = area(`comment-fence-${marker[0]}-${eol.length}-${status}-${target}`);
+    for (const [status, exit] of [["done", 0], ["blocked", 1]] as const) {
+      const parent = area(`comment-fence-${marker[0]}-${eol.length}-${status}`);
       const text = `<!-- illustrative\n${marker}\n**Status:** done\n## Example\n-->\n**Status:** ${status}\n## Steps\n`;
       const src = writeTask(join(parent, "task"), { [PLAN]: text.replaceAll("\n", eol) });
-      const moved = runMove(exit, [src, "--to", target]);
-      if (exit === 0) assertMoved(moved.stdout, src, join(parent, target === "archive" ? "Archive" : "Backlog", "task"));
+      const moved = runMove(exit, [src, "--to", "archive"]);
+      if (exit === 0) assertMoved(moved.stdout, src, join(parent, "Archive", "task"));
       else assertUnmoved(src);
     }
   }
@@ -199,11 +198,11 @@ test("a directory holding no task file is refused rather than moved", () => {
   const projectArea = writeTask(join(root, "treasury"), {});
   writeTask(join(projectArea, "some-task"), { [PLAN]: plan("to-do") });
 
-  const byPath = runMove(1, [projectArea, "--to", "backlog"]);
+  const byPath = runMove(1, [projectArea, "--to", "archive"]);
   assertIncludes(byPath.stderr, "holds no task file", "the refusal names what the directory is missing");
   assertUnmoved(projectArea);
 
-  const bySlug = runMove(2, ["treasury", "--to", "backlog"], { cwd: project });
+  const bySlug = runMove(2, ["treasury", "--to", "archive"], { cwd: project });
   assertIncludes(bySlug.stderr, "no task folder named treasury", "a bare slug finds no match rather than the area");
   assertUnmoved(projectArea);
 });
@@ -211,7 +210,7 @@ test("a directory holding no task file is refused rather than moved", () => {
 test("the store directory itself is never reached by a relative slug", () => {
   const project = area("dotdot-slug");
   writeTask(join(project, ".agents", "tasks", "real"), { [PLAN]: plan("to-do") });
-  const { stderr } = runMove(2, ["..", "--to", "backlog"], { cwd: project });
+  const { stderr } = runMove(2, ["..", "--to", "archive"], { cwd: project });
   assertIncludes(stderr, "no task folder named ..", "the store directory is not a slug match");
   assert.ok(exists(join(project, ".agents", "tasks")), "the task store stayed where it was");
 });
@@ -355,137 +354,20 @@ test("a finished task parked in a backlog archives out of the backlog, never int
   );
 });
 
-test("a folder with no plan.md parks — the entry gate archiving refuses", () => {
-  const parent = area("backlog-planless");
-  const src = writeTask(join(parent, "young"), { "ticket.md": "# ticket\n" });
-  const { stdout } = runMove(0, [src, "--to", "backlog"]);
-  assertMoved(stdout, src, join(parent, "Backlog", "young"));
-  assert.deepStrictEqual(containers(parent), ["Backlog"], "a created container is capitalized");
-});
-
-test("a to-do plan parks", () => {
-  const parent = area("backlog-todo");
+test("a backlog destination is rejected without moving an unstarted task", () => {
+  const parent = area("backlog-destination");
   const src = writeTask(join(parent, "unstarted"), { [PLAN]: plan("to-do") });
-  const { stdout } = runMove(0, [src, "--to", "backlog"]);
-  assertMoved(stdout, src, join(parent, "Backlog", "unstarted"));
-});
-
-test("a live plan is refused for parking and pointed at the blocked status", () => {
-  const parent = area("backlog-live");
-  const src = writeTask(join(parent, "in-flight"), { [PLAN]: plan("blocked") });
-  const { stderr } = runMove(1, [src, "--to", "backlog"]);
-  assertIncludes(stderr, "blocked", "the refusal names the status that blocked it");
+  const { stderr } = runMove(2, [src, "--to", "backlog"]);
+  assert.strictEqual(stderr, "usage: node scripts/task-move.ts <slug-or-path> --to archive\n");
   assertUnmoved(src);
-  assert.deepStrictEqual(containers(parent), [], "a refused move creates no container");
+  assert.deepStrictEqual(containers(parent), []);
 });
 
-test("a finished plan is refused for parking and pointed at archiving", () => {
-  const parent = area("backlog-terminal");
-  const src = writeTask(join(parent, "finished"), { [PLAN]: plan("done") });
-  const { stderr } = runMove(1, [src, "--to", "backlog"]);
-  assertIncludes(stderr, "archives instead of parking", "the refusal points at the other container");
-  assertUnmoved(src);
-});
-
-test("a plan-less folder holding a result.md at all is refused for parking", () => {
-  for (const [name, body] of [["conformant", RESULT], ["legacy-status", LEGACY_RESULT]] as const) {
-    const parent = area(`backlog-result-${name}`);
-    const src = writeTask(join(parent, "started"), { "result.md": body });
-    assertIncludes(
-      runMove(1, [src, "--to", "backlog"]).stderr,
-      "has a result.md, so work has already begun",
-      "a result file exists only once execution starts",
-    );
-    assertUnmoved(src);
-    assert.deepStrictEqual(containers(parent), [], "a refused move creates no container");
-  }
-});
-
-test("the gates read a legacy-suffix plan and result, not just the exact names", () => {
-  for (const [name, files, reason] of [
-    ["live-plan", { "feature.plan.md": plan("executing") }, "Only an unstarted task parks"],
-    ["result-only", { "feature.result.md": RESULT }, "work has already begun"],
-  ] as const) {
-    const parent = area(`backlog-legacy-${name}`);
-    const src = writeTask(join(parent, "legacy"), files);
-    const { stderr } = runMove(1, [src, "--to", "backlog"]);
-    assertIncludes(stderr, reason, "the legacy-named file is read like its canonical counterpart");
-    assertUnmoved(src);
-    assert.deepStrictEqual(containers(parent), [], "a refused move creates no container");
-  }
-});
-
-test("a legacy-suffix plan is read by the archive gate too", () => {
+test("a legacy-suffix plan is read by the archive gate", () => {
   const parent = area("archive-legacy-plan");
   const src = writeTask(join(parent, "legacy"), { "feature.plan.md": plan("done") });
   const { stdout } = runMove(0, [src, "--to", "archive"]);
   assertMoved(stdout, src, join(parent, "Archive", "legacy"));
-});
-
-test("an already-parked folder is refused under either spelling of its container", () => {
-  for (const [index, spelling] of ["Backlog", "backlog"].entries()) {
-    const parent = area(`backlog-already-${index}`);
-    const src = writeTask(join(parent, spelling, "unstarted"), { [PLAN]: plan("to-do") });
-    const { stderr } = runMove(1, [src, "--to", "backlog"]);
-    assertIncludes(stderr, "already parked", `a folder under ${spelling}/ is recognized as parked`);
-    assertUnmoved(src);
-  }
-});
-
-test("an archived folder never moves straight into a backlog", () => {
-  const parent = area("backlog-from-archive");
-  const src = writeTask(join(parent, "Archive", "finished"), { [PLAN]: plan("to-do") });
-  const { stderr } = runMove(1, [src, "--to", "backlog"]);
-  assertIncludes(stderr, "Un-archive it first", "the refusal names the manual step that comes first");
-  assertUnmoved(src);
-});
-
-test("the source, container, and destination guards hold for a backlog move too", () => {
-  const parent = area("backlog-guards");
-
-  const real = writeTask(join(parent, "unstarted"), { [PLAN]: plan("to-do") });
-  const link = join(parent, "linked");
-  symlinkSync(real, link);
-  assertIncludes(runMove(1, [link, "--to", "backlog"]).stderr, "is a symlink", "a symlinked source is refused");
-
-  const occupant = join(parent, "backlog", "unstarted");
-  mkdirSync(occupant, { recursive: true });
-  assertIncludes(
-    runMove(1, [real, "--to", "backlog"]).stderr,
-    "already exists",
-    "an occupied destination is refused under either spelling",
-  );
-  assertUnmoved(real);
-
-  const elsewhere = area("backlog-guards-elsewhere");
-  const linked = area("backlog-guards-linked");
-  const linkedSrc = writeTask(join(linked, "unstarted"), { [PLAN]: plan("to-do") });
-  symlinkSync(elsewhere, join(linked, "Backlog"));
-  assertIncludes(
-    runMove(1, [linkedSrc, "--to", "backlog"]).stderr,
-    "is a symlink",
-    "a symlinked container is refused",
-  );
-  assert.deepStrictEqual(readdirSync(elsewhere), [], "nothing travelled through the link");
-});
-
-test("a task round-trips: parked, activated by hand, then archived", () => {
-  const parent = area("round-trip");
-  const src = writeTask(join(parent, "travels"), { [PLAN]: plan("to-do") });
-
-  const parked = join(parent, "Backlog", "travels");
-  assertMoved(runMove(0, [src, "--to", "backlog"]).stdout, src, parked);
-
-  renameSync(parked, src);
-  writeFileSync(join(src, PLAN), plan("done"));
-
-  const archived = join(parent, "Archive", "travels");
-  assertMoved(runMove(0, [src, "--to", "archive"]).stdout, src, archived);
-  assert.deepStrictEqual(
-    readdirSync(join(parent, "Backlog")),
-    [],
-    "the backlog it passed through is left empty rather than holding a copy",
-  );
 });
 
 test("a bare slug resolves against the canonical root of the process directory", () => {
@@ -869,9 +751,6 @@ test("a terminal task under an Archive/ higher up the path is already archived, 
   assertUnmoved(nested);
   assert.deepStrictEqual(containers(dirname(nested)), [], "no second container is created beneath the first");
 
-  const { stderr: parking } = runMove(1, [nested, "--to", "backlog"]);
-  assertIncludes(parking, "Un-archive it first", "the same reading blocks parking it straight from the archive");
-  assertUnmoved(nested);
 });
 
 test("an Archive above a registered root is the user's tree naming, so the path route archives beneath it", () => {
@@ -1024,30 +903,13 @@ test("a done task three groups deep archives beside itself and rewrites no group
   assert.deepStrictEqual(groupFileHashes(store), before, "no group file moved, and none changed a byte");
 });
 
-test("a to-do task three groups deep parks beside itself and rewrites no group file", () => {
-  const home = area("groups-backlog-home");
-  const store = area("groups-backlog-store");
-  writeGroups(store, ["", "product", join("product", "backend")]);
-  const group = join(store, "product", "backend", "empty");
-  const src = writeTask(join(group, "deep-todo"), { [PLAN]: plan("to-do") });
-  const before = groupFileHashes(store);
-
-  const { stdout } = runMove(0, [src, "--to", "backlog"], {
-    cwd: area("groups-backlog-cwd"),
-    env: registryEnv(home, [store]),
-  });
-  assertMoved(stdout, src, join(group, "Backlog", "deep-todo"));
-  assert.deepStrictEqual(groupFileHashes(store), before, "no group file moved, and none changed a byte");
-});
-
 test("a group file sitting directly in a lifecycle container neither blocks the move nor travels with it", () => {
   const home = area("groups-decoy-home");
   const store = area("groups-decoy-store");
   writeGroups(store, ["", "product", join("product", "backend")]);
   const group = join(store, "product", "backend", "empty");
-  writeGroups(group, ["Archive", "Backlog"]);
+  writeGroups(group, ["Archive"]);
   const finished = writeTask(join(group, "decoy-done"));
-  const unstarted = writeTask(join(group, "decoy-todo"), { [PLAN]: plan("to-do") });
   const before = groupFileHashes(store);
   const env = registryEnv(home, [store]);
   const cwd = area("groups-decoy-cwd");
@@ -1055,10 +917,7 @@ test("a group file sitting directly in a lifecycle container neither blocks the 
   const archived = runMove(0, [finished, "--to", "archive"], { cwd, env });
   assertMoved(archived.stdout, finished, join(group, "Archive", "decoy-done"));
 
-  const parked = runMove(0, [unstarted, "--to", "backlog"], { cwd, env });
-  assertMoved(parked.stdout, unstarted, join(group, "Backlog", "decoy-todo"));
-
-  assert.deepStrictEqual(groupFileHashes(store), before, "the decoys stay in their containers, unchanged and unmoved");
+  assert.deepStrictEqual(groupFileHashes(store), before, "the group files stay unchanged and unmoved");
 });
 
 test("a role file sitting directly in a lifecycle container neither hides the tasks below it nor makes it a match", () => {
@@ -1075,10 +934,9 @@ test("a role file sitting directly in a lifecycle container neither hides the ta
   assertIncludes(stderr, "already archived", "a task under a container holding a role file still resolves by slug");
   assertUnmoved(src);
 
-  const claimed = runMove(2, ["Archive", "--to", "backlog"], { cwd, env });
+  const claimed = runMove(2, ["Archive", "--to", "archive"], { cwd, env });
   assertIncludes(claimed.stderr, "no task folder named Archive", "the container itself is never a slug match");
   assertUnmoved(src);
-  assert.strictEqual(exists(join(group, "Backlog")), false, "the container was never relocated with its tasks inside it");
 });
 
 test("a role file misfiled into a canonical lifecycle container leaves the container unclaimed", () => {
@@ -1093,10 +951,9 @@ test("a role file misfiled into a canonical lifecycle container leaves the conta
   assertIncludes(stderr, "already archived", "a task under a container holding a role file still resolves by slug");
   assertUnmoved(src);
 
-  const claimed = runMove(2, ["Archive", "--to", "backlog"], { cwd: project, env });
+  const claimed = runMove(2, ["Archive", "--to", "archive"], { cwd: project, env });
   assertIncludes(claimed.stderr, "no task folder named Archive", "the canonical root's own container is never a slug match");
   assertUnmoved(src);
-  assert.strictEqual(exists(join(root, "Backlog")), false, "the container was never parked with its tasks inside it");
 });
 
 test("a lifecycle container nested inside a canonical one is stepped through rather than claimed", () => {
@@ -1134,7 +991,7 @@ test("a group named by path is refused — its group file is not a task file", (
   const group = join(store, "product");
   const leaf = writeTask(join(group, "unstarted"), { [PLAN]: plan("to-do") });
 
-  const { stderr } = runMove(1, [group, "--to", "backlog"]);
+  const { stderr } = runMove(1, [group, "--to", "archive"]);
   assertIncludes(stderr, "holds no task file", "a group file is none of the role files a task folder is recognized by");
   assert.strictEqual(exists(group), true, "the group stayed where it was");
   assertUnmoved(leaf);
@@ -1146,12 +1003,10 @@ test("a parked task activated by hand resolves by slug at the group it returned 
   const store = area("groups-activate-store");
   writeGroups(store, ["", "product", join("product", "backend")]);
   const group = join(store, "product", "backend", "empty");
-  const src = writeTask(join(group, "activated"), { [PLAN]: plan("to-do") });
+  const src = join(group, "activated");
+  const parked = writeTask(join(group, "Backlog", "activated"), { [PLAN]: plan("to-do") });
   const env = registryEnv(home, [store]);
   const cwd = area("groups-activate-cwd");
-
-  const parked = join(group, "Backlog", "activated");
-  assertMoved(runMove(0, [src, "--to", "backlog"], { cwd, env }).stdout, src, parked);
 
   renameSync(parked, src);
   writeFileSync(join(src, PLAN), plan("done"));
@@ -1202,20 +1057,16 @@ test("a finished task parked in a group's backlog archives into that group, not 
   assert.deepStrictEqual(groupFileHashes(store), before, "the exception rewrites no group file");
 });
 
-test("the same nested moves behave identically in a registered root carrying no group files", () => {
+test("a nested task archives beside itself in a registered root carrying no group files", () => {
   const home = area("groups-absent-home");
   const store = area("groups-absent-store");
   const group = join(store, "product", "backend", "empty");
   const finished = writeTask(join(group, "plain-done"));
-  const unstarted = writeTask(join(group, "plain-todo"), { [PLAN]: plan("to-do") });
   const env = registryEnv(home, [store]);
   const cwd = area("groups-absent-cwd");
 
   const archived = runMove(0, ["plain-done", "--to", "archive"], { cwd, env });
   assertMoved(archived.stdout, finished, join(group, "Archive", "plain-done"));
-
-  const parked = runMove(0, ["plain-todo", "--to", "backlog"], { cwd, env });
-  assertMoved(parked.stdout, unstarted, join(group, "Backlog", "plain-todo"));
 
   assert.deepStrictEqual(groupFileHashes(store), {}, "a store carrying no shared grounding gains none");
 });
@@ -1336,14 +1187,14 @@ test("a slug matches a folder name exactly, under the canonical root as under a 
 test("a bare `.`, `..`, or empty subject names no task folder", () => {
   const project = area("slug-dot-project");
   const tasks = join(project, ".agents", "tasks");
-  writeTask(tasks, { [PLAN]: plan("to-do") });
+  writeTask(tasks);
 
   for (const subject of [".", "..", ""]) {
-    runMove(2, [subject, "--to", "backlog"], { cwd: project });
+    runMove(2, [subject, "--to", "archive"], { cwd: project });
   }
 
   assertUnmoved(tasks);
-  assert.strictEqual(exists(join(project, ".agents", "Backlog")), false, "the store itself never moved");
+  assert.strictEqual(exists(join(project, ".agents", "Archive")), false, "the store itself never moved");
 });
 
 test("move eligibility reads live status after a comment that follows a heading's open quotation", () => {
@@ -1381,13 +1232,6 @@ test("archiving skips a status label holding only formatting and reads the plain
   const src = writeTask(join(parent, "task"), { [PLAN]: "# Plan\n\n**Status:**\nStatus: done\n## Steps\n" });
   const { stdout } = runMove(0, [src, "--to", "archive"]);
   assertMoved(stdout, src, join(parent, "Archive", "task"));
-});
-
-test("parking skips a status label holding only formatting and reads the plain status below it", () => {
-  const parent = area("formatting-only-label-backlog");
-  const src = writeTask(join(parent, "task"), { [PLAN]: "# Plan\n\n**Status:**\nStatus: to-do\n## Steps\n" });
-  const { stdout } = runMove(0, [src, "--to", "backlog"]);
-  assertMoved(stdout, src, join(parent, "Backlog", "task"));
 });
 
 test("a status label whose only value is a comment reads as absent", () => {

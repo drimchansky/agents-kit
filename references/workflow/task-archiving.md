@@ -18,7 +18,7 @@ Match Backlog case-insensitively (`./task-backlog.md`). Only the immediate paren
 
 ## Already archived is asked of the whole path up to the store
 
-Check the whole path up to the store, not the immediate parent alone. An Archive container anywhere between task and its containing registered or canonical `.agents/tasks` root means already archived. Refuse both archiving and parking, naming that container. Ignore an archive name above the store root. Without a containing store, inspect the whole path. Backlog differs: only the immediate parent establishes parked state.
+Check the whole path up to the store, not the immediate parent alone. An Archive container anywhere between task and its containing registered or canonical `.agents/tasks` root means already archived. Refuse another archive move and name that container. Un-archive the folder before parking it manually. Ignore an archive name above the store root. Without a containing store, inspect the whole path. Backlog differs: only the immediate parent establishes parked state.
 
 ## Recognizing the directory is case-insensitive
 

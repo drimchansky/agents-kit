@@ -11,7 +11,7 @@ argument-hint: '[-s (draft from commit messages and file list, not the whole dif
 
 **Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
-Applies the PR title and body drafted by `/review-code -d`, or drafts them when this conversation holds no such draft or the draft no longer matches its PR. Invocation by command, by a verified Orca request that names this skill or asks for the PR's title and body change (`./references/workflow/skill-conventions.md` § *Orca verified request*), or by a confirmed proposal, authorizes replacing that PR's title and body, nothing else (`./references/workflow/skill-conventions.md` § *The invocation gate*). For a `-d` draft, it also authorizes fetching the declared base, and the proposal names the PR, the title change, the drafted body, and that fetch. On § *Drafting path*, the proposal names the PR, the title change, and the drafted body, and that path fetches nothing. Edit no code, state, or comments; merge and push nothing.
+Applies the PR title and body drafted by `/review-code -d`, or drafts them when this conversation holds no such draft or the draft no longer matches its PR. Invocation by command or by a confirmed proposal authorizes replacing that PR's title and body, nothing else (`./references/workflow/skill-conventions.md` § *The invocation gate*). For a `-d` draft, it also authorizes fetching the declared base, and the proposal names the PR, the title change, the drafted body, and that fetch. On § *Drafting path*, the proposal names the PR, the title change, and the drafted body, and that path fetches nothing. Edit no code, state, or comments; merge and push nothing.
 
 ## Flags
 
