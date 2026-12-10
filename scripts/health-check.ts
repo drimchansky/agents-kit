@@ -369,24 +369,35 @@ interface Task {
   readonly nested: readonly string[];
 }
 
-function nestedTaskDirs(dir: string, display: string, entries: readonly Dirent[]): string[] {
-  const found: string[] = [];
-  for (const entry of entries) {
-    const child = join(dir, entry.name);
-    const childDisplay = join(display, entry.name);
-    const { step, childEntries } = classifyWalkEntry(entry, () => listEntries(child, childDisplay));
-    if (step === "prune") continue;
-    if (step === "claimed") {
-      found.push(childDisplay);
-      continue;
-    }
-    found.push(...nestedTaskDirs(child, childDisplay, childEntries));
-  }
-  return found;
+interface TaskRoot {
+  readonly dir: string;
+  readonly display: string;
+  readonly canonical: string;
+  readonly entries: Dirent[];
 }
 
-function collect(rootDir: string, rootDisplay: string): Task[] {
+function collect(root: TaskRoot, roots: ReadonlyMap<string, TaskRoot>): Task[] {
   const tasks: Task[] = [];
+  const readChild = (dir: string, display: string): Dirent[] => {
+    const nested = roots.get(join(root.canonical, relative(root.dir, dir)));
+    return nested ? nested.entries.filter((entry) => entry.isFile()) : listEntries(dir, display);
+  };
+
+  function nestedTaskDirs(dir: string, display: string, entries: readonly Dirent[]): string[] {
+    const found: string[] = [];
+    for (const entry of entries) {
+      const child = join(dir, entry.name);
+      const childDisplay = join(display, entry.name);
+      const { step, childEntries } = classifyWalkEntry(entry, () => readChild(child, childDisplay));
+      if (step === "prune") continue;
+      if (step === "claimed") {
+        found.push(childDisplay);
+        continue;
+      }
+      found.push(...nestedTaskDirs(child, childDisplay, childEntries));
+    }
+    return found;
+  }
 
   const walk = (
     dir: string,
@@ -398,7 +409,7 @@ function collect(rootDir: string, rootDisplay: string): Task[] {
     for (const entry of entries) {
       const child = join(dir, entry.name);
       const childDisplay = join(display, entry.name);
-      const { step, childEntries } = classifyWalkEntry(entry, () => listEntries(child, childDisplay));
+      const { step, childEntries } = classifyWalkEntry(entry, () => readChild(child, childDisplay));
       if (step === "prune") continue;
       if (step === "container") {
         walk(child, childDisplay, childEntries, archived || ARCHIVE_DIR.test(entry.name), BACKLOG_DIR.test(entry.name));
@@ -423,7 +434,7 @@ function collect(rootDir: string, rootDisplay: string): Task[] {
       walk(child, childDisplay, childEntries, archived, false);
     }
   };
-  walk(rootDir, rootDisplay, listEntries(rootDir, rootDisplay), false, false);
+  walk(root.dir, root.display, root.entries, false, false);
   return tasks;
 }
 
@@ -1504,12 +1515,6 @@ const now = Date.now();
 const findings: Finding[] = [];
 let scanned = 0;
 
-interface RootCandidate {
-  readonly rootArg: string;
-  readonly rootDir: string;
-  readonly canonical: string;
-}
-
 if (installs) {
   const [kitRootArg, ...homes] = roots;
   if (kitRootArg == null || homes.length === 0) {
@@ -1535,32 +1540,21 @@ if (installs) {
 
   const bySlug = new Map<string, SlugHolder[]>();
   const walkedTasks: { readonly rootDir: string; readonly tasks: readonly Task[] }[] = [];
-  const candidates: RootCandidate[] = roots
-    .filter((rootArg) => isDirectory(rootArg, "root"))
-    .map((rootArg) => {
-      const rootDir = resolve(rootArg);
-
-      return { rootArg, rootDir, canonical: canonicalRoot(rootDir) };
-    });
-
-  const walked: string[] = [];
-  const kept = new Set<RootCandidate>();
-  const byDepth = [...candidates].sort((a, b) =>
-    (a.canonical < b.canonical ? -1 : a.canonical > b.canonical ? 1 : 0));
-  for (const candidate of byDepth) {
-    const { canonical } = candidate;
-    if (walked.some((seen) => canonical === seen || canonical.startsWith(seen + sep))) continue;
-    walked.push(canonical);
-    kept.add(candidate);
-  }
-  for (const candidate of candidates) {
-    if (!kept.has(candidate)) {
-      warnings.push(`skipping root already covered by another: ${candidate.rootArg}`);
+  const taskRoots = new Map<string, TaskRoot>();
+  for (const rootArg of roots) {
+    if (!isDirectory(rootArg, "root")) continue;
+    const dir = resolve(rootArg);
+    const canonical = canonicalRoot(dir);
+    if (taskRoots.has(canonical)) {
+      warnings.push(`skipping root already covered by another: ${rootArg}`);
       continue;
     }
-    const { rootArg, rootDir } = candidate;
-
-    const tasks = collect(rootDir, basename(rootDir) || rootArg);
+    const display = basename(dir) || rootArg;
+    taskRoots.set(canonical, { dir, display, canonical, entries: listEntries(dir, display) });
+  }
+  for (const root of taskRoots.values()) {
+    const rootDir = root.dir;
+    const tasks = collect(root, taskRoots);
     walkedTasks.push({ rootDir, tasks });
     for (const task of tasks) {
       const slug = basename(task.dir);

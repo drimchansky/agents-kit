@@ -2690,7 +2690,7 @@ test("a slug repeated in two groups of one root is reported per folder, each kee
   );
 });
 
-test("an overlapping root argument is skipped rather than reported as a folder colliding with itself", () => {
+test("a repeated root does not collide with itself", () => {
   const { report: repeated } = runCheck([DUP_C, DUP_C]);
   assert.strictEqual(repeated.scanned, 2, "a repeated root is walked once");
   assert.strictEqual(
@@ -2698,24 +2698,49 @@ test("an overlapping root argument is skipped rather than reported as a folder c
     2,
     "a repeated root does not double the collision findings",
   );
-
-  const { report } = runCheck([DUP_C, join(DUP_C, "area-a")]);
-  assert.strictEqual(report.scanned, 2, "a root nested inside one already walked is skipped");
-  assert.strictEqual(
-    findingCount(report, "duplicate-slug"),
-    2,
-    "an overlapping root adds no self-collision",
-  );
 });
 
-test("overlap detection is order-independent", () => {
-  const { report } = runCheck([join(DUP_C, "area-a"), DUP_C]);
-  assert.strictEqual(report.scanned, 2, "a root containing one already walked is skipped too");
-  assert.strictEqual(
-    findingCount(report, "duplicate-slug"),
-    2,
-    "argument order does not decide whether the overlap is caught",
-  );
+test("the innermost supplied root owns placement and citations in either argument order", () => {
+  const outer = join(TEST_ROOT, "overlap");
+  const inner = join(outer, "Backlog");
+  const alias = join(TEST_ROOT, "backlog-alias");
+  writeTaskFolder(join(inner, "done"), DONE_PLAN);
+  writeTaskFolder(join(inner, "active"), EXECUTING_PLAN + "\n[peer](/done/plan.md)\n");
+  writeTaskFolder(join(inner, "Backlog", "parked"), EXECUTING_PLAN);
+  writeTaskFolder(join(outer, "sibling"), DONE_PLAN);
+  symlinkSync(inner, alias);
+  for (const roots of [[outer, inner, alias], [inner, alias, outer]]) {
+    const { report } = runCheck(roots);
+    assert.strictEqual(report.scanned, 4);
+    assert.strictEqual(findingDetail(report, "done-unarchived", "Backlog/done"), "done, outside Archive/");
+    assert.deepStrictEqual(findingRoots(report, "done-unarchived", "Backlog/done"), [inner]);
+    assert.deepStrictEqual(findingRoots(report, "done-unarchived", "overlap/sibling"), [outer]);
+    assert.deepStrictEqual(
+      report.findings.filter(({ check }) => check === "started-in-backlog").map(({ path }) => path),
+      ["Backlog/Backlog/parked"],
+    );
+    assert.strictEqual(findingCount(report, "duplicate-slug"), 0);
+    assert.strictEqual(findingCount(report, "dead-citation"), 0);
+    assert.match(findingDetail(report, "citation-form", "Backlog/active"), /cite task `done` by its bare slug/);
+  }
+});
+
+test("a supplied root below a pruned or claimed directory is scanned independently", () => {
+  const outer = join(TEST_ROOT, "pruned-roots");
+  const dotted = join(outer, ".hidden", "store");
+  const claimed = join(outer, "task");
+  const underTask = join(claimed, "store");
+  const roleBearingRoot = join(outer, "role-bearing");
+  writeTaskFolder(claimed);
+  writeTaskFolder(roleBearingRoot, DONE_PLAN);
+  writeTaskFolder(join(roleBearingRoot, "child"));
+  for (const inner of [dotted, underTask]) writeTaskFolder(join(inner, "done"), DONE_PLAN);
+  const { report } = runCheck([outer, dotted, underTask, roleBearingRoot]);
+  assert.strictEqual(report.scanned, 5);
+  assert.deepStrictEqual(findingRoots(report, "done-unarchived", "store/done"), [dotted, underTask]);
+  assert.deepStrictEqual(findingRoots(report, "done-unarchived", "pruned-roots/role-bearing"), [outer]);
+  assert.strictEqual(findingCount(report, "duplicate-slug"), 2);
+  assert.strictEqual(findingCount(report, "nested-task"), 0);
 });
 
 test("two case-spellings of one root are one root", (t: TestContext) => {

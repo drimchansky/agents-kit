@@ -21,7 +21,7 @@ node scripts/health-check.ts --installs <kit-root> <home> [<home>...]
 
 `done-unarchived` includes terminal tasks in Backlog. Its `detail` ends with `parked in Backlog/ — belongs in Archive/` for parked tasks and `outside Archive/` for other tasks. The walked root's own name does not affect placement.
 
-`started-in-backlog` covers a plan past to-do, a plan without parseable status, or a planless folder holding result.md.
+`started-in-backlog` covers a live plan past `to-do`, a plan without a parseable status, or a planless folder holding `result.md`. A `done` or `skipped` plan in Backlog triggers `done-unarchived`. An unrecognized plan status triggers `unknown-status`.
 
 Age uses the newest scanned `.md` mtime; unreadable files contribute nothing, potentially making a folder look older. Cloning or bulk touches reset ages, so a young mtime does not prove recent work.
 
@@ -66,7 +66,7 @@ Store-root and outside-store targets receive notes, not replacements or empty pa
 
 **Where the lifecycle is read.** Plan status alone controls lifecycle and unknown-status (`../workflow/task-lifecycle.md` § *`result.md` — no status field*). A result's legacy Status header is reported with comments masked as legacy-result-status without vocabulary validation. Unknown-status details quote their source text with comments masked the same way. Without a plan, result existence establishes started work; only its closing `**Completed:**` line with colon and date establishes finished work.
 
-**Walk rules.** Prune node_modules and dotted names except `.agents` at every depth. Directory entries are listed once and passed down; citation resolution may list them again. Coverage paths are deduplicated. Archive anywhere below the store root marks all descendants archived, even Backlog beneath it. Backlog applies only to the immediate parent; tasks under groups or Archive inside it are not parked (`../workflow/task-archiving.md` § *Already archived is asked of the whole path up to the store*).
+**Walk rules.** Walk each distinct physical root once, including supplied roots below pruned or claimed folders. For each task, measure placement and resolve root-relative citations from the innermost supplied root above it. Report that root in `root`. Prune node_modules and dotted names except `.agents` at every depth. Directory entries are listed once and passed down; citation resolution may list them again. Coverage paths are deduplicated. Archive anywhere below the store root marks all descendants archived, even Backlog beneath it. Backlog applies only to the immediate parent; tasks under groups or Archive inside it are not parked (`../workflow/task-archiving.md` § *Already archived is asked of the whole path up to the store*).
 
 **What a scan reads.** Apply `./task-state.md`'s shared comment/fence classification to structural task-file reading. Read status only above the first `##`-or-deeper heading.
 
