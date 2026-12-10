@@ -191,7 +191,11 @@ export function archiveStores(roots: readonly Root[]) {
     protectedPaths.set(root.identity, root.identity);
     if (root.path !== root.identity) protectRoute(root.path, root.path);
   }
-  return { identities: roots.map((root) => root.identity), protectedPaths: [...protectedPaths] };
+  return {
+    identities: roots.map((root) => root.identity),
+    protectedPaths: [...protectedPaths],
+    archiveNames: new Map<string, string>(),
+  };
 }
 
 function localStore(src: string, roots: readonly string[]): string | null {
@@ -240,11 +244,15 @@ export function taskGroupDir(src: string, root: string | null): string {
   return physicalPath(parent) === root ? parent : dirname(parent);
 }
 
-export function archivePlacement(src: string, { identities, protectedPaths }: ReturnType<typeof archiveStores>) {
+export function archivePlacement(src: string, { identities, protectedPaths, archiveNames }: ReturnType<typeof archiveStores>) {
   const physical = physicalPath(src);
   const root = rootHolding(physical, identities);
   const parent = taskGroupDir(src, root);
-  const name = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
+  let name = archiveNames.get(parent);
+  if (name === undefined) {
+    name = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
+    archiveNames.set(parent, name);
+  }
   const dest = join(parent, name, basename(src));
   const prefix = physical.endsWith(sep) ? physical : physical + sep;
   const enclosed = protectedPaths.find(([path]) => path === physical || path.startsWith(prefix));

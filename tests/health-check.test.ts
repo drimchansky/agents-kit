@@ -2793,6 +2793,39 @@ test("citation ownership at a task that also serves as a store follows the targe
   ]);
 });
 
+test("the archive directory listing is shared by finished tasks in the same group", (t) => {
+  const store = join(TEST_ROOT, "preview-listings");
+  const group = join(store, "group");
+  for (const name of ["aRchIvE", "ARCHIVE"]) mkdirSync(join(group, name), { recursive: true });
+  const archive = join(group, readdirSync(group).find((name) => /^archive$/i.test(name))!);
+  for (let i = 0; i < 29; i++) writeTaskFolder(join(group, `task-${i}`), DONE_PLAN);
+  writeTaskFolder(join(group, "Backlog", "parked"), DONE_PLAN);
+
+  const preload = join(TEST_ROOT, "count-group-listings.cjs");
+  writeFileSync(preload, `
+    const fs = require("node:fs");
+    const readdir = fs.readdirSync;
+    let listings = 0;
+    fs.readdirSync = (dir, ...args) => {
+      if (dir === ${JSON.stringify(realpathSync(group))}) listings++;
+      return readdir(dir, ...args);
+    };
+    require("node:module").syncBuiltinESMExports();
+    process.on("exit", () => console.error("group listings:", listings));
+  `);
+  const run = spawnSync(process.execPath, ["--require", preload, SCRIPT, store, archive], { encoding: "utf8" });
+  assert.strictEqual(run.status, 0, run.stderr);
+  const previews = (JSON.parse(run.stdout) as Report).findings.filter(({ check }) => check === "done-unarchived");
+  assert.strictEqual(previews.length, 30);
+  for (const preview of previews) {
+    assert.strictEqual(preview.detail,
+      `done, archiving would cross task stores (from ${realpathSync(store)} to ${realpathSync(archive)})`);
+  }
+  const listings = Number(/^group listings: (\d+)$/m.exec(run.stderr)?.[1]);
+  t.diagnostic(`group listings: ${listings}`);
+  assert.ok(listings >= 1 && listings <= 2, `expected at most two listings of the group, observed ${listings}`);
+});
+
 test("the archive preview preserves every configured store route", () => {
   const outer = join(TEST_ROOT, "preview-routes");
   const store = join(TEST_ROOT, "external", "store");
