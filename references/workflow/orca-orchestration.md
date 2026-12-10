@@ -18,10 +18,10 @@ A coordinator starts no worker for a skill run that targets its own branch, its 
 
 ## Grant
 
-Start every worker only on one of two grants from the user's own chat turns in this conversation. This includes a skill that is not confirm-gated and makes no sanctioned write, such as `review-code` (`./skill-conventions.md` § *The invocation gate*):
+Start every worker only on one of two grants from the user's own chat turns in this conversation. This includes a skill that makes no sanctioned write, such as `review-code` (`./skill-conventions.md` § *The invocation gate*):
 
 - **Direct request.** The user explicitly requests the work. The request names a task-free skill, or asks for an outcome you meet with a task-free skill you select. It grants what `./skill-conventions.md` § *Orca verified request* states. Start the worker without a proposal when the request names the skill. After an outcome request, start without a proposal only when the selected skill needs no sanctioned write beyond what the words ask for. Otherwise propose those writes first under the confirmed-proposal bullet, such as `fix-findings`' batch commits or executor delegation.
-- **Confirmed proposal.** Propose only a skill, target, or write the user did not request, as chat text through the gate's confirmed-proposal door. Name the skill, its arguments, and every write, including Git mutations and executor delegation. Also name the worker's workspace under § *Worker start*. Never start a worker for a proposed item before the user confirms it in this conversation.
+- **Confirmed proposal.** Propose only a skill, target, or write the user did not request, as chat text in this conversation. Name the skill, its arguments, and every write, including Git mutations and executor delegation. Also name the worker's workspace under § *Worker start*. Never start a worker for a proposed item before the user confirms it in this conversation.
 
 A later explicit request in this conversation is its own direct request, including one on a new target. Work you would start on your own initiative needs a confirmed proposal, such as a review after an `implement` worker returns.
 

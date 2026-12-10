@@ -138,7 +138,7 @@ function maskConventionsTemplate(rel: string, line: string): string {
 }
 
 function confirmGatedRosterRange(lines: readonly string[]): { readonly start: number; readonly end: number } | undefined {
-  const marker = lines.indexOf("**Confirm-gated skills:**");
+  const marker = lines.indexOf("**Typed-command skills:**");
   if (marker < 0) return undefined;
   let start = marker + 1;
   while (start < lines.length && lines[start].trim() === "") start += 1;
@@ -396,33 +396,33 @@ function checkConfirmGatedAndConventions(snapshot: CorpusSnapshot): string[] {
 
   const roster = confirmGatedRosterRange(lines);
   if (roster === undefined) {
-    failures.push("skill-conventions.md missing **Confirm-gated skills:** roster");
+    failures.push("skill-conventions.md missing **Typed-command skills:** roster");
   } else {
     const rosterLines = lines.slice(roster.start, roster.end);
     if (rosterLines.length === 0) {
-      failures.push("skill-conventions.md **Confirm-gated skills:** roster is empty");
+      failures.push("skill-conventions.md **Typed-command skills:** roster is empty");
     }
     for (const line of rosterLines) {
       const skillMatch = /^- `([a-z0-9-]+)` — /.exec(line);
       if (!skillMatch) {
-        failures.push(`unparseable confirm-gated roster line: ${line}`);
+        failures.push(`unparseable typed-command roster line: ${line}`);
         continue;
       }
       const skill = skillMatch[1];
       const skillPath = `skills/${skill}/SKILL.md`;
       if (!snapshot.skills.has(skill) || !headingIndex.has(skillPath)) {
-        failures.push(`confirm-gated roster names missing skill \`${skill}\``);
+        failures.push(`typed-command roster names missing skill \`${skill}\``);
         continue;
       }
       const headings = [...line.matchAll(/§ \*([^*]+)\*/g)].map((m) => m[1]);
       if (headings.length === 0) {
-        failures.push(`confirm-gated roster entry for \`${skill}\` names no proposal heading`);
+        failures.push(`typed-command roster entry for \`${skill}\` names no proposal heading`);
         continue;
       }
       const titles = headingIndex.get(skillPath)!.titles;
       for (const heading of headings) {
         if (!matchesHeading(titles, heading)) {
-          failures.push(`confirm-gated roster entry for \`${skill}\` names missing heading § *${heading}*`);
+          failures.push(`typed-command roster entry for \`${skill}\` names missing heading § *${heading}*`);
         }
       }
     }
@@ -854,7 +854,7 @@ describe("detector fault-based self-tests", () => {
             "",
             "- `demo` — member that runs under § *No such heading anywhere*.",
             "",
-            "**Confirm-gated skills:**",
+            "**Typed-command skills:**",
             "",
             "- `demo` — the proposal is its § *Setup*.",
             "",
@@ -904,7 +904,7 @@ describe("detector fault-based self-tests", () => {
             "",
             "## The invocation gate",
             "",
-            "**Confirm-gated skills:**",
+            "**Typed-command skills:**",
             "",
             "- `alpha` — two headings: its § *First*, and its § *Missing second*.",
             "- `beta` — missing heading: its § *Absent*.",

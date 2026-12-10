@@ -8,7 +8,7 @@ argument-hint: "[task slug or path; defaults to the session's task]"
 
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Archive a whole finished task folder through `scripts/task-move.ts`. This skill changes no task content or status and mutates no Git state. No staging, commits, checkout, stash, or `git mv`.
 
@@ -27,9 +27,9 @@ Load no domain pack; filing is domain-independent. Read `./references/workflow/t
 Apply `./references/workflow/task-relocation.md` § *1. Resolve the target task folder*: resolve an exact absolute SRC and refuse task parents. This direction requires a top-level `plan.md`.
 
 - Already archived under `./references/workflow/task-archiving.md`'s whole-path-to-store rule: report it and stop. Recognize the container case-insensitively, including above a grouping directory.
-- With nothing named, use the one task this session established. With several, or none, list active folders with their plan Status and ask which. A model-invoked run asks for the task before that listing, which walks every registered root (`./references/workflow/skill-conventions.md` § *The invocation gate*). Do not guess.
+- With nothing named, use the one task this session established. With several, or none, list active folders with their plan Status and ask which. A model-invoked run stops before listing Archive candidates (`./references/workflow/skill-conventions.md` § *The invocation gate*). Do not guess.
 
-Before the move, name the resolved SRC and its Archive destination. A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) asks that as its proposal, and nothing moves before the confirmation; a user-invoked run has passed it and moves after the announcement.
+Before the move, name the resolved SRC and its Archive destination. A model-invoked run stops before that Archive move (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run then moves the folder into Archive.
 
 ### 2. Run the move
 

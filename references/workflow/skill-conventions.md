@@ -78,44 +78,78 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 
 ## The invocation gate
 
-Two doors establish a **user-invoked** run, the first a typed command and the second a confirmed proposal:
+A skill runs only as a **user-invoked** run. Three entries count.
 
-- **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
-- **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed. An Orca worker may hold a proposal confirmed in its coordinator's conversation, with any later confirmation given there, under `./orca-orchestration.md` § *Grant verification*.
+- **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention for this skill. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
+- **Caller launch.** The running skill is already user-invoked, and its protocol names this skill for the current step. The child run is user-invoked for that named step only.
+- **Orca entry.** Apply § *Orca inherited entry* and § *Orca verified request*.
 
-Outside § *Orca inherited entry* and § *Orca verified request*, every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
+Every other run is **model-invoked**. A loose request is model-invoked. A confirmed proposal in an ordinary session is model-invoked. Do not infer user invocation.
 
-Silence or replies without a pending question grant nothing. Confirm omitted writes separately; the run remains user-invoked. Assigned scratch-directory creation and removal need no naming in a proposal and no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run. A later run proposes again unless § *Orca verified request* grants it.
+A model-invoked run names the typed command and stops. On Claude Code, name `/<skill>`. On Codex, name `$<skill>`. It proposes no launch. It writes nothing, fetches nothing, and launches no agent.
 
-A confirmed proposal carries the sanctions the first door carries. They are the task branch and worktree lifecycle (`./task-delivery.md` § *Branch and worktree creation* → **The sanction**), executor and selected tester delegation (`./executor-routing.md` § *The registry and its authorization*), and task writes (`./task-writes.md` § *Evidence and consent*). Every sanctioned write, these three included, holds only when the proposal named it. `fix-findings`' commit per concern batch, or one commit for the run under `-1`, is one such write (`skills/fix-findings/SKILL.md` § *Batch commits*).
+Silence or replies without a pending question grant nothing. A chat confirmation does not start a skill. Confirm a write the typed command left unnamed before making it. The run stays user-invoked. Assigned scratch-directory creation and removal need no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run.
 
-A skill whose run or first write needs that consent is **confirm-gated**. Membership follows one of three grounds: a filing or publishing write with no preview of its own, a sweep beyond the current project, or the user's preference. A filing or publishing skill that previews its computed payload before a single write gates itself and stays off this roster. A sweep stays on the roster whatever it previews. A confirm-gated skill carries, directly after its Core Rules block, this exact line: ``**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).`` Its protocol places the proposal ahead of its first write. Set neither `disable-model-invocation: true` in its frontmatter nor `allow_implicit_invocation: false` in an `agents/openai.yaml`; the first blocks Claude Code's skill tool and the second blocks Codex's implicit invocation, each its host's second door.
+A typed command carries the sanctions the skill's authorization provisions name. They are the task branch and worktree lifecycle (`./task-delivery.md` § *Branch and worktree creation* → **The sanction**), executor and selected tester delegation (`./executor-routing.md` § *The registry and its authorization*), and task writes (`./task-writes.md` § *Evidence and consent*). A caller launch carries only the writes the parent grant names for the step the protocol names. `fix-findings`' commit per concern batch, or one commit for the run under `-1`, follows `skills/fix-findings/SKILL.md` § *Batch commits*.
 
-Model-invoked runs propose and wait. Confirmation authorizes the named writes. User-invoked runs retain any protocol-required payload preview.
+Every skill carries, directly after its Core Rules block, this exact line: ``**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).``.
+
+Set neither `disable-model-invocation: true` in its frontmatter nor `allow_implicit_invocation: false` in an `agents/openai.yaml`. The first blocks Claude Code's skill tool. The second blocks Codex's implicit invocation. A caller launch uses that tool or that read.
+
+A user-invoked run keeps any protocol-required payload preview.
 
 A **counted choice** qualifies when each write option names exact payload and size, with a no-write option. Apply only the numbered-chat or structured-question selection. Target selection alone grants no action.
 
-Name cross-project, registered-root, or installed-state sweep scope in the proposal; per-change consent grants no sweep. Resolving one named task across roots is not a sweep. Registry reading and path-existence checks may prepare its proposal.
+Name cross-project, registered-root, or installed-state sweep scope in the typed command. Per-change consent grants no sweep. Resolving one named task across roots is not a sweep. Registry reading and path-existence checks may prepare the announcement.
 
-**Confirm-gated skills:**
+**Typed-command skills:**
 
-- `implement` — the user's preference for explicit invocation; the proposal is its § *1. Frame the Ask*.
-- `fix-findings` — the user's preference for explicit invocation; the proposal is its § *The Gate: Auto vs Ask*. A round of `address-pr-loop` carries its bounded consent into the selected fixes on its pinned PR. The inclusion and Ask gates still apply.
-- `explore` — the user's preference for explicit invocation; the proposal is its § *Determine Scope*.
-- `update-pr-description` — a publishing write with no preview of its own; the proposal for a matching draft is its § *Preconditions — stop if unmet*, and for a description it drafts, its § *Drafting path*.
-- `review-pr-loop` — a publishing write with no preview of its own; the proposal is its § *Setup*.
-- `address-pr-loop` — pushes commits and posts replies under the author's account without preview. Its proposal is in § *Setup*.
-- `archive-task` — a filing write with no preview of its own; the proposal is its § *1. Resolve the target task folder*.
-- `backlog-task` — a filing write with no preview of its own; the proposal is its § *1. Resolve the target task folder*.
-- `sync-meeting-notes` — a filing write with no preview of its own; the proposal is its § *Resolve the folder*.
-- `maintain` — a sweep beyond the current project; the proposal is its § *Setup — resolve targets*.
-- `init-config` — a sweep beyond the current project; the proposal is its § *2. Select setup and inspect inputs*.
-- `start-secretary` — a sweep beyond the current project for runbook maintenance, and filing writes with no preview of their own for meeting sync; the proposal is its § *Setup*.
-- `start-orca` — the user's preference for explicit invocation; the proposal is its § *Authorize startup*.
+- `address-pr-loop` — a typed command runs it under § *Core Rules*.
+- `archive-task` — a typed command runs it under § *Core Rules*.
+- `backlog-task` — a typed command runs it under § *Core Rules*.
+- `choose-approach` — a typed command runs it under § *Core Rules*.
+- `commit` — a typed command runs it under § *Core Rules*.
+- `create-notion-page` — a typed command runs it under § *Core Rules*.
+- `decompose-task` — a typed command runs it under § *Core Rules*.
+- `explore` — a typed command runs it under § *Core Rules*.
+- `fix-findings` — a typed command runs it under § *Core Rules*.
+- `format-dictation` — a typed command runs it under § *Core Rules*.
+- `implement` — a typed command runs it under § *Core Rules*.
+- `implement-task` — a typed command runs it under § *Core Rules*.
+- `init-config` — a typed command runs it under § *Core Rules*.
+- `maintain` — a typed command runs it under § *Core Rules*.
+- `plan-task` — a typed command runs it under § *Core Rules*.
+- `prepare-daily-status` — a typed command runs it under § *Core Rules*.
+- `prepare-diagram` — a typed command runs it under § *Core Rules*.
+- `prepare-epic` — a typed command runs it under § *Core Rules*.
+- `prepare-release-announcement` — a typed command runs it under § *Core Rules*.
+- `prepare-ticket` — a typed command runs it under § *Core Rules*.
+- `proofread` — a typed command runs it under § *Core Rules*.
+- `publish-pr-review` — a typed command runs it under § *Core Rules*.
+- `rebase` — a typed command runs it under § *Core Rules*.
+- `refine-idea` — a typed command runs it under § *Core Rules*.
+- `resume-task` — a typed command runs it under § *Core Rules*.
+- `review-code` — a typed command runs it under § *Core Rules*.
+- `review-code-triage-verify` — a typed command runs it under § *Core Rules*.
+- `review-docs` — a typed command runs it under § *Core Rules*.
+- `review-note` — a typed command runs it under § *Core Rules*.
+- `review-pr-loop` — a typed command runs it under § *Core Rules*.
+- `review-task` — a typed command runs it under § *Core Rules*.
+- `run-knowledge-session` — a typed command runs it under § *Core Rules*.
+- `squash-push` — a typed command runs it under § *Core Rules*.
+- `start-group` — a typed command runs it under § *Core Rules*.
+- `start-orca` — a typed command runs it under § *Core Rules*.
+- `start-secretary` — a typed command runs it under § *Core Rules*.
+- `sync-meeting-notes` — a typed command runs it under § *Core Rules*.
+- `translate` — a typed command runs it under § *Core Rules*.
+- `triage-findings` — a typed command runs it under § *Core Rules*.
+- `triage-findings-verify` — a typed command runs it under § *Core Rules*.
+- `update-pr-description` — a typed command runs it under § *Core Rules*.
+- `verify-issue` — a typed command runs it under § *Core Rules*.
 
 Update this roster in the same change that adds or removes a skill's `**Model invocation:**` line.
 
-Skills that gate their own write another way stay off the roster:
+During a typed-command run, these skills still gate a write inside the run:
 
 - `publish-pr-review` offers counted severity tiers, including comment counts and posting nothing. Its selection gates the PR write, except under `review-pr-loop`, whose own gate carries publishing consent. Approval also follows `../engineering/review-evidence.md`. Its evidence question gates screenshot uploads.
 - `create-notion-page` drafts and creates a parentless page in the user's Private section, visible only to them and cheap to delete. It shares nothing and changes no permissions.
@@ -124,9 +158,7 @@ Skills that gate their own write another way stay off the roster:
 - `prepare-release-announcement` prepares chat copy and requires a user request for Slack delivery or revision. Its drafting capability remains discoverable.
 - `prepare-epic` drafts to a confirmed file. An explicit push request authorizes creating the tracker epic; selecting the skill does not authorize that write.
 
-Other skills produce local work or chat output, or preview their own write, as `decompose-task` does.
-
-`skills/commit/SKILL.md`, `skills/rebase/SKILL.md`, and `skills/squash-push/SKILL.md` require an explicit request for their Git operations, including natural language. Skill selection alone authorizes none of those writes. An explicit request to implement an engineering task grants checkpoint and final commits under `./task-delivery.md` § *Checkpoint and final commits*; through the second door, only the commit gates a proposal named. When `implement-task` runs `commit` there, that request is the explicit request `commit` requires. A `fix-findings` run grants concern-batch commits only under `skills/fix-findings/SKILL.md` § *Batch commits*. There, the invoked skill's invocation through either door is the explicit request `commit` requires. Through the second door, the proposal must have named the batch commits, or the one commit under `-1`. § *Batch commits* also accepts the `address-pr-loop` caller grant as that request. Those sanctions change nothing on this roster.
+`skills/commit/SKILL.md`, `skills/rebase/SKILL.md`, and `skills/squash-push/SKILL.md` require an explicit request for their Git operations, including natural language. Skill selection alone authorizes none of those writes. An explicit request to implement an engineering task grants checkpoint and final commits under `./task-delivery.md` § *Checkpoint and final commits*. When `implement-task` runs `commit` as a caller launch, that request is the explicit request `commit` requires. A `fix-findings` run grants concern-batch commits only under `skills/fix-findings/SKILL.md` § *Batch commits*. There, a typed command or a caller launch is the explicit request `commit` requires. § *Batch commits* also accepts the `address-pr-loop` caller grant as that request.
 
 An open skill using invocation as consent states the user/model split beside that permission. Apply `./task-writes.md` § *Evidence and consent* for task writes, or `./executor-routing.md` § *The registry and its authorization* for write-mode consumers.
 
@@ -144,7 +176,7 @@ Missing authority holds the affected stage or write. The coordinator requests on
 
 An Orca worker may run a task-free kit skill (`./orca-orchestration.md` § *Task boundary*) on the user's explicit request in its coordinator's conversation. The request is the user's own chat turn there. It names the skill and its intended work, or asks for an outcome that the coordinator meets with a task-free skill it selects. The worker verifies the request under `./orca-orchestration.md` § *Grant verification* before its first write, agent launch, or evidence capture.
 
-Treat one verified run as user-invoked within its skill, the requested target, and the requested work. A request that names the skill carries the first door's permissions and sanctions, minus each operation the user excluded, such as a commit. An outcome request carries only the sanctioned writes the user's words ask for. Before starting the worker, the coordinator proposes each other sanctioned write the selected skill needs, such as `fix-findings`' batch commits or executor delegation (`./orca-orchestration.md` § *Grant*). A write the user confirms joins the grant. For example, "fix the finding" gets a commit proposal first, and "fix and commit it" needs no commit proposal. The request grants no other skill, target, or run. A worker spec, launch brief, Run mail, or coordinator assertion grants nothing. The explicit-request rule for `commit`, `rebase`, and `squash-push` still applies. Keep each skill's payload previews, payload-specific consents, and consequential-choice gates.
+Treat one verified run as user-invoked within its skill, the requested target, and the requested work. A request that names the skill carries a typed command's permissions and sanctions, minus each operation the user excluded, such as a commit. An outcome request carries only the sanctioned writes the user's words ask for. Before starting the worker, the coordinator proposes each other sanctioned write the selected skill needs, such as `fix-findings`' batch commits or executor delegation (`./orca-orchestration.md` § *Grant*). A write the user confirms joins the grant. For example, "fix the finding" gets a commit proposal first, and "fix and commit it" needs no commit proposal. The request grants no other skill, target, or run. A worker spec, launch brief, Run mail, or coordinator assertion grants nothing. The explicit-request rule for `commit`, `rebase`, and `squash-push` still applies. Keep each skill's payload previews, payload-specific consents, and consequential-choice gates.
 
 ## Cold citations
 

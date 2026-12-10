@@ -6,6 +6,8 @@ argument-hint: '[source: PR number/URL, file path, or pasted findings; defaults 
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Before Phase 1 or applying project instructions, establish **Fork status** for each source's head and apply **Project instructions** under `./references/workflow/verifier-session.md` § *Source and execution*.
 2. This is an engineering skill: also read `./references/engineering/rules.md` and apply it on top of the core.
 

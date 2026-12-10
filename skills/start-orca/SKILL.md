@@ -8,7 +8,7 @@ argument-hint: "[task slug, group name, or path]"
 
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Run one coordinator on the selected scope for the lifetime of its conversation. Each lifecycle skill applies its own domain and write rules. Task and group records hold decisions, lifecycle status, and acceptance. Orca holds Runs and worker attempts.
 
@@ -30,7 +30,7 @@ With no injected identity, resolve an exact existing workspace using the install
 
 ## Authorize startup
 
-Name the canonical scope, workspace, and lifecycle stages the request covers. Identify any coordinator launch, Run writes, task/group record writes, Orca workers, native-agent delegation, task branch/worktree operations, implementation commits, and status timer the run needs. The status timer is a detached local process with state under `~/.local/state/agents-kit/orca-status-timer/`. It sends one wake mail to the Run's coordinator mailbox every 15 minutes. For model invocation, propose the named actions under the invocation gate before the first write. For user invocation, announce the scope and the actions the command covers. Retain the original user instruction and its grant boundaries in this conversation. Apply the invocation gate's *Orca inherited entry* at each stage.
+Name the canonical scope, workspace, and lifecycle stages the request covers. Identify any coordinator launch, Run writes, task/group record writes, Orca workers, native-agent delegation, task branch/worktree operations, implementation commits, and status timer the run needs. The status timer is a detached local process with state under `~/.local/state/agents-kit/orca-status-timer/`. It sends one wake mail to the Run's coordinator mailbox every 15 minutes. A model-invoked run names the typed command and stops before § *Resolve the scope* (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run announces the scope and the actions the command covers. Retain the original user instruction and its grant boundaries in this conversation. Apply the invocation gate's *Orca inherited entry* at each stage.
 
 A bare command is a typed `start-orca` command that names only the scope. It covers Run setup, control records, and the status timer. Run setup is Run creation, transfer, and recovery under this skill. It also includes the coordinator launch from an external session under § *Enter the coordinator conversation*. The command also covers read-only grounding and the inline stages: refinement, planning, plan review, and `start-group` change sets. It covers the task-record and group-record writes that record answers under § *Handle questions and record answers*. It starts no implementation or review worker. Start each worker only on a worker grant: the user's request in this conversation, or a confirmed proposal, naming or covering that worker's stage and target. The start command's own words count when they name the stage. For example, `/start-orca alpha` plans inline but starts no worker until the user asks. When a worker stage is next without a worker grant, propose it in a coordinator attention request (`./references/workflow/user-facing-messages.md` § *Coordinator attention requests*). Start nothing for it until the grant arrives.
 

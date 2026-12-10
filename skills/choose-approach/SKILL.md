@@ -6,6 +6,8 @@ argument-hint: "[problem description, task slug or folder; defaults to the sessi
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Resolve `**Domain:**` from `CONTEXT.md`, defaulting to engineering. For missing context, infer it under `./references/workflow/context-schema.md` § *Field notes*. Apply `./references/<domain>/rules.md` and `exploration.md`; report missing files and use neutral methodology.
 

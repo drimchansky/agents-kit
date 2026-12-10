@@ -6,6 +6,8 @@ argument-hint: "[task slug or path; defaults to the session's task] [-x (cross-v
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Load the domain pack: once `CONTEXT.md` is resolved, take its `**Domain:**` (default `engineering`) and apply `./references/<domain>/rules.md` on top of the core, plus the pack file each phase calls for (`exploration.md`, `verification.md`, …). If the domain has no pack, run the neutral methodology and say so.
 
@@ -149,13 +151,13 @@ Research inline when an engine is unavailable, a probe dies, or a question arriv
 
 Print every applicable section through Confirmed before changing any file. Include `## References` from the source check only with `-s`. Preserve the pre-edit assessment. On an explicit read-only request or skipped plan, end with its Handoff. A read-only run lists settled candidates and applies none.
 
-For a writable run, use `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md`. On a model-invoked run, ask before applying corrections and wait. Ask independent corrections together under `../../CORE_RULES.md` § *Ask Before Assuming*. Name the affected files, history entries and Current state refresh. Ask approval for an identifier repair as one unit, showing the read-only diagnostics it would fix. Afterward, report its applied mappings under `./references/workflow/task-writes.md` § *Change list*.
+For a writable run, use `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md`. A model-invoked run stops before these plan corrections (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run applies settled corrections, including an identifier repair the read-only diagnostics support. Ask independent unsettled corrections together under `../../CORE_RULES.md` § *Ask Before Assuming*. Name the affected files, history entries and Current state refresh. Report applied identifier-repair mappings under `./references/workflow/task-writes.md` § *Change list*.
 
 - Use verified step reach and settled scope decisions for missing or conflicting goal partitions. Add a goal for an uncovered ticket requirement under the durable ID rules. Retire a goal or change the ask only on evidence that the requirement changed.
 - Repoint stale or missing step citations to the goal the step delivers. Use the infrastructure escape when it applies, or add a warranted goal. Send step removal to plan-task.
 - Apply the assessment's concrete rewrite of a vague Verify criterion. Record its prior and new wording in task history. A settled clarification can correct What, Verify, or Scope within the finding. Apply supported goal-quality rewrites and clear settled unresolved markers. Route an unsettled redesign to plan-task.
 - Resolve contradictory grounding with its current evidence, preserving the superseded wording in history. Replace repeated plan grounding with a citation and retain plan-specific refinements. Refer approach selection to choose-approach and infeasible or conflicting steps requiring redesign to plan-task.
-- Apply each settled candidate's recommendation at its owning context or plan section, within the limits above. It is a correction for the model-invoked approval. Record it under `./references/workflow/task-writes.md` § *Result and open findings*. Route a recommendation that needs redesign to plan-task with its settled choice.
+- Apply each settled candidate's recommendation at its owning context or plan section, within the limits above. It is a settled correction. Record it under `./references/workflow/task-writes.md` § *Result and open findings*. Route a recommendation that needs redesign to plan-task with its settled choice.
 - Route each numbered question to its owning context or plan section. Reuse the assessment's research, trade-offs and recommendation. Record each confirmed answer under `./references/workflow/task-writes.md` § *Write at the owning surface*, with its declined options in the history entry. Keep each unanswered choice, or the open part of one, with its options under Open Questions and name the owner. A disproved finding needs no edit.
 - For each overfull section listed in Cross-File Drift, apply `./references/workflow/task-writes.md` § *Overfull step and checkpoint sections*.
 - For each answered entry listed in Cross-File Drift, apply `./references/workflow/task-writes.md` § *Answered entries under Open Questions*.

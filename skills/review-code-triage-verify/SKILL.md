@@ -6,6 +6,8 @@ argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the curren
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Before Phase 1 or applying project instructions, establish **Fork status** for the reviewed head and apply **Project instructions** under `./references/workflow/verifier-session.md` § *Source and execution*.
 2. This is an engineering skill: also read `./references/engineering/rules.md` and apply it on top of the core.
 
@@ -13,7 +15,7 @@ Review the object (`review-code`) and batch its findings by concern (`triage-fin
 
 Apply `./references/workflow/verify-pipeline.md` with this composite's specific rules below.
 
-The pipeline reads and displays findings and retains local review evidence. The review phase's Git writes follow `../review-code/SKILL.md` § *Setup*: the PR-form head fetch (`FETCH_HEAD` only), the base fetch, and PR-form worktree addition and removal. User-invoked and model-invoked runs both make these writes. Capturing evidence may add and remove a disposable detached worktree, build and start the app there, and drive a browser. No phase edits code, posts to the PR, or writes to any source.
+The pipeline reads and displays findings and retains local review evidence. The review phase's Git writes follow `../review-code/SKILL.md` § *Setup*: the PR-form head fetch (`FETCH_HEAD` only), the base fetch, and PR-form worktree addition and removal. Only a user-invoked run makes these writes. A model-invoked run stops before them and names the typed command (`./references/workflow/skill-conventions.md` § *The invocation gate*). Capturing evidence may add and remove a disposable detached worktree, build and start the app there, and drive a browser. No phase edits code, posts to the PR, or writes to any source.
 
 ## Flags
 
