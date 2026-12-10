@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSy
 import type { Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   ARCHIVE_DIR,
   BACKLOG_DIR,
@@ -180,6 +181,13 @@ function boundingRoot(src: string): string | null {
     dir = next;
   }
   return null;
+}
+
+export function taskGroupDir(src: string, root?: string | null): string {
+  const parent = dirname(src);
+  if (!isLifecycleContainer(basename(parent))) return parent;
+  const bound = root === undefined ? boundingRoot(src) : root;
+  return physicalPath(parent) === bound ? parent : dirname(parent);
 }
 
 function distinctRoots(roots: readonly Root[]): Root[] {
@@ -366,13 +374,12 @@ function main(): void {
     refuse(`${src} holds no task file, so it is not a task folder. Refusing to move it.`);
   }
 
-  let parent = dirname(src);
   const root = resolved?.root ?? boundingRoot(src);
   const archived = archiveAncestor(src, root);
   if (archived) refuse(`${src} is already archived under ${archived}.`);
   requireTerminal(src);
 
-  if (BACKLOG_DIR.test(basename(parent)) && physicalPath(parent) !== root) parent = dirname(parent);
+  const parent = taskGroupDir(src, root);
   const containerName = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
   const container = join(parent, containerName);
   const containerKind = entryKind(container);
@@ -392,10 +399,12 @@ function main(): void {
   process.stdout.write(`moved ${src} -> ${dest}\n`);
 }
 
-try {
-  main();
-} catch (err) {
-  const exit = err instanceof Exit ? err : new Exit(2, `task-move failed: ${(err as Error).message}`);
-  process.stderr.write(`${exit.message}\n`);
-  process.exitCode = exit.code;
+if (process.argv[1] && physicalPath(process.argv[1]) === physicalPath(fileURLToPath(import.meta.url))) {
+  try {
+    main();
+  } catch (err) {
+    const exit = err instanceof Exit ? err : new Exit(2, `task-move failed: ${(err as Error).message}`);
+    process.stderr.write(`${exit.message}\n`);
+    process.exitCode = exit.code;
+  }
 }

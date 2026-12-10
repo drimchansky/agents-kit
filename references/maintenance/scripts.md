@@ -252,6 +252,8 @@ Contract: `references/scripts/task-move.md`.
 
 Apply this policy to the canonical root, registry file, and all registered roots, because each can conceal candidates. Tolerant readers such as `readdirNames` and `isTaskFolder`'s listing remain only outside resolution. Missing roots warn instead of refusing: they conceal nothing, and one registry can serve several machines (`references/workflow/task-store.md` § *The root registry*).
 
+Task-state imports `taskGroupDir` from task-move to find siblings within the same store boundary used for archiving. Only direct invocation runs the mover.
+
 Path arguments use `boundingRoot`'s tolerant registry read. They need only a containing bound, not a complete uniqueness search. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line, and its result does not depend on reporting registry completeness.
 
 ### Why physical identity is settled before ambiguity is

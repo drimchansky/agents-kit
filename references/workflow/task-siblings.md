@@ -12,6 +12,8 @@ When parts have a blocking order, the `NN-` folder prefixes give that order:
 .agents/tasks/03-ui/
 ```
 
+Use the task's parent as the group folder. If that parent is an Archive or Backlog container, use its parent instead. A registered store root named Archive or Backlog is itself the group folder for its direct tasks (`../scripts/task-move.md`).
+
 A plan step that waits on a sibling names that sibling, or one of its steps, on its `**Depends on:**` line (`../templates/plan.md`). Name the sibling by its folder name, written `<folder>` or `<folder> Step <n>`, such as `01-schema Step 2`.
 
 `taskCitation` and `stepRefsIn` in `scripts/task-state.ts` carry this citation form, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
@@ -54,6 +56,6 @@ Choose and materialize cuts through `./decomposition.md` and `decompose-task`.
 
 ## Revising a cited plan
 
-Before a revision removes, defers, or renumbers a step, find each sibling citation of it. Such a citation names the revised task's folder, written `<folder> Step <n>`. The group folder is the revised task's parent, or the container's parent for a task inside `Backlog/`. Search the `**Depends on:**` lines of each sibling task's `plan.md` in the group folder and in its `Backlog/`, not its `Archive/`. Raise each citing step to the user under `../../CORE_RULES.md` § *Ask Before Assuming* before dependent writes. Name `plan-task` to update each citing plan. The revising run never edits another task's plan.
+Before a revision removes, defers, or renumbers a step, find each sibling citation of it. Such a citation names the revised task's folder, written `<folder> Step <n>`. Search the `**Depends on:**` lines of each sibling task's `plan.md` in the group folder and in its `Backlog/`, not its `Archive/`. Raise each citing step to the user under `../../CORE_RULES.md` § *Ask Before Assuming* before dependent writes. Name `plan-task` to update each citing plan. The revising run never edits another task's plan.
 
 Keep each cited step's number stable. Insert a new step as `Step 3a` or `Step 3b` instead of shifting a cited step to another number.

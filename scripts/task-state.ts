@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, realpathSync, type Dirent } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ARCHIVE_DIR, BACKLOG_DIR, COMPLETED_LINE, PLAN_VOCAB } from "./lifecycle-constants.ts";
 import { GOAL_FIELD, markdownLines, parseGoalDefinitions, sameDiagnostic, SCOPE_HEADING, validateGoalStructure, withoutCodeSpans, type StructureDiagnostic, type StructureReport } from "./goal-structure.ts";
 import { readTaskMarkdown, repairTask, type StructureValidator, type TaskMarkdown } from "./task-repair.ts";
+import { taskGroupDir } from "./task-move.ts";
 
 const PLAN_FILE = "plan.md";
 const RESULT_FILE = "result.md";
@@ -680,8 +681,7 @@ function folderEntries(dir: string): Dirent[] {
 }
 
 function listSiblingTasks(taskDir: string): string[] {
-  const parent = dirname(taskDir);
-  const group = ARCHIVE_DIR.test(basename(parent)) || BACKLOG_DIR.test(basename(parent)) ? dirname(parent) : parent;
+  const group = taskGroupDir(taskDir);
   const names: string[] = [];
   for (const entry of folderEntries(group)) {
     if (ARCHIVE_DIR.test(entry.name) || BACKLOG_DIR.test(entry.name)) names.push(...folderEntries(join(group, entry.name)).map((child) => child.name));

@@ -47,8 +47,8 @@ interface Run {
   readonly stderr: string;
 }
 
-function run(args: readonly string[]): Run {
-  const child = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: HELPER_ENV });
+function run(args: readonly string[], env = HELPER_ENV): Run {
+  const child = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env });
   return { status: child.status, stdout: child.stdout, stderr: child.stderr };
 }
 
@@ -2415,6 +2415,35 @@ test("the CLI drops citations of sibling task folders inside Backlog", () => {
   mkdirSync(join(parent, "Backlog", "05-parked"), { recursive: true });
   writeFileSync(join(dir, "plan.md"), dependsOnPlan(["05-parked Step 2"]));
   assert.deepStrictEqual(report(dir).steps.map((step) => step.dependsOn), [[]]);
+});
+
+test("a sibling step stays external after archiving in a registered root named Backlog", () => {
+  const root = join(TEST_ROOT, "registered-sibling-root", "Backlog");
+  const dir = join(root, "consumer");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "goals.md"), "## Goals\n- G1 — first\n");
+  writeFileSync(join(dir, "plan.md"), dependsOnPlan(["schema Step 3"]).replace("## Steps", "## Scope\n- delivered: G1\n\n## Steps"));
+  const schema = join(root, "schema");
+  mkdirSync(schema);
+  writeFileSync(join(schema, "plan.md"), "**Status:** done\n");
+  const home = join(HOME_ROOT, "registered-sibling-root");
+  const config = join(home, ".config", "agents-kit");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, "config.json"), JSON.stringify({ taskRoots: [{ path: root }] }));
+  const env = { ...process.env, HOME: home };
+
+  const before = run([dir], env);
+  assert.strictEqual(before.status, 0, before.stderr);
+  assert.deepStrictEqual(JSON.parse(before.stdout).steps[0].dependsOn, []);
+  const move = spawnSync(process.execPath, [join(REPO_DIR, "scripts", "task-move.ts"), schema, "--to", "archive"], { encoding: "utf8", env });
+  assert.strictEqual(move.status, 0, move.stderr);
+  assert.ok(existsSync(join(root, "Archive", "schema", "plan.md")));
+  const state = run([dir], env);
+  const repair = run(["--repair", dir], env);
+  assert.strictEqual(state.status, 0, state.stderr);
+  assert.strictEqual(repair.status, 0, repair.stderr + repair.stdout);
+  assert.deepStrictEqual(JSON.parse(state.stdout).steps[0].dependsOn, []);
+  assert.deepStrictEqual(JSON.parse(repair.stdout).state.steps[0].dependsOn, []);
 });
 
 test("the CLI keeps own step references when a group folder is named like a step number", () => {

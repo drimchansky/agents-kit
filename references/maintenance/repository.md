@@ -92,7 +92,7 @@ Run the suite covering each changed surface:
 - `setup.ts`: `node --test tests/setup-install.test.ts`.
 - Verifier adapters: `node --test tests/setup-install.test.ts tests/health-check.test.ts`. For a skill that launches verifiers, also run the invocation-gate suite. For native behavior, use [the verifier smoke](./tests.md#opt-in-live-verifier-smoke).
 - `scripts/health-check.ts`: `node --test tests/health-check.test.ts`.
-- `scripts/task-move.ts`: `node --test tests/task-move.test.ts`.
+- `scripts/task-move.ts`: `node --test tests/task-move.test.ts tests/task-state.test.ts` covers moves and the group folder shared with sibling lookup.
 - `scripts/task-state.ts`: `node --test tests/task-state.test.ts`, plus health-check and sweep-scope suites for its exported helpers.
 - `scripts/goal-structure.ts`: task-state, health-check, sweep-scope, task-move, and templates suites; its reference classification also governs task-repair.
 - `scripts/task-repair.ts`: task-state, health-check, and sweep-scope suites, because task-state imports it for the direct CLI.
