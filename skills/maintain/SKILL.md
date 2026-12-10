@@ -23,7 +23,7 @@ Every phase runs inline under its cited contracts. Print one progress line (`./r
 Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Include the GitHub reads of PRs the authenticated user reviewed or authored, and say they wait for Phase 5's own question on every run. Name both automatic marker writes under `~/.local/state/agents-kit/` (`.maintain-last-run` and `.review-misses-last-run`) and the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run asks this scope proposal as a question and waits for confirmation before any sweep (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. Both retain the per-item confirmations above and Phase 5's question. Read `./references/workflow/task-store.md` § *The root registry*.
 
 - **Kit root:** use the source checkout, with an argument holding `setup.ts` overriding configuration. When resolving the configured checkout, apply `./references/workflow/task-store.md` § *Resolving `<kit-root>`* without its plugin fallback. No installed home or plugin root can substitute: later phases act on the checkout's task store and Git state.
-- **Task roots:** use all configured `taskRoots` with their labels; other path arguments add task roots. Report absent registered paths as skipped and scan the remaining roots.
+- **Task roots:** collect the kit's canonical `<kit-root>/.agents/tasks`, all configured `taskRoots` with their labels, and any additional task-root arguments. Resolve them to distinct absolute paths. Report each missing path once as skipped. Keep roots with access errors in the task probe so it can report incomplete coverage.
 
 Without configuration, name `~/.config/agents-kit/config.json` and `/init-config`, then continue on the kit's canonical root (`./references/workflow/task-layout.md` § *One task, one flat folder*). With no kit root either, say so and stop. Do not guess task roots.
 
@@ -69,15 +69,15 @@ Preview all operations as concrete `old → new` lines. On the phase's single co
 
 ## Phase 2 — Health sweep (tasks, installs, git, worktrees)
 
-Run the four probes below. Interpret `scripts/health-check.ts` JSON through `./references/scripts/health-check.md`, including `unreadablePaths`. Findings do not establish coverage; `scanned` is a floor when `unreadable` is non-zero. Detection changes no disk content; the three confirmed gates below are this phase's only content writes.
+Run the probes below. Interpret `scripts/health-check.ts` JSON through `./references/scripts/health-check.md`, including `unreadablePaths`. Findings do not establish coverage; `scanned` is a floor when `unreadable` is non-zero. Detection changes no disk content; the confirmed gates below are this phase's only content writes.
 
 **Tasks:**
 
 ```
-node <kit-root>/scripts/health-check.ts --task-max-kb <KB> <kit-root>/.agents/tasks <every resolved task root>
+node <kit-root>/scripts/health-check.ts --task-max-kb <KB> <root> [<root>...]
 ```
 
-Pass all roots in one run, including the kit's canonical root exactly once regardless of registration. Read the folder budget from `./references/workflow/task-layout.md` § *One task, one flat folder*. Pass its current value; retain the script's default stale threshold by omitting `--stale-days`.
+Pass the roots remaining after Setup together in one run. If none remain, report the task probe as skipped and continue with the other probes. Read the folder budget from `./references/workflow/task-layout.md` § *One task, one flat folder*. Pass its current value; retain the script's default stale threshold by omitting `--stale-days`.
 
 Attribute each finding by its absolute `root`, never its basename-prefixed display `path`. Report ages with the caveat that `.md` mtimes reset on cloning or bulk touches; youth is not evidence of recent work.
 
@@ -185,7 +185,7 @@ State that an old-line finding is only a candidate miss because a newer change e
 
 Use lists, not tables. Confine writes to the resolved kit/task roots, listed linked worktrees, state directory, and confirmed installation homes, apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*). Apply the narrower phase-specific scopes above.
 
-- **Targets:** resolved kit and task roots with labels; every absent registered path named as skipped.
+- **Targets:** resolved kit and task roots with labels and each missing task root marked as skipped.
 - **Format:** `N conformant, M structurally-fixable, K needs-judgment`; each issue and whether fixes applied or were declined. Include strays and unsupported expected rules. Report a missing canonical root as no sweep.
 - **Health:** findings grouped by `check`, or `skipped (<reason>)`. Attribute labels from absolute `root`, not the display prefix. Apply lifecycle exemptions from **Archived and backlogged folders** in `./references/scripts/health-check.md`.
   - `stale`: path, plan status, and age with the mtime caveat. Label a folder Phase 3 lists as `no plan; recorded done` as finished in place.
