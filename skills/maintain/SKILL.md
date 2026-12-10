@@ -232,7 +232,7 @@ Use a bare slug only where `./references/workflow/task-layout.md` § *One task, 
 - Route dead-citation there only when `resume-task` may correct its citing file. Hand-repair deliverables and skipped-plan tasks under `./references/workflow/task-writes.md`.
 - Hand-rewrite citation-form findings under `./references/workflow/one-home.md` § *One home per fact*. An outside-store target requires moving it into a walked root or registering its root. A citation to the store root itself must name something it holds; neither case is fixed by rewriting form alone.
 - Give a task Phase 3 lists as `no plan; recorded done` no route, including for its `stale` or `done-unarchived` finding. Report it as finished in place.
-- Leave every `done-unarchived` task in place. If every scanned task root is canonical or registered, suggest `/archive-task <slug-or-path>` as an optional next step for each such task with a plan.
+- Leave every `done-unarchived` task in place. Give the finding no archive handoff.
 - Route other stale tasks to `/resume-task <slug>`. For started-in-backlog, activate with `mv` under `./references/workflow/task-backlog.md` if work is underway, otherwise repair lifecycle.
 - Hand-rename duplicate slugs and repoint citations. Hand-rename or relocate nested-task content to restore discovery. Resolve judgment folders manually; remove strays only after confirmation.
 - Have the user land dirty/unpushed work in non-removable husks and rerun maintenance; force neither removal command.
