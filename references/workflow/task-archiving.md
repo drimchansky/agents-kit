@@ -8,6 +8,10 @@ Archive a `done` or `skipped` task relative to its own parent, removing it from 
 
 An existing archive may contain unrelated user content; add beside it. Refuse an occupied `<parent>/Archive/<slug>/` rather than overwrite.
 
+Leave a task in place when a registered store is the task folder itself or lies below it. Compare physical paths so a store registered through an alias has the same protection.
+
+The source and destination must belong to the same store. The innermost containing store owns each path, including a registered Archive directory or the canonical `.agents/tasks`. A task outside all stores can archive when its destination also lies outside them.
+
 **Immediate Backlog parent exception.** For a task parked under `./task-backlog.md` § *Recognizing the directory is case-insensitive*, archive it in the grandparent's Archive:
 
 ```

@@ -382,6 +382,24 @@ test("a finished task parked in a backlog archives out of the backlog, never int
 });
 
 for (const form of ["path", "slug"]) {
+  test(`archiving by ${form} preserves a registered store at or below the source`, () => {
+    const parent = area(`archive-protected-store-${form}`);
+    const outer = join(parent, "tasks");
+    for (const name of ["store-task", "ancestor-task"]) {
+      const src = writeTask(join(outer, name));
+      const store = name === "store-task" ? src : join(src, ".hidden", "store");
+      const active = writeTask(join(store, "active"), { [PLAN]: plan("executing") });
+      const alias = join(parent, `${name}-alias`);
+      symlinkSync(store, alias);
+      const options = { cwd: parent, env: registryEnv(join(parent, "home"), [outer, alias]) };
+      const { stderr } = runMove(1, [form === "path" ? src : name, "--to", "archive"], options);
+      assertIncludes(stderr, store, "the refusal names the physical store that would move");
+      assertUnmoved(src);
+      assertUnmoved(active);
+      assert.deepStrictEqual(containers(outer), []);
+    }
+  });
+
   test(`archiving by ${form} stays inside a registered root named Backlog`, () => {
     const parent = area(`archive-backlog-root-${form}`);
     const store = join(parent, "Backlog");
@@ -391,7 +409,78 @@ for (const form of ["path", "slug"]) {
     const { stdout } = runMove(0, [subject, "--to", "archive"], options);
     assertMoved(stdout, src, join(store, "Archive", "finished"));
   });
+
+  test(`archiving by ${form} refuses a destination owned by a separate store`, () => {
+    const project = area(`archive-cross-store-${form}`);
+    const store = join(project, "store");
+    const archive = join(store, "aRcHiVe");
+    mkdirSync(archive, { recursive: true });
+    const src = writeTask(join(store, "finished"));
+    const alias = join(project, "archive-alias");
+    symlinkSync(archive, alias);
+    const options = { cwd: project, env: registryEnv(join(project, "home"), [store, alias]) };
+    const { stdout, stderr } = runMove(1, [form === "path" ? src : "finished", "--to", "archive"], options);
+    assert.strictEqual(stdout, "");
+    assert.strictEqual(stderr, `Refusing to archive ${src}: archiving would cross task stores (from ${store} to ${archive}).\n`);
+    assertUnmoved(src);
+    assert.deepStrictEqual(readdirSync(archive), []);
+    const sameStore = writeTask(join(archive, "local"));
+    const localMove = runMove(0, [form === "path" ? sameStore : "local", "--to", "archive"], options);
+    assertMoved(localMove.stdout, sameStore, join(archive, "Archive", "local"));
+  });
 }
+
+test("a Backlog alias cannot archive a task outside its store or create an outside Archive", () => {
+  const project = area("archive-outside-store");
+  const store = join(project, "store");
+  const group = join(store, "group");
+  const src = writeTask(join(group, "finished"));
+  const alias = join(project, "Backlog");
+  symlinkSync(group, alias);
+  const options = { cwd: project, env: registryEnv(join(project, "home"), [store]) };
+  const { stderr } = runMove(1, [join(alias, "finished"), "--to", "archive"], options);
+  assertIncludes(stderr, `from ${store} to outside any task store`, "the refusal identifies the outside destination");
+  assertUnmoved(src);
+  assert.strictEqual(exists(join(project, "Archive")), false);
+});
+
+test("a symlinked canonical store owns its archive destination without a registry entry", () => {
+  const project = area("archive-canonical-destination");
+  const store = join(project, "registered");
+  const archive = join(store, "Archive");
+  mkdirSync(archive, { recursive: true });
+  mkdirSync(join(project, ".agents"));
+  symlinkSync(archive, join(project, ".agents", "tasks"));
+  const src = writeTask(join(store, "finished"));
+  const options = { cwd: project, env: registryEnv(join(project, "home"), [store]) };
+  for (const subject of [src, "finished"]) {
+    const { stderr } = runMove(1, [subject, "--to", "archive"], options);
+    assertIncludes(stderr, `from ${store} to ${archive}`, "the canonical store owns the destination");
+    assertUnmoved(src);
+    assert.deepStrictEqual(readdirSync(archive), []);
+  }
+});
+
+test("a path move preserves a registered store behind an unreadable directory", {
+  skip: process.getuid?.() === 0 && "root reads a directory whose bits deny it",
+}, () => {
+  const parent = area("archive-unreadable-contained-store");
+  const src = writeTask(join(parent, "finished"));
+  const locked = join(src, "locked");
+  const store = join(locked, "store");
+  mkdirSync(store, { recursive: true });
+  const alias = join(parent, "alias");
+  symlinkSync(src, alias);
+  const env = registryEnv(join(parent, "home"), [join(alias, "locked", "store")]);
+  chmodSync(locked, 0o000);
+  try {
+    const { stderr } = runMove(1, [src, "--to", "archive"], { env });
+    assertIncludes(stderr, store, "the refusal identifies the store that could not be ruled out");
+    assertUnmoved(src);
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+});
 
 test("a backlog destination is rejected without moving an unstarted task", () => {
   const parent = area("backlog-destination");

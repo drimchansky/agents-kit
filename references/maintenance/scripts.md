@@ -254,7 +254,7 @@ Apply this policy to the canonical root, registry file, and all registered roots
 
 Task-state imports `taskGroupDir` from task-move to find siblings within the same store boundary used for archiving. Only direct invocation runs the mover.
 
-Path arguments use `boundingRoot`'s tolerant registry read. They need only a containing bound, not a complete uniqueness search. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line, and its result does not depend on reporting registry completeness.
+Path arguments read the registry tolerantly for the containing bound and the store protection check. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line. Health-check calls task-move's `archivePlacement` with the supplied physical root identities. This keeps the proposed destination, source protection, and store ownership checks in step with the mover.
 
 ### Why physical identity is settled before ambiguity is
 

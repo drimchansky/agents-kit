@@ -14,7 +14,7 @@ Warnings also go to stderr without changing the outcome: malformed registry igno
 
 If a failed move created its container, remove it only with `rmdirSync`. Preserve pre-existing containers and any newly created container another writer populated.
 
-**Archive checks use the containing store.** Apply `../workflow/task-archiving.md` within the resolved bound for both archive ancestors and the Backlog parent exception. For a slug, use the innermost containing registered root or canonical `.agents/tasks`. For a path, use the innermost registered root, else its `.agents/tasks` store. Path-based bound lookup tolerates absent/unreadable/malformed registries silently, preserving the one-line refusal contract (`../workflow/task-relocation.md`). Without any containing store, inspect the whole path.
+**Archive checks use the containing store.** Apply `../workflow/task-archiving.md` within the resolved bound for both archive ancestors and the Backlog parent exception. Both argument forms use the innermost containing registered or canonical store. Path-based bound lookup tolerates absent/unreadable/malformed registries silently, preserving the one-line refusal contract (`../workflow/task-relocation.md`). Without any containing store, inspect the whole path.
 
 **Resolution.** An argument containing a path separator resolves verbatim relative to cwd. Otherwise search the bare slug in canonical `<cwd>/.agents/tasks` and configured taskRoots from `~/.config/agents-kit/config.json` (`../workflow/task-store.md`).
 
@@ -28,6 +28,6 @@ Absent or non-directory registered roots warn and skip. Any unreadable directory
 
 An explicit path to an Archive or Backlog directory, matched case-insensitively, exits 1 before task files are checked. Both forms require task contents recognized by `scripts/lifecycle-constants.ts`, as in the health walk. Position cannot qualify a folder. No recognized slug match exits 2; an unrecognized path exits 1.
 
-After resolution, either form exits 1 if the task has an immediate child directory named Archive or Backlog, in any case. This check ignores files and symlinks.
+After resolution, either form exits 1 if the move would relocate a store or cross store boundaries under `../workflow/task-archiving.md`. A refusal for crossing boundaries names the source and destination stores before creating the archive or moving the task. An immediate child directory named Archive or Backlog, in any case, also causes exit 1. This child-directory check ignores files and symlinks.
 
 Rename the whole folder once. Read its listing and plan status. Preserve contents and internal `./` links.

@@ -19,7 +19,7 @@ node scripts/health-check.ts --installs <kit-root> <home> [<home>...]
 
 `nested-task` alone descends into claimed tasks, including archived ones, listing hidden task descendants (`../workflow/task-store.md` § *Shared group context*). Apply container-before-recognition classification (§ *The root registry* there), regardless of misfiled role files.
 
-`done-unarchived` includes terminal tasks in Backlog. Its `detail` ends with `parked in Backlog/ — belongs in Archive/` for parked tasks and `outside Archive/` for other tasks. The walked root's own name does not affect placement.
+`done-unarchived` includes terminal tasks in Backlog. When a move would relocate a supplied store, its `detail` ends with `archiving would move task store <physical path>`. When the destination belongs to another store, the ending is `archiving would cross task stores (from <source store> to <destination store>)` with physical store paths. Otherwise the ending is `parked in Backlog/ — belongs in Archive/` for parked tasks and `outside Archive/` for other tasks. The walked root's own name does not affect placement.
 
 `started-in-backlog` covers a live plan past `to-do`, a plan without a parseable status, or a planless folder holding `result.md`. A `done` or `skipped` plan in Backlog triggers `done-unarchived`. An unrecognized plan status triggers `unknown-status`.
 

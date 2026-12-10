@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, statSync } from "node:fs";
 import type { Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -91,7 +91,8 @@ function physicalPath(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
-    return path;
+    const parent = dirname(path);
+    return parent === path ? path : join(physicalPath(parent), basename(path));
   }
 }
 
@@ -161,19 +162,26 @@ function archiveAncestor(src: string, stopAt: string | null): string | null {
   }
 }
 
-function boundingRoot(src: string): string | null {
+function enclosedTaskStore(src: string, rootIdentities: readonly string[]): string | null {
   const physical = physicalPath(src);
-  let registered: string | null = null;
-  for (const root of distinctRoots(registeredRoots("ignore"))) {
-    const under = physical === root.identity || physical.startsWith(`${root.identity}${sep}`);
-    if (under && (registered === null || root.identity.length > registered.length)) registered = root.identity;
+  const prefix = physical.endsWith(sep) ? physical : physical + sep;
+  for (const root of rootIdentities) {
+    if (root !== physical && !root.startsWith(prefix)) continue;
+    try {
+      if (statSync(root).isDirectory()) return root;
+    } catch (err) {
+      if (!missing(err)) return root;
+    }
   }
-  if (registered !== null) return registered;
+  return null;
+}
 
+function localStore(src: string, roots: readonly string[]): string | null {
   for (let dir = dirname(src); ; ) {
     if (basename(dir) === TASK_STORE_DIR) {
       const store = join(dir, "tasks");
-      return physicalPath(src.startsWith(`${store}${sep}`) ? store : dir);
+      if (src.startsWith(`${store}${sep}`)) return physicalPath(store);
+      return rootHolding(physicalPath(src), roots) === null ? physicalPath(dir) : null;
     }
     const next = dirname(dir);
     if (next === dir) break;
@@ -182,11 +190,51 @@ function boundingRoot(src: string): string | null {
   return null;
 }
 
+function taskStoreIdentities(src: string, roots = registeredRoots("ignore")): string[] {
+  const identities = roots.map((root) => root.identity);
+  identities.push(physicalPath(resolve(TASK_STORE_DIR, "tasks")));
+  const local = localStore(src, identities) ?? localStore(physicalPath(src), identities);
+  if (local !== null) identities.push(local);
+  return identities;
+}
+
+export function rootHolding(path: string, roots: readonly string[]): string | null {
+  let deepest: string | null = null;
+  for (const root of roots) {
+    const prefix = root.endsWith(sep) ? root : root + sep;
+    if (path !== root && !path.startsWith(prefix)) continue;
+    if (deepest === null || root.length > deepest.length) deepest = root;
+  }
+  return deepest;
+}
+
+export function boundingRoot(src: string, identities: readonly string[] = taskStoreIdentities(src)): string | null {
+  return rootHolding(physicalPath(src), identities);
+}
+
 export function taskGroupDir(src: string, root?: string | null): string {
   const parent = dirname(src);
   if (!isLifecycleContainer(basename(parent))) return parent;
   const bound = root === undefined ? boundingRoot(src) : root;
   return physicalPath(parent) === bound ? parent : dirname(parent);
+}
+
+export function archivePlacement(src: string, identities: readonly string[]) {
+  const root = boundingRoot(src, identities);
+  const parent = taskGroupDir(src, root);
+  const name = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
+  const dest = join(parent, name, basename(src));
+  const enclosed = enclosedTaskStore(src, identities);
+  let conflict: string | null = null;
+  if (enclosed !== null) {
+    conflict = `archiving would move task store ${enclosed}`;
+  } else {
+    const owner = boundingRoot(dest, identities);
+    if (owner !== root) {
+      conflict = `archiving would cross task stores (from ${root ?? "outside any task store"} to ${owner ?? "outside any task store"})`;
+    }
+  }
+  return { root, dest, conflict };
 }
 
 function distinctRoots(roots: readonly Root[]): Root[] {
@@ -248,7 +296,7 @@ interface Resolved {
   readonly root: string;
 }
 
-function resolveSlug(slug: string): Resolved {
+function resolveSlug(slug: string): Resolved & { readonly roots: Root[] } {
   const found = new Map<string, Resolved>();
   const record = (dir: string, root: string): void => {
     const key = physicalPath(dir);
@@ -277,7 +325,8 @@ function resolveSlug(slug: string): Resolved {
       if (containerEntries !== null) matchIn(container, containerEntries);
     }
   }
-  for (const root of distinctRoots(registeredRoots("refuse"))) {
+  const roots = distinctRoots(registeredRoots("refuse"));
+  for (const root of roots) {
     searchRoot(root, slug, (dir) => record(dir, root.identity));
   }
 
@@ -288,7 +337,7 @@ function resolveSlug(slug: string): Resolved {
   if (matches.length > 1) {
     fail(`${slug} matches ${matches.map((match) => match.path).join(" and ")}. Pass the one you mean as a path.`);
   }
-  return matches[0];
+  return { ...matches[0], roots };
 }
 
 
@@ -358,7 +407,7 @@ function removeIfEmpty(dir: string): void {
 
 function main(): void {
   const subject = parseArgs(process.argv.slice(2));
-  const resolved: Resolved | null = looksLikePath(subject) ? null : resolveSlug(subject);
+  const resolved = looksLikePath(subject) ? null : resolveSlug(subject);
   const src = resolved?.path ?? resolve(expandHome(subject));
 
   const srcKind = entryKind(src);
@@ -375,19 +424,18 @@ function main(): void {
   const child = entries.find((entry) => entry.isDirectory() && isLifecycleContainer(entry.name));
   if (child) refuse(`Refusing to archive a task parent containing ${join(src, child.name)}.`);
 
-  const root = resolved?.root ?? boundingRoot(src);
-  const archived = archiveAncestor(src, root);
+  const placement = archivePlacement(src, taskStoreIdentities(src, resolved?.roots));
+  const archived = archiveAncestor(src, placement.root);
   if (archived) refuse(`${src} is already archived under ${archived}.`);
   requireTerminal(src, entries.map((entry) => entry.name));
+  if (placement.conflict !== null) refuse(`Refusing to archive ${src}: ${placement.conflict}.`);
 
-  const parent = taskGroupDir(src, root);
-  const containerName = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
-  const container = join(parent, containerName);
+  const dest = placement.dest;
+  const container = dirname(dest);
   const containerKind = entryKind(container);
   if (containerKind === "symlink") refuse(`${container} is a symlink. Refusing to move through it.`);
   if (containerKind === "other") refuse(`${container} exists and is not a directory.`);
 
-  const dest = join(container, slug);
   if (entryKind(dest) !== "absent") refuse(`${dest} already exists. Refusing to overwrite or merge into it.`);
 
   try {

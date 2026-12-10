@@ -20,6 +20,7 @@ import {
 import { lastResultLink, resultShapeDiagnostics, resultStepByAnchor, taskState } from "./task-state.ts";
 import { markdownLines, sameDiagnostic, validateGoalStructure, withoutCodeSpans, type StructureDiagnostic } from "./goal-structure.ts";
 import { readTaskMarkdown, type TaskMarkdown } from "./task-repair.ts";
+import { archivePlacement, rootHolding } from "./task-move.ts";
 
 process.stdout.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code !== "EPIPE" && err.code !== "ENOTCONN") throw err;
@@ -521,13 +522,14 @@ function legacyResultStatusFinding(task: Task): UnrootedFinding | null {
   };
 }
 
-function doneUnarchivedFinding(task: Task): UnrootedFinding | null {
+function doneUnarchivedFinding(task: Task, rootIdentities: readonly string[]): UnrootedFinding | null {
   if (task.archived) return null;
   const { value, source } = lifecycleStatus(task);
   if (!TERMINAL_STATUSES.has(value)) return null;
   const origin = task.plan ? "" : ` (derived from ${source})`;
 
-  const place = task.backlogged ? "parked in Backlog/ — belongs in Archive/" : "outside Archive/";
+  const { conflict } = archivePlacement(task.dir, rootIdentities);
+  const place = conflict ?? (task.backlogged ? "parked in Backlog/ — belongs in Archive/" : "outside Archive/");
   return { check: "done-unarchived", path: task.path, detail: `${value}${origin}, ${place}` };
 }
 
@@ -733,15 +735,6 @@ function conformantForm(abs: string, fromDir: string, ctx: CitationContext): str
   if (STORE_LEVEL_DOCS.has(basename(abs))) return `cite ${fromRoot} as plain text${named}`;
   if (fromRoot === "") return "the target is the store root itself";
   return `cite the folder path ${fromRoot}${named}`;
-}
-
-function rootHolding(abs: string, rootDirs: readonly string[]): string | null {
-  let deepest: string | null = null;
-  for (const root of rootDirs) {
-    if (abs !== root && !abs.startsWith(root + sep)) continue;
-    if (deepest === null || root.length > deepest.length) deepest = root;
-  }
-  return deepest;
 }
 
 type Span = readonly [number, number];
@@ -1552,6 +1545,7 @@ if (installs) {
     const display = basename(dir) || rootArg;
     taskRoots.set(canonical, { dir, display, canonical, entries: listEntries(dir, display) });
   }
+  const rootIdentities = [...taskRoots.keys()];
   for (const root of taskRoots.values()) {
     const rootDir = root.dir;
     const tasks = collect(root, taskRoots);
@@ -1576,7 +1570,7 @@ if (installs) {
       rootFindings.push(...resultShapeFindings(task));
       const single = [
         staleFinding(task, now, staleDays),
-        doneUnarchivedFinding(task),
+        doneUnarchivedFinding(task, rootIdentities),
         startedInBacklogFinding(task),
         nestedTaskFinding(task),
       ];

@@ -2725,20 +2725,44 @@ test("the innermost supplied root owns placement and citations in either argumen
   }
 });
 
+test("the archive preview reports a destination owned by a different supplied store", () => {
+  const outer = join(TEST_ROOT, "archive-preview");
+  const inner = join(outer, "aRchIvE");
+  const alias = join(TEST_ROOT, "archive-preview-alias");
+  writeTaskFolder(join(outer, "finished"), DONE_PLAN);
+  writeTaskFolder(join(inner, "local"), DONE_PLAN);
+  symlinkSync(inner, alias);
+  const { report } = runCheck([outer, alias]);
+  assert.strictEqual(
+    findingDetail(report, "done-unarchived", "archive-preview/finished"),
+    `done, archiving would cross task stores (from ${realpathSync(outer)} to ${realpathSync(inner)})`,
+  );
+  assert.strictEqual(findingDetail(report, "done-unarchived", "archive-preview-alias/local"), "done, outside Archive/");
+});
+
 test("a supplied root below a pruned or claimed directory is scanned independently", () => {
   const outer = join(TEST_ROOT, "pruned-roots");
   const dotted = join(outer, ".hidden", "store");
   const claimed = join(outer, "task");
   const underTask = join(claimed, "store");
   const roleBearingRoot = join(outer, "role-bearing");
-  writeTaskFolder(claimed);
+  writeTaskFolder(claimed, DONE_PLAN);
   writeTaskFolder(roleBearingRoot, DONE_PLAN);
   writeTaskFolder(join(roleBearingRoot, "child"));
   for (const inner of [dotted, underTask]) writeTaskFolder(join(inner, "done"), DONE_PLAN);
-  const { report } = runCheck([outer, dotted, underTask, roleBearingRoot]);
+  const alias = join(TEST_ROOT, "role-bearing-alias");
+  symlinkSync(roleBearingRoot, alias);
+  const { report } = runCheck([outer, dotted, underTask, alias]);
   assert.strictEqual(report.scanned, 5);
   assert.deepStrictEqual(findingRoots(report, "done-unarchived", "store/done"), [dotted, underTask]);
-  assert.deepStrictEqual(findingRoots(report, "done-unarchived", "pruned-roots/role-bearing"), [outer]);
+  for (const [name, store] of [["task", underTask], ["role-bearing", roleBearingRoot]]) {
+    const path = `pruned-roots/${name}`;
+    assert.deepStrictEqual(findingRoots(report, "done-unarchived", path), [outer]);
+    assert.strictEqual(
+      findingDetail(report, "done-unarchived", path),
+      `done, archiving would move task store ${realpathSync(store)}`,
+    );
+  }
   assert.strictEqual(findingCount(report, "duplicate-slug"), 2);
   assert.strictEqual(findingCount(report, "nested-task"), 0);
 });
