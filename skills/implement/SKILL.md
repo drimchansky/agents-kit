@@ -9,7 +9,7 @@ argument-hint: '[what to implement] [-e native|codex|claude]'
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Load the domain pack: take the task's `**Domain:**` (default `engineering`; infer from the request when there's no `CONTEXT.md`) and apply `./references/<domain>/rules.md` on top of the core, plus the pack file each phase calls for (`execution.md`, `verification.md`, …). If the domain has no pack, run the neutral methodology and say so.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Implement framed changes and report in chat. Write work products only; task records/statuses belong to `plan-task` → `implement-task`. Delegate each item under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
 
@@ -44,9 +44,9 @@ State each requested item and its verify criterion before implementation. The fr
 - Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*). Cleanup that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside an item's area belongs to that item.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
 
-For engineering items, apply `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its test/fixture edits in a model-invoked proposal.
+For engineering items, apply `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its test/fixture edits in the frame a user-invoked run announces.
 
-The frame is this skill's proposal. A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) asks it as one question naming the items and the executor edits they will make, and edits and launches nothing before the confirmation; a user-invoked run has passed it.
+A model-invoked run stops before edits and launches (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed the gate.
 
 ### 2. Ground Truth
 

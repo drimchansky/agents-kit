@@ -4,6 +4,10 @@ description: Use when asked to proofread, check, review, or polish a message, em
 argument-hint: '[-f (fact verification)] [message or file path]'
 ---
 
+## Core Rules
+
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 # Proofread
 
 This utility skill's output follows only the rules in this file.

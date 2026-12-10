@@ -8,7 +8,7 @@ argument-hint: '[meetings folder]'
 
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 # Sync Meeting Notes
 
@@ -43,7 +43,7 @@ When several meetings or events on one date share a file title, the earliest kee
 Existing notes keep their names. A note with an `HHMM` suffix belongs to the meeting or event starting then; the plain-name note belongs to the one no suffixed note claims. A same-title event that appears after its date has a plain-name note takes the suffix, even when it starts earlier.
 
 Before the first write, name the folder and the writes this run covers: archived notes, new prep notes, incoming notes deleted after archiving, and deleted template copies.
-A manual model-invoked run asks that as its proposal and writes nothing before the confirmation. A user-invoked run announces it and proceeds.
+A model-invoked run names the typed command and stops (`./references/workflow/skill-conventions.md` § *The invocation gate*). It writes nothing. A user-invoked run announces the folder and the writes and proceeds.
 The secretary entry announces the retained folder and authorized write scope without repeating the proposal.
 
 ## Archive past meetings

@@ -5,10 +5,12 @@ description: Use when asked to publish or post this session's code review to Git
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. This is an engineering skill: also read `./references/engineering/rules.md` and apply it on top of the core.
 
-Publishes one review from this session's upstream review. Git writes include the base fetch under `./references/workflow/pr-lookup.md` § *The PR base*. User-invoked and model-invoked runs both make this fetch. Invocation alone grants no publishing permission; step 4's selection authorizes the payload. Edit no code, title, PR state, or merge; publish nothing outside the selected source tiers and the evidence attachment step 4 offers.
+Publishes one review from this session's upstream review. Git writes include the base fetch under `./references/workflow/pr-lookup.md` § *The PR base*. Only a user-invoked run makes this fetch. A model-invoked run stops before it and names the typed command (`./references/workflow/skill-conventions.md` § *The invocation gate*). Invocation alone grants no publishing permission; step 4's selection authorizes the payload. Edit no code, title, PR state, or merge; publish nothing outside the selected source tiers and the evidence attachment step 4 offers.
 
 ## Preconditions — stop if unmet
 

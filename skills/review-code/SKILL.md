@@ -6,6 +6,8 @@ argument-hint: '[scope, or an open PR as #<n> or its URL; defaults to the curren
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. This is an engineering skill: also read `./references/engineering/rules.md` and apply it on top of the core.
 
@@ -26,7 +28,7 @@ Read `./references/engineering/review.md` before working; its lenses apply to ev
 
 ## Setup
 
-Preserve the caller's branch, index, and working tree. Use a separate worktree or clone when the review needs another checkout. Evidence capture runs in its own disposable checkout (`./references/engineering/review-evidence.md` § *Capture*). Git writes include the PR form's `refs/pull/<n>/head` fetch (`FETCH_HEAD` only), the base fetch under `./references/workflow/pr-lookup.md` § *The PR base*, and the PR form's worktree add and remove. User-invoked and model-invoked runs both make these writes.
+Preserve the caller's branch, index, and working tree. Use a separate worktree or clone when the review needs another checkout. Evidence capture runs in its own disposable checkout (`./references/engineering/review-evidence.md` § *Capture*). Git writes include the PR form's `refs/pull/<n>/head` fetch (`FETCH_HEAD` only), the base fetch under `./references/workflow/pr-lookup.md` § *The PR base*, and the PR form's worktree add and remove. Only a user-invoked run makes these writes. A model-invoked run stops before them and names the typed command (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 `review-pr-loop` may supply a selected PR number, host, repository, and expected head for a no-argument branch review. Use that number for both branch-context reads, with every `gh` call scoped to the supplied host and repository. Require each read to return `OPEN` at the expected head. A head mismatch reports only `Review stopped: head moved (<expected-head> -> <live-head>)`; lookup failure, another state, or another identity stops without falling back to branch discovery.
 

@@ -9,7 +9,7 @@ argument-hint: '[topic, file path, or any other source of information]'
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Load the domain pack: take the task's `**Domain:**` (default `engineering`; infer from the request when there's no `CONTEXT.md`) and apply `./references/<domain>/rules.md` on top of the core, plus the pack file each phase calls for. If the domain has no pack, run the neutral methodology and say so.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Explain the requested topic at the depth needed. For code, apply `./references/engineering/exploration.md`; methodology otherwise follows the resolved domain. Verify potentially outdated APIs, behavior, versions, and conventions through authoritative web sources.
 
@@ -24,7 +24,7 @@ Explain the requested topic at the depth needed. For code, apply `./references/e
 
 Start at the highest relevant level, then add detail. Ask about unclear scope.
 
-Propose the resolved subject before gathering on model invocation (`./references/workflow/skill-conventions.md` § *The invocation gate*). User invocation passes this gate. Both routes are read-only.
+A model-invoked run names the typed command and stops before gathering (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run passes the gate. The run is read-only.
 
 ## Gather Context
 

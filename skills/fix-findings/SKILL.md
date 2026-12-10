@@ -9,7 +9,7 @@ argument-hint: '[source] [-e native|codex|claude] [-1 (one health boundary and o
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Apply `./references/engineering/rules.md` to code fixes and `./references/documentation/rules.md` to documentation fixes. Apply both to a mixed fix.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Apply selected code and documentation findings and report the rest untouched. Consume a verify composite's root cause and ordered fix options without repeating its investigation.
 
@@ -78,9 +78,9 @@ Treat a file named only as a proposed remedy as outside the reviewed files for A
 
 **`Pre-existing` findings.** In the same batched round, ask one question whether to include the selected actionable findings labeled `Pre-existing` (`./references/engineering/review.md` § *Pre-existing findings*). A `Pre-existing` finding the user named individually, by number, anchor, or quoted text, counts as included and stays out of the question. Route included findings like any other finding. Ask an included finding's option question after the inclusion answer. An included finding routed to Ask counts as an initial Ask finding. Report excluded ones under **Decided** as excluded `Pre-existing` findings.
 
-When `address-pr-loop` invokes this skill on the selected findings from its pinned PR, its command or confirmed proposal supplies this run's consent. That grant covers working-tree fixes, executor and selected tester passes with test and fixture edits, transient executor worktrees, staging, and the explicit request for one commit per concern under § *Batch commits*. Only the proven writable task folder named by the caller receives § *Task record* writes. Without that folder, write no task records. Skip the run proposal under this grant and apply the inclusion and Ask gates below. The caller alone owns pushes and source replies.
+When `address-pr-loop` invokes this skill on the selected findings from its pinned PR, its typed command or caller launch supplies this run's consent. That grant covers working-tree fixes, executor and selected tester passes with test and fixture edits, transient executor worktrees, staging, and the explicit request for one commit per concern under § *Batch commits*. Only the proven writable task folder named by the caller receives § *Task record* writes. Without that folder, write no task records. Skip the run proposal under this grant and apply the inclusion and Ask gates below. The caller alone owns pushes and source replies.
 
-Any other model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the whole run as one question once that classification stands: the findings it will fix, the Auto fixes it will apply unasked, the executors it will launch for those fixes and for each option the Ask round approves, and a commit per concern batch, or one commit for the run under `-1`. For a proven task, name its folder and the writes under § *Task record* in the same proposal. Hold every write, launch, staging, and commit until the operator confirms. A user-invoked run has passed it; the Ask round below runs through either door.
+Any other model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) names the typed command and stops. It writes nothing, launches nothing, stages nothing, and commits nothing. A user-invoked run has passed that gate. The Ask round below still runs.
 
 Ask the inclusion question and the Ask round under `../../CORE_RULES.md` § *Ask Before Assuming*.
 
@@ -90,7 +90,7 @@ If the run ends while waiting, report unanswered findings under Awaiting decisio
 
 Post-approval choices follow `./references/workflow/fix-findings-recovery.md` § *Approved decisions and changed evidence*.
 
-Assess selected engineering testing under `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its bounded test/fixture edits in a model-invoked proposal.
+Assess selected engineering testing under `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its bounded test/fixture edits in what a user-invoked run announces before the Ask round.
 
 ## Applying Fixes
 
@@ -129,7 +129,7 @@ On red, use `./references/workflow/fix-findings-recovery.md` § *Red boundary: c
 
 ### Batch commits
 
-Your invocation by command or by a confirmed proposal that named a commit per concern batch is the explicit commit request `./references/engineering/rules.md` § *Code & Git discipline* requires, for every concern batch this run fixes (`./references/workflow/skill-conventions.md` § *The invocation gate*). The `address-pr-loop` caller grant in § *The Gate: Auto vs Ask* is the same request. Under `-1`, by command or by a confirmed proposal that named one commit for the run, that request covers one commit after the coalesced boundary, staging every batch's change sets and naming every concern in `commit`'s argument. A proposal that left the commits unnamed grants none: propose them before the first fix edit, or run with batch commits off. An explicit no-commit instruction turns batch commits off, and so does a shared tree outside any Git checkout. A matching baseline failure turns batch commits off from its concern batch to the end of the run. With batch commits off, fixes stay unstaged and the report says so.
+A typed command is the explicit commit request `./references/engineering/rules.md` § *Code & Git discipline* requires, for every concern batch this run fixes (`./references/workflow/skill-conventions.md` § *The invocation gate*). A caller launch is that request when its parent grant names the batch commits, or the one commit under `-1`. The `address-pr-loop` caller grant in § *The Gate: Auto vs Ask* is the same request. Under `-1`, a typed command, or a caller launch whose grant names one commit, covers one commit after the coalesced boundary. That commit stages every batch's change sets and names every concern in `commit`'s argument. A caller launch that left the commits unnamed grants none. Name them and wait before the first fix edit, or run with batch commits off. An explicit no-commit instruction turns batch commits off, and so does a shared tree outside any Git checkout. A matching baseline failure turns batch commits off from its concern batch to the end of the run. With batch commits off, fixes stay unstaged and the report says so.
 
 With batch commits on, read the index before the first fix edit. Staged content stops the run before any edit, naming the staged paths, because `commit` commits the whole index.
 

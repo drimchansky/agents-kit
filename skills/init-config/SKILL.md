@@ -8,7 +8,7 @@ argument-hint: '[search directories — defaults to the usual project parents; o
 
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Writes only `~/.config/agents-kit/config.json`, after confirmation of its complete proposed contents. Discovery is read-only. Never mutate Git or write outside `~/.config/agents-kit/`, including the state directory. Resolve no task or domain pack.
 
@@ -24,7 +24,7 @@ Read `./references/workflow/task-store.md` § *The root registry* for the schema
 
 ### 2. Select setup and inspect inputs
 
-A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) first proposes the run as one question: the directories it will search, the runbook path or duty settings it will inspect, the review defaults it will set, as the request needs, and `~/.config/agents-kit/config.json` as the file it writes. For review defaults, the question also says that stored check names apply in every repository on this machine. It adds that an ignored check that fails no longer blocks approval. When runbook or meeting setup lacks a path, or review-defaults setup lacks a value, ask for it in the same question. It walks nothing before the answer; a user-invoked run has passed it.
+A model-invoked run stops before the input walk (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run inspects the inputs the request names.
 
 Inspect a runbook directory only when runbook setup is requested. Use the supplied path or ask for it; do not search for one. Apply the registry's path contract and confirm directory identity and readability without reading entries. Report invalid, missing, or unreadable paths. Do not propose an invalid supplied path; ask for an absolute or `~/...` path instead. Create no runbook directories or notes. Otherwise preserve existing `runbookRoot` unchanged without probing it.
 
@@ -89,7 +89,7 @@ Build the proposal from the existing parsed file, changing only the requested fi
 
 ### 4. Gate the write
 
-Ask once after displaying the full proposal; this preview of the payload computed here runs through either door (`./references/workflow/skill-conventions.md` § *The invocation gate*). On confirmation, create the config directory if needed and write exactly the approved file. Declining writes nothing; say so.
+A user-invoked run still previews the file and asks once before writing (`./references/workflow/skill-conventions.md` § *The invocation gate*). On confirmation, create the config directory if needed and write exactly the approved file. Declining writes nothing; say so.
 
 Re-read, parse, and compare the written file against approval. Report an unparseable write immediately and print previous contents.
 

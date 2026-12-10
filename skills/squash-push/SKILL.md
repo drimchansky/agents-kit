@@ -5,6 +5,8 @@ description: Squash the current Git branch's commits into one commit and push it
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Read `./references/engineering/rules.md` for the engineering overlay.
 

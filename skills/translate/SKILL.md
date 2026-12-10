@@ -6,6 +6,8 @@ argument-hint: '[target language] [text]'
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
 # Translate

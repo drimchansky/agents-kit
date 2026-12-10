@@ -5,6 +5,8 @@ description: Use when asked to draft a production release announcement for inter
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
 # Prepare Release Announcement

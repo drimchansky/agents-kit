@@ -6,6 +6,8 @@ argument-hint: '[what the page should contain] [optional destination: page or da
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
 # Create Notion Page

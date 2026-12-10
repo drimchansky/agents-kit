@@ -8,7 +8,7 @@ const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = resolve(TESTS_DIR, "..");
 const SKILLS_DIR = join(REPO_DIR, "skills");
 const CONVENTIONS = join(REPO_DIR, "references", "workflow", "skill-conventions.md");
-const ROSTER_HEADING = "**Confirm-gated skills:**";
+const ROSTER_HEADING = "**Typed-command skills:**";
 const MARKER_PREFIX = "**Model invocation:**";
 const MARKER_LINE = canonicalMarkerLine();
 
@@ -124,7 +124,7 @@ function rosterMembers(): string[] {
     assert.ok(match, `unparseable roster entry: ${line}`);
     members.push(match[1]);
   }
-  assert.ok(members.length > 0, "the confirm-gated roster is empty");
+  assert.ok(members.length > 0, "the typed-command roster is empty");
   return members.sort();
 }
 
@@ -171,7 +171,7 @@ test("no skill closes a host door", () => {
   assert.deepStrictEqual(
     closed,
     [],
-    "host doors are closed; the kit gates by confirmed proposal instead " +
+    "host doors are closed; the protocol stops a model-invoked run, and the doors stay open for a typed command and a caller launch " +
       `(skill-conventions.md § The invocation gate):\n${closed.join("\n")}`,
   );
 });

@@ -6,6 +6,8 @@ argument-hint: "[task slug or path; defaults to the session's task] [-s]"
 
 ## Core Rules
 
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Load the domain pack: once `CONTEXT.md` is resolved, take its `**Domain:**` (default `engineering`) and apply `./references/<domain>/rules.md` on top of the core. This skill mostly observes; pull in deeper pack files only if you dig into a step's work. If the domain has no pack, run the neutral methodology and say so.
 
@@ -76,9 +78,9 @@ Print every applicable section of the template from the pre-edit state. Show the
 
 ### 6. Apply corrections
 
-Apply `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md` to the printed findings. On a model-invoked run, ask before applying corrections and wait. Ask independent corrections together under `../../CORE_RULES.md` § *Ask Before Assuming*. Name the affected files and the required Current state refresh. On a user-invoked run apply settled corrections. Refer unresolved impactful choices to the user and preserve them with their options and owner.
+Apply `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md` to the printed findings. A model-invoked run stops before these resume corrections (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run applies settled corrections. Ask independent unsettled corrections together under `../../CORE_RULES.md` § *Ask Before Assuming*. Name the affected files and the required Current state refresh. Refer unresolved impactful choices to the user and preserve them with their options and owner.
 
-- After the brief, run the loader's identifier repair only for authorized corrections. On a model-invoked run, ask the user to approve the whole repair as one unit from the read-only diagnostics it would fix. Report the loader outcome, including the applied mappings, under the task-layout contract before relying on repaired identities.
+- After the brief, run the loader's identifier repair only for authorized corrections. A user-invoked run applies the whole repair as one unit when the read-only diagnostics support it. Report the loader outcome, including the applied mappings, under the task-layout contract before relying on repaired identities.
 - Clear unbacked checkboxes and lower disproved lifecycle or goal claims under the progress gate. Verify pending steps before checking them. Apply the progress gate's verification-only Commit rule to existing and newly checked steps. Apply the closing gate if verified advances leave no step open.
 - Move the extra lines of each reported overfull section under `./references/workflow/task-writes.md` § *Overfull step and checkpoint sections*.
 - Move each answered entry § 2 reports under `./references/workflow/task-writes.md` § *Answered entries under Open Questions*.

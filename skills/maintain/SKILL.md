@@ -8,7 +8,7 @@ argument-hint: '[kit path and/or task-root path — defaults to the registered r
 
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
-**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
 Run five phases in order: kit task-format sweep, health sweep, active-task listing, session analysis, and review-miss reporting. Work on task envelopes, lifecycle bookkeeping, store artifacts, and session logs. Read GitHub pull requests the authenticated user reviewed or authored only after the user answers yes to Phase 5's question on that run. Handle task-content drift in the Handoff's Next under `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
 
@@ -20,7 +20,7 @@ Every phase runs inline under its cited contracts. Print one progress line (`./r
 
 ## Setup — resolve targets
 
-Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Include the GitHub reads of PRs the authenticated user reviewed or authored, and say they wait for Phase 5's own question on every run. Name both automatic marker writes under `~/.local/state/agents-kit/` (`.maintain-last-run` and `.review-misses-last-run`) and the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run asks this scope proposal as a question and waits for confirmation before any sweep (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. Both retain the per-item confirmations above and Phase 5's question. Read `./references/workflow/task-store.md` § *The root registry*.
+Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Include the GitHub reads of PRs the authenticated user reviewed or authored, and say they wait for Phase 5's own question on every run. Name both automatic marker writes under `~/.local/state/agents-kit/` (`.maintain-last-run` and `.review-misses-last-run`) and the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run stops before the sweep and names the typed command (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. It retains the per-item confirmations above and Phase 5's question. Read `./references/workflow/task-store.md` § *The root registry*.
 
 - **Kit root:** use the source checkout, with an argument holding `setup.ts` overriding configuration. When resolving the configured checkout, apply `./references/workflow/task-store.md` § *Resolving `<kit-root>`* without its plugin fallback. No installed home or plugin root can substitute: later phases act on the checkout's task store and Git state.
 - **Task roots:** collect the kit's canonical `<kit-root>/.agents/tasks`, all configured `taskRoots` with their labels, and any additional task-root arguments. Resolve them to distinct absolute paths. Report each missing path once as skipped. Keep roots with access errors in the task probe so it can report incomplete coverage.
@@ -155,7 +155,7 @@ On confirmation, create the state directory if needed and write only that file. 
 
 **Window.** Read the single instant in `~/.local/state/agents-kit/.review-misses-last-run` as the start. If the marker is absent or invalid, including a future instant, use the instant 30 days before the current UTC time. Report the start and which source supplied it.
 
-**Gate — read GitHub.** On every run, model-invoked and user-invoked alike, ask one yes/no question before any `gh` call. Name the searches for PRs the authenticated login reviewed or authored, across every repository that login can read. Also name the reads of those PRs, the window start, and the `.review-misses-last-run` marker write. Confirming the Setup scope proposal or invoking the skill does not answer this question.
+**Gate — read GitHub.** On a user-invoked run, ask one yes/no question before any `gh` call. Name the searches for PRs the authenticated login reviewed or authored, across every repository that login can read. Also name the reads of those PRs, the window start, and the `.review-misses-last-run` marker write. Invoking the skill does not answer this question.
 
 On no, run no helper and report `skipped (declined)` in **Review misses**. Preserve the previous marker bytes or leave an absent marker absent. Continue to Output with the earlier phases' results. Never report a declined phase as clean.
 

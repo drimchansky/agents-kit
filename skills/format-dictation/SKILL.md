@@ -4,6 +4,10 @@ description: Use when asked to format dictated text or a transcript, applying sp
 argument-hint: '[transcript or audio]'
 ---
 
+## Core Rules
+
+**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
 # Format Dictation
 
 This utility skill's output follows only the rules in this file.
