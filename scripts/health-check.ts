@@ -125,7 +125,6 @@ interface Report {
 }
 
 const warnings: string[] = [];
-const unreadablePaths: string[] = [];
 const unreadableSeen = new Set<string>();
 
 interface ErrorLike {
@@ -137,7 +136,6 @@ function unreachable(kind: string, abs: string, display: string, err: ErrorLike)
   if (unreadableSeen.has(abs)) return;
   unreadableSeen.add(abs);
   warnings.push(`unreadable ${kind} ${display}: ${err.code ?? err.message}`);
-  unreadablePaths.push(abs);
 }
 
 function sortedEntries(dir: string): Dirent[] {
@@ -191,11 +189,11 @@ function markerState(markerPath: string, display: string): MarkerState {
   }
 }
 
-function canonicalRoot(rootDir: string): string {
+function physicalPath(path: string): string {
   try {
-    return realpathSync.native(rootDir);
+    return realpathSync.native(path);
   } catch {
-    return rootDir;
+    return path;
   }
 }
 
@@ -371,16 +369,20 @@ interface Task {
 }
 
 interface TaskRoot {
-  readonly dir: string;
+  readonly supplied: string;
   readonly display: string;
   readonly canonical: string;
   readonly entries: Dirent[];
 }
 
+function reportedPath(dir: string, root: TaskRoot): string {
+  return join(root.supplied, relative(root.canonical, dir));
+}
+
 function collect(root: TaskRoot, roots: ReadonlyMap<string, TaskRoot>): Task[] {
   const tasks: Task[] = [];
   const readChild = (dir: string, display: string): Dirent[] => {
-    const nested = roots.get(join(root.canonical, relative(root.dir, dir)));
+    const nested = roots.get(dir);
     return nested ? nested.entries.filter((entry) => entry.isFile()) : listEntries(dir, display);
   };
 
@@ -435,7 +437,7 @@ function collect(root: TaskRoot, roots: ReadonlyMap<string, TaskRoot>): Task[] {
       walk(child, childDisplay, childEntries, archived, false);
     }
   };
-  walk(root.dir, root.display, root.entries, false, false);
+  walk(root.canonical, root.display, root.entries, false, false);
   return tasks;
 }
 
@@ -455,7 +457,7 @@ interface SlugHolder {
   readonly dir: string;
   readonly archived: boolean;
   readonly backlogged: boolean;
-  readonly root: string;
+  readonly root: TaskRoot;
 }
 
 function containerNote(holder: SlugHolder): string {
@@ -470,13 +472,13 @@ function duplicateSlugFindings(bySlug: ReadonlyMap<string, readonly SlugHolder[]
     for (const holder of holders) {
       const peers = holders
         .filter((other) => other !== holder)
-        .map((other) => `${other.dir}${containerNote(other)}`)
+        .map((other) => `${reportedPath(other.dir, other.root)}${containerNote(other)}`)
         .join(", ");
       out.push({
         check: "duplicate-slug",
         path: holder.path,
         detail: `slug "${slug}"${containerNote(holder)} also at ${peers}`,
-        root: holder.root,
+        root: holder.root.supplied,
       });
     }
   }
@@ -628,37 +630,36 @@ function anchorFindings(task: Task): UnrootedFinding[] {
   return out;
 }
 
-type DirNames = ReadonlySet<string> | "missing" | "unreadable";
+type DirNames = ReadonlyMap<string, Dirent> | "missing" | "unreadable";
 
 interface Resolved {
   readonly path: string | null;
   readonly concealed: boolean;
 }
 
-function listedNames(dir: string, dirs: Map<string, DirNames>, rootDirs: readonly string[]): DirNames {
-  const cached = dirs.get(dir);
+function listedNames(dir: string, ctx: CitationContext): DirNames {
+  const cached = ctx.dirs.get(dir);
   if (cached !== undefined) return cached;
   let names: DirNames;
   try {
-    names = new Set(readdirSync(dir));
+    names = new Map(readdirSync(dir, { withFileTypes: true }).map((entry) => [entry.name, entry]));
   } catch (err) {
     const code = (err as ErrorLike).code;
     if (code === "ENOENT" || code === "ENOTDIR") names = "missing";
     else {
-      const root = rootHolding(dir, rootDirs);
-      if (root !== null) unreachable("dir", dir, join(basename(root), relative(root, dir)), err as ErrorLike);
+      const root = ctx.rootOf(dir);
+      if (root) unreachable("dir", dir, join(root.display, relative(root.canonical, dir)), err as ErrorLike);
       names = "unreadable";
     }
   }
-  dirs.set(dir, names);
+  ctx.dirs.set(dir, names);
   return names;
 }
 
 function resolveListed(
   fromDir: string,
   target: string,
-  dirs: Map<string, DirNames>,
-  rootDirs: readonly string[],
+  ctx: CitationContext,
 ): Resolved {
   let current = fromDir;
   for (const segment of target.split("/")) {
@@ -667,10 +668,12 @@ function resolveListed(
       current = dirname(current);
       continue;
     }
-    const names = listedNames(current, dirs, rootDirs);
+    const names = listedNames(current, ctx);
     if (names === "unreadable") return { path: null, concealed: true };
-    if (names === "missing" || !names.has(segment)) return { path: null, concealed: false };
-    current = join(current, segment);
+    const entry = names === "missing" ? undefined : names.get(segment);
+    if (!entry) return { path: null, concealed: false };
+    const child = join(current, segment);
+    current = entry.isSymbolicLink() ? physicalPath(child) : child;
   }
   return { path: current, concealed: false };
 }
@@ -691,8 +694,8 @@ function localTarget(written: string): string | null {
 }
 
 interface CitationContext {
-  readonly rootDir: string;
-  readonly rootDirs: readonly string[];
+  readonly root: TaskRoot;
+  readonly rootOf: (dir: string) => TaskRoot | undefined;
   readonly bySlug: ReadonlyMap<string, readonly SlugHolder[]>;
   readonly holders: readonly SlugHolder[];
   readonly dirs: Map<string, DirNames>;
@@ -720,7 +723,7 @@ function conformantForm(abs: string, fromDir: string, ctx: CitationContext): str
     const inFolder = relative(holder.dir, abs);
     return inFolder === "" ? "cite this folder as ./" : `cite ./${inFolder} inside this folder`;
   }
-  if (holder && slugResolves(holder.dir, holder.root)) {
+  if (holder && slugResolves(holder.dir, holder.root.canonical)) {
     const slug = basename(holder.dir);
     if (ctx.bySlug.get(slug)?.length === 1) {
       const inFolder = relative(holder.dir, abs);
@@ -728,10 +731,10 @@ function conformantForm(abs: string, fromDir: string, ctx: CitationContext): str
       return `cite task \`${slug}\` by its bare slug${named}`;
     }
   }
-  const owner = rootHolding(abs, ctx.rootDirs);
-  if (owner === null) return "the target lies outside the store root";
-  const fromRoot = relative(owner, abs);
-  const named = owner === ctx.rootDir ? "" : ` in the root ${owner}`;
+  const owner = ctx.rootOf(abs);
+  if (!owner) return "the target lies outside the store root";
+  const fromRoot = relative(owner.canonical, abs);
+  const named = owner === ctx.root ? "" : ` in the root ${owner.supplied}`;
   if (STORE_LEVEL_DOCS.has(basename(abs))) return `cite ${fromRoot} as plain text${named}`;
   if (fromRoot === "") return "the target is the store root itself";
   return `cite the folder path ${fromRoot}${named}`;
@@ -760,7 +763,7 @@ function storeLevelFindings(
     if (!line.slice(start, at).includes("/")) continue;
     const written = line.slice(start, stop);
     if (notRootRelative(written)) continue;
-    let resolved = resolveListed(ctx.rootDir, written, ctx.dirs, ctx.rootDirs);
+    let resolved = resolveListed(ctx.root.canonical, written, ctx);
     let skipped = false;
     for (let from = start; resolved.path === null && !resolved.concealed; ) {
       if (from === 0 || line[from - 1] !== " ") break;
@@ -770,7 +773,7 @@ function storeLevelFindings(
       const candidate = line.slice(prior, stop);
       skipped = notRootRelative(candidate);
       if (skipped) break;
-      resolved = resolveListed(ctx.rootDir, candidate, ctx.dirs, ctx.rootDirs);
+      resolved = resolveListed(ctx.root.canonical, candidate, ctx);
       from = prior;
     }
     if (skipped || resolved.path !== null || resolved.concealed) continue;
@@ -826,9 +829,9 @@ function citationFindings(task: Task, ctx: CitationContext): UnrootedFinding[] {
         const target = localTarget(written);
         if (target === null) continue;
         const rootAbsolute = target.startsWith("/");
-        const from = rootAbsolute ? ctx.rootDir : task.dir;
-        const resolved = resolveListed(from, target, ctx.dirs, ctx.rootDirs);
-        const fromTask = resolve(task.dir, target);
+        const from = rootAbsolute ? ctx.root.canonical : task.dir;
+        const resolved = resolveListed(from, target, ctx);
+        const fromTask = resolved.path ?? resolve(task.dir, target);
         const crossFolder = !rootAbsolute
           && (target.startsWith("../")
             || (fromTask !== task.dir && !fromTask.startsWith(task.dir + sep)));
@@ -837,7 +840,7 @@ function citationFindings(task: Task, ctx: CitationContext): UnrootedFinding[] {
           && target.includes("/")
           && STORE_LEVEL_DOCS.has(basename(target));
         const abs = resolved.path
-          ?? resolve(storeDocLink || rootAbsolute ? ctx.rootDir : from, target.replace(/^\/+/, ""));
+          ?? resolve(storeDocLink || rootAbsolute ? ctx.root.canonical : from, target.replace(/^\/+/, ""));
         if (crossFolder || storeDocLink || rootAbsolute) {
           const kind = crossFolder
             ? "cross-folder link"
@@ -1299,7 +1302,7 @@ function sharedRootFor(home: string, display: string, kind: HomeKind | null): Sh
 }
 
 function physicalParentPath(path: string): string {
-  return join(canonicalRoot(dirname(path)), basename(path));
+  return join(physicalPath(dirname(path)), basename(path));
 }
 
 function antigravitySkillLinkRewrite(skillDir: string, sharedRoot: string): (target: string, rel: string) => string {
@@ -1507,6 +1510,7 @@ const { roots, installs, staleDays, taskMaxKb } = parseArgs(process.argv.slice(2
 const now = Date.now();
 const findings: Finding[] = [];
 let scanned = 0;
+let unreadablePaths = unreadableSeen;
 
 if (installs) {
   const [kitRootArg, ...homes] = roots;
@@ -1532,24 +1536,23 @@ if (installs) {
   }
 
   const bySlug = new Map<string, SlugHolder[]>();
-  const walkedTasks: { readonly rootDir: string; readonly tasks: readonly Task[] }[] = [];
+  const walkedTasks = new Map<TaskRoot, Task[]>();
   const taskRoots = new Map<string, TaskRoot>();
   for (const rootArg of roots) {
     if (!isDirectory(rootArg, "root")) continue;
     const dir = resolve(rootArg);
-    const canonical = canonicalRoot(dir);
+    const canonical = physicalPath(dir);
     if (taskRoots.has(canonical)) {
       warnings.push(`skipping root already covered by another: ${rootArg}`);
       continue;
     }
     const display = basename(dir) || rootArg;
-    taskRoots.set(canonical, { dir, display, canonical, entries: listEntries(dir, display) });
+    taskRoots.set(canonical, { supplied: dir, display, canonical, entries: listEntries(canonical, display) });
   }
   const rootIdentities = [...taskRoots.keys()];
   for (const root of taskRoots.values()) {
-    const rootDir = root.dir;
     const tasks = collect(root, taskRoots);
-    walkedTasks.push({ rootDir, tasks });
+    walkedTasks.set(root, tasks);
     for (const task of tasks) {
       const slug = basename(task.dir);
 
@@ -1558,7 +1561,7 @@ if (installs) {
         dir: task.dir,
         archived: task.archived,
         backlogged: task.backlogged,
-        root: rootDir,
+        root,
       };
       const holders = bySlug.get(slug);
       if (holders) holders.push(holder);
@@ -1588,24 +1591,31 @@ if (installs) {
         if (finding) rootFindings.push(finding);
       }
     }
-    findings.push(...rootFindings.map((finding) => ({ ...finding, root: rootDir })));
+    findings.push(...rootFindings.map((finding) => ({ ...finding, root: root.supplied })));
   }
   const dirs = new Map<string, DirNames>();
   const holders = [...bySlug.values()].flat();
-  const rootDirs = walkedTasks.map(({ rootDir }) => rootDir);
-  for (const { rootDir, tasks } of walkedTasks) {
-    const ctx: CitationContext = { rootDir, rootDirs, bySlug, holders, dirs };
+  const rootOf = (dir: string) => {
+    const identity = rootHolding(dir, rootIdentities);
+    return identity === null ? undefined : taskRoots.get(identity);
+  };
+  for (const [root, tasks] of walkedTasks) {
+    const ctx: CitationContext = { root, rootOf, bySlug, holders, dirs };
     for (const task of tasks) {
-      findings.push(...citationFindings(task, ctx).map((finding) => ({ ...finding, root: rootDir })));
+      findings.push(...citationFindings(task, ctx).map((finding) => ({ ...finding, root: root.supplied })));
     }
   }
   findings.push(...duplicateSlugFindings(bySlug));
+  unreadablePaths = new Set([...unreadableSeen].map((path) => {
+    const root = rootOf(path);
+    return root ? reportedPath(path, root) : path;
+  }));
 }
 
 process.stdout.write(JSON.stringify({
   findings,
   scanned,
-  unreadable: unreadablePaths.length,
-  unreadablePaths,
+  unreadable: unreadablePaths.size,
+  unreadablePaths: [...unreadablePaths],
 } satisfies Report) + "\n");
 for (const w of warnings) console.error(`[health-check] ${w}`);

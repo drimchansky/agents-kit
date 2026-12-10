@@ -2725,6 +2725,34 @@ test("the innermost supplied root owns placement and citations in either argumen
   }
 });
 
+test("citations cross a symlinked inner root in either direction and argument order", () => {
+  const outer = join(TEST_ROOT, "citation-stores");
+  const inner = join(outer, "nested");
+  const alias = join(TEST_ROOT, "inner-alias");
+  writeTaskFolder(join(inner, "local"), TO_DO_PLAN + "\n[peer](../../peer/plan.md)\n");
+  writeTaskFolder(join(outer, "peer"), TO_DO_PLAN +
+    "\n[local](../nested/local/plan.md)\n[group](../nested/group/DECISIONS.md)\n[alias](./store/local/plan.md)\n");
+  mkdirSync(join(inner, "group"));
+  writeFileSync(join(inner, "group", "DECISIONS.md"), "");
+  symlinkSync(inner, alias);
+  symlinkSync(alias, join(outer, "peer", "store"));
+  for (const roots of [[outer, alias], [alias, outer]]) {
+    const { report } = runCheck(roots);
+    assert.strictEqual(report.scanned, 2);
+    assert.strictEqual(findingCount(report, "dead-citation"), 0);
+    assert.deepStrictEqual(findingRoots(report, "citation-form", "inner-alias/local"), [alias]);
+    assert.deepStrictEqual(findingDetails(report, "citation-form", "inner-alias/local"), [
+      "plan.md: cross-folder link ../../peer/plan.md — cite task `peer` by its bare slug (plan.md)",
+    ]);
+    assert.deepStrictEqual(findingRoots(report, "citation-form", "citation-stores/peer"), [outer, outer, outer]);
+    assert.deepStrictEqual(findingDetails(report, "citation-form", "citation-stores/peer"), [
+      "plan.md: cross-folder link ../nested/local/plan.md — cite task `local` by its bare slug (plan.md)",
+      `plan.md: cross-folder link ../nested/group/DECISIONS.md — cite group/DECISIONS.md as plain text in the root ${alias}`,
+      "plan.md: cross-folder link ./store/local/plan.md — cite task `local` by its bare slug (plan.md)",
+    ]);
+  }
+});
+
 test("the archive preview reports a destination owned by a different supplied store", () => {
   const outer = join(TEST_ROOT, "archive-preview");
   const inner = join(outer, "aRchIvE");
