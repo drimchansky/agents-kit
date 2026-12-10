@@ -362,11 +362,12 @@ function main(): void {
 
   const slug = basename(src);
   let parent = dirname(src);
-  const archived = archiveAncestor(src, resolved?.root ?? boundingRoot(src));
+  const root = resolved?.root ?? boundingRoot(src);
+  const archived = archiveAncestor(src, root);
   if (archived) refuse(`${src} is already archived under ${archived}.`);
   requireTerminal(src);
 
-  if (BACKLOG_DIR.test(basename(parent))) parent = dirname(parent);
+  if (BACKLOG_DIR.test(basename(parent)) && physicalPath(parent) !== root) parent = dirname(parent);
   const containerName = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
   const container = join(parent, containerName);
   const containerKind = entryKind(container);

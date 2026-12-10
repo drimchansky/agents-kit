@@ -14,7 +14,7 @@ Warnings also go to stderr without changing the outcome: malformed registry igno
 
 If a failed move created its container, remove it only with `rmdirSync`. Preserve pre-existing containers and any newly created container another writer populated.
 
-**Already-archived is asked of the whole path up to the store.** Apply `../workflow/task-archiving.md` within the resolved bound. For a slug, use the innermost containing registered root or canonical `.agents/tasks`. For a path, use the innermost registered root, else its `.agents/tasks` store. Path-based bound lookup tolerates absent/unreadable/malformed registries silently, preserving the one-line refusal contract (`../workflow/task-relocation.md`). Without any containing store, inspect the whole path. Parked state depends only on the immediate parent (`../workflow/task-backlog.md`).
+**Archive checks use the containing store.** Apply `../workflow/task-archiving.md` within the resolved bound for both archive ancestors and the Backlog parent exception. For a slug, use the innermost containing registered root or canonical `.agents/tasks`. For a path, use the innermost registered root, else its `.agents/tasks` store. Path-based bound lookup tolerates absent/unreadable/malformed registries silently, preserving the one-line refusal contract (`../workflow/task-relocation.md`). Without any containing store, inspect the whole path.
 
 **Resolution.** An argument containing a path separator resolves verbatim relative to cwd. Otherwise search the bare slug in canonical `<cwd>/.agents/tasks` and configured taskRoots from `~/.config/agents-kit/config.json` (`../workflow/task-store.md`).
 

@@ -354,6 +354,18 @@ test("a finished task parked in a backlog archives out of the backlog, never int
   );
 });
 
+for (const form of ["path", "slug"]) {
+  test(`archiving by ${form} stays inside a registered root named Backlog`, () => {
+    const parent = area(`archive-backlog-root-${form}`);
+    const store = join(parent, "Backlog");
+    const src = writeTask(join(store, "finished"));
+    const options = { cwd: parent, env: registryEnv(join(parent, "home"), [store]) };
+    const subject = form === "path" ? src : "finished";
+    const { stdout } = runMove(0, [subject, "--to", "archive"], options);
+    assertMoved(stdout, src, join(store, "Archive", "finished"));
+  });
+}
+
 test("a backlog destination is rejected without moving an unstarted task", () => {
   const parent = area("backlog-destination");
   const src = writeTask(join(parent, "unstarted"), { [PLAN]: plan("to-do") });

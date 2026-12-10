@@ -8,13 +8,13 @@ Archive a `done` or `skipped` task relative to its own parent, removing it from 
 
 An existing archive may contain unrelated user content; add beside it. Refuse an occupied `<parent>/Archive/<slug>/` rather than overwrite.
 
-**Immediate Backlog parent exception.** A terminal task directly inside Backlog archives out to the grandparent's Archive:
+**Immediate Backlog parent exception.** When the task's immediate parent is a Backlog container, archive it in the grandparent's Archive:
 
 ```
 <grandparent>/Backlog/<slug>/  →  <grandparent>/Archive/<slug>/
 ```
 
-Match Backlog case-insensitively (`./task-backlog.md`). Only the immediate parent triggers this exception; higher Backlog names do not. The helper and a user's manual move use this destination.
+Match Backlog case-insensitively (`./task-backlog.md`). If the immediate parent is the containing store root itself, archive inside that root even when its name is Backlog. The helper and a user's manual move use the same destination.
 
 ## Already archived is asked of the whole path up to the store
 
