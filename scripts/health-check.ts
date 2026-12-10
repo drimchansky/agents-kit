@@ -9,7 +9,9 @@ import {
   COMPLETED_LINE,
   angledTargetText,
   classifyWalkEntry,
+  holdsRoleFile,
   LIVE_STATUSES,
+  NON_DELIVERABLE_FILES,
   PLAN_VOCAB,
   TASK_MAX_KB as DEFAULT_TASK_MAX_KB,
   TASK_HISTORY_FILE,
@@ -697,17 +699,20 @@ interface CitationContext {
   readonly root: TaskRoot;
   readonly rootOf: (dir: string) => TaskRoot | undefined;
   readonly bySlug: ReadonlyMap<string, readonly SlugHolder[]>;
-  readonly holders: readonly SlugHolder[];
+  readonly holders: ReadonlyMap<string, SlugHolder>;
   readonly dirs: Map<string, DirNames>;
 }
 
-function holderOf(abs: string, holders: readonly SlugHolder[]): SlugHolder | null {
-  let deepest: SlugHolder | null = null;
-  for (const holder of holders) {
-    if (abs !== holder.dir && !abs.startsWith(holder.dir + sep)) continue;
-    if (deepest === null || holder.dir.length > deepest.dir.length) deepest = holder;
+function holderOf(abs: string, store: TaskRoot, holders: ReadonlyMap<string, SlugHolder>): SlugHolder | undefined {
+  for (let dir = abs; dir !== store.canonical; dir = dirname(dir)) {
+    const holder = holders.get(dir);
+    if (holder) return holder;
   }
-  return deepest;
+  const name = basename(abs);
+  if (dirname(abs) === store.canonical && (holdsRoleFile([name]) || NON_DELIVERABLE_FILES.has(name))
+    && store.entries.some((entry) => entry.name === name && entry.isFile())) {
+    return holders.get(store.canonical);
+  }
 }
 
 function slugResolves(dir: string, rootDir: string): boolean {
@@ -718,7 +723,9 @@ function slugResolves(dir: string, rootDir: string): boolean {
 }
 
 function conformantForm(abs: string, fromDir: string, ctx: CitationContext): string {
-  const holder = holderOf(abs, ctx.holders);
+  const store = ctx.rootOf(abs);
+  if (!store) return "the target lies outside the store root";
+  const holder = holderOf(abs, store, ctx.holders);
   if (holder?.dir === fromDir) {
     const inFolder = relative(holder.dir, abs);
     return inFolder === "" ? "cite this folder as ./" : `cite ./${inFolder} inside this folder`;
@@ -731,8 +738,7 @@ function conformantForm(abs: string, fromDir: string, ctx: CitationContext): str
       return `cite task \`${slug}\` by its bare slug${named}`;
     }
   }
-  const owner = ctx.rootOf(abs);
-  if (!owner) return "the target lies outside the store root";
+  const owner = holder?.root ?? store;
   const fromRoot = relative(owner.canonical, abs);
   const named = owner === ctx.root ? "" : ` in the root ${owner.supplied}`;
   if (STORE_LEVEL_DOCS.has(basename(abs))) return `cite ${fromRoot} as plain text${named}`;
@@ -1597,7 +1603,7 @@ if (installs) {
     findings.push(...rootFindings.map((finding) => ({ ...finding, root: root.supplied })));
   }
   const dirs = new Map<string, DirNames>();
-  const holders = [...bySlug.values()].flat();
+  const holders = new Map([...bySlug.values()].flat().map((holder) => [holder.dir, holder]));
   const rootOf = (dir: string) => {
     const identity = rootHolding(dir, rootIdentities);
     return identity === null ? undefined : taskRoots.get(identity);

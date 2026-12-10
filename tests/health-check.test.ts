@@ -2753,6 +2753,46 @@ test("citations cross a symlinked inner root in either direction and argument or
   }
 });
 
+test("citation ownership stops at a registered store inside an outer task", () => {
+  const outer = join(TEST_ROOT, "claimed-store");
+  const owner = join(outer, "owner");
+  const inner = join(owner, "store");
+  writeTaskFolder(owner);
+  writeTaskFolder(join(inner, "reader"), TO_DO_PLAN + "\n[decision](../DECISIONS.md)\n");
+  writeFileSync(join(inner, "DECISIONS.md"), "");
+
+  const { report } = runCheck([outer, inner]);
+  assert.deepStrictEqual(findingDetails(report, "citation-form", "store/reader"), [
+    "plan.md: cross-folder link ../DECISIONS.md — cite DECISIONS.md as plain text",
+  ]);
+});
+
+test("citation ownership at a task that also serves as a store follows the target file", () => {
+  const outer = join(TEST_ROOT, "dual-purpose");
+  const inner = join(outer, "nested-store");
+  writeTaskFolder(inner, TO_DO_PLAN + "\n[self](../nested-store/legacy.spec.md)\n");
+  writeFileSync(join(inner, "legacy.spec.md"), "");
+  writeFileSync(join(inner, "history.md"), "");
+  mkdirSync(join(inner, "group"));
+  writeFileSync(join(inner, "group", "DECISIONS.md"), "");
+  writeTaskFolder(join(outer, "peer"), TO_DO_PLAN + [
+    "",
+    "[group](../nested-store/group/DECISIONS.md)",
+    "[plan](../nested-store/plan.md)",
+    "[history](../nested-store/history.md)",
+  ].join("\n"));
+
+  const { report } = runCheck([inner, outer]);
+  assert.deepStrictEqual(findingDetails(report, "citation-form", "dual-purpose/nested-store"), [
+    "plan.md: cross-folder link ../nested-store/legacy.spec.md — cite ./legacy.spec.md inside this folder",
+  ]);
+  assert.deepStrictEqual(findingDetails(report, "citation-form", "dual-purpose/peer"), [
+    `plan.md: cross-folder link ../nested-store/group/DECISIONS.md — cite group/DECISIONS.md as plain text in the root ${inner}`,
+    "plan.md: cross-folder link ../nested-store/plan.md — cite task `nested-store` by its bare slug (plan.md)",
+    "plan.md: cross-folder link ../nested-store/history.md — cite task `nested-store` by its bare slug (history.md)",
+  ]);
+});
+
 test("the archive preview preserves every configured store route", () => {
   const outer = join(TEST_ROOT, "preview-routes");
   const store = join(TEST_ROOT, "external", "store");

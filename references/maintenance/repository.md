@@ -168,7 +168,7 @@ Sanctioned copies require these mirror updates:
 
 These seven homes carry ten mirror notes because scripts cannot consume prose definitions at run time. The per-symbol import registry stays here, since no single home covers the other homes' values:
 
-- `scripts/health-check.ts`: `PLAN_VOCAB`, `LIVE_STATUSES`, `TERMINAL_STATUSES`, `UNSTARTED_STATUS`, `COMPLETED_LINE`, `TASK_MAX_KB`, `ARCHIVE_DIR`, `BACKLOG_DIR`, `classifyWalkEntry`, `angledTargetText`, `TASK_HISTORY_FILE`, `skipsTaskMarkdown`.
+- `scripts/health-check.ts`: `PLAN_VOCAB`, `LIVE_STATUSES`, `TERMINAL_STATUSES`, `UNSTARTED_STATUS`, `COMPLETED_LINE`, `TASK_MAX_KB`, `ARCHIVE_DIR`, `BACKLOG_DIR`, `classifyWalkEntry`, `holdsRoleFile`, `NON_DELIVERABLE_FILES`, `angledTargetText`, `TASK_HISTORY_FILE`, `skipsTaskMarkdown`.
 - `scripts/task-move.ts`: `TERMINAL_STATUSES`, `ARCHIVE_DIR`, `BACKLOG_DIR`, `TASK_STORE_DIR`, `holdsRoleFile`, `classifyWalkEntry`.
 - `scripts/task-state.ts`: `PLAN_VOCAB`, `COMPLETED_LINE`, `ARCHIVE_DIR`, `BACKLOG_DIR`.
 - `scripts/sweep-scope.ts`: `holdsRoleFile`, `angledTargetText`, `NON_DELIVERABLE_FILES`, `TASK_OBSERVATIONS_FILE`.

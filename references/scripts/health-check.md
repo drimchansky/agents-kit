@@ -64,7 +64,7 @@ Under `../workflow/one-home.md` § *One home per fact*, `detail` supplies the re
 - A store-level document's root-relative path, or the target's own root-relative path otherwise.
 - The holding root's absolute directory when different from the citing task's root.
 
-Store-root and outside-store targets receive notes, not replacements or empty paths. Dead checked-step links appear under dead-citation and dead-anchor.
+The innermost walked root owns the target. If that root is itself a task in an outer store, its direct task role files belong to the outer task (`../workflow/task-layout.md` § *One task, one flat folder*). Store-root and outside-store targets receive notes, not replacements or empty paths. Dead checked-step links appear under dead-citation and dead-anchor.
 
 **Where the lifecycle is read.** Plan status alone controls lifecycle and unknown-status (`../workflow/task-lifecycle.md` § *`result.md` — no status field*). A result's legacy Status header is reported with comments masked as legacy-result-status without vocabulary validation. Unknown-status details quote their source text with comments masked the same way. Without a plan, result existence establishes started work; only its closing `**Completed:**` line with colon and date establishes finished work.
 
