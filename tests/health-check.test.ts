@@ -794,7 +794,7 @@ describe("the fixture store, scanned once", () => {
     );
   });
 
-  test("a done task parked in Backlog/ is reported as misfiled, not merely unarchived", () => {
+  test("a done task in Backlog/ reports its current location", () => {
     const { report } = storeRun;
     assert.strictEqual(
       findingDetail(report, "done-unarchived", "store/Backlog/done-parked"),
