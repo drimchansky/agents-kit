@@ -7,15 +7,13 @@ effort: high
 
 ## Core Rules
 
-**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).
-
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 
 This skill does not load the engineering pack; its own check gate below governs the staged change.
 
 A user's request to commit, by `/commit` or in natural language, is the explicit permission `references/engineering/rules.md` requires. Model selection of this skill alone is not. This skill stages nothing, pushes nothing, and creates no branches. Ordinary mode creates a new commit from the staged change; amend mode replaces only the captured latest commit. Tool permissions never widen those limits.
 
-When `implement-task` or `fix-findings` runs this skill, its permission follows `./references/workflow/skill-conventions.md` § *The invocation gate*, and the mode is always ordinary.
+When `implement-task` or `fix-findings` runs this skill, its permission follows `./references/workflow/skill-conventions.md` § *The invocation gate*, and the mode is always ordinary. <!-- cold -->
 
 ## Amend mode
 
@@ -83,8 +81,7 @@ Read the preconditions off this snapshot; amend mode rebuilds it.
 
     **Boundary reuse**, only when this session recorded a code boundary or a caller named a manifest. A boundary that passed in this session covers each discovered check whose command its record lists. It does so only when its manifest proves the index holds exactly the bytes that boundary evaluated. Reuse requires both:
 
-    - **Its manifest.** A user-invoked run takes the `manifest written` line of this session's last recorded code boundary: a path and its id (`./references/engineering/verification.md` § *What a boundary records*). <!-- cold -->
-      A typed command or a caller launch is that run (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+    - **Its manifest.** A user-invoked run takes the `manifest written` line of this session's last recorded code boundary: a path and its id (`./references/engineering/verification.md` § *What a boundary records*). The user's commit request and a caller launch are that run (`./references/workflow/skill-conventions.md` § *The invocation gate*). <!-- cold -->
       That boundary must be green, and no code boundary this session may have recorded a command `not run in-session`. A command recorded `narrowed by project declaration` counts as covered. A manifest path in a user-invoked run's argument counts only when it names that same manifest. `git -C <tree> hash-object <manifest>` must still print the recorded id, since a later boundary may overwrite the path (`./references/engineering/boundary-scope.md` § *Reference and delta*).
     - **The helper's proof.** `node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <manifest> --base HEAD` exits 0, `<tree>` being the repository's top level. Before the first commit, pass no `--base`. In amend mode, also pass `--base HEAD^1` where HEAD has a parent.
       Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*; CLI contract: `./references/scripts/worktree-merge.md`. <!-- cold -->

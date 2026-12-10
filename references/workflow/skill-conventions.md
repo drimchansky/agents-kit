@@ -77,20 +77,28 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 
 ## The invocation gate
 
-A skill runs only as a **user-invoked** run. Two entries count.
+A typed-command skill runs only as a **user-invoked** run. Two entries count.
 
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention for this skill. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
 - **Caller launch.** The running skill is already user-invoked, and its protocol names this skill for the current step. The child run is user-invoked for that named step only.
 
-Every other run is **model-invoked**. A loose request is model-invoked. A confirmed proposal in an ordinary session is model-invoked. Do not infer user invocation.
+Every other run of a typed-command skill is **model-invoked**. For that skill, a loose request is model-invoked. For that skill, a confirmed proposal in an ordinary session is model-invoked. Do not infer user invocation of a typed-command skill.
 
-A model-invoked run names the typed command and stops. On Claude Code, name `/<skill>`. On Codex, name `$<skill>`. It proposes no launch. It writes nothing, fetches nothing, and launches no agent.
+A model-invoked run of a typed-command skill names the typed command and stops. On Claude Code, name `/<skill>`. On Codex, name `$<skill>`. It proposes no launch. It writes nothing, fetches nothing, and launches no agent.
 
-Silence or replies without a pending question grant nothing. A chat confirmation does not start a skill. Confirm a write the typed command left unnamed before making it. The run stays user-invoked. Assigned scratch-directory creation and removal need no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run.
+`commit`, `create-notion-page`, and `update-pr-description` stay model-invocable. A matching request starts them. They carry no stop line.
+
+`commit` still requires an explicit commit request, including natural language. Selecting the skill alone authorizes no commit.
+
+`create-notion-page` drafts and creates a parentless page in the user's Private section, visible only to them and cheap to delete. It shares nothing and changes no permissions.
+
+A model-invoked `update-pr-description` run proposes its write and waits. That confirmation authorizes the writes the proposal named. A typed command or a caller launch skips that proposal.
+
+Silence or replies without a pending question grant nothing. A chat confirmation does not start a typed-command skill. Confirm a write the typed command left unnamed before making it. The run stays user-invoked. Assigned scratch-directory creation and removal need no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run.
 
 A typed command carries the sanctions the skill's authorization provisions name. They are the task branch and worktree lifecycle (`./task-delivery.md` § *Branch and worktree creation* → **The sanction**), executor and selected tester delegation (`./executor-routing.md` § *The registry and its authorization*), and task writes (`./task-writes.md` § *Evidence and consent*). A caller launch carries only the writes the parent grant names for the step the protocol names. `fix-findings`' commit per concern batch, or one commit for the run under `-1`, follows `skills/fix-findings/SKILL.md` § *Batch commits*.
 
-Every skill carries, directly after its Core Rules block, this exact line: ``**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).``.
+Every typed-command skill carries, directly after its Core Rules block, this exact line: ``**Model invocation:** name the typed command and stop (`./references/workflow/skill-conventions.md` § *The invocation gate*).``.
 
 Set neither `disable-model-invocation: true` in its frontmatter nor `allow_implicit_invocation: false` in an `agents/openai.yaml`. The first blocks Claude Code's skill tool. The second blocks Codex's implicit invocation. A caller launch uses that tool or that read.
 
@@ -105,8 +113,6 @@ Name cross-project, registered-root, or installed-state sweep scope in the typed
 - `address-pr-loop` — a typed command runs it under § *Core Rules*.
 - `archive-task` — a typed command runs it under § *Core Rules*.
 - `choose-approach` — a typed command runs it under § *Core Rules*.
-- `commit` — a typed command runs it under § *Core Rules*.
-- `create-notion-page` — a typed command runs it under § *Core Rules*.
 - `decompose-task` — a typed command runs it under § *Core Rules*.
 - `explore` — a typed command runs it under § *Core Rules*.
 - `fix-findings` — a typed command runs it under § *Core Rules*.
@@ -140,7 +146,6 @@ Name cross-project, registered-root, or installed-state sweep scope in the typed
 - `translate` — a typed command runs it under § *Core Rules*.
 - `triage-findings` — a typed command runs it under § *Core Rules*.
 - `triage-findings-verify` — a typed command runs it under § *Core Rules*.
-- `update-pr-description` — a typed command runs it under § *Core Rules*.
 - `verify-issue` — a typed command runs it under § *Core Rules*.
 
 Update this roster in the same change that adds or removes a skill's `**Model invocation:**` line.
@@ -148,8 +153,7 @@ Update this roster in the same change that adds or removes a skill's `**Model in
 During a typed-command run, these skills still gate a write inside the run:
 
 - `publish-pr-review` offers counted severity tiers, including comment counts and posting nothing. Its selection gates the PR write, except under `review-pr-loop`, whose own gate carries publishing consent. Approval also follows `../engineering/review-evidence.md`. Its evidence question gates screenshot uploads.
-- `create-notion-page` drafts and creates a parentless page in the user's Private section, visible only to them and cheap to delete. It shares nothing and changes no permissions.
-- `commit`, `rebase`, and `squash-push` use the explicit-request authorization below.
+- `rebase` and `squash-push` use the explicit-request authorization below.
 - `prepare-daily-status` drafts in chat; an explicit send, update, or Slack-review request authorizes its matching Slack write. Selecting the skill does not authorize delivery.
 - `prepare-release-announcement` prepares chat copy and requires a user request for Slack delivery or revision. Its drafting capability remains discoverable.
 - `prepare-epic` drafts to a confirmed file. An explicit push request authorizes creating the tracker epic; selecting the skill does not authorize that write.
