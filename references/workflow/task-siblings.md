@@ -14,6 +14,8 @@ When parts have a blocking order, the `NN-` folder prefixes give that order:
 
 Use the task's parent as the group folder. If that parent is an Archive or Backlog container, use its parent instead. A registered store root named Archive or Backlog is itself the group folder for its direct tasks (`../scripts/task-move.md`).
 
+When finding siblings in the group or its lifecycle containers, include only folders with the same containing store as the task. Use the innermost store on each physical path. Skip a container owned by another store. If neither folder belongs to a store, use the same group and container search.
+
 A plan step that waits on a sibling names that sibling, or one of its steps, on its `**Depends on:**` line (`../templates/plan.md`). Name the sibling by its folder name, written `<folder>` or `<folder> Step <n>`, such as `01-schema Step 2`.
 
 `taskCitation` and `stepRefsIn` in `scripts/task-state.ts` carry this citation form, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.

@@ -2446,6 +2446,36 @@ test("a sibling step stays external after archiving in a registered root named B
   assert.deepStrictEqual(JSON.parse(repair.stdout).state.steps[0].dependsOn, []);
 });
 
+test("read-only and repair keep local dependencies across nested store boundaries", () => {
+  const root = join(TEST_ROOT, "nested-sibling-roots", "Backlog");
+  const dir = join(root, "consumer");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "goals.md"), "## Goals\n- G1 — first\n");
+  writeFileSync(join(dir, "plan.md"), dependsOnPlan(["none", "after Step 1", "before Step 2", "schema Step 3"])
+    .replace("## Steps", "## Scope\n- delivered: G1\n\n## Steps"));
+  const archive = join(root, "Archive");
+  mkdirSync(join(archive, "after"), { recursive: true });
+  writeFileSync(join(archive, "after", "plan.md"), "**Status:** done\n");
+  const parkedStore = join(root, "Backlog", "before");
+  mkdirSync(parkedStore, { recursive: true });
+  mkdirSync(join(root, "Backlog", "schema"));
+  const archiveAlias = join(TEST_ROOT, "nested-archive-alias");
+  symlinkSync(archive, archiveAlias, "dir");
+  const home = join(HOME_ROOT, "nested-sibling-roots");
+  const config = join(home, ".config", "agents-kit");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, "config.json"), JSON.stringify({ taskRoots: [root, archiveAlias, parkedStore].map((path) => ({ path })) }));
+  const env = { ...process.env, HOME: home };
+
+  for (const args of [[dir], ["--repair", dir]]) {
+    const child = run(args, env);
+    assert.strictEqual(child.status, 0, child.stderr + child.stdout);
+    const output = JSON.parse(child.stdout);
+    const state: TaskState = output.state ?? output;
+    assert.deepStrictEqual(state.steps.map((step) => step.dependsOn), [[], ["1"], ["2"], []]);
+  }
+});
+
 test("the CLI keeps own step references when a group folder is named like a step number", () => {
   const parent = join(TEST_ROOT, "step-number-sibling-folders");
   const dir = join(parent, "03-current");

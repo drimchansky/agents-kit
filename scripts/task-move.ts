@@ -190,7 +190,7 @@ function localStore(src: string, roots: readonly string[]): string | null {
   return null;
 }
 
-function taskStoreIdentities(src: string, roots = registeredRoots("ignore")): string[] {
+export function taskStoreIdentities(src: string, roots = registeredRoots("ignore")): string[] {
   const identities = roots.map((root) => root.identity);
   identities.push(physicalPath(resolve(TASK_STORE_DIR, "tasks")));
   const local = localStore(src, identities) ?? localStore(physicalPath(src), identities);
@@ -208,15 +208,14 @@ export function rootHolding(path: string, roots: readonly string[]): string | nu
   return deepest;
 }
 
-export function boundingRoot(src: string, identities: readonly string[] = taskStoreIdentities(src)): string | null {
+export function boundingRoot(src: string, identities: readonly string[]): string | null {
   return rootHolding(physicalPath(src), identities);
 }
 
-export function taskGroupDir(src: string, root?: string | null): string {
+export function taskGroupDir(src: string, root: string | null): string {
   const parent = dirname(src);
   if (!isLifecycleContainer(basename(parent))) return parent;
-  const bound = root === undefined ? boundingRoot(src) : root;
-  return physicalPath(parent) === bound ? parent : dirname(parent);
+  return physicalPath(parent) === root ? parent : dirname(parent);
 }
 
 export function archivePlacement(src: string, identities: readonly string[]) {

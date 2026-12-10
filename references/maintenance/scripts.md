@@ -252,7 +252,7 @@ Contract: `references/scripts/task-move.md`.
 
 Apply this policy to the canonical root, registry file, and all registered roots, because each can conceal candidates. Only reads after resolution may treat an unreadable listing as empty. Missing roots warn instead of refusing: they conceal nothing, and one registry can serve several machines (`references/workflow/task-store.md` § *The root registry*).
 
-Task-state imports `taskGroupDir` from task-move to find siblings within the same store boundary used for archiving. Only direct invocation runs the mover.
+Task-state takes one `taskStoreIdentities` snapshot per sibling scan. It uses `boundingRoot` for the task, containers, and candidates, and passes the task's owner to `taskGroupDir`. Both helpers therefore agree on the physical store even when the registry names an alias. Only direct invocation runs the mover.
 
 Path arguments read the registry tolerantly for the containing bound and the store protection check. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line. Health-check calls task-move's `archivePlacement` with the supplied physical root identities. This keeps the proposed destination, source protection, and store ownership checks in step with the mover.
 
