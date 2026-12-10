@@ -2690,7 +2690,7 @@ test("a slug repeated in two groups of one root is reported per folder, each kee
   );
 });
 
-test("an overlapping root argument is skipped rather than reported as a folder colliding with itself", () => {
+test("a repeated root does not collide with itself", () => {
   const { report: repeated } = runCheck([DUP_C, DUP_C]);
   assert.strictEqual(repeated.scanned, 2, "a repeated root is walked once");
   assert.strictEqual(
@@ -2698,24 +2698,212 @@ test("an overlapping root argument is skipped rather than reported as a folder c
     2,
     "a repeated root does not double the collision findings",
   );
-
-  const { report } = runCheck([DUP_C, join(DUP_C, "area-a")]);
-  assert.strictEqual(report.scanned, 2, "a root nested inside one already walked is skipped");
-  assert.strictEqual(
-    findingCount(report, "duplicate-slug"),
-    2,
-    "an overlapping root adds no self-collision",
-  );
 });
 
-test("overlap detection is order-independent", () => {
-  const { report } = runCheck([join(DUP_C, "area-a"), DUP_C]);
-  assert.strictEqual(report.scanned, 2, "a root containing one already walked is skipped too");
+test("the innermost supplied root owns placement and citations in either argument order", () => {
+  const outer = join(TEST_ROOT, "overlap");
+  const inner = join(outer, "Backlog");
+  const alias = join(TEST_ROOT, "backlog-alias");
+  writeTaskFolder(join(inner, "done"), DONE_PLAN);
+  writeTaskFolder(join(inner, "active"), EXECUTING_PLAN + "\n[peer](/done/plan.md)\n");
+  writeTaskFolder(join(inner, "Backlog", "parked"), EXECUTING_PLAN);
+  writeTaskFolder(join(outer, "sibling"), DONE_PLAN);
+  symlinkSync(inner, alias);
+  for (const roots of [[outer, inner, alias], [inner, alias, outer]]) {
+    const { report } = runCheck(roots);
+    assert.strictEqual(report.scanned, 4);
+    assert.strictEqual(findingDetail(report, "done-unarchived", "Backlog/done"), "done, outside Archive/");
+    assert.deepStrictEqual(findingRoots(report, "done-unarchived", "Backlog/done"), [inner]);
+    assert.deepStrictEqual(findingRoots(report, "done-unarchived", "overlap/sibling"), [outer]);
+    assert.deepStrictEqual(
+      report.findings.filter(({ check }) => check === "started-in-backlog").map(({ path }) => path),
+      ["Backlog/Backlog/parked"],
+    );
+    assert.strictEqual(findingCount(report, "duplicate-slug"), 0);
+    assert.strictEqual(findingCount(report, "dead-citation"), 0);
+    assert.match(findingDetail(report, "citation-form", "Backlog/active"), /cite task `done` by its bare slug/);
+  }
+});
+
+test("citations cross a symlinked inner root in either direction and argument order", () => {
+  const outer = join(TEST_ROOT, "citation-stores");
+  const inner = join(outer, "nested");
+  const alias = join(TEST_ROOT, "inner-alias");
+  writeTaskFolder(join(inner, "local"), TO_DO_PLAN + "\n[peer](../../peer/plan.md)\n");
+  writeTaskFolder(join(outer, "peer"), TO_DO_PLAN +
+    "\n[local](../nested/local/plan.md)\n[group](../nested/group/DECISIONS.md)\n[alias](./store/local/plan.md)\n");
+  mkdirSync(join(inner, "group"));
+  writeFileSync(join(inner, "group", "DECISIONS.md"), "");
+  symlinkSync(inner, alias);
+  symlinkSync(alias, join(outer, "peer", "store"));
+  for (const roots of [[outer, alias], [alias, outer]]) {
+    const { report } = runCheck(roots);
+    assert.strictEqual(report.scanned, 2);
+    assert.strictEqual(findingCount(report, "dead-citation"), 0);
+    assert.deepStrictEqual(findingRoots(report, "citation-form", "inner-alias/local"), [alias]);
+    assert.deepStrictEqual(findingDetails(report, "citation-form", "inner-alias/local"), [
+      "plan.md: cross-folder link ../../peer/plan.md — cite task `peer` by its bare slug (plan.md)",
+    ]);
+    assert.deepStrictEqual(findingRoots(report, "citation-form", "citation-stores/peer"), [outer, outer, outer]);
+    assert.deepStrictEqual(findingDetails(report, "citation-form", "citation-stores/peer"), [
+      "plan.md: cross-folder link ../nested/local/plan.md — cite task `local` by its bare slug (plan.md)",
+      `plan.md: cross-folder link ../nested/group/DECISIONS.md — cite group/DECISIONS.md as plain text in the root ${alias}`,
+      "plan.md: cross-folder link ./store/local/plan.md — cite task `local` by its bare slug (plan.md)",
+    ]);
+  }
+});
+
+test("citation ownership stops at a registered store inside an outer task", () => {
+  const outer = join(TEST_ROOT, "claimed-store");
+  const owner = join(outer, "owner");
+  const inner = join(owner, "store");
+  writeTaskFolder(owner);
+  writeTaskFolder(join(inner, "reader"), TO_DO_PLAN + "\n[decision](../DECISIONS.md)\n");
+  writeFileSync(join(inner, "DECISIONS.md"), "");
+
+  const { report } = runCheck([outer, inner]);
+  assert.deepStrictEqual(findingDetails(report, "citation-form", "store/reader"), [
+    "plan.md: cross-folder link ../DECISIONS.md — cite DECISIONS.md as plain text",
+  ]);
+});
+
+test("citation ownership at a task that also serves as a store follows the target file", () => {
+  const outer = join(TEST_ROOT, "dual-purpose");
+  const inner = join(outer, "nested-store");
+  writeTaskFolder(inner, TO_DO_PLAN + "\n[self](../nested-store/legacy.spec.md)\n");
+  writeFileSync(join(inner, "legacy.spec.md"), "");
+  writeFileSync(join(inner, "history.md"), "");
+  mkdirSync(join(inner, "group"));
+  writeFileSync(join(inner, "group", "DECISIONS.md"), "");
+  writeTaskFolder(join(outer, "peer"), TO_DO_PLAN + [
+    "",
+    "[group](../nested-store/group/DECISIONS.md)",
+    "[plan](../nested-store/plan.md)",
+    "[history](../nested-store/history.md)",
+  ].join("\n"));
+
+  const { report } = runCheck([inner, outer]);
+  assert.deepStrictEqual(findingDetails(report, "citation-form", "dual-purpose/nested-store"), [
+    "plan.md: cross-folder link ../nested-store/legacy.spec.md — cite ./legacy.spec.md inside this folder",
+  ]);
+  assert.deepStrictEqual(findingDetails(report, "citation-form", "dual-purpose/peer"), [
+    `plan.md: cross-folder link ../nested-store/group/DECISIONS.md — cite group/DECISIONS.md as plain text in the root ${inner}`,
+    "plan.md: cross-folder link ../nested-store/plan.md — cite task `nested-store` by its bare slug (plan.md)",
+    "plan.md: cross-folder link ../nested-store/history.md — cite task `nested-store` by its bare slug (history.md)",
+  ]);
+});
+
+test("the archive directory listing is shared by finished tasks in the same group", (t) => {
+  const store = join(TEST_ROOT, "preview-listings");
+  const group = join(store, "group");
+  for (const name of ["aRchIvE", "ARCHIVE"]) mkdirSync(join(group, name), { recursive: true });
+  const archive = join(group, readdirSync(group).find((name) => /^archive$/i.test(name))!);
+  for (let i = 0; i < 29; i++) writeTaskFolder(join(group, `task-${i}`), DONE_PLAN);
+  writeTaskFolder(join(group, "Backlog", "parked"), DONE_PLAN);
+
+  const preload = join(TEST_ROOT, "count-group-listings.cjs");
+  writeFileSync(preload, `
+    const fs = require("node:fs");
+    const readdir = fs.readdirSync;
+    let listings = 0;
+    fs.readdirSync = (dir, ...args) => {
+      if (dir === ${JSON.stringify(realpathSync(group))}) listings++;
+      return readdir(dir, ...args);
+    };
+    require("node:module").syncBuiltinESMExports();
+    process.on("exit", () => console.error("group listings:", listings));
+  `);
+  const run = spawnSync(process.execPath, ["--require", preload, SCRIPT, store, archive], { encoding: "utf8" });
+  assert.strictEqual(run.status, 0, run.stderr);
+  const previews = (JSON.parse(run.stdout) as Report).findings.filter(({ check }) => check === "done-unarchived");
+  assert.strictEqual(previews.length, 30);
+  for (const preview of previews) {
+    assert.strictEqual(preview.detail,
+      `done, archiving would cross task stores (from ${realpathSync(store)} to ${realpathSync(archive)})`);
+  }
+  const listings = Number(/^group listings: (\d+)$/m.exec(run.stderr)?.[1]);
+  t.diagnostic(`group listings: ${listings}`);
+  assert.ok(listings >= 1 && listings <= 2, `expected at most two listings of the group, observed ${listings}`);
+});
+
+test("the archive preview preserves every configured store route", () => {
+  const outer = join(TEST_ROOT, "preview-routes");
+  const store = join(TEST_ROOT, "external", "store");
+  const src = join(outer, "finished");
+  const other = join(outer, "unrelated");
+  writeTaskFolder(src, DONE_PLAN);
+  writeTaskFolder(other, DONE_PLAN);
+  writeTaskFolder(join(store, "active"));
+  symlinkSync("../../external", join(src, "via"));
+  symlinkSync(join(src, "via"), join(TEST_ROOT, "preview-entry"));
+  symlinkSync(store, join(other, "unused"));
+  const configured = join(TEST_ROOT, "preview-entry", "store");
+  const { report } = runCheck([outer, store, configured]);
+  assert.strictEqual(findingDetail(report, "done-unarchived", "preview-routes/finished"),
+    `done, archiving would move task store ${configured}`);
+  assert.strictEqual(findingDetail(report, "done-unarchived", "preview-routes/unrelated"), "done, outside Archive/");
+  assert.strictEqual(report.scanned, 3);
+});
+
+test("the archive preview reports a destination owned by a different supplied store", () => {
+  const outer = join(TEST_ROOT, "archive-preview");
+  const inner = join(outer, "aRchIvE");
+  const alias = join(TEST_ROOT, "archive-preview-alias");
+  writeTaskFolder(join(outer, "finished"), DONE_PLAN);
+  writeTaskFolder(join(inner, "local"), DONE_PLAN);
+  symlinkSync(inner, alias);
+  const { report } = runCheck([outer, alias]);
   assert.strictEqual(
-    findingCount(report, "duplicate-slug"),
-    2,
-    "argument order does not decide whether the overlap is caught",
+    findingDetail(report, "done-unarchived", "archive-preview/finished"),
+    `done, archiving would cross task stores (from ${realpathSync(outer)} to ${realpathSync(inner)})`,
   );
+  assert.strictEqual(findingDetail(report, "done-unarchived", "archive-preview-alias/local"), "done, outside Archive/");
+});
+
+test("a missing registered archive owns its proposed destination even through an aliased parent", () => {
+  const store = join(TEST_ROOT, "preview-missing");
+  const alias = join(TEST_ROOT, "preview-missing-alias");
+  const unrelated = join(store, "group", "unrelated");
+  writeTaskFolder(join(store, "finished"), DONE_PLAN);
+  writeTaskFolder(unrelated, DONE_PLAN);
+  symlinkSync(store, alias);
+  for (const parent of [store, alias]) {
+    const archive = join(parent, "Archive");
+    const absent = join(unrelated, "absent-store");
+    const { report } = runCheck([store, archive, absent]);
+    assert.strictEqual(findingDetail(report, "done-unarchived", "preview-missing/finished"),
+      `done, archiving would cross task stores (from ${realpathSync(store)} to ${join(realpathSync(store), "Archive")})`);
+    assert.strictEqual(findingDetail(report, "done-unarchived", "preview-missing/group/unrelated"), "done, outside Archive/");
+    assert.deepStrictEqual(report.unreadablePaths, [archive, absent]);
+    assert.strictEqual(report.scanned, 2);
+  }
+});
+
+test("a supplied root below a pruned or claimed directory is scanned independently", () => {
+  const outer = join(TEST_ROOT, "pruned-roots");
+  const dotted = join(outer, ".hidden", "store");
+  const claimed = join(outer, "task");
+  const underTask = join(claimed, "store");
+  const roleBearingRoot = join(outer, "role-bearing");
+  writeTaskFolder(claimed, DONE_PLAN);
+  writeTaskFolder(roleBearingRoot, DONE_PLAN);
+  writeTaskFolder(join(roleBearingRoot, "child"));
+  for (const inner of [dotted, underTask]) writeTaskFolder(join(inner, "done"), DONE_PLAN);
+  const alias = join(TEST_ROOT, "role-bearing-alias");
+  symlinkSync(roleBearingRoot, alias);
+  const { report } = runCheck([outer, dotted, underTask, alias]);
+  assert.strictEqual(report.scanned, 5);
+  assert.deepStrictEqual(findingRoots(report, "done-unarchived", "store/done"), [dotted, underTask]);
+  for (const [name, store] of [["task", underTask], ["role-bearing", roleBearingRoot]]) {
+    const path = `pruned-roots/${name}`;
+    assert.deepStrictEqual(findingRoots(report, "done-unarchived", path), [outer]);
+    assert.strictEqual(
+      findingDetail(report, "done-unarchived", path),
+      `done, archiving would move task store ${realpathSync(store)}`,
+    );
+  }
+  assert.strictEqual(findingCount(report, "duplicate-slug"), 2);
+  assert.strictEqual(findingCount(report, "nested-task"), 0);
 });
 
 test("two case-spellings of one root are one root", (t: TestContext) => {

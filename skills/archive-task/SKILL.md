@@ -29,7 +29,7 @@ Apply `./references/workflow/task-relocation.md` § *1. Resolve the target task 
 - Already archived under `./references/workflow/task-archiving.md`'s whole-path-to-store rule: report it and stop. Recognize the container case-insensitively, including above a grouping directory.
 - With nothing named, use the one task this session established. With several, or none, list active folders with their plan Status and ask which. A model-invoked run asks for the task before that listing, which walks every registered root (`./references/workflow/skill-conventions.md` § *The invocation gate*). Do not guess.
 
-Before the move, name the resolved SRC and its Archive destination. A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) asks that as its proposal, and nothing moves before the confirmation; a user-invoked run has passed it and moves after the announcement.
+Before the move, name the resolved SRC and its destination under `./references/workflow/task-archiving.md`, including its immediate Backlog parent exception. A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) asks that as its proposal, and nothing moves before the confirmation; a user-invoked run has passed it and moves after the announcement.
 
 ### 2. Run the move
 
@@ -39,7 +39,7 @@ node <kit-root>/scripts/task-move.ts <SRC> --to archive
 
 Pass the exact absolute SRC resolved in Step 1, never a bare slug or a path rebuilt from cwd. Apply `./references/workflow/task-relocation.md` § *2. Run the move* and `./references/scripts/task-move.md` for root resolution, guards, and output.
 
-The helper permits only terminal plans, refusing live, unknown, or missing plans. Never change status to pass the gate or bypass a refusal. A terminal task directly in Backlog archives out to the grandparent's Archive, not Backlog/Archive (`./references/workflow/task-archiving.md`).
+The helper permits only terminal plans, refusing live, unknown, or missing plans. Never change status to pass the gate or bypass a refusal.
 
 Report non-zero output verbatim and stop, without moving anything manually or merging a collision.
 

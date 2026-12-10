@@ -47,8 +47,8 @@ interface Run {
   readonly stderr: string;
 }
 
-function run(args: readonly string[]): Run {
-  const child = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: HELPER_ENV });
+function run(args: readonly string[], env = HELPER_ENV): Run {
+  const child = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env });
   return { status: child.status, stdout: child.stdout, stderr: child.stderr };
 }
 
@@ -2415,6 +2415,65 @@ test("the CLI drops citations of sibling task folders inside Backlog", () => {
   mkdirSync(join(parent, "Backlog", "05-parked"), { recursive: true });
   writeFileSync(join(dir, "plan.md"), dependsOnPlan(["05-parked Step 2"]));
   assert.deepStrictEqual(report(dir).steps.map((step) => step.dependsOn), [[]]);
+});
+
+test("a sibling step stays external after archiving in a registered root named Backlog", () => {
+  const root = join(TEST_ROOT, "registered-sibling-root", "Backlog");
+  const dir = join(root, "consumer");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "goals.md"), "## Goals\n- G1 — first\n");
+  writeFileSync(join(dir, "plan.md"), dependsOnPlan(["schema Step 3"]).replace("## Steps", "## Scope\n- delivered: G1\n\n## Steps"));
+  const schema = join(root, "schema");
+  mkdirSync(schema);
+  writeFileSync(join(schema, "plan.md"), "**Status:** done\n");
+  const home = join(HOME_ROOT, "registered-sibling-root");
+  const config = join(home, ".config", "agents-kit");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, "config.json"), JSON.stringify({ taskRoots: [{ path: root }] }));
+  const env = { ...process.env, HOME: home };
+
+  const before = run([dir], env);
+  assert.strictEqual(before.status, 0, before.stderr);
+  assert.deepStrictEqual(JSON.parse(before.stdout).steps[0].dependsOn, []);
+  const move = spawnSync(process.execPath, [join(REPO_DIR, "scripts", "task-move.ts"), schema, "--to", "archive"], { encoding: "utf8", env });
+  assert.strictEqual(move.status, 0, move.stderr);
+  assert.ok(existsSync(join(root, "Archive", "schema", "plan.md")));
+  const state = run([dir], env);
+  const repair = run(["--repair", dir], env);
+  assert.strictEqual(state.status, 0, state.stderr);
+  assert.strictEqual(repair.status, 0, repair.stderr + repair.stdout);
+  assert.deepStrictEqual(JSON.parse(state.stdout).steps[0].dependsOn, []);
+  assert.deepStrictEqual(JSON.parse(repair.stdout).state.steps[0].dependsOn, []);
+});
+
+test("read-only and repair keep local dependencies across nested store boundaries", () => {
+  const root = join(TEST_ROOT, "nested-sibling-roots", "Backlog");
+  const dir = join(root, "consumer");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "goals.md"), "## Goals\n- G1 — first\n");
+  writeFileSync(join(dir, "plan.md"), dependsOnPlan(["none", "after Step 1", "before Step 2", "schema Step 3"])
+    .replace("## Steps", "## Scope\n- delivered: G1\n\n## Steps"));
+  const archive = join(root, "Archive");
+  mkdirSync(join(archive, "after"), { recursive: true });
+  writeFileSync(join(archive, "after", "plan.md"), "**Status:** done\n");
+  const parkedStore = join(root, "Backlog", "before");
+  mkdirSync(parkedStore, { recursive: true });
+  mkdirSync(join(root, "Backlog", "schema"));
+  const archiveAlias = join(TEST_ROOT, "nested-archive-alias");
+  symlinkSync(archive, archiveAlias, "dir");
+  const home = join(HOME_ROOT, "nested-sibling-roots");
+  const config = join(home, ".config", "agents-kit");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, "config.json"), JSON.stringify({ taskRoots: [root, archiveAlias, parkedStore].map((path) => ({ path })) }));
+  const env = { ...process.env, HOME: home };
+
+  for (const args of [[dir], ["--repair", dir]]) {
+    const child = run(args, env);
+    assert.strictEqual(child.status, 0, child.stderr + child.stdout);
+    const output = JSON.parse(child.stdout);
+    const state: TaskState = output.state ?? output;
+    assert.deepStrictEqual(state.steps.map((step) => step.dependsOn), [[], ["1"], ["2"], []]);
+  }
 });
 
 test("the CLI keeps own step references when a group folder is named like a step number", () => {

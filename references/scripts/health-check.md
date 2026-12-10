@@ -19,7 +19,11 @@ node scripts/health-check.ts --installs <kit-root> <home> [<home>...]
 
 `nested-task` alone descends into claimed tasks, including archived ones, listing hidden task descendants (`../workflow/task-store.md` § *Shared group context*). Apply container-before-recognition classification (§ *The root registry* there), regardless of misfiled role files.
 
-`done-unarchived` includes terminal tasks in Backlog. `started-in-backlog` covers a plan past to-do, a plan without parseable status, or a planless folder holding result.md.
+`done-unarchived` includes terminal tasks in Backlog. When a move would relocate a supplied store or break a supplied path to it, its `detail` ends with `archiving would move task store <path>`. It names the physical store for relocation or the affected supplied path for a broken route. When the destination belongs to another store, the ending is `archiving would cross task stores (from <source store> to <destination store>)` with physical store paths. Otherwise the ending is `parked in Backlog/ — belongs in Archive/` for parked tasks and `outside Archive/` for other tasks. The walked root's own name does not affect placement.
+
+A supplied store can own a proposed archive destination before its directory exists. The preview resolves the missing path through its existing ancestors. The scan reports the missing root in `unreadablePaths` and counts no tasks there.
+
+`started-in-backlog` covers a live plan past `to-do`, a plan without a parseable status, or a planless folder holding `result.md`. A `done` or `skipped` plan in Backlog triggers `done-unarchived`. An unrecognized plan status triggers `unknown-status`.
 
 Age uses the newest scanned `.md` mtime; unreadable files contribute nothing, potentially making a folder look older. Cloning or bulk touches reset ages, so a young mtime does not prove recent work.
 
@@ -60,11 +64,11 @@ Under `../workflow/one-home.md` § *One home per fact*, `detail` supplies the re
 - A store-level document's root-relative path, or the target's own root-relative path otherwise.
 - The holding root's absolute directory when different from the citing task's root.
 
-Store-root and outside-store targets receive notes, not replacements or empty paths. Dead checked-step links appear under dead-citation and dead-anchor.
+The innermost walked root owns the target. If that root is itself a task in an outer store, its direct task role files belong to the outer task (`../workflow/task-layout.md` § *One task, one flat folder*). Store-root and outside-store targets receive notes, not replacements or empty paths. Dead checked-step links appear under dead-citation and dead-anchor.
 
 **Where the lifecycle is read.** Plan status alone controls lifecycle and unknown-status (`../workflow/task-lifecycle.md` § *`result.md` — no status field*). A result's legacy Status header is reported with comments masked as legacy-result-status without vocabulary validation. Unknown-status details quote their source text with comments masked the same way. Without a plan, result existence establishes started work; only its closing `**Completed:**` line with colon and date establishes finished work.
 
-**Walk rules.** Prune node_modules and dotted names except `.agents` at every depth. Directory entries are listed once and passed down; citation resolution may list them again. Coverage paths are deduplicated. Archive anywhere below the store root marks all descendants archived, even Backlog beneath it. Backlog applies only to the immediate parent; tasks under groups or Archive inside it are not parked (`../workflow/task-archiving.md` § *Already archived is asked of the whole path up to the store*).
+**Walk rules.** Walk each distinct physical root once, including supplied roots below pruned or claimed folders. For each task, measure placement and resolve root-relative citations from the innermost supplied root above it. A citation that climbs out of a symlinked root follows its physical parent. Report the owning root in `root` using the first supplied spelling of that root, made absolute. Its basename prefixes the task's display path. Citation replacements that name the root use its full supplied path. Prune node_modules and dotted names except `.agents` at every depth. The walk passes directory listings down to child tasks. Archive previews list each relevant group once more to choose its archive name. Citation resolution may also list directories again. Coverage paths are deduplicated. Archive anywhere below the store root marks all descendants archived, even Backlog beneath it. Backlog applies only to the immediate parent; tasks under groups or Archive inside it are not parked (`../workflow/task-archiving.md` § *Already archived is asked of the whole path up to the store*).
 
 **What a scan reads.** Apply `./task-state.md`'s shared comment/fence classification to structural task-file reading. Read status only above the first `##`-or-deeper heading.
 

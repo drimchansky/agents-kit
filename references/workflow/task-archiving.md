@@ -8,17 +8,21 @@ Archive a `done` or `skipped` task relative to its own parent, removing it from 
 
 An existing archive may contain unrelated user content; add beside it. Refuse an occupied `<parent>/Archive/<slug>/` rather than overwrite.
 
-**Immediate Backlog parent exception.** A terminal task directly inside Backlog archives out to the grandparent's Archive:
+Leave a task in place when the move would relocate a store or break a configured path to it. Protect the physical store and every symlink its configured paths traverse, even when several paths name the same store.
+
+The source and destination must belong to the same store. The innermost containing store owns each path, including a registered Archive directory or the canonical `.agents/tasks`. A task outside all stores can archive when its destination also lies outside them.
+
+**Immediate Backlog parent exception.** For a task parked under `./task-backlog.md` § *Recognizing the directory is case-insensitive*, archive it in the grandparent's Archive:
 
 ```
 <grandparent>/Backlog/<slug>/  →  <grandparent>/Archive/<slug>/
 ```
 
-Match Backlog case-insensitively (`./task-backlog.md`). Only the immediate parent triggers this exception; higher Backlog names do not. The helper and a user's manual move use this destination.
+The helper and a user's manual move use the same destination.
 
 ## Already archived is asked of the whole path up to the store
 
-Check the whole path up to the store, not the immediate parent alone. An Archive container anywhere between task and its containing registered or canonical `.agents/tasks` root means already archived. Refuse both archiving and parking, naming that container. Ignore an archive name above the store root. Without a containing store, inspect the whole path. Backlog differs: only the immediate parent establishes parked state.
+Check the whole path up to the store, not the immediate parent alone. An Archive container anywhere between task and its containing registered or canonical `.agents/tasks` root means already archived. Refuse another archive move and name that container. Un-archive the folder before parking it manually. Ignore an archive name above the store root. Without a containing store, inspect the whole path.
 
 ## Recognizing the directory is case-insensitive
 

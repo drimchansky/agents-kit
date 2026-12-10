@@ -29,7 +29,7 @@ Compare the task with current artifacts. Read a cited external source only when 
 
 Use **resolve-current-or-ask** in `./references/workflow/task-layout.md` § *Discovery rules for skills*. Accept a full `plan.md` path directly; ask on ambiguous resolution.
 
-For a folder under Backlog, offer activation using `./references/workflow/implement-task-edges.md` § *Activating a backlogged task*. Move the folder only after printing the brief and receiving explicit confirmation on a writable run. <!-- cold -->
+For a parked folder, offer activation using `./references/workflow/implement-task-edges.md` § *Activating a backlogged task*. Move the folder only after printing the brief and receiving explicit confirmation on a writable run. <!-- cold -->
 
 ### 2. Load Artifacts
 

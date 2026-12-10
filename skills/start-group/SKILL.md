@@ -1,6 +1,6 @@
 ---
 name: start-group
-description: Use when asked to open, create, or manage a task group. Drafts team status in chat, and questions with a Slack draft only on request. Never sends. Records reported sends and answers. Edits group and task context, tickets, and history. Leaves plans, goals, and task create, park, or archive to their skills. Compacts, restructures, or creates group files only on confirmation.
+description: Use when asked to open, create, or manage a task group. Drafts team status in chat, and questions with a Slack draft only on request. Never sends. Records reported sends and answers. Edits group and task context, tickets, and history. Leaves plans, goals, task creation, and archiving to their skills. Compacts, restructures, or creates group files only on confirmation.
 argument-hint: "[group path or name]"
 ---
 
@@ -294,10 +294,11 @@ Turn each instruction into one change set over the files Core Rules lets the ses
 
 ## Lifecycle
 
-Hand a request to create, park, or archive a child to its skill, under that skill's own invocation and confirmation rules. The session itself creates and moves no task folder.
+Hand a request to create or archive a child to its skill, under that skill's own invocation and confirmation rules. The session itself creates and moves no task folder.
 
 - **Create:** `prepare-ticket` for one child, given a new folder inside the group's directory, or `decompose-task` for several, given the group's directory as the parent.
-- **Park:** `backlog-task`. **Archive:** `archive-task`.
+- **Archive:** `archive-task`.
+- Parking an unstarted child is a manual move outside the session (`./references/workflow/task-backlog.md`).
 - A run the session starts on your request is model-invoked (`./references/workflow/skill-conventions.md` § *The invocation gate*). A confirm-gated skill on that section's roster proposes its run, and nothing moves before your confirmation.
 - Report the skill's output as printed, including a refusal.
 - When the run adds or removes a direct child task, rebuild the Scope drift from disk as § *Brief* step 6 does. For each added or removed child that drift names, offer a change set that adds or removes its Scope line. Apply an accepted offer as an instruction under § *Change sets*.

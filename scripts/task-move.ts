@@ -1,27 +1,20 @@
 #!/usr/bin/env node
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, statSync } from "node:fs";
 import type { Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   ARCHIVE_DIR,
   BACKLOG_DIR,
   classifyWalkEntry,
   holdsRoleFile,
-  PLAN_VOCAB,
   TASK_STORE_DIR,
   TERMINAL_STATUSES,
-  UNSTARTED_STATUS,
 } from "./lifecycle-constants.ts";
 import { markdownLines } from "./goal-structure.ts";
 
-const CONTAINERS = {
-  archive: { match: ARCHIVE_DIR, create: "Archive" },
-  backlog: { match: BACKLOG_DIR, create: "Backlog" },
-} as const;
-
-type Target = keyof typeof CONTAINERS;
-const USAGE = "usage: node scripts/task-move.ts <slug-or-path> --to archive|backlog";
+const USAGE = "usage: node scripts/task-move.ts <slug-or-path> --to archive";
 
 class Exit extends Error {
   code: number;
@@ -40,20 +33,21 @@ function refuse(message: string): never {
   throw new Exit(1, message);
 }
 
-function parseArgs(argv: readonly string[]): { subject: string; target: Target } {
+function parseArgs(argv: readonly string[]): string {
   let subject: string | null = null;
-  let target: string | null = null;
+  let archive = false;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
-    if (arg === "--to") target = argv[++index] ?? null;
-    else if (arg.startsWith("--to=")) target = arg.slice("--to=".length);
-    else if (arg.startsWith("-")) fail(`unknown option ${arg}. ${USAGE}`);
+    if (arg === "--to" || arg.startsWith("--to=")) {
+      const target = arg === "--to" ? argv[++index] : arg.slice("--to=".length);
+      if (target !== "archive") fail(USAGE);
+      archive = true;
+    } else if (arg.startsWith("-")) fail(`unknown option ${arg}. ${USAGE}`);
     else if (subject === null) subject = arg;
     else fail(`unexpected argument ${arg}. ${USAGE}`);
   }
-  if (subject === null || target === null) fail(USAGE);
-  if (!Object.hasOwn(CONTAINERS, target)) fail(`--to takes archive or backlog, not ${target}. ${USAGE}`);
-  return { subject, target: target as Target };
+  if (subject === null || !archive) fail(USAGE);
+  return subject;
 }
 
 type EntryKind = "absent" | "dir" | "symlink" | "other";
@@ -77,16 +71,19 @@ function readdirNames(dir: string): string[] {
   }
 }
 
+function isLifecycleContainer(name: string): boolean {
+  return ARCHIVE_DIR.test(name) || BACKLOG_DIR.test(name);
+}
+
 function holdsTaskFiles(entries: readonly Dirent[]): boolean {
   return holdsRoleFile(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
 }
 
-function isTaskFolder(path: string): boolean {
-  if (entryKind(path) !== "dir") return false;
+function taskEntries(path: string): Dirent[] {
   try {
-    return holdsTaskFiles(readdirSync(path, { withFileTypes: true }));
+    return readdirSync(path, { withFileTypes: true });
   } catch {
-    return false;
+    return [];
   }
 }
 
@@ -94,7 +91,8 @@ function physicalPath(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
-    return path;
+    const parent = dirname(path);
+    return parent === path ? path : join(physicalPath(parent), basename(path));
   }
 }
 
@@ -111,6 +109,10 @@ function looksLikePath(arg: string): boolean {
 interface Root {
   readonly path: string;
   readonly identity: string;
+}
+
+export function storeRoot(path: string): Root {
+  return { path, identity: physicalPath(path) };
 }
 
 type RegistryPolicy = "refuse" | "ignore";
@@ -147,8 +149,7 @@ function registeredRoots(unreadable: RegistryPolicy): Root[] {
       warn(`ignoring taskRoots[${index}] in ${file}: no path`);
       continue;
     }
-    const resolved = resolve(expandHome(path.trim()));
-    roots.push({ path: resolved, identity: physicalPath(resolved) });
+    roots.push(storeRoot(resolve(expandHome(path.trim()))));
   }
   return roots;
 }
@@ -157,32 +158,114 @@ function archiveAncestor(src: string, stopAt: string | null): string | null {
   let dir = dirname(src);
   for (;;) {
     if (stopAt !== null && physicalPath(dir) === stopAt) return null;
-    if (CONTAINERS.archive.match.test(basename(dir))) return dir;
+    if (ARCHIVE_DIR.test(basename(dir))) return dir;
     const next = dirname(dir);
     if (next === dir) return null;
     dir = next;
   }
 }
 
-function boundingRoot(src: string): string | null {
-  const physical = physicalPath(src);
-  let registered: string | null = null;
-  for (const root of distinctRoots(registeredRoots("ignore"))) {
-    const under = physical === root.identity || physical.startsWith(`${root.identity}${sep}`);
-    if (under && (registered === null || root.identity.length > registered.length)) registered = root.identity;
+export function archiveStores(roots: readonly Root[]) {
+  const protectedPaths = new Map<string, string>();
+  const seenLinks = new Set<string>();
+  function protectRoute(path: string, configured: string): void {
+    for (let entry = path; dirname(entry) !== entry; entry = dirname(entry)) {
+      const climbs = basename(entry) === "..";
+      if (!climbs && entryKind(entry) !== "symlink") continue;
+      const parent = physicalPath(dirname(entry));
+      if (!protectedPaths.has(parent)) protectedPaths.set(parent, configured);
+      if (climbs) continue;
+      const link = join(parent, basename(entry));
+      if (seenLinks.has(link)) continue;
+      seenLinks.add(link);
+      const target = readlinkSync(link);
+      protectRoute(isAbsolute(target) ? target : `${parent}${sep}${target}`, configured);
+    }
   }
-  if (registered !== null) return registered;
+  for (const root of roots) {
+    try {
+      if (!statSync(root.path).isDirectory()) continue;
+    } catch (err) {
+      if (missing(err)) continue;
+    }
+    protectedPaths.set(root.identity, root.identity);
+    if (root.path !== root.identity) protectRoute(root.path, root.path);
+  }
+  return {
+    identities: roots.map((root) => root.identity),
+    protectedPaths: [...protectedPaths],
+    archiveNames: new Map<string, string>(),
+  };
+}
 
+function localStore(src: string, roots: readonly string[]): string | null {
   for (let dir = dirname(src); ; ) {
     if (basename(dir) === TASK_STORE_DIR) {
       const store = join(dir, "tasks");
-      return physicalPath(src.startsWith(`${store}${sep}`) ? store : dir);
+      if (src.startsWith(`${store}${sep}`)) return store;
+      return rootHolding(physicalPath(src), roots) === null ? dir : null;
     }
     const next = dirname(dir);
     if (next === dir) break;
     dir = next;
   }
   return null;
+}
+
+function taskStores(src: string, roots = registeredRoots("ignore")): Root[] {
+  const stores = [...roots, storeRoot(resolve(TASK_STORE_DIR, "tasks"))];
+  const identities = stores.map((root) => root.identity);
+  const local = localStore(src, identities) ?? localStore(physicalPath(src), identities);
+  if (local !== null) stores.push(storeRoot(local));
+  return stores;
+}
+
+export function taskStoreIdentities(src: string, roots = registeredRoots("ignore")): string[] {
+  return taskStores(src, roots).map((root) => root.identity);
+}
+
+export function rootHolding(path: string, roots: readonly string[]): string | null {
+  let deepest: string | null = null;
+  for (const root of roots) {
+    const prefix = root.endsWith(sep) ? root : root + sep;
+    if (path !== root && !path.startsWith(prefix)) continue;
+    if (deepest === null || root.length > deepest.length) deepest = root;
+  }
+  return deepest;
+}
+
+export function boundingRoot(src: string, identities: readonly string[]): string | null {
+  return rootHolding(physicalPath(src), identities);
+}
+
+export function taskGroupDir(src: string, root: string | null): string {
+  const parent = dirname(src);
+  if (!isLifecycleContainer(basename(parent))) return parent;
+  return physicalPath(parent) === root ? parent : dirname(parent);
+}
+
+export function archivePlacement(src: string, { identities, protectedPaths, archiveNames }: ReturnType<typeof archiveStores>) {
+  const physical = physicalPath(src);
+  const root = rootHolding(physical, identities);
+  const parent = taskGroupDir(src, root);
+  let name = archiveNames.get(parent);
+  if (name === undefined) {
+    name = readdirNames(parent).find((name) => ARCHIVE_DIR.test(name)) ?? "Archive";
+    archiveNames.set(parent, name);
+  }
+  const dest = join(parent, name, basename(src));
+  const prefix = physical.endsWith(sep) ? physical : physical + sep;
+  const enclosed = protectedPaths.find(([path]) => path === physical || path.startsWith(prefix));
+  let conflict: string | null = null;
+  if (enclosed) {
+    conflict = `archiving would move task store ${enclosed[1]}`;
+  } else {
+    const owner = boundingRoot(dest, identities);
+    if (owner !== root) {
+      conflict = `archiving would cross task stores (from ${root ?? "outside any task store"} to ${owner ?? "outside any task store"})`;
+    }
+  }
+  return { root, dest, conflict };
 }
 
 function distinctRoots(roots: readonly Root[]): Root[] {
@@ -244,7 +327,7 @@ interface Resolved {
   readonly root: string;
 }
 
-function resolveSlug(slug: string): Resolved {
+function resolveSlug(slug: string): Resolved & { readonly roots: Root[] } {
   const found = new Map<string, Resolved>();
   const record = (dir: string, root: string): void => {
     const key = physicalPath(dir);
@@ -259,7 +342,7 @@ function resolveSlug(slug: string): Resolved {
     const matchIn = (dir: string, entries: readonly Dirent[]): void => {
       for (const entry of entries) {
         if (!entry.isDirectory() || entry.name !== slug) continue;
-        if (CONTAINERS.archive.match.test(entry.name) || CONTAINERS.backlog.match.test(entry.name)) continue;
+        if (isLifecycleContainer(entry.name)) continue;
         const child = join(dir, entry.name);
         if (holdsTaskFiles(readOrRefuse(child) ?? [])) record(child, canonicalIdentity);
       }
@@ -267,13 +350,14 @@ function resolveSlug(slug: string): Resolved {
     matchIn(canonical, canonicalEntries);
     for (const entry of canonicalEntries) {
       if (!entry.isDirectory()) continue;
-      if (!CONTAINERS.archive.match.test(entry.name) && !CONTAINERS.backlog.match.test(entry.name)) continue;
+      if (!isLifecycleContainer(entry.name)) continue;
       const container = join(canonical, entry.name);
       const containerEntries = readOrRefuse(container);
       if (containerEntries !== null) matchIn(container, containerEntries);
     }
   }
-  for (const root of distinctRoots(registeredRoots("refuse"))) {
+  const roots = registeredRoots("refuse");
+  for (const root of distinctRoots(roots)) {
     searchRoot(root, slug, (dir) => record(dir, root.identity));
   }
 
@@ -284,7 +368,7 @@ function resolveSlug(slug: string): Resolved {
   if (matches.length > 1) {
     fail(`${slug} matches ${matches.map((match) => match.path).join(" and ")}. Pass the one you mean as a path.`);
   }
-  return matches[0];
+  return { ...matches[0], roots };
 }
 
 
@@ -309,15 +393,9 @@ interface Status {
   readonly raw: string | null;
 }
 
-function roleFileName(dir: string, exactName: string, suffix: string): string | null {
-  const names = readdirNames(dir);
-  if (names.includes(exactName)) return exactName;
-  return names.find((name) => name.endsWith(suffix) && name !== suffix) ?? null;
-}
-
-function readPlanStatus(dir: string): Status | null {
-  const name = roleFileName(dir, "plan.md", ".plan.md");
-  if (name === null) return null;
+function readPlanStatus(dir: string, names: readonly string[]): Status | null {
+  const name = names.includes("plan.md") ? "plan.md" : names.find((name) => name.endsWith(".plan.md") && name !== ".plan.md");
+  if (name === undefined) return null;
   const file = join(dir, name);
   let text: string;
   try {
@@ -338,32 +416,16 @@ function readPlanStatus(dir: string): Status | null {
   if (raw === null) return { value: null, raw: null };
   const cleaned = raw.replace(/[*_`]/g, "").trim();
   const token = (cleaned.split(/[\s,;.]+/)[0] ?? "").toLowerCase().replace(/[^a-z-]/g, "");
-  return { value: PLAN_VOCAB.has(token) ? token : null, raw: cleaned };
+  return { value: token, raw: cleaned };
 }
 
-function requireTerminal(src: string): void {
-  const status = readPlanStatus(src);
+function requireTerminal(src: string, names: readonly string[]): void {
+  const status = readPlanStatus(src, names);
   const terminal = [...TERMINAL_STATUSES].join(" or ");
   if (status === null) refuse(`${src} has no plan.md, so it cannot be confirmed finished. Only a ${terminal} task archives.`);
   if (!TERMINAL_STATUSES.has(status.value)) {
     refuse(`${src} has plan status \`${status.raw ?? "absent"}\`. Only a ${terminal} task archives.`);
   }
-}
-
-function requireUnstarted(src: string): void {
-  const plan = readPlanStatus(src);
-  if (plan === null) {
-    const result = roleFileName(src, "result.md", ".result.md");
-    if (result !== null) {
-      refuse(`${src} has a ${result}, so work has already begun. Only an unstarted task parks.`);
-    }
-    return;
-  }
-  if (plan.value === UNSTARTED_STATUS) return;
-  if (TERMINAL_STATUSES.has(plan.value)) {
-    refuse(`${src} has plan status \`${plan.raw}\`, which is finished. A finished task archives instead of parking.`);
-  }
-  refuse(`${src} has plan status \`${plan.raw ?? "absent"}\`. Only an unstarted task parks; a live one pauses through \`blocked\`.`);
 }
 
 function removeIfEmpty(dir: string): void {
@@ -375,8 +437,8 @@ function removeIfEmpty(dir: string): void {
 }
 
 function main(): void {
-  const { subject, target } = parseArgs(process.argv.slice(2));
-  const resolved: Resolved | null = looksLikePath(subject) ? null : resolveSlug(subject);
+  const subject = parseArgs(process.argv.slice(2));
+  const resolved = looksLikePath(subject) ? null : resolveSlug(subject);
   const src = resolved?.path ?? resolve(expandHome(subject));
 
   const srcKind = entryKind(src);
@@ -384,36 +446,27 @@ function main(): void {
   if (srcKind === "symlink") refuse(`${src} is a symlink. Refusing to move a symlinked task folder.`);
   if (srcKind !== "dir") refuse(`${src} is not a directory.`);
 
-  if (!isTaskFolder(src)) {
+  const slug = basename(src);
+  if (isLifecycleContainer(slug)) refuse(`${src} is a lifecycle container. Refusing to move it.`);
+  const entries = taskEntries(src);
+  if (!holdsTaskFiles(entries)) {
     refuse(`${src} holds no task file, so it is not a task folder. Refusing to move it.`);
   }
+  const child = entries.find((entry) => entry.isDirectory() && isLifecycleContainer(entry.name));
+  if (child) refuse(`Refusing to archive a task parent containing ${join(src, child.name)}.`);
 
-  const slug = basename(src);
-  let parent = dirname(src);
-  const parentName = basename(parent);
-  const archived = archiveAncestor(src, resolved?.root ?? boundingRoot(src));
-  if (target === "archive") {
-    if (archived) refuse(`${src} is already archived under ${archived}.`);
+  const placement = archivePlacement(src, archiveStores(taskStores(src, resolved?.roots)));
+  const archived = archiveAncestor(src, placement.root);
+  if (archived) refuse(`${src} is already archived under ${archived}.`);
+  requireTerminal(src, entries.map((entry) => entry.name));
+  if (placement.conflict !== null) refuse(`Refusing to archive ${src}: ${placement.conflict}.`);
 
-    if (CONTAINERS.backlog.match.test(parentName)) parent = dirname(parent);
-  } else {
-    if (CONTAINERS.backlog.match.test(parentName)) refuse(`${src} is already parked.`);
-    if (archived) {
-      refuse(`${src} is archived. Un-archive it first; an archived task never moves straight into a backlog.`);
-    }
-  }
-
-  if (target === "archive") requireTerminal(src);
-  else requireUnstarted(src);
-
-  const spec = CONTAINERS[target];
-  const containerName = readdirNames(parent).find((name) => spec.match.test(name)) ?? spec.create;
-  const container = join(parent, containerName);
+  const dest = placement.dest;
+  const container = dirname(dest);
   const containerKind = entryKind(container);
   if (containerKind === "symlink") refuse(`${container} is a symlink. Refusing to move through it.`);
   if (containerKind === "other") refuse(`${container} exists and is not a directory.`);
 
-  const dest = join(container, slug);
   if (entryKind(dest) !== "absent") refuse(`${dest} already exists. Refusing to overwrite or merge into it.`);
 
   try {
@@ -426,10 +479,12 @@ function main(): void {
   process.stdout.write(`moved ${src} -> ${dest}\n`);
 }
 
-try {
-  main();
-} catch (err) {
-  const exit = err instanceof Exit ? err : new Exit(2, `task-move failed: ${(err as Error).message}`);
-  process.stderr.write(`${exit.message}\n`);
-  process.exitCode = exit.code;
+if (process.argv[1] && physicalPath(process.argv[1]) === physicalPath(fileURLToPath(import.meta.url))) {
+  try {
+    main();
+  } catch (err) {
+    const exit = err instanceof Exit ? err : new Exit(2, `task-move failed: ${(err as Error).message}`);
+    process.stderr.write(`${exit.message}\n`);
+    process.exitCode = exit.code;
+  }
 }

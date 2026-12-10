@@ -82,7 +82,7 @@ Contract: `references/scripts/health-check.md`.
 
 Anchor slugs lowercase, retain letters/digits/hyphens/underscores/spaces, then replace each space with a hyphen. Repeated headings receive `-1`, `-2`, …, advancing past allocated slugs.
 
-**The store walk.** `collect`, `nestedTaskDirs`, and task-move's registered-root search use `classifyWalkEntry` (§ *`scripts/lifecycle-constants.ts`*). This shares prunes, container-before-recognition ordering, and stopping at claimed folders. Root sets still differ intentionally in two ways. Move searches nested registered roots independently; this walk folds them into containers (§ *Why physical identity is settled before ambiguity is*). Move searches the canonical root one level deep; this walk recurses into groups. Each difference can expose a task to only one tool. Check these two causes before treating conflicting slug resolution and scan counts as defects.
+**The store walk.** `collect`, `nestedTaskDirs`, and task-move's registered-root search use `classifyWalkEntry` (§ *`scripts/lifecycle-constants.ts`*). This shares prunes, container-before-recognition ordering, and stopping at claimed folders. Both helpers search nested supplied roots independently (§ *Why physical identity is settled before ambiguity is*). At an inner root, the outer health walk sees its direct files so it can still recognize the folder itself as a task. The inner walk owns its subdirectories. Move searches the canonical root one level deep, while health-check recurses into groups.
 
 **Why `nested-task` is the one check that looks inside a claimed folder.** A misfiled role file can make a group qualify as a task. Ordinary walks stop there, hiding every descendant task without a diagnostic. This check descends under the same prunes and reports hidden folders without changing recognition or `scanned`. The group still counts as one task; descendants appear only in this finding.
 
@@ -121,28 +121,6 @@ This module holds machine-readable copies of the task values whose prose homes `
 `COMPLETED_LINE` is a regex shared by health-check's lifecycle read and task-state's `resultRecords` and `checkpointOutcomes`. Without a plan, health-check counts a result as finished only when it holds this line. `resultRecords` ends an open Step or Checkpoint record at it, and `checkpointOutcomes` stops reading a Checkpoint's Outcome there. One copy keeps all three readers agreeing on what closes a result. Separate copies could let task-state end a record at a line health-check does not count as finished. The line's prose homes are `references/workflow/task-result.md`, which places the closing `**Completed:** YYYY-MM-DD` line only at done, and `references/workflow/task-lifecycle.md` § *Companion result file*. Change the regex with that line's form in either home.
 
 `angledTargetText` is a shared helper, not a prose-home copy; its rationale is under § *`scripts/health-check.ts`*.
-
-## `scripts/orca-status-timer.ts`
-
-Contract: `references/scripts/orca-status-timer.md`.
-
-**Why status wakes need a helper.** Codex exposes no idle wake timer, and an Orca automation persists apart from the coordinator's session. A detached one-shot process gives both hosts the same session-bound wake, with no extra model worker.
-
-**Why the wake is Run mail.** Coordinators often run as Orca chats, which have no terminal to type into. Mail to the Run's coordinator mailbox wakes chat and terminal coordinators alike. The source fixes the send argv, and the suite's literal-transport case pins it. Recheck that argv against the installed Orca CLI's help when Orca changes.
-
-**Why the Orca executable is an argument.** The coordinator selects the executable under Orca's installed guide. Passing it keeps every wake on that same binary and lets the suite substitute a fake.
-
-**Why sending takes an exclusive claim.** The timer process and a `cancel` or `arm` can act on one token at the same moment. Linking a prepared claim file fails with `EEXIST` for the later caller, so exactly one of send and cancel wins. A process that loses sends nothing. A cancel that loses reports `untouched`, and the coordinator rejects that token's wake.
-
-**Why the process also checks the current token.** Two `arm` calls racing on one Run can each launch a process, and only the last becomes current. The other token was never claimed, so only the current-token check stops it. `arm` prunes an earlier token's claim once its recorded process is gone, and the same check covers a process that outlives that prune.
-
-**Why cancel checks the command line and signals the group.** A recorded pid can belong to an unrelated process after the timer exits. Cancel signals only after a process with that pid shows this Run and token on its full command line. `ps -ww` prints that line whole, whatever the terminal width. `arm` starts the timer detached, so its pid is also its process-group ID, and cancel signals that group. The timer can still exit after the check, and its pid can pass to another process. Only a process that leads a group with that ID can then receive the signal. A process that leads no such group gets none, and cancel reports `stopped` because no group with that ID exists.
-
-**Why the wait sleeps at most a minute.** Node timers run on a monotonic clock that pauses while the machine sleeps. Rechecking wall-clock time at least once a minute keeps a wake after system sleep at most a minute late.
-
-**Why the deadline is absolute.** The caller states the instant, so tests can pass near-future instants as `scripts/secretary-state.ts wake --at` does. A past deadline would send at once, so `arm` refuses it.
-
-**Why the send has a time limit.** A hung CLI would leave the token `sending` with no wake. The 60-second limit records `failed`, which the coordinator reports and replaces.
 
 ## `scripts/pr-comments.ts`
 
@@ -272,9 +250,11 @@ Contract: `references/scripts/task-move.md`.
 
 **Why slug resolution refuses what it cannot read.** Reads deciding slug uniqueness treat `ENOENT` and `ENOTDIR` as silent absence. Other errors conceal possible matches: name path and cause, then exit 2 before renaming. Testing whether one folder holds a role file tolerates an empty answer; proving uniqueness does not. Otherwise an unreadable group could hide a duplicate and let the wrong match move.
 
-Apply this policy to the canonical root, registry file, and all registered roots, because each can conceal candidates. Tolerant readers such as `readdirNames` and `isTaskFolder`'s listing remain only outside resolution. Missing roots warn instead of refusing: they conceal nothing, and one registry can serve several machines (`references/workflow/task-store.md` § *The root registry*).
+Apply this policy to the canonical root, registry file, and all registered roots, because each can conceal candidates. Only reads after resolution may treat an unreadable listing as empty. Missing roots warn instead of refusing: they conceal nothing, and one registry can serve several machines (`references/workflow/task-store.md` § *The root registry*).
 
-Path arguments use `boundingRoot`'s tolerant registry read. They need only a containing bound, not a complete uniqueness search. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line, and its result does not depend on reporting registry completeness.
+Task-state takes one `taskStoreIdentities` snapshot per sibling scan. It uses `boundingRoot` for the task, containers, and candidates, and passes the task's owner to `taskGroupDir`. Both helpers therefore agree on the physical store even when the registry names an alias. Only direct invocation runs the mover.
+
+Path arguments read the registry tolerantly for the containing bound and the store protection check. An unreadable registry falls back to `.agents/tasks` with no registry warning. The path route promises one refusal line. Health-check calls task-move's `archivePlacement` with the supplied physical root identities. This keeps the proposed destination, source protection, and store ownership checks in step with the mover.
 
 ### Why physical identity is settled before ambiguity is
 
