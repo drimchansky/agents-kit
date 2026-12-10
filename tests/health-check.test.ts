@@ -798,7 +798,7 @@ describe("the fixture store, scanned once", () => {
     const { report } = storeRun;
     assert.strictEqual(
       findingDetail(report, "done-unarchived", "store/Backlog/done-parked"),
-      "done, parked in Backlog/ — belongs in Archive/",
+      "done, parked in Backlog/",
       "done-unarchived detail for a terminal task inside a backlog",
     );
   });
@@ -2793,90 +2793,18 @@ test("citation ownership at a task that also serves as a store follows the targe
   ]);
 });
 
-test("the archive directory listing is shared by finished tasks in the same group", (t) => {
-  const store = join(TEST_ROOT, "preview-listings");
-  const group = join(store, "group");
-  for (const name of ["aRchIvE", "ARCHIVE"]) mkdirSync(join(group, name), { recursive: true });
-  const archive = join(group, readdirSync(group).find((name) => /^archive$/i.test(name))!);
-  for (let i = 0; i < 29; i++) writeTaskFolder(join(group, `task-${i}`), DONE_PLAN);
-  writeTaskFolder(join(group, "Backlog", "parked"), DONE_PLAN);
-
-  const preload = join(TEST_ROOT, "count-group-listings.cjs");
-  writeFileSync(preload, `
-    const fs = require("node:fs");
-    const readdir = fs.readdirSync;
-    let listings = 0;
-    fs.readdirSync = (dir, ...args) => {
-      if (dir === ${JSON.stringify(realpathSync(group))}) listings++;
-      return readdir(dir, ...args);
-    };
-    require("node:module").syncBuiltinESMExports();
-    process.on("exit", () => console.error("group listings:", listings));
-  `);
-  const run = spawnSync(process.execPath, ["--require", preload, SCRIPT, store, archive], { encoding: "utf8" });
-  assert.strictEqual(run.status, 0, run.stderr);
-  const previews = (JSON.parse(run.stdout) as Report).findings.filter(({ check }) => check === "done-unarchived");
-  assert.strictEqual(previews.length, 30);
-  for (const preview of previews) {
-    assert.strictEqual(preview.detail,
-      `done, archiving would cross task stores (from ${realpathSync(store)} to ${realpathSync(archive)})`);
-  }
-  const listings = Number(/^group listings: (\d+)$/m.exec(run.stderr)?.[1]);
-  t.diagnostic(`group listings: ${listings}`);
-  assert.ok(listings >= 1 && listings <= 2, `expected at most two listings of the group, observed ${listings}`);
-});
-
-test("the archive preview preserves every configured store route", () => {
-  const outer = join(TEST_ROOT, "preview-routes");
-  const store = join(TEST_ROOT, "external", "store");
-  const src = join(outer, "finished");
-  const other = join(outer, "unrelated");
-  writeTaskFolder(src, DONE_PLAN);
-  writeTaskFolder(other, DONE_PLAN);
-  writeTaskFolder(join(store, "active"));
-  symlinkSync("../../external", join(src, "via"));
-  symlinkSync(join(src, "via"), join(TEST_ROOT, "preview-entry"));
-  symlinkSync(store, join(other, "unused"));
-  const configured = join(TEST_ROOT, "preview-entry", "store");
-  const { report } = runCheck([outer, store, configured]);
-  assert.strictEqual(findingDetail(report, "done-unarchived", "preview-routes/finished"),
-    `done, archiving would move task store ${configured}`);
-  assert.strictEqual(findingDetail(report, "done-unarchived", "preview-routes/unrelated"), "done, outside Archive/");
-  assert.strictEqual(report.scanned, 3);
-});
-
-test("the archive preview reports a destination owned by a different supplied store", () => {
-  const outer = join(TEST_ROOT, "archive-preview");
-  const inner = join(outer, "aRchIvE");
-  const alias = join(TEST_ROOT, "archive-preview-alias");
-  writeTaskFolder(join(outer, "finished"), DONE_PLAN);
-  writeTaskFolder(join(inner, "local"), DONE_PLAN);
-  symlinkSync(inner, alias);
-  const { report } = runCheck([outer, alias]);
-  assert.strictEqual(
-    findingDetail(report, "done-unarchived", "archive-preview/finished"),
-    `done, archiving would cross task stores (from ${realpathSync(outer)} to ${realpathSync(inner)})`,
-  );
-  assert.strictEqual(findingDetail(report, "done-unarchived", "archive-preview-alias/local"), "done, outside Archive/");
-});
-
-test("a missing registered archive owns its proposed destination even through an aliased parent", () => {
-  const store = join(TEST_ROOT, "preview-missing");
-  const alias = join(TEST_ROOT, "preview-missing-alias");
-  const unrelated = join(store, "group", "unrelated");
+test("finished-task findings describe current locations even when Archive is another store", () => {
+  const store = join(TEST_ROOT, "finished-locations");
+  const archive = join(store, "Archive");
   writeTaskFolder(join(store, "finished"), DONE_PLAN);
-  writeTaskFolder(unrelated, DONE_PLAN);
-  symlinkSync(store, alias);
-  for (const parent of [store, alias]) {
-    const archive = join(parent, "Archive");
-    const absent = join(unrelated, "absent-store");
-    const { report } = runCheck([store, archive, absent]);
-    assert.strictEqual(findingDetail(report, "done-unarchived", "preview-missing/finished"),
-      `done, archiving would cross task stores (from ${realpathSync(store)} to ${join(realpathSync(store), "Archive")})`);
-    assert.strictEqual(findingDetail(report, "done-unarchived", "preview-missing/group/unrelated"), "done, outside Archive/");
-    assert.deepStrictEqual(report.unreadablePaths, [archive, absent]);
-    assert.strictEqual(report.scanned, 2);
-  }
+  writeTaskFolder(join(store, "Backlog", "parked"), DONE_PLAN);
+  writeTaskFolder(join(archive, "inner"), DONE_PLAN);
+
+  const { report } = runCheck([store, archive]);
+  assert.strictEqual(findingCount(report, "done-unarchived"), 3);
+  assert.strictEqual(findingDetail(report, "done-unarchived", "finished-locations/finished"), "done, outside Archive/");
+  assert.strictEqual(findingDetail(report, "done-unarchived", "finished-locations/Backlog/parked"), "done, parked in Backlog/");
+  assert.strictEqual(findingDetail(report, "done-unarchived", "Archive/inner"), "done, outside Archive/");
 });
 
 test("a supplied root below a pruned or claimed directory is scanned independently", () => {
@@ -2894,13 +2822,10 @@ test("a supplied root below a pruned or claimed directory is scanned independent
   const { report } = runCheck([outer, dotted, underTask, alias]);
   assert.strictEqual(report.scanned, 5);
   assert.deepStrictEqual(findingRoots(report, "done-unarchived", "store/done"), [dotted, underTask]);
-  for (const [name, store] of [["task", underTask], ["role-bearing", roleBearingRoot]]) {
+  for (const name of ["task", "role-bearing"]) {
     const path = `pruned-roots/${name}`;
     assert.deepStrictEqual(findingRoots(report, "done-unarchived", path), [outer]);
-    assert.strictEqual(
-      findingDetail(report, "done-unarchived", path),
-      `done, archiving would move task store ${realpathSync(store)}`,
-    );
+    assert.strictEqual(findingDetail(report, "done-unarchived", path), "done, outside Archive/");
   }
   assert.strictEqual(findingCount(report, "duplicate-slug"), 2);
   assert.strictEqual(findingCount(report, "nested-task"), 0);
