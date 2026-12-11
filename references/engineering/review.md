@@ -44,7 +44,7 @@ Prefer `children`, render props, or slot patterns over configuration props (`but
 
 ### Dead Code
 
-Apply Chesterton's Fence: learn why the code exists (`git blame`, callers) before recommending removal, and flag it as a question if you cannot. List dead code explicitly (unused exports, unreachable branches, commented-out blocks), confirm it is unused by grepping all references, and ask before removing it. Skip the question for removal that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 already requires inside the area a fix covers.
+Apply Chesterton's Fence: learn why the code exists (`git blame`, callers) before recommending removal, and flag it as a question if you cannot. List dead code explicitly (unused exports, unreachable branches, commented-out blocks), confirm it is unused by grepping all references, and ask before removing it. Skip the question for removal that `../../CORE_RULES.md` § *Ask Before Assuming* already requires inside the area a fix covers.
 
 ### Accidental Inclusions
 

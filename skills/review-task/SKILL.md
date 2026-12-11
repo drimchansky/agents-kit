@@ -138,7 +138,7 @@ Launch as soon as Step 7 closes, while Step 8 runs. Use one read-only native pro
 Re-check each classification before adopting it:
 
 - **ANSWERED**: reject the classification when it cites a task folder's own `history.md` or `observations.md`, or a `GROUP_HISTORY.md`. Otherwise verify the citation settles the question. Move it to Answered by research. Clear its originating finding only if that same re-check disproves the finding. When the answer supplies repair content, retain the finding and cite the answered entry.
-- **OPTIONS**: verify every citation and trade-off; attach 2–3 grounded options and a reasoned recommendation to the surviving candidate. Settle a choice outside the rule 2 classes of `../../CORE_RULES.md` § *Ask Before Assuming* with its recommendation. A choice in a rule 2 class stays a question.
+- **OPTIONS**: verify every citation and trade-off; attach 2–3 grounded options and a reasoned recommendation to the surviving candidate. Apply the recommendation to choices `../../CORE_RULES.md` § *Ask Before Assuming* lets the agent settle. Other choices stay questions.
 - **NO-EVIDENCE**: repeat the named source-and-location search enough to support absence. Mark a genuine preference question; invent no options.
 
 Promote only the unsettled OPTIONS and NO-EVIDENCE candidates into numbered Questions. Their originating sections retain the finding and cite its question number. A settled candidate's originating section retains the finding and names the recommendation it adopts. Settled candidates still count as optioned on the outcome line.
@@ -149,7 +149,9 @@ Research inline when an engine is unavailable, a probe dies, or a question arriv
 
 Print every applicable section through Confirmed before changing any file. Include `## References` from the source check only with `-s`. Preserve the pre-edit assessment. On an explicit read-only request or skipped plan, end with its Handoff. A read-only run lists settled candidates and applies none.
 
-For a writable run, use `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md`. On a model-invoked run, ask before applying corrections and wait. Ask independent corrections together under `../../CORE_RULES.md` § *Ask Before Assuming*. Name the affected files, history entries and Current state refresh. Ask approval for an identifier repair as one unit, showing the read-only diagnostics it would fix. Afterward, report its applied mappings under `./references/workflow/task-writes.md` § *Change list*.
+For a writable run, use `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md`. On a model-invoked run, ask before applying corrections and wait. Name the affected files, history entries and Current state refresh. Ask approval for an identifier repair as one unit, showing the read-only diagnostics it would fix. Afterward, report its applied mappings under `./references/workflow/task-writes.md` § *Change list*.
+
+When asking about independent corrections, group them under `./references/workflow/asking-questions.md`. <!-- cold -->
 
 - Use verified step reach and settled scope decisions for missing or conflicting goal partitions. Add a goal for an uncovered ticket requirement under the durable ID rules. Retire a goal or change the ask only on evidence that the requirement changed.
 - Repoint stale or missing step citations to the goal the step delivers. Use the infrastructure escape when it applies, or add a warranted goal. Send step removal to plan-task.

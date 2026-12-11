@@ -40,7 +40,7 @@ State each requested item and its verify criterion before implementation. The fr
   In §5, list under **Follow-ups** each outside goal or ticket acceptance criterion this run does not verify as met under `./references/workflow/execution-acceptance.md` § *Acceptance discipline*. Reading alone never counts as verification.
   In `CONTEXT.md`, treat each `## Decisions` line, `## Not Doing (and Why)` entry, and `## MVP Scope` **Out:** bullet as a settled rule (`./references/workflow/context-schema.md`). <!-- cold -->
 - Optionally declare per-item file/directory surfaces when independent parallel work is plausible. Undeclared items delegate serially.
-- Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*). Cleanup that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside an item's area belongs to that item.
+- Keep adjacent work under Noticed but not touching (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*). Cleanup that `../../CORE_RULES.md` § *Ask Before Assuming* requires inside an item's area belongs to that item.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
 
 For engineering items, apply `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its test/fixture edits in the frame.

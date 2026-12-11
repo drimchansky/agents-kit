@@ -188,7 +188,7 @@ Defer every startup decision question until § *Startup* steps 6–7 finish and 
 
 When a wake or its job has a report, send it without a question; your next message to the secretary asks. Ask nothing while runbook maintenance is unavailable or the run is closed. A request to decide, or a message such as "accept all" that names no revision, asks about every pending revision without an acceptance.
 
-Ask the revision questions under `../../CORE_RULES.md` § *Ask Before Assuming*.
+When revisions await a decision, ask under `./references/workflow/asking-questions.md`. <!-- cold -->
 
 - Ask one question per revision. Name its `<proposal>@<revision>`, its target, and a one-sentence summary of the change.
 - Offer `Accept`, `Reject`, and `Defer`. Recommend one from the recorded evidence and the body you read, and give the reason. Recommend `Defer` when a cited source was unavailable.

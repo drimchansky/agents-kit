@@ -16,7 +16,7 @@ A source that is not decided (competing directions, unresolved gating scope) sto
 
 ## Cut-line lenses
 
-Propose 2–3 distinct cuts when several are viable. Follow `../../CORE_RULES.md` § *Ask Before Assuming* for the question and recommendation sequence.
+Propose 2–3 distinct cuts when several are viable. When asking the user to select a cut, follow `./asking-questions.md`.
 
 - **Rollout stages**: the source's own sequencing (mock → consumer migration → live cutover, a flag-flip order). The strongest default: each stage lands and is observed on its own.
 - **Layers / components**: a shared lib, a service leg, a UI leg. The weakest cut when parts cannot verify alone; acceptable for a foundational piece with no vertical seam.

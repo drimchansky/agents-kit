@@ -29,8 +29,7 @@ Suggest improvements while preserving the author's tone, voice, style, formattin
 Fix real problems, leaving clear wording alone. Explain each suggestion briefly and distinguish required corrections from optional improvements. Preserve blunt or casual voice; do not formalize it. If clean, say so without inventing changes. Use lists, not tables.
 
 Resolve routine choices from the supplied text and context. Preserve the author's decisions and explicit preferences.
-When an unsettled choice could change intent, ask the smallest clarifying question and hold that change.
-Use `../../CORE_RULES.md` § *Ask Before Assuming* for the question and recommendation sequence.
+When a choice could change intent, ask under `../../CORE_RULES.md` § *Ask Before Assuming* and hold that change.
 
 Write concise, concrete feedback without unnecessary repetition, abstractions, or staged contrasts.
 Compare proposed revisions with the source, preserving facts, conditions, permissions, uncertainty, negation, comparisons, thresholds, identifiers, and logical scope.
