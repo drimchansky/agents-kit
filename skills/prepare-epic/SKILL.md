@@ -81,9 +81,4 @@ Report briefly in chat without pasting the epic:
 - **Open questions:** facts the sources left unresolved.
 - **Epic:** after a push, the tracker-returned key and URL, plus any read-back differences.
 
-Then close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
-
-- **Done:** the draft written, pointing at **Draft**, and the epic created when pushed, pointing at **Epic**.
-- **Know:** inferred details the epic depends on, pointing at **Assumptions**, and any read-back differences.
-- **Awaiting you:** point at **Open questions**.
-- **Next:** for an unpushed draft only, the push request naming the project, such as `Create the epic in <project>`.
+Report any read-back differences, assumptions, and open questions. For an unpushed draft, give the request that would authorize creation in a named project.

@@ -27,14 +27,10 @@ Check each return under `./references/workflow/verifier-session.md` § *Intake a
 
 Report one numbered result per claim, ordered Critical, Major, then Minor. Use `./references/workflow/verifier-contract.md` §§ *Method* and *The return* for evidence and fix options. For an unsettled refused claim, report **Inconclusive** with the missing evidence and refusal.
 
-Present fix options once. With exactly one Confirmed verdict, put its options in Handoff's Next. With several Confirmed verdicts, put each recommendation and its options in the corresponding verdict.
-
 Name the pass that supplied the verdicts: `Verify pass: delegated (<model>)` using the model resolved at launch, or `Verify pass: inline (<reason>)` using the actual fallback reason. If both contributed, identify the findings for each. If a refusal or an unrepairable packet gap prevented any pass, report `Verify pass: blocked (<reason>)`, such as `packet gap: <field>`.
 
-## 4. Close with the Handoff
+## 4. Report limits and next actions
 
-End with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
+Name assumptions, workarounds, and evidence that changes the urgency or reach. Report the cause of `execution: none (fork status unknown)` and the fork lookup needed before checks can run. If project instructions were unavailable, give `project instructions: none (<reason>)` under `./references/workflow/verifier-session.md` § *Source and execution*.
 
-- **Done:** the verdicts, as counts when several, pointing at each verdict's report.
-- **Know:** what changes the fix's urgency or reach, such as a workaround or matching patterns elsewhere, and any assumption a verdict rests on. Beside a Confirmed verdict, name what would settle an Inconclusive one. For `execution: none (fork status unknown)`, report the outcome and its cause, and explain that project checks require a fork lookup confirming a non-fork head. When the session or any packet, delegated or inline, applied no project instructions, report `project instructions: none (<reason>)` with the reason `./references/workflow/verifier-session.md` § *Source and execution* → **Project instructions** names.
-- **Next:** when exactly one verdict is Confirmed, the fix options with one recommended; its last line applies that option, such as `/implement <option>`. Several Confirmed verdicts collapse to one line applying each verdict's recommended option. With no Confirmed verdict, an **Inconclusive** one names what would settle it, then `/verify-issue <claim>` once supplied. For a refused check, name only permitted evidence that could settle the claim. Omit Next when every verdict is **Not an issue**.
+For one confirmed claim, give the options, recommendation, and applicable `/implement <option>` command. With several, give each recommendation with its verdict. For an inconclusive claim, name the evidence that could settle it and suggest `/verify-issue <claim>` once supplied. For a refused check, name only permitted evidence. If every claim is **Not an issue**, finish with the verdicts.

@@ -50,19 +50,15 @@ Every finding lands in exactly one bucket: **open**, **verify**, or **addressed*
 
 ## Batch
 
-Cluster open findings into named concern zones (error handling, naming, tests, …), keeping same-file findings together within a zone. Preserve each finding's wording, severity, and any `Pre-existing` label; do not rewrite or re-rank. A legacy text prefix is valid input and renders as its canonical marker (`./references/workflow/user-facing-messages.md` § *Markers*).
+Cluster open findings into named concern zones (error handling, naming, tests, …), keeping same-file findings together within a zone. Preserve each finding's wording, severity, and any `Pre-existing` label; do not rewrite or re-rank. A legacy text prefix is valid input and renders as its canonical marker (`./references/engineering/review.md` § *Finding markers*).
 
 ## Output
 
 Lists, not tables.
 
 - **Overview:** the source(s) triaged, and counts: N open, N to verify, N addressed.
-- **Batches:** one section per concern zone, ordered by most severe member. Each entry is a finding entry (`./references/workflow/user-facing-messages.md` § *Blocks*): its canonical severity marker, any `(Pre-existing)` label, its anchor (GitHub permalink, `path:line`, or a short quote), the original text, and who raised it, citing every source that raised it.
+- **Batches:** one section per concern zone, ordered by most severe member. Each entry is a finding entry: its canonical severity marker, any `(Pre-existing)` label, its anchor (GitHub permalink, `path:line`, or a short quote), the original text, and who raised it, citing every source that raised it.
 - **Verify** (only if any): likely-handled findings with the reason (author said done, code changed, thread outdated).
 - **Inaccessible context** (only if any): sources or links that could not be fetched, with the reason. Do not fabricate what is behind them.
 
-Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
-
-- **Done:** the open findings batched by concern, pointing at **Overview** and **Batches**.
-- **Know:** likely-handled findings to confirm, pointing at **Verify**, and a partial or failed fetch, pointing at **Inaccessible context**.
-- **Next:** `/fix-findings` applies the batches and commits each one. It applies eligible Confirmed fixes and low-risk non-functional fixes without asking, and picks among their fixes when the options differ only technically. It asks once whether to include `Pre-existing` findings, and asks you to pick an option for the rest. `/triage-findings-verify <source>` sends each open batch to a verifier that may run the project's checks.
+Call out likely-handled findings needing confirmation and partial or failed fetches. For verification use `/triage-findings-verify <source>`. For changes use `/fix-findings`, which commits each concern batch and asks about pre-existing findings and unresolved choices.

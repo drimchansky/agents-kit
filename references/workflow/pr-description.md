@@ -9,7 +9,7 @@ Before drafting under `review-code`, the session reads the entire resolved objec
 
 `update-pr-description` reads the complete `gh pr diff <number>` output, file by file in the PR's file-list order. Use the PR's commit messages and file list as additional context. The URLs in its title, body, and commits are its extracted links. With `-s`, draft instead from the PR's commit messages and file list as `gh` returns them, with those extracted links. Read `gh pr diff <number>` only where those leave an intent unclear. If GitHub cannot return the diff, take `../../skills/update-pr-description/SKILL.md` § *Drafting path*'s stop outcome.
 
-Print the `Title:` line on its own line, then the body in a fenced block below it. The `Title:` line never enters the fence. The body takes the PR-description shape `./user-facing-messages.md` § *Surface adapters* fixes.
+Print the `Title:` line on its own line, then the body in a fenced block below it. The `Title:` line never enters the fence.
 
 Title line:
 

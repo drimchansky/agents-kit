@@ -72,7 +72,7 @@ Tag findings `info` (FYI), `warn` (review before resuming), or `block` (update r
 
 ### 5. Produce the Brief
 
-Print every applicable section of the template from the pre-edit state. Show the evidence for each proposed correction. On a read-only request or skipped plan, stop with the Handoff and leave every file byte-identical.
+Print every applicable section of the template from the pre-edit state. Show the evidence for each proposed correction. On a read-only request or skipped plan, report the brief and leave every file byte-identical.
 
 ### 6. Apply corrections
 
@@ -85,7 +85,7 @@ When asking about independent corrections, group them under `./references/workfl
 - Move the extra lines of each reported overfull section under `./references/workflow/task-writes.md` § *Overfull step and checkpoint sections*.
 - Move each answered entry § 2 reports under `./references/workflow/task-writes.md` § *Answered entries under Open Questions*.
 - An informational observation alone changes no marker. Report absent goals or context to plan-task. For a cleared external blocker refresh the pointer and route execution to implement-task.
-- Record each settled answer under `./references/workflow/task-writes.md` § *Write at the owning surface*. Refresh stale Current state and Open findings from the resulting evidence. Print the change list and one Handoff naming remaining decisions and their owners.
+- Record each settled answer under `./references/workflow/task-writes.md` § *Write at the owning surface*. Refresh stale Current state and Open findings from the resulting evidence. Print the change list and name remaining decisions and their owners.
 
 ## Output Template
 
@@ -143,4 +143,4 @@ When asking about independent corrections, group them under `./references/workfl
 
 ```
 
-Omit empty sections except Drift since plan. Close after the corrections, or after the brief on a read-only run, with the Handoff from `./references/workflow/user-facing-messages.md` § *Blocks*. Name confirmed changes, the task token, actionable drift, unresolved decisions and approach holds. Give the first executable next action and its command.
+Omit empty sections except Drift since plan. After corrections or a read-only brief, name confirmed changes, the task token, actionable drift, unresolved decisions and approach holds. Give the first executable action and its command.

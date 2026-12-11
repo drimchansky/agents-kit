@@ -68,7 +68,7 @@ Classify by verdict or bucket, ignoring any `verified inline (…)` mark, includ
 - **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is a targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review-evidence.md` § *Risk*. Exclude any `Unverified (out of verify scope)` or earlier `Unverified (out of probe scope)` verdict, with or without its ` — candidate never settled` suffix.
 - **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Ask also when the viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
 
-A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming*, with the reviewed files as the area in scope. Report the choice under § *Output*.
+A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming*, with the reviewed files as the area in scope.
 
 Route a consequential change in a document's claim, decision, or intended audience to Ask, even when its wording looks simple (`../../CORE_RULES.md` § *Ask Before Assuming*).
 Route a test edit to Ask unless its finding is Confirmed.
@@ -179,11 +179,10 @@ Use lists; omit empty buckets. Preserve the finding's original text, severity, a
 - **Fix failed:** reverted fixes and unattempted dependents, with the reason and what would unblock them. Distinguish one fix, a dependency group, and an interaction group. Name an unestablished control or unconverged health recovery when applicable. Name a coalesced group whose restore reverted every member's fixes. Say `not attempted` for skipped dependents, not `reverted`. Include execution and immediate-evidence details as for Fixed.
 - **Untouched:** excluded findings, non-open triage buckets, barred verdicts, moved anchors, and non-actionable complaints, each with its reason. After a stop, list later concern batches' findings as `not attempted`, naming the concern batch that stopped the run.
 
-Print the **Settled without asking** block (`./references/workflow/user-facing-messages.md` § *Blocks*) with each fix choice the run settled under § *The Gate: Auto vs Ask*.
+Report consequential assumptions and decisions alongside the affected fixes.
 
-Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
+Identify unreviewed commits, uncommitted fixes and their blockers, pending delivery checks, and failing or uncertifiable work. Report unresolved choices under **Awaiting decision**.
 
-- **Done:** the landed commits and fixed findings as outcomes, pointing at **Commits** and **Fixed**.
-- **Know:** the landed fixes are unreviewed. Point at **Delivery** for pending checks, and at **Health uncertifiable**, **Retained, failing**, or **Fix failed** when they hold entries. Name fixes left uncommitted and what stopped them. Pushes, source replies, thread resolution, and live-page updates remain separate user actions. When the run landed commits, name `/squash-push` and `/rebase` for after the review, with the fresh-session instruction from `./references/workflow/user-facing-messages.md` § *Blocks* **Handoff**. When this session holds a PR description drafted with `-d` and this run landed fix commits or left fixes uncommitted, say that the draft stops applying once these fixes are pushed. Then name the whole route to an updated description: push, then run `/update-pr-description`, which drafts from the pushed PR. When fixes stay uncommitted, start that route with the `/commit` step **Next** names.
-- **Awaiting you:** point at **Awaiting decision**.
-- **Next:** review the landed fixes before merge or publication. For code, the options are `/review-code` and `/review-code-triage-verify` over `<start>..HEAD`, `<start>` being HEAD before the first batch commit. Documentation-only fixes take `/review-docs` on each changed document; with mixed fixes, Know names that second review. For uncommitted fixes, the user resolves what stopped them, stages any still unstaged, and runs `/commit`.
+Route code changes through `/review-code` or `/review-code-triage-verify` over `<start>..HEAD`, using HEAD before the first concern commit. Route documentation changes through `/review-docs`, including in mixed fixes. For uncommitted work, give the remaining steps to resolve the blocker, stage, and `/commit`. After review, start `/squash-push` or `/rebase` in a fresh session unless resuming a paused rebase here.
+
+Pushes, source replies, thread resolution, and live-page edits require separate authorization. When the session holds a PR description and fixes will change the reviewed head, explain that once pushed they require a fresh draft through `/update-pr-description`.

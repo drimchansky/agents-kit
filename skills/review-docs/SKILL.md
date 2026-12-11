@@ -86,14 +86,9 @@ Number unresolved ambiguities; cite the passage, explain why its meaning matters
 
 Name verified sections requiring no changes.
 
-### Handoff
+### Audit limits and fixes
 
-Close the audit with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
-
-- **Done:** the claim verdicts, gaps, and quality findings, pointing at **Accuracy Assessment**, **Gaps**, and **Quality**.
-- **Know:** claims left unchecked, commands checked only by definition, and a skipped or contradicting Cross-check.
-- **Awaiting you:** point at **Questions** whose answers gate a fix.
-- **Next:** an explicit request naming the findings to apply, which this skill then edits without committing; or `/fix-findings`, which applies them and commits each concern batch. The request form, such as `apply findings 1 and 3`, is the explicit request's paste-ready line.
+Identify unchecked claims, commands verified only by definition, cross-check gaps or contradictions, and decisions that gate a fix. The user can request specific edits here, such as `apply findings 1 and 3`, or use `/fix-findings` for committed concern batches.
 
 ## Applying Fixes (only on explicit request)
 
@@ -113,8 +108,4 @@ Re-grep every written path, symbol, and command; fix unresolved references. Cros
 
 Report the edits under **Applied**, one line per edit naming its approved finding.
 
-Close that report with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
-
-- **Done:** the count of edits applied, pointing at **Applied**.
-- **Know:** approved findings left unapplied, and new accuracy gaps placed in Open Questions or chat.
-- **Next:** `/commit` once the edits are staged.
+Report the count of applied edits, approved findings left unapplied, and new accuracy gaps. Once the edits are staged, `/commit` can commit them.

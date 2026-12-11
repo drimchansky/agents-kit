@@ -118,8 +118,7 @@ test("the runbook report renders only the duty's reply headings and its unavaila
   assert.match(SKILL, /runbook-maintenance\.md` § \*The reply\*/);
   const report = section(DUTY, "## Coordinator report");
   const blocks = [...report.matchAll(/^- \*\*([^*]+):\*\*/gm)]
-    .map((match) => match[1])
-    .filter((block) => !["Done", "Know", "Awaiting you", "Next"].includes(block));
+    .map((match) => match[1]);
   assert.ok(blocks.length > 0, "the report renders blocks");
   for (const block of blocks) assert.ok(headings.has(block), `the duty's reply carries ${block}`);
   const classes = new Set([...section(DUTY, "## Review").matchAll(/^- `([^`]+)`:/gm)].map((match) => match[1]));

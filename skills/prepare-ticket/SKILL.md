@@ -54,9 +54,4 @@ Write only to the confirmed destination; do not silently overwrite existing cont
 - **Assumptions:** inferred details.
 - **Open questions:** undecided matters, kept in chat rather than a ready ticket.
 
-Then close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
-
-- **Done:** the ticket written, with its seeded task folder, pointing at **Ticket**.
-- **Know:** the seeded task's handoff token, a split the user declined, and inferred details a criterion depends on, pointing at **Assumptions**.
-- **Awaiting you:** point at **Open questions**.
-- **Next:** for a seeded task, `/plan-task`, which resolves the session's task, or `/refine-idea <slug>` if it still needs refinement, carrying the resolvable slug or absolute folder path under `./references/workflow/task-layout.md` § *One task, one flat folder*.
+For a seeded task, give its token for `/plan-task`, or `/refine-idea <slug>` if it needs refinement. Include any declined split and assumptions that affect acceptance.

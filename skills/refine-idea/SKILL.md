@@ -43,11 +43,7 @@ Show an **Open questions** list at the end of each substantive refinement reply.
 
 Print the Open questions list once in the Output body. If questions remain, follow `./references/workflow/asking-questions.md` § *Closing questions*. <!-- cold -->
 
-Then write the one-pager to the resolved folder's `CONTEXT.md` once, including the answers. Close the chat with the required Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
-
-- **Done:** the recommended direction and the weightiest "Not Doing" entry, each pointing at its `CONTEXT.md` section.
-- **Know:** the task's handoff token and the `CONTEXT.md` path.
-- **Next:** the one paste-ready command, `/plan-task`, printed bare because it resolves the session's task; Know carries the slug or folder path (`./references/workflow/user-facing-messages.md` § *Blocks*).
+Write the one-pager to the resolved `CONTEXT.md` once, including the answers. Link it, name the recommended direction and its most important exclusion, and provide the task token for `/plan-task`.
 
 Keep `/plan-task` verbatim. Make "Not Doing" trade-offs explicit.
 

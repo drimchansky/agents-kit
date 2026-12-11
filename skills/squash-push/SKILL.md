@@ -52,4 +52,4 @@ On rejection, retain the local squash and report local completion separately fro
 
 Report the branch and destination, boundary, original/replacement tips, commits combined, final commit message, checks, and remote verification. Identify stale local tracking refs separately from the directly verified remote state. Include remaining local changes or recovery details when the run stopped.
 
-Close with Handoff (`./references/workflow/user-facing-messages.md` § *Blocks*): Done names completed operations. Know names validation limits or retained local state. Awaiting you holds unresolved choices; Next names only necessary recovery work.
+Report completed operations, validation limits, retained local state, and any decision or recovery work still needed.
