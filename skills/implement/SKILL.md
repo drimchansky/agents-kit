@@ -32,7 +32,7 @@ Executing an existing task's plan uses `implement-task`. Assessment without impl
 
 When the request names a task by slug or path, or explicitly asks to work in the task this session established, take `./references/workflow/implement-task-edges.md` § *Existing-task gate* before framing. <!-- cold -->
 Any other request skips the gate and runs as direct work without a task folder.
-A gate stop ends the run without a frame or edits. Report the unmet condition and the gate’s route, if any.
+A gate stop ends the run without a frame or edits. Close it with §5's Handoff block: its Awaiting you names what the stop awaits, and its Next names the gate's route.
 
 State each requested item and its verify criterion before implementation. The frame supplies both execution and acceptance contracts.
 
@@ -94,16 +94,16 @@ Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before
 - **Follow-ups:** remaining work; omit when none.
 - **Delivery:** for engineering, each applicable target's live evidence or supported N/A; otherwise each pending check with the fields `./references/workflow/task-lifecycle.md` § *Companion result file* lists. State that overall delivery remains pending when any check is open.
 
-Identify pending checks, deviations, and the location of uncommitted work.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
-After changing an existing task without a plan, check this run's results against the task's whole recorded scope. Check §1's goals and ticket acceptance criteria against this run's acceptance results.
-When the task has neither current goals under `## Goals` in `goals.md` nor ticket acceptance criteria, compare the results with `CONTEXT.md`'s `## Problem Statement` and the **In** bullets of `## MVP Scope` (`./references/workflow/context-schema.md`). <!-- cold -->
-In that case, also check the parent's Scope line for this child when present (`./references/workflow/task-store.md` § *Shared group context*). <!-- cold -->
-Count a goal or criterion §1 listed outside this run's scope as met only when this run verifies it under `./references/workflow/execution-acceptance.md` § *Acceptance discipline*. Reading alone never counts as verification.
-Name each outside goal or criterion counted as met with its verification evidence. Name every uncovered outcome, every unmet or unverified outside goal or criterion, and every goal or criterion that did not pass. If any uncovered, unmet, unverified, or failed item remains, omit the done record and skip the Delivery and done-record checks below.
-For every task, check whether **Delivery** remains pending. For engineering tasks in a resolved Git repository, also check whether this run's changes are uncommitted or unmerged into the default branch. Apply the same check there to the work behind every counted outside goal or criterion.
-If either check finds work pending, name the done record as waiting and say what remains. Say not to write it yet. Otherwise, name the done record `./references/workflow/task-siblings.md` accepts for a sibling without a plan. Say that tasks depending on it and the `start-group` brief count it unfinished until that record exists. Say that the user can write it, or `/start-group` from the user's statement when its parent folder holds `GROUP_CONTEXT.md`. Say that the finished task then stays in its parent folder rather than moving to Archive (`./references/workflow/task-siblings.md`). <!-- cold -->
-
-Suggest `/commit` once the changes are staged, `/review-code` over the branch once committed, or `/plan-task <follow-up>` when **Follow-ups** need a plan, carrying the follow-up as its argument so the command does not resolve the session's task.
-
-After changing an existing task, name `/plan-task <task slug or path>` for its goals and ticket acceptance criteria under **Follow-ups**. That route replaces `/plan-task <follow-up>` for those entries and plans the existing task. Its token follows `./references/workflow/task-layout.md` § *One task, one flat folder*. <!-- cold -->
+- **Done:** the shipped items and the whole-ask outcome, pointing at **Shipped** and **Asserted**.
+- **Know:** checks not run or still pending, pointing at **Health** and **Delivery**; **Deviations** from the frame; where the uncommitted changes sit.
+    - After changing an existing task without a plan, check this run's results against the task's whole recorded scope. Check §1's goals and ticket acceptance criteria against this run's acceptance results.
+      When the task has neither current goals under `## Goals` in `goals.md` nor ticket acceptance criteria, compare the results with `CONTEXT.md`'s `## Problem Statement` and the **In** bullets of `## MVP Scope` (`./references/workflow/context-schema.md`). <!-- cold -->
+      In that case, also check the parent's Scope line for this child when present (`./references/workflow/task-store.md` § *Shared group context*). <!-- cold -->
+      Count a goal or criterion §1 listed outside this run's scope as met only when this run verifies it under `./references/workflow/execution-acceptance.md` § *Acceptance discipline*. Reading alone never counts as verification.
+      Name each outside goal or criterion counted as met with its verification evidence. Name every uncovered outcome, every unmet or unverified outside goal or criterion, and every goal or criterion that did not pass. If any uncovered, unmet, unverified, or failed item remains, omit the done record and end this sub-bullet.
+      For every task, check whether **Delivery** remains pending. For engineering tasks in a resolved Git repository, also check whether this run's changes are uncommitted or unmerged into the default branch. Apply the same check there to the work behind every counted outside goal or criterion.
+      If either check finds work pending, name the done record as waiting and say what remains. Say not to write it yet. Otherwise, name the done record `./references/workflow/task-siblings.md` accepts for a sibling without a plan. Say that tasks depending on it and the `start-group` brief count it unfinished until that record exists. Say that the user can write it, or `/start-group` from the user's statement when its parent folder holds `GROUP_CONTEXT.md`. Say that the finished task then stays in its parent folder rather than moving to Archive (`./references/workflow/task-siblings.md`). <!-- cold -->
+- **Next:** `/commit` once the changes are staged, `/review-code` over the branch once committed, or `/plan-task <follow-up>` when **Follow-ups** need a plan, carrying the follow-up as its argument so the command does not resolve the session's task.
+    - After changing an existing task, name `/plan-task <task slug or path>` for its goals and ticket acceptance criteria under **Follow-ups**. That route replaces `/plan-task <follow-up>` for those entries and plans the existing task. Its token follows `./references/workflow/task-layout.md` § *One task, one flat folder*. <!-- cold -->

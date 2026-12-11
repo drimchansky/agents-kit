@@ -61,4 +61,8 @@ Lists, not tables.
 - **Verify** (only if any): likely-handled findings with the reason (author said done, code changed, thread outdated).
 - **Inaccessible context** (only if any): sources or links that could not be fetched, with the reason. Do not fabricate what is behind them.
 
-Call out likely-handled findings needing confirmation and partial or failed fetches. For verification use `/triage-findings-verify <source>`. For changes use `/fix-findings`, which commits each concern batch and asks about pre-existing findings and unresolved choices.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
+
+- **Done:** the open findings batched by concern, pointing at **Overview** and **Batches**.
+- **Know:** likely-handled findings to confirm, pointing at **Verify**, and a partial or failed fetch, pointing at **Inaccessible context**.
+- **Next:** `/fix-findings` applies the batches and commits each one. It applies eligible Confirmed fixes and low-risk non-functional fixes without asking, and picks among their fixes when the options differ only technically. It asks once whether to include `Pre-existing` findings, and asks you to pick an option for the rest. `/triage-findings-verify <source>` sends each open batch to a verifier that may run the project's checks.

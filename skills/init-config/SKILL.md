@@ -110,4 +110,8 @@ Use lists:
 - **Written**: `wrote <path>` or `declined (nothing written)`.
 - **Verified**: task-discovery totals and zero-task roots when checked; requested runbook-directory, meeting-folder, duty-setting, or review-default checks and any unavailable source.
 
-Name unavailable roots or meeting folders, lower bounds from unreadable task counts, and any missing `kitRoot` that prevents heavy-run reporting. Identify secretary settings that require a restart. After adding a task root, suggest `/maintain`.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
+
+- **Done:** the config written or declined, pointing at **Written** and **Delta**.
+- **Know:** absent roots kept, an omitted kitRoot, which keeps a requested heavy-run duty unavailable until `kitRoot` is set, unreadable task counts that make totals lower bounds, unavailable requested runbook paths or meeting folders, and secretary settings that take effect after stop and restart.
+- **Next:** `/maintain` when the write added a task root.

@@ -181,8 +181,9 @@ Use lists; omit empty buckets. Preserve the finding's original text, severity, a
 
 Report consequential assumptions and decisions alongside the affected fixes.
 
-Identify unreviewed commits, uncommitted fixes and their blockers, pending delivery checks, and failing or uncertifiable work. Report unresolved choices under **Awaiting decision**.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
-Route code changes through `/review-code` or `/review-code-triage-verify` over `<start>..HEAD`, using HEAD before the first concern commit. Route documentation changes through `/review-docs`, including in mixed fixes. For uncommitted work, give the remaining steps to resolve the blocker, stage, and `/commit`. After review, start `/squash-push` or `/rebase` in a fresh session unless resuming a paused rebase here.
-
-Pushes, source replies, thread resolution, and live-page edits require separate authorization. When the session holds a PR description and fixes will change the reviewed head, explain that once pushed they require a fresh draft through `/update-pr-description`.
+- **Done:** the landed commits and fixed findings as outcomes, pointing at **Commits** and **Fixed**.
+- **Know:** the landed fixes are unreviewed. Point at **Delivery** for pending checks, and at **Health uncertifiable**, **Retained, failing**, or **Fix failed** when they hold entries. Name fixes left uncommitted and what stopped them. Pushes, source replies, thread resolution, and live-page updates remain separate user actions. When the run landed commits, name `/squash-push` and `/rebase` for after the review, with the fresh-session instruction from `./references/workflow/user-facing-messages.md` § *Blocks* **Handoff**. When this session holds a PR description drafted with `-d` and this run landed fix commits or left fixes uncommitted, say that the draft stops applying once these fixes are pushed. Then name the whole route to an updated description: push, then run `/update-pr-description`, which drafts from the pushed PR. When fixes stay uncommitted, start that route with the `/commit` step **Next** names.
+- **Awaiting you:** point at **Awaiting decision**.
+- **Next:** review the landed fixes before merge or publication. For code, the options are `/review-code` and `/review-code-triage-verify` over `<start>..HEAD`, `<start>` being HEAD before the first batch commit. Documentation-only fixes take `/review-docs` on each changed document; with mixed fixes, Know names that second review. For uncommitted fixes, the user resolves what stopped them, stages any still unstaged, and runs `/commit`.

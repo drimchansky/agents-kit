@@ -18,7 +18,7 @@ Phase 2 runs `../prepare-ticket/SKILL.md`'s full protocol per part with five ove
 - **Core Rules blocks**: this skill's block covers the pipeline; the inner read of the project's `AGENTS.md` and `CLAUDE.md` does not repeat.
 - **Clarifying questions**: `prepare-ticket`'s per-ticket round folds into Phase 1's clarification and confirmation. A gap discovered only at drafting time is asked then, not guessed.
 - **Decomposition assessment**: skip `prepare-ticket` § *3. Assess decomposition*; draft only the part Phase 1 already confirmed.
-- Report the materialized parts once after all tickets have been prepared.
+- **Handoff**: `prepare-ticket`'s Handoff blocks are dropped; this skill's Output composes one block for the whole run.
 - **Destination resolution**: write `ticket.md` directly into the part folder Phase 2 just created; bypass `./references/workflow/task-destinations.md`'s *Destination paths* inference.
 
 ## When to Use
@@ -52,4 +52,8 @@ Lists, never tables. Report; do not paste the tickets.
 - **Materialized parts**: per part, folder path, ticket title, and, when a Jira mapping exists, the disposition (*absorb into `<KEY>`*, the ticket body doubling as that key's paste-ready description, or *needs-new* with the parent named).
 - **Assumptions and open items**: anything inferred while drafting, plus the gate-nothing items carried from the proposal.
 
-List the parts in order, any Jira actions left to the user, and assumptions that affect acceptance. Give `/plan-task <first-part>` with its token from `./references/workflow/task-layout.md` § *One task, one flat folder*.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
+
+- **Done:** the parts materialized, pointing at **Materialized parts**.
+- **Know:** Jira dispositions the user applies by hand, since this skill writes no Jira, and inferred details a part's criteria rest on, pointing at **Assumptions and open items**.
+- **Next:** the parts in order, ending with `/plan-task <first-part>`. Its token follows `./references/workflow/task-layout.md` § *One task, one flat folder*: the bare slug where one resolves, the folder path otherwise.

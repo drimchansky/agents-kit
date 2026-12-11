@@ -10,13 +10,13 @@ argument-hint: '[kit path and/or task-root path — defaults to the registered r
 
 **Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
-Run five phases in order: kit task-format sweep, health sweep, active-task listing, session analysis, and review-miss reporting. Work on task envelopes, lifecycle bookkeeping, store artifacts, and session logs. Read GitHub pull requests the authenticated user reviewed or authored only after the user answers yes to Phase 5's question on that run. Route task-content drift to `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
+Run five phases in order: kit task-format sweep, health sweep, active-task listing, session analysis, and review-miss reporting. Work on task envelopes, lifecycle bookkeeping, store artifacts, and session logs. Read GitHub pull requests the authenticated user reviewed or authored only after the user answers yes to Phase 5's question on that run. Handle task-content drift in the Handoff's Next under `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
 
 Report first. Apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*), only the `.maintain-last-run` and `.review-misses-last-run` markers update without a confirmation of their own, as derived run metadata. Preview and confirm every other mutation separately, or hand it off: format fixes, installation, worktree removals, findings-file writes, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
 
 The only Git writes are confirmed removal of spent task worktrees and their branches, or recorded branches whose worktrees are gone. The removal predicate may first run `git fetch origin <default-branch>`, updating only that remote-tracking ref. Never add, commit, push, checkout, stash, or revert in any repository. Report dirty paths for the user to handle.
 
-Every phase runs inline under its cited contracts. Print one progress line per phase and retain every confirmation gate. Consolidate findings in **Output**. Apply only the phase-specific overrides below.
+Every phase runs inline under its cited contracts. Print one progress line per phase and retain every confirmation gate. Consolidate findings in **Output**, closed by one Handoff block. Apply only the phase-specific overrides below.
 
 ## Setup — resolve targets
 
@@ -218,7 +218,11 @@ Use lists, not tables. Confine writes to the resolved kit/task roots, listed lin
 - **Review misses:** Phase 5's window and source, totals, PRs, thread links, caveats, and marker outcome. Report skips with their reason, including `skipped (declined)` for a declined gate, and partial reports with diagnostics and provisional totals.
 - **Deferred (not yet wired):** memory GC, including deduplication of memory silos and the `MEMORY.md` index, awaits a procedure. Run no store-index refresh; no standing listing artifact exists (`./references/workflow/task-store.md` § *Store-level artifacts*).
 
-Identify uncommitted changes in the kit and each affected repository, skipped phases, and coverage limits. Ask the user to inspect the diffs before committing. Give the applicable routes below.
+Close with one Handoff block for the whole run (`./references/workflow/user-facing-messages.md` § *Blocks*):
+
+- **Done:** the findings reported and the confirmed changes applied, each pointing at its bucket.
+- **Know:** that this run's writes sit uncommitted, pointing at **Git** for the paths. Ask the user to review `git diff` and commit them in the kit and each affected root's repository; this skill commits nothing. Name skipped phases or probes and partial coverage.
+- **Next:** the routes below that this run's findings reach.
 
 Use a bare slug only where `./references/workflow/task-layout.md` § *One task, one flat folder* resolves it. For grouped tasks in an unregistered canonical root, use paths. Resolve duplicate-slug ambiguity before other slug-based handoffs.
 

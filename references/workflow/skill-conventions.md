@@ -49,7 +49,7 @@ A modal flag modifies one phase; scattered conditionals suggest a misclassified 
 - `review-code-triage-verify` — review a PR, branch, range, or path set; batch findings; verify each batch.
 - `triage-findings-verify` — batch existing findings, then verify each batch.
 - `address-pr-loop` — on the author's open PR, verify and fix unanswered requests, push concern commits, and post replies. Stop on human approval under the skill's review-decision rule, closure, merge, a PR Steward label, call-off, or ten rounds. Each round reports its commits, pushes, replies, and unanswered comments with reasons.
-- `maintain` — format sweep, health sweep, active-task listing, session analysis, then a GitHub review-miss report. Its phases run inline without invoking sibling skills. Its report routes task-content drift to `resume-task`. This composite has no base skill.
+- `maintain` — format sweep, health sweep, active-task listing, session analysis, then a GitHub review-miss report. Its phases run inline without invoking sibling skills. Its Handoff routes task-content drift to `resume-task`. This composite has no base skill.
 - `decompose-task` — propose ordered sibling parts from an approved source; after confirmation, materialize each through `prepare-ticket` and seeded `CONTEXT.md`.
 - `review-pr-loop` — review a PR and publish available findings before waiting for checks, then watch its head. Whole-phase iteration: the cap is 10 passes; a clean pass ends after an evidence-eligible verdict, and a closed PR ends it too. Each pass displays progress, provenance, evidence state, and every submission or its no-submission reason. It pins `publish-pr-review`'s supplied tiers and selection, with publishing consent from its own gate. Engineer confirmation follows `../engineering/review-evidence.md`. PR checks substitute for verification scripts while evidence capture remains active. Its head checks run inside the review phase under § *The rule*'s supervision exception.
 
@@ -72,7 +72,7 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 ## Adding a behavior
 
 1. Apply the diagnostic.
-2. For a composite, create a skill whose phases execute sibling skills, or run inline when no sibling provides that phase. Apply pipeline overrides: one Core Rules block and one Output for the whole run. For a flag, update the host skill's Flags and `argument-hint`.
+2. For a composite, create a skill whose phases execute sibling skills, or run inline when no sibling provides that phase. Apply pipeline overrides: one Core Rules block and one Output, closed by one Handoff in place of the inner skills' blocks (`./user-facing-messages.md` § *Blocks*). For a flag, update the host skill's Flags and `argument-hint`.
 3. Register the behavior under **Current members**.
 
 ## The invocation gate

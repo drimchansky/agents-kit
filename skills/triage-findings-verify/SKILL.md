@@ -29,7 +29,7 @@ Beyond that PR-form head check, the head comparison in `../triage-findings/SKILL
 
 Execute `../triage-findings/SKILL.md` end to end with the project instructions selected for this run, subject to the classification and merge rules below. Print its **Overview** as the one progress line; hold the batch detail for the final Output.
 
-Departing from `../triage-findings/SKILL.md` § *Classify addressed vs unaddressed*, compare PR-mode anchors with `git show <headRefOid>:<path>`, using the `headRefOid` this phase keeps. Do so even when `HEAD` is that head or descends from it. When `git cat-file -e <headRefOid>^{commit}` fails, keep that section's fallback to `isOutdated` alone. Note each PR-mode anchor whose working-tree lines differ from `headRefOid` for the report, keeping its bucket.
+Departing from `../triage-findings/SKILL.md` § *Classify addressed vs unaddressed*, compare PR-mode anchors with `git show <headRefOid>:<path>`, using the `headRefOid` this phase keeps. Do so even when `HEAD` is that head or descends from it. When `git cat-file -e <headRefOid>^{commit}` fails, keep that section's fallback to `isOutdated` alone. Note each PR-mode anchor whose working-tree lines differ from `headRefOid` for **Know**, keeping its bucket.
 
 Departing from `../triage-findings/SKILL.md` § *Sources*, merge findings across named sources into one entry only when one packet under `./references/workflow/verifier-session.md` § *Packet* could carry them all. The session-review re-check in `./references/workflow/verify-pipeline.md` § *Merge and degrade* must also apply to all or none. Keep other findings as separate entries, each verified under its own packet.
 
@@ -56,6 +56,8 @@ Lists, not tables.
 - **Batches** and **Verified:** per `./references/workflow/verify-pipeline.md` § *Output: Batches and the Verified line*, `Batches` taking a short quote as its no-anchor locator.
 - **Inaccessible context** (only if any): sources or links triage could not fetch, with the reason.
 
-Report inconclusive or unverified findings, inline batches, unverified triage entries, changed PR line anchors, and unavailable sources. If fork status is unknown, give the cause and lookup needed before running project checks. For a session or packet without project instructions, give `project instructions: none (<reason>)` under `./references/workflow/verifier-session.md` § *Source and execution*.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
-Suggest `/fix-findings` for per-batch commits or `/implement-task` for a task plan. After implementation, use `/review-code` before merge.
+- **Done:** the open findings batched and verified, pointing at **Overview**, **Batches**, and the **Verified** line.
+- **Know:** Inconclusive or Unverified entries, batches verified inline, findings in the `verify` bucket that received no verdict, PR-mode anchors whose working-tree lines differ from the PR head, and any source triage could not fetch, pointing at **Inaccessible context**. When a batch receives `execution: none (fork status unknown)`, name the outcome, its cause, and the fork lookup needed to confirm a non-fork head before project checks. When the session or any batch's packet, delegated or inline, applied no project instructions, name `project instructions: none (<reason>)` with its reason from `./references/workflow/verifier-session.md` § *Source and execution* → **Project instructions**.
+- **Next:** the options are `/fix-findings`, which applies the confirmed fixes and commits each batch, and `/implement-task`, which applies them through a task plan, then `/commit`. Either way, `/review-code` reviews the fixes before merge.

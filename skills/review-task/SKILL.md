@@ -147,7 +147,7 @@ Research inline when an engine is unavailable, a probe dies, or a question arriv
 
 ### 10. Apply the assessment
 
-Print every applicable section through Confirmed before changing any file. Include `## References` from the source check only with `-s`. Preserve the pre-edit assessment. On an explicit read-only request or skipped plan, finish with the assessment and any open decisions. A read-only run lists settled candidates and applies none.
+Print every applicable section through Confirmed before changing any file. Include `## References` from the source check only with `-s`. Preserve the pre-edit assessment. On an explicit read-only request or skipped plan, end with its Handoff. A read-only run lists settled candidates and applies none.
 
 For a writable run, use `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md`. On a model-invoked run, ask before applying corrections and wait. Name the affected files, history entries and Current state refresh. Ask approval for an identifier repair as one unit, showing the read-only diagnostics it would fix. Afterward, report its applied mappings under `./references/workflow/task-writes.md` § *Change list*.
 
@@ -203,6 +203,6 @@ Close with `Question research:` per `./references/workflow/probe-shape-options-r
 
 List the aspects verified and ready to execute.
 
-### Outcome
+### Handoff
 
-After corrections or a read-only assessment, report verified outcomes, changed files, unresolved decisions and their owners, evidence limits, the task token, and skipped research. Route execution to `implement-task`, redesign to `plan-task`, and approach selection to `choose-approach`.
+Use the Handoff in `./references/workflow/user-facing-messages.md` § *Blocks* after corrections, or after the read-only assessment. Name the verified outcomes, changes applied and remaining questions with their owners. Report evidence limits, the handoff token, and any skipped research or cross-check. Route execution to implement-task, redesign to plan-task, and a pending or changed approach selection to choose-approach.
