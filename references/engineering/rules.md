@@ -51,8 +51,6 @@ Load the phase recipe:
 - `verification.md`: outcome/health tiers; scope, acceptance, and batched fixes in `boundary-scope.md`, `acceptance-gate.md`, and `batched-fixes.md`.
 - `review.md`: review lenses, complexity, severity; risk, evidence, and sign-off in `review-evidence.md`.
 
-For signed commits/rebases, use `git-hardware-signing.md` for signer discovery, touch warnings, and device access.
-
 Select checklists for the changed surface:
 
 - `accessibility.md`: semantics, keyboard, targets, error announcement, native dialogs and overlays, live regions, motion

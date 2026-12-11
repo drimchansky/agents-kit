@@ -4,7 +4,7 @@ Read the applicable section when its `commit` trigger fires. `commit §N` refers
 
 ## Separate checks call
 
-When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./delegated-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's message write and its full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. The guarded command then holds only commit §4's `TOUCH:` line when it applies, the re-checks, the commit, and the form's final line. That final line removes the message file and the log and shows the result.
+When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./delegated-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's message write and its full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. The guarded command then holds only the re-checks, the commit, and the form's final line. That final line removes the message file and the log and shows the result.
 
 ## Stop classification
 

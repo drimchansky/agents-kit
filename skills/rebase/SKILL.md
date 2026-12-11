@@ -23,8 +23,6 @@ For a new rebase:
 
 ## Start or resume
 
-Read [hardware signing](./references/engineering/git-hardware-signing.md) before commands that can create rewritten commits. Apply its discovery, touch warning, and permission handling to the initial rebase and every continuation.
-
 Immediately before starting the rebase, recheck branch, original tip, clean tracked state, and absence of another operation. When approval is needed, include checks inside the approved invocation. Stop on drift rather than silently selecting another range.
 
 Start a linear rebase with `git rebase --no-autostash --no-update-refs --onto DESTINATION_SHA OLD_BOUNDARY_SHA`, substituting captured SHAs. Add topology/history options only within the established request.
@@ -34,10 +32,10 @@ Start a linear rebase with `git rebase --no-autostash --no-update-refs --onto DE
 Inspect status, unresolved paths, staged/unstaged diffs, and `git rebase --show-current-patch` when available. Read stored original branch/tip, destination, completed steps, and todo. Recover the old boundary or intended picks from session/history; metadata may omit it. Retain destination and sequence; do not start another rebase or change its base. Inspect pending exec/custom todo actions before running them.
 
 - **Conflicts:** resolve only current-replay files, preserving intended changes and relevant upstream behavior. Ask about semantic ambiguity. Review and stage only resolutions; require no unresolved entries or unrelated staged changes before continuing.
-- **Signing failure:** verify the index belongs to this replay. Applied changes and a rescheduled pick may coexist; a repeated todo entry grants no permission to delete/skip. Select hardware access through that reference before continuing once. Inspect any further failure, and report its blocker without repeating unchanged attempts.
+- **Signing failure:** verify the index belongs to this replay. Applied changes and a rescheduled pick may coexist; a repeated todo entry grants no permission to delete/skip. Inspect the failure, and report its blocker without repeating unchanged attempts.
 - **Other stops:** distinguish edit, empty commit, hook/todo failure, and unrelated changes. Follow requested history edits; ask before dropping work or changing an unclear action.
 
-Before `git rebase --continue`, recheck operation identity, HEAD, todo, index, and worktree against inspected state. Run checks inside escalation when applicable; stop and inspect approval-time drift. Use `GIT_EDITOR=true` only to accept an existing message unchanged. Read resulting state after failure; do not claim index/todo stayed untouched.
+Before `git rebase --continue`, recheck operation identity, HEAD, todo, index, and worktree against inspected state. When approval is needed, run checks inside the approved invocation; stop and inspect approval-time drift. Use `GIT_EDITOR=true` only to accept an existing message unchanged. Read resulting state after failure; do not claim index/todo stayed untouched.
 
 ## Verify and report
 
