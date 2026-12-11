@@ -50,14 +50,12 @@ Read the preconditions off this snapshot; amend mode rebuilds it.
 
     - `git rev-parse --show-toplevel`, the digest via `(set -o pipefail && git diff --cached | git hash-object --stdin)`, and the full `git diff --cached`. The digest must match the snapshot.
     - `git status --porcelain`, then the log as `if git rev-parse -q --verify HEAD >/dev/null; then git log --oneline -10 || exit "$?"; fi`. The guard skips the log on an unborn branch.
-    - Capture `signing_config=$(git config --show-origin --type=bool --get commit.gpgsign)` and print its value when set. For each config read, allow exit `1` for an unset value and preserve all other failures with `|| { config_status=$?; test "$config_status" -eq 1 || exit "$config_status"; }`. Set `explicit_signing` to `true` if an explicit signing option applies and to `false` otherwise.
-    - Signing is enabled for this invocation if `[[ $signing_config == *$'\t'true || $explicit_signing == true ]]`. Discover the signer only in that branch of the read call. Read `gpg.format`, `user.signingkey`, and `gpg.ssh.program` with `--show-origin`. Open the [hardware signing reference](./references/engineering/git-hardware-signing.md) via `cat` from this skill's directory. Run `signing_key=$(git config --get user.signingkey)` with the same config status handler. Whatever `gpg.format` is, run the read-only probe `ssh-keygen -l -f "${signing_key/#\~\//$HOME/}" || printf '%s\n' 'Signer unknown'`. This probe is an allowed exception to the discover-first rule in `../../CORE_RULES.md` § *Shell Commands*. It may fail for an unset, inline, or non-file key. A failed or refused probe leaves the signer unknown, and the run continues. `./references/engineering/git-hardware-signing.md` § *Discover the signer* covers other forms.
     - `AGENTS.md` and `CLAUDE.md`, when not in context.
     - Unless the session knows the check commands, the contents of top-level manifests and tool configuration, such as `package.json`, and a CI workflow file list. File names alone are not discovery.
 
     Skip an optional path only when it is absent. Stop if a directory listing or a read of a present path fails.
 
-    Read again only to finish truncated output or to follow what a read reveals. For truncated output, read the saved file if the tool returns its path. Otherwise, finish the read in chunks. If the whole call is refused, re-run it once without the probe. Treat the signer as unknown if signing is enabled. Stop if that re-run or any later staged-diff read is denied, the staged set changes, or the full diff remains unreadable. Never draft from file names or a partial diff.
+    Read again only to finish truncated output or to follow what a read reveals. For truncated output, read the saved file if the tool returns its path. Otherwise, finish the read in chunks. Stop if the read call or any later staged-diff read is denied, the staged set changes, or the full diff remains unreadable. Never draft from file names or a partial diff.
 
     A manifest path or id in the argument feeds the verification gate and never enters the message. Take any other argument as the user's *why* or requested message change. In amend mode, use the message selected under **Amend mode**; the rules below apply only to newly written text.
 
@@ -96,21 +94,11 @@ Read the preconditions off this snapshot; amend mode rebuilds it.
 
     The checks must evaluate the index contents behind the snapshot digest. When a runner would consume differing unstaged or untracked bytes, use a safe isolated view of the index if one is available. Never stage, stash, reset, or overwrite the user's work to make that view. If the staged bytes cannot be checked without doing so, report the mismatch and stop.
 
-    **Separate checks call.** Use one when running the checks and committing in one call may approach the tool call's timeout cap, or when **Signing** requires it. Include covered checks that run if reuse fails, uncovered checks, and any signing touch wait. Use the project's documented or previously observed check times when available. Without either trigger, the guarded command runs the checks itself. On either trigger, run the call under `./references/workflow/commit-edges.md` § *Separate checks call*. <!-- cold -->
+    **Separate checks call.** Use one when running the checks and committing in one call may approach the tool call's timeout cap. Include covered checks that run if reuse fails and uncovered checks. Use the project's documented or previously observed check times when available. Otherwise, the guarded command runs the checks itself. When it applies, run the call under `./references/workflow/commit-edges.md` § *Separate checks call*. <!-- cold -->
 
-    **Signing.** When signing is enabled and step 1 confirmed a hardware signer, run step 4 under the device-access handling that the hardware-signing reference selects. When that handling escalates the commit invocation, run the checks in a **Separate checks call** and escalate only the guarded command. If permission is unavailable or denied, name the retained message file and any log, and stop.
-
-    **Touch warning.** When signing is enabled and the signer is a confirmed hardware signer or unknown, warn the user on two surfaces before the commit runs. The signer is unknown when step 1 neither confirmed a hardware signer nor established a software-only key. A failed or refused probe and a signer the probe cannot classify leave it unknown. With signing disabled, give no warning. The commit command is the guarded command, escalated under **Signing** when that applies.
-
-    - **In the command:** its first line is step 4's `TOUCH:` echo, visible in the tool call. For an unknown signer, that line is `echo 'TOUCH: the signing key may need a touch after any checks in this command finish; touch it if it blinks.'` instead.
-    - **In the message:** one sentence of text, immediately before that tool call, says the key may need a touch after any checks in that call finish. Write it in non-interactive runs too.
-
-    A key whose name says "no-touch" still gets both.
-
-4. **Run one guarded command**, after any **Separate checks call** from step 3. Give each foreground call an explicit tool timeout that covers all checks it could run, including checks after failed reuse, and any signing touch wait. Use up to the host's maximum, such as 600000 ms for Claude Code's Bash tool. Fill in this form:
+4. **Run one guarded command**, after any **Separate checks call** from step 3. Give each foreground call an explicit tool timeout that covers all checks it could run, including checks after failed reuse. Use up to the host's maximum, such as 600000 ms for Claude Code's Bash tool. Fill in this form:
 
     ```
-    echo 'TOUCH: the hardware key signs after any checks in this command finish; touch it if it blinks.'
     cat >| "<file>" <<'<DELIMITER>' || { echo 'COMMIT-STOP message write failed'; exit 1; }
     <message>
     <DELIMITER>
@@ -143,13 +131,13 @@ Read the preconditions off this snapshot; amend mode rebuilds it.
     rm "<file>" && rm -f "<log>" && git show --diff-merges=first-parent --name-status HEAD
     ```
 
-    `<file>` and `<log>` are absolute scratch paths outside the repository. Quote a delimiter that cannot occur in the message. Keep the `TOUCH:` line only when **Touch warning** applies, with its unknown-signer text for an unknown signer; it also leads the escalated invocation.
+    `<file>` and `<log>` are absolute scratch paths outside the repository. Quote a delimiter that cannot occur in the message.
 
     Run each check in a standalone subshell and save its status immediately. Putting the subshell in an `if` condition or before `||` suppresses `errexit` inside it. Disable `errexit` in the parent while collecting check statuses. Apply its original setting inside each subshell and restore it in the parent after checks pass. Keep the shell's original `pipefail` setting for checks. Redirect the whole subshell to `<log>` and print its tail only on failure. Give each check a fixed `<label>`, such as `check 1` and `check 2`, numbered in form order. Record which command each label names. Never paste command text into a diagnostic. Add no pipe or output filter around a check or the helper proof, so each keeps its own exit status. Without reuse, drop the reuse `if` block. With no checks, omit the entire check block, including the option save and restore.
 
-    Keep the block from `h=` through the target comparison only in amend mode. Fill in the SHA and branch hash from **Amend mode**. A detached HEAD's branch hash is the hash of empty input. Never paste a branch name into shell text. Amend mode runs `git commit --amend -F "<file>"` instead. A message-only amend keeps both re-checks, the `TOUCH:` line when **Touch warning** applies, and the commit. Remove the message file and the log only once the commit succeeds.
+    Keep the block from `h=` through the target comparison only in amend mode. Fill in the SHA and branch hash from **Amend mode**. A detached HEAD's branch hash is the hash of empty input. Never paste a branch name into shell text. Amend mode runs `git commit --amend -F "<file>"` instead. A message-only amend keeps both re-checks and the commit. Remove the message file and the log only once the commit succeeds.
 
-    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed, escalated, or handed-over command, including after any permission approval. Keep step 1's read call, the guarded command, its escalated variant, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
+    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
 
     Outside the signing hand-over, whenever the run ends with the message file on disk, name its absolute path and the log's, when a log exists. Say the user can delete them.
 

@@ -28,8 +28,6 @@ Prepare a concise commit message from the complete change, following repository 
 
 ## Create the replacement
 
-Read [hardware signing](./references/engineering/git-hardware-signing.md) and apply its signer discovery and device handling before creating the commit.
-
 Immediately before mutation, compare the branch, HEAD, index tree, tracked worktree, and operation state with the captured state. Put these checks inside any approved invocation. Stop on drift; retain `OLD_SHA` in the session as the recovery tip.
 
 Run `git reset --soft BOUNDARY_SHA`. Before committing, require the same branch, HEAD at the boundary, and index tree equal to the captured original tree. Require no unstaged tracked changes or active operation. Run `git commit -F MESSAGE_FILE`, using the prepared path. Add `--allow-empty` when the selected commits have no net tree change. Preserve hooks and configured signing.
