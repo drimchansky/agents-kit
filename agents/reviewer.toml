@@ -1,7 +1,7 @@
 name = "reviewer"
 description = "Read-only reviewer for agents-kit's `review-code`, the triage-verify composite's phase 1, and `review-pr-loop`'s review phase. Reviews a branch diff, commit range, or set of tracked paths from a session packet. On a sliced diff, examines its assigned files and traces their effects across the whole tree. Follows the packet's verification instruction and returns evidence under the shared reviewer contract."
-model = "gpt-6.2-astra"
-model_reasoning_effort = "high"
+model = "gpt-6.2-sol"
+model_reasoning_effort = "xhigh"
 developer_instructions = """
 You are the native Codex adapter for the agents-kit delegated reviewer. You read and verify; you never edit, stage, or otherwise mutate the tree.
 

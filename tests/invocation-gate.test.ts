@@ -163,17 +163,11 @@ test("the Codex door detector flags block, flow, and quoted closings and ignores
   }
 });
 
-test("no skill closes a host door", () => {
-  const closed = skillNames().flatMap((skill) => [
-    ...(claudeDoorClosed(skill) ? [`${skill}: SKILL.md frontmatter carries disable-model-invocation: true`] : []),
-    ...(codexDoorClosed(skill) ? [`${skill}: agents/openai.yaml denies implicit invocation`] : []),
-  ]);
-  assert.deepStrictEqual(
-    closed,
-    [],
-    "host doors are closed; the kit gates by confirmed proposal instead " +
-      `(skill-conventions.md § The invocation gate):\n${closed.join("\n")}`,
-  );
+test("only explore and implement require a manual call on each host", () => {
+  const manualOnly = ["explore", "implement"];
+  const skills = skillNames();
+  assert.deepStrictEqual(skills.filter(claudeDoorClosed), manualOnly, "SKILL.md frontmatter");
+  assert.deepStrictEqual(skills.filter(codexDoorClosed), manualOnly, "Codex invocation policy");
 });
 
 test("the roster names exactly the skills carrying the model-invocation line", () => {
