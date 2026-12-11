@@ -22,7 +22,7 @@ Applies to every diff. Comments the diff adds or edits are held to `code-style.m
 
 ### Abstraction Justification
 
-- For component boundaries, consult `react.md` → Components.
+- **Premature extraction:** flag abstractions, options, or extension points with no demonstrated shared requirement; for component boundaries, consult `react.md` → Components.
 - **Wrapper types:** aliases that re-wrap a library's types without adding information.
 
 ### Complexity Signals
@@ -97,7 +97,7 @@ An **Improvement** is not a finding. It is a non-blocking suggestion with no def
 
 ### Finding markers
 
-Use `🔴 Critical`, `🟡 Major`, `🟢 Minor`, and `🔵 FYI` for improvements. Keep an entry without a supplied severity or FYI designation unmarked. On input, accept legacy labels with a colon or their matching emoji, including bold labels. Map Nit and Optional to Minor. Replace the whole leading prefix once. Place any `(Pre-existing)` immediately after the marker, before the locator or other text. Keep this contract in sync with `findingMarker` in `scripts/review-misses.ts`.
+Use `🔴 Critical`, `🟡 Major`, `🟢 Minor`, and `🔵 FYI` for improvements. Keep an entry without a supplied severity or FYI designation unmarked. On input, accept the labels `Critical`, `Major`, `Minor`, `Nit`, `Optional`, and `FYI`, with optional bold markup, when they carry their matching emoji or, without an emoji, a colon. The prefix must be followed by whitespace, the end of the text, or a delimiter such as `(`, `[`, `{`, a backtick, or a dash. Map Nit and Optional to Minor. Replace the whole leading prefix once. Place any `(Pre-existing)` immediately after the marker, before the locator or other text. Keep this contract in sync with `findingMarker` in `scripts/review-misses.ts`.
 
 ## Pre-existing findings
 
@@ -109,7 +109,7 @@ One entry per issue, each carrying its severity, `file:line`, the recommendation
 
 ### Finding wording
 
-Keep the raw report. Prepare each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
+Keep the raw report. Prepare each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Restate each finding in plain, direct words without inferring a new cause or fix. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
 
 ## Approval Bar
 
