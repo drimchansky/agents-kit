@@ -77,7 +77,9 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 
 ## The invocation gate
 
-Two doors establish a **user-invoked** run, the first a typed command and the second a confirmed proposal:
+`implement` and `explore` require the user's explicit skill command. Use `$implement` or `$explore` on Codex, or the corresponding slash command on Claude Code and Antigravity. Set `disable-model-invocation: true` in their frontmatter and `policy.allow_implicit_invocation: false` in their Codex policy files.
+
+For other skills, two doors establish a **user-invoked** run:
 
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
 - **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed.
@@ -98,9 +100,7 @@ Name cross-project, registered-root, or installed-state sweep scope in the propo
 
 **Confirm-gated skills:**
 
-- `implement` — the user's preference for explicit invocation; the proposal is its § *1. Frame the Ask*.
 - `fix-findings` — the user's preference for explicit invocation; the proposal is its § *The Gate: Auto vs Ask*. A round of `address-pr-loop` carries its bounded consent into the selected fixes on its pinned PR. The inclusion and Ask gates still apply.
-- `explore` — the user's preference for explicit invocation; the proposal is its § *Determine Scope*.
 - `update-pr-description` — a publishing write with no preview of its own; the proposal for a matching draft is its § *Preconditions — stop if unmet*, and for a description it drafts, its § *Drafting path*.
 - `review-pr-loop` — a publishing write with no preview of its own; the proposal is its § *Setup*.
 - `address-pr-loop` — pushes commits and posts replies under the author's account without preview. Its proposal is in § *Setup*.
