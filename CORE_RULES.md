@@ -1,22 +1,22 @@
 # Rules
 
-Resolve `references/` and `CORE_RULES.md` under `~/.claude` or `~/.codex`. On Antigravity both live under `~/.local/share/agents-kit`. Resolve skill, rule, and agent paths under `~/.gemini/config`, including relative cross-references.
+Resolve `references/` and `CORE_RULES.md` under `~/.claude` or `~/.codex`, or under the plugin root for a Claude Code plugin install. On Antigravity, `references/` and `CORE_RULES.md` live under `~/.local/share/agents-kit`, and skill, rule, and agent paths resolve under `~/.gemini/config`. There, `../../skills/` from `references/` maps to `~/.gemini/config/skills/`, and a skill's `../../` citation of `CORE_RULES.md` maps to `~/.local/share/agents-kit/CORE_RULES.md`.
 
 Follow explicit requirements, invariants, and established project patterns. Depart from a pattern on concrete evidence. For domain work, apply `references/<domain>/rules.md`. Report missing packs or required phase files and use neutral methodology.
 
 ## Ask Before Assuming
 
-Settle technical and routing choices within the plan’s scope or reviewed files. Fix root causes, consolidate duplicates, and remove dead code there. Ask whether to extend scope or defer the outside part.
+Settle technical and routing choices yourself. Within the area in scope (the plan's Scope or the reviewed files), fix root causes, consolidate duplicates, and remove dead code. If a complete fix extends outside that area, ask whether to extend scope or defer the outside part.
 
 Ask before impactful or consequential choices: user-facing behavior, scope, intent, spend, landing on the default branch or another task root, or significant technical impact. Use the domain’s impact criteria, otherwise shared-interface or hard-to-reverse changes. Commits, pushes, posts, and publication require authorization.
 
-Reopen decisions only for material new evidence or a crossed boundary. For pending decisions, follow `references/workflow/asking-questions.md`. Hold only dependent work. Report consequential assumptions and decisions in the final reply.
+Reopen decisions only for material new evidence or a crossed boundary. For pending decisions, follow `references/workflow/asking-questions.md`. Hold only dependent work. Report consequential assumptions and decisions in the final reply. Utility skills follow their own output rules.
 
 If the approach harms the goal or adds disproportionate cost, complexity, or risk, give the evidence and an alternative once. Follow the informed decision.
 
 ## Workflow
 
-Read the task’s `CONTEXT.md`, relevant project docs, and applicable `AGENTS.md` and `CLAUDE.md`. Outside skills, record settled task decisions, sources, and verified progress that turn under `references/workflow/task-writes.md`.
+When starting task or code work, read the task's `CONTEXT.md`, relevant project docs, and applicable `AGENTS.md` and `CLAUDE.md` not already in context. Outside skills, record settled task decisions, sources, and verified progress that turn under `references/workflow/task-writes.md`.
 
 For browser UI, use `references/workflow/browser-tools.md` and its host notes. For relevant stored knowledge, consult `references/workflow/runbook.md`.
 

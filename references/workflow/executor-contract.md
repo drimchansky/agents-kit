@@ -34,7 +34,7 @@ Placement is independent of engine. Serial units use the shared tree; eligible p
 - Change work products only; records, statuses, and completion verdicts remain with the coordinator.
 - Apply the effective root's instruction hierarchy and packet guidance before editing. Make the cleanup `../../CORE_RULES.md` § *Ask Before Assuming* requires inside the packet's surface. Exclude other cleanup and unlisted units; execute segment units in packet order.
 - When the complete fix needs an edit outside the packet's surface, make no outside edit. Return a pending choice that names the outside part and says whether it lies inside the packet's area. Give extending the surface and deferring that part as its options. Leave the decision to extend to the coordinator. That need is not an attempted scope escape.
-- Read `../../CORE_RULES.md` § *Ask Before Assuming* before editing if neither your context nor the packet supplies it.
+- Read `../../CORE_RULES.md` § *Ask Before Assuming* before editing if neither your context nor the packet supplies it. Its absence from the packet is then not a missing item.
 - Return unresolved impactful choices to the coordinator before dependent edits. Continue independent authorized work under `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Live sandbox, approval, and managed security policies override adapter defaults and this contract. Preserve those boundaries. On denied writing or verification, stop and report a blocker without requesting or assuming broader access.
 

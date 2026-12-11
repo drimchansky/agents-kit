@@ -54,7 +54,7 @@ Before saving a new comparison for a task with a plan, explain that saving holds
 
 For a new or reopened comparison, save it pending before presenting it. A reopen saves its dated reopen record too.
 
-If the engineer has a decision to make, follow `./references/workflow/asking-questions.md`. <!-- cold -->
+If the engineer has a decision to make, follow `./references/workflow/asking-questions.md`.
 
 The engineer may choose any supported option, reopen a selection, request focused source research, or leave the choice pending. Record selection, supersession, or a reopen only from that explicit answer under the artifact's revision rules. An answer against the recommendation is still the engineer's choice. An ambiguous answer cannot select or supersede an approach; preserve the decision held before that answer.
 
