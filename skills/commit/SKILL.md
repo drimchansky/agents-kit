@@ -94,7 +94,7 @@ Read the preconditions off this snapshot; amend mode rebuilds it.
 
     The checks must evaluate the index contents behind the snapshot digest. When a runner would consume differing unstaged or untracked bytes, use a safe isolated view of the index if one is available. Never stage, stash, reset, or overwrite the user's work to make that view. If the staged bytes cannot be checked without doing so, report the mismatch and stop.
 
-    **Separate checks call.** Use one when running the checks and committing in one call may approach the tool call's timeout cap. Include covered checks that run if reuse fails and uncovered checks. Use the project's documented or previously observed check times when available. Otherwise, the guarded command runs the checks itself. When it applies, run the call under `./references/workflow/commit-edges.md` § *Separate checks call*. <!-- cold -->
+    **Separate checks call.** Use one when running the checks and committing in one call may approach the tool call's timeout cap. Include covered checks that run if reuse fails and uncovered checks. Use the project's documented or previously observed check times when available. Without that timeout risk, the guarded command runs the checks itself. When a separate checks call applies, run it under `./references/workflow/commit-edges.md` § *Separate checks call*. <!-- cold -->
 
 4. **Run one guarded command**, after any **Separate checks call** from step 3. Give each foreground call an explicit tool timeout that covers all checks it could run, including checks after failed reuse. Use up to the host's maximum, such as 600000 ms for Claude Code's Bash tool. Fill in this form:
 
