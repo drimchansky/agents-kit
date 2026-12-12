@@ -2,13 +2,13 @@
 
 Resolve `references/` and `CORE_RULES.md` under `~/.claude` or `~/.codex`, or under the plugin root for a Claude Code plugin install. On Antigravity, `references/` and `CORE_RULES.md` live under `~/.local/share/agents-kit`, and skill, rule, and agent paths resolve under `~/.gemini/config`. There, `../../skills/` from `references/` maps to `~/.gemini/config/skills/`, and a skill's `../../` citation of `CORE_RULES.md` maps to `~/.local/share/agents-kit/CORE_RULES.md`.
 
-Follow explicit requirements, invariants, and established project patterns. Depart from a pattern on concrete evidence. For domain work, apply `references/<domain>/rules.md`. Report missing packs or required phase files and use neutral methodology.
+Follow explicit requirements, invariants, and established project patterns. Depart from a pattern on concrete evidence, under Ask Before Assuming. For domain work, apply `references/<domain>/rules.md`. Report missing packs or required phase files and use neutral methodology.
 
 ## Ask Before Assuming
 
-Settle technical and routing choices yourself. Within the area in scope (the plan's Scope or the reviewed files), fix root causes, consolidate duplicates, and remove dead code. If a complete fix extends outside that area, ask whether to extend scope or defer the outside part.
+Outside the classes below, settle technical and routing choices yourself. Within the area in scope (the plan's Scope or the reviewed files), fix root causes, consolidate duplicates, and remove dead code. If a complete fix extends outside that area, ask whether to extend scope or defer the outside part.
 
-Ask before impactful or consequential choices: user-facing behavior, scope, intent, spend, landing on the default branch or another task root, or significant technical impact. Use the domain’s impact criteria, otherwise shared-interface or hard-to-reverse changes. Commits, pushes, posts, and publication require authorization.
+Ask before impactful or consequential choices: user-facing changes (what users see or receive), scope, user intent (including meaning-changing wording), spend, landing on the default branch or another task root, or significant technical impact. Use the domain’s impact criteria, otherwise shared-interface or hard-to-reverse changes. Commits, pushes, posts, and publication require authorization.
 
 Reopen decisions only for material new evidence or a crossed boundary. For pending decisions, follow `references/workflow/asking-questions.md`. Hold only dependent work. Report consequential assumptions and decisions in the final reply. Utility skills follow their own output rules.
 
