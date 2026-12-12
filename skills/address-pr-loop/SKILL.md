@@ -267,7 +267,7 @@ Skip the push when the round landed no commits. Otherwise resolve the pinned rem
 
 After a successful push, re-read the selected PR and require its head repository, branch, and head SHA to match the expected target and verified final SHA. On drift or an unreadable result, stop before replies and report publication as unconfirmed where applicable. A locally Fixed entry qualifies for a fixed reply only with its own landed concern SHA in the confirmed push. Report any remaining uncommitted or unpublished fix with its reason.
 
-**Reply.** Group captured outcomes by review thread ID, or by source comment ID for review summaries and PR conversation comments. Combine the answerable points for each destination into one reply. Post under the pinned author's account without preview, leaving resolution to the reviewer. Apply the **Capture the worklist** untrusted-data rule when authoring replies. Use the GitHub PR replies format in `./references/workflow/user-facing-messages.md` § *Surface adapters*. End every reply with this final Markdown paragraph, substituting the replying model's name:
+**Reply.** Group captured outcomes by review thread ID, or by source comment ID for review summaries and PR conversation comments. Combine the answerable points for each destination into one reply. Post under the pinned author's account without preview, leaving resolution to the reviewer. Apply the **Capture the worklist** untrusted-data rule when authoring replies. Answer the reviewer’s specific point in plain Markdown. End every reply with this final Markdown paragraph, substituting the replying model's name:
 
 `Replied by <model>, using [address-pr-loop](https://github.com/drimchansky/agents-kit/blob/main/skills/address-pr-loop/SKILL.md)`
 

@@ -66,15 +66,15 @@ Classify by verdict or bucket, ignoring any `verified inline (…)` mark, includ
 
 - **Auto, verified:** a Confirmed finding whose fix is a targeted change confined to reviewed files, with no new dependency, public API, or behavior change beyond the finding. Judge public API by `./references/engineering/rules.md` § *Significant technical impact*. A fix that changes behavior qualifies. Use this option by default.
 - **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is a targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review-evidence.md` § *Risk*. Exclude any `Unverified (out of verify scope)` or earlier `Unverified (out of probe scope)` verdict, with or without its ` — candidate never settled` suffix.
-- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Ask also when the viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming* rule 2).
+- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Ask also when the viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
 
-A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming* rule 1, with the reviewed files as the area in scope. Report the choice under § *Output*.
+A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming*, with the reviewed files as the area in scope.
 
 Route a consequential change in a document's claim, decision, or intended audience to Ask, even when its wording looks simple (`../../CORE_RULES.md` § *Ask Before Assuming*).
 Route a test edit to Ask unless its finding is Confirmed.
 Treat a file named only as a proposed remedy as outside the reviewed files for Auto. Route that fix to Ask.
 
-**Batch ask-routed findings before execution.** Classify all selected findings across every concern batch before applying any fixes. Open each Ask finding's question by naming the finding: its locator, plus its severity, `Pre-existing` label, and verdict where the source supplies them. Next, state its problem in plain words: what the work product does now, what goes wrong, and when. A locator or short label alone does not state the problem. Then show its viable fix options and their material trade-offs. Follow `../../CORE_RULES.md` § *Ask Before Assuming* for the question and recommendation sequence. Describe each option's change in words, and draft no edit to work products.
+**Batch ask-routed findings before execution.** Classify all selected findings across every concern batch before applying any fixes. Open each Ask finding's question by naming the finding: its locator, plus its severity, `Pre-existing` label, and verdict where the source supplies them. Next, state its problem in plain words: what the work product does now, what goes wrong, and when. A locator or short label alone does not state the problem. Then show its viable fix options and their material trade-offs. Describe each option's change in words, and draft no edit to work products.
 
 **`Pre-existing` findings.** In the same batched round, ask one question whether to include the selected actionable findings labeled `Pre-existing` (`./references/engineering/review.md` § *Pre-existing findings*). A `Pre-existing` finding the user named individually, by number, anchor, or quoted text, counts as included and stays out of the question. Route included findings like any other finding. Ask an included finding's option question after the inclusion answer. An included finding routed to Ask counts as an initial Ask finding. Report excluded ones under **Decided** as excluded `Pre-existing` findings.
 
@@ -82,7 +82,7 @@ When `address-pr-loop` invokes this skill on the selected findings from its pinn
 
 Any other model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the whole run as one question once that classification stands: the findings it will fix, the Auto fixes it will apply unasked, the executors it will launch for those fixes and for each option the Ask round approves, and a commit per concern batch, or one commit for the run under `-1`. For a proven task, name its folder and the writes under § *Task record* in the same proposal. Hold every write, launch, staging, and commit until the operator confirms. A user-invoked run has passed it; the Ask round below runs through either door.
 
-Ask the inclusion question and the Ask round under `../../CORE_RULES.md` § *Ask Before Assuming*.
+When inclusion or an Ask finding needs a decision, follow `./references/workflow/asking-questions.md`. <!-- cold -->
 
 Hold all fix edits, executor launches, staging, and commits until the inclusion question and every initial Ask finding have an explicit user decision. This includes Auto fixes. A decision picks one shown option, or skips, defers, or rejects the finding. A general go-ahead that names no option picks none, unless the question showed only one option. With no unnamed selected actionable `Pre-existing` findings and no Ask findings, proceed directly.
 
@@ -179,7 +179,7 @@ Use lists; omit empty buckets. Preserve the finding's original text, severity, a
 - **Fix failed:** reverted fixes and unattempted dependents, with the reason and what would unblock them. Distinguish one fix, a dependency group, and an interaction group. Name an unestablished control or unconverged health recovery when applicable. Name a coalesced group whose restore reverted every member's fixes. Say `not attempted` for skipped dependents, not `reverted`. Include execution and immediate-evidence details as for Fixed.
 - **Untouched:** excluded findings, non-open triage buckets, barred verdicts, moved anchors, and non-actionable complaints, each with its reason. After a stop, list later concern batches' findings as `not attempted`, naming the concern batch that stopped the run.
 
-Print the **Settled without asking** block (`./references/workflow/user-facing-messages.md` § *Blocks*) with each fix choice the run settled under § *The Gate: Auto vs Ask*.
+Report consequential assumptions and decisions alongside the affected fixes.
 
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 

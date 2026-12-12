@@ -76,7 +76,9 @@ Print every applicable section of the template from the pre-edit state. Show the
 
 ### 6. Apply corrections
 
-Apply `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md` to the printed findings. On a model-invoked run, ask before applying corrections and wait. Ask independent corrections together under `../../CORE_RULES.md` § *Ask Before Assuming*. Name the affected files and the required Current state refresh. On a user-invoked run apply settled corrections. Refer unresolved impactful choices to the user and preserve them with their options and owner.
+Apply `./references/workflow/task-writes.md` and `./references/workflow/task-progress.md` to the printed findings. On a model-invoked run, ask before applying corrections and wait. Name the affected files and the required Current state refresh. On a user-invoked run apply settled corrections. Refer unresolved impactful choices to the user and preserve them with their options and owner.
+
+When asking about independent corrections, group them under `./references/workflow/asking-questions.md`. <!-- cold -->
 
 - After the brief, run the loader's identifier repair only for authorized corrections. On a model-invoked run, ask the user to approve the whole repair as one unit from the read-only diagnostics it would fix. Report the loader outcome, including the applied mappings, under the task-layout contract before relying on repaired identities.
 - Clear unbacked checkboxes and lower disproved lifecycle or goal claims under the progress gate. Verify pending steps before checking them. Apply the progress gate's verification-only Commit rule to existing and newly checked steps. Apply the closing gate if verified advances leave no step open.

@@ -20,7 +20,7 @@ The execution loop's failure path: the evidence lifecycle that continues `./exec
 When the work reveals that a unit is infeasible, the scope was wrong, a new unit is needed, or one is too large for a single slice:
 
 - **Surface the divergence.** Take unresolved impactful changes through `../../CORE_RULES.md` § *Ask Before Assuming* before dependent revisions or work.
-- **Do not absorb adjacent work because you're already here.** Revise the scope explicitly, or treat the new work as separate. The cleanup `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 requires inside the area in scope is not adjacent work.
+- **Do not absorb adjacent work because you're already here.** Revise the scope explicitly, or treat the new work as separate. The cleanup `../../CORE_RULES.md` § *Ask Before Assuming* requires inside the area in scope is not adjacent work.
 - **Record the divergence** per the **Record** binding, including why it changed.
 
 **When a unit is too big for one slice**, split it: a **vertical slice** (one complete path end to end, preferred), **contract-first** (the interface first, then build against it), or **risk-first** (the most uncertain piece first). For code, `../engineering/execution.md` details these.

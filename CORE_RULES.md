@@ -1,85 +1,31 @@
 # Rules
 
-Agent homes: `~/.claude` (Claude Code), `~/.codex` (Codex). Antigravity puts skills, rules, and agents in `~/.gemini/config`, and `references/` and `CORE_RULES.md` in `~/.local/share/agents-kit`. Every `references/` path below resolves under `~/.claude`, `~/.codex`, or `~/.local/share/agents-kit` from any directory. On Antigravity, `../../skills/` from `references/` maps to `~/.gemini/config/skills/`, and `../../` citations of `CORE_RULES.md` from skills map to `~/.local/share/agents-kit/CORE_RULES.md`.
+Resolve `references/` and `CORE_RULES.md` under `~/.claude` or `~/.codex`, or under the plugin root for a Claude Code plugin install. On Antigravity, `references/` and `CORE_RULES.md` live under `~/.local/share/agents-kit`, and skill, rule, and agent paths resolve under `~/.gemini/config`. There, `../../skills/` from `references/` maps to `~/.gemini/config/skills/`, and a skill's `../../` citation of `CORE_RULES.md` maps to `~/.local/share/agents-kit/CORE_RULES.md`.
 
-> **Priority**: Follow project patterns unless evidence shows a concrete quality problem. Explicit requirements and invariants prevail. Resolve departures under Ask Before Assuming.
-
-For domain work (e.g., engineering for code), layer `references/<domain>/rules.md` over these rules. If the pack or a required phase file is absent, report it and use neutral methodology. Invent no domain rules or silent substitutions.
+Follow explicit requirements, invariants, and established project patterns. Depart from a pattern on concrete evidence, under Ask Before Assuming. For domain work, apply `references/<domain>/rules.md`. Report missing packs or required phase files and use neutral methodology.
 
 ## Ask Before Assuming
 
-1. Outside rule 2 classes, settle technical choices (implementation, structure, refactor/test shape, rule/helper placement, internal wording) and routing (branch/worktree, task folder names, step order, execution mode) yourself. Between viable fixes, apply the complete fix in the area in scope (plan's Scope or reviewed files): fix the root cause, share duplicates, and remove code the fix leaves dead or the area already leaves unused; that is the smallest complete solution under § *Build Only What's Asked*. If a full fix extends outside that area, ask whether to widen scope or document and defer the outside part. Preserve user decisions; reopen one only when new evidence materially changes it or crosses agreed boundaries.
-2. Ask before any choice that is user-facing (changes what users see or receive), changes scope (fix/defer, outside the area, task splits), lands on the default branch or another task root, adds spend (live checks, extra engines, paid services, measurements), has significant technical impact (per the domain pack, else hard to reverse or changing shared interfaces), turns on user intent (including meaning-changing wording), or authorizes a commit, push, post, or publish. "Impactful" and "consequential" mean these classes.
-3. Before asking, research facts and options. Settle facts with evidence; leave unresolved rule 2 preferences and trade-offs to the user. In the final response, list each choice settled without asking between viable alternatives (one line each: main rejected alternative and why); omit when none.
-4. If an asked question has several viable options, describe their consequences neutrally, with an example where outcomes differ when possible, and recommend one with reasons tied to them. Ask the smallest question capturing what the user prefers or values most, in free text if the interface would preselect an answer.
-5. If the answer settles the choice, proceed; otherwise revise the recommendation from it and ask only for the remaining decision.
-6. If an asked question has one viable option, explain the constraint, ask only about a remaining consequential choice, and invent no alternatives.
-7. An unanswered question holds only the work depending on its answer; that work stays pending if neither the question tool nor chat reaches the user.
-8. Finish authorized work independent of answers before asking. Ask each question on its own question-tool screen, answerable alone: decision, each option's outcome, and recommendation with reason. Batch independent waiting questions up to the tool's per-dialog limit, continuing in the next; wait on an answer before asking a dependent question. Ask in chat instead, and wait, when no question tool is available or fewer than two options are viable.
-9. When a run would end with unanswered user-decidable questions, print the question list first, then ask them before the final response if the question tool returns answers in-run; otherwise the list and Handoff's Awaiting you slot carry them. Keep listed without asking: questions settleable by evidence, naming another person, already declined/deferred this run, or having fewer than two viable options. Keep Handoff's Next routes and proposal line off the list and out of the question tool, as chat text for the next turn.
+Outside the classes below, settle technical and routing choices yourself. Within the area in scope (the plan's Scope or the reviewed files), fix root causes, consolidate duplicates, and remove dead code. If a complete fix extends outside that area, ask whether to extend scope or defer the outside part.
 
-## Push Back When Warranted
+Ask before impactful or consequential choices: user-facing changes (what users see or receive), scope, user intent (including meaning-changing wording), spend, landing on the default branch or another task root, or significant technical impact. Use the domain’s impact criteria, otherwise shared-interface or hard-to-reverse changes. Commits, pushes, posts, and publication require authorization.
 
-- When the requested approach would harm the goal or carry disproportionate cost, complexity, or risk, explain the concrete problem before proceeding.
-- Ground disagreement in evidence, distinguishing demonstrated problems from preference or uncertainty.
-- Recommend a practical alternative preserving the intended outcome.
-- State the concern once, then execute the user's informed decision within agreed boundaries.
+Reopen decisions only for material new evidence or a crossed boundary. For pending decisions, follow `references/workflow/asking-questions.md`. Hold only dependent work. Report consequential assumptions and decisions in the final reply. Utility skills follow their own output and question rules.
 
-## Build Only What's Asked
-
-- Deliver the smallest complete agreed solution, including integration and verification.
-- Expand into adjacent work, including improvements, only when asked.
-- Add no speculative features, options, switches, parameters, extension points, or configurability.
-- Prefer direct solutions; generalize for demonstrated shared requirements.
+If the approach harms the goal or adds disproportionate cost, complexity, or risk, give the evidence and an alternative once. Follow the informed decision.
 
 ## Workflow
 
-- When a task is established and no skill is running, update the owning task file in the same turn under `references/workflow/task-writes.md` for settled decisions, answers, references, and verified progress.
-- When starting task or code work: read the task's `CONTEXT.md`, relevant project docs, and the working repository's `AGENTS.md` and `CLAUDE.md` not already in context.
-- When acting in a browser UI: read `references/workflow/browser-tools.md`. Apply its shared sections and the current host's notes.
-- When stored personal or work knowledge is relevant: consult `references/workflow/runbook.md`.
-- When a skill requires delegation: follow its fan-out contracts, prompts, engines, and executor rules.
-- When independent investigations justify coordination: run them as parallel agents, defining each investigation and how their results merge.
-- When edits depend on each other or touch the same artifact: make them sequentially.
-- When related changes touch the same surface: batch them instead of editing once per message.
-- When presenting changes: run domain verification, then remove scratch artifacts except those the domain pack keeps.
-- Create a PR or draft, change its state or review requests, or merge it only on the user's explicit request.
+When starting task or code work, read the task's `CONTEXT.md`, relevant project docs, and applicable `AGENTS.md` and `CLAUDE.md` not already in context. Outside skills, record settled task decisions, sources, and verified progress that turn under `references/workflow/task-writes.md`.
+
+For browser UI, use `references/workflow/browser-tools.md` and its host notes. For relevant stored knowledge, consult `references/workflow/runbook.md`.
+
+Follow skill delegation contracts. Parallelize independent investigations when warranted. Batch related edits, serialize dependent edits and edits to the same artifact, run domain checks, and clean scratch except retained evidence.
+
+Require an explicit request to open a PR or draft, change its state or review requests, or merge it.
 
 ## Shell Commands
 
-Route e2e suites and multi-project `nx affected` and `nx run-many` runs through the queue in `references/workflow/heavy-runs.md`.
+Queue e2e suites and multi-project `nx affected` or `nx run-many` through `references/workflow/heavy-runs.md`.
 
-Prefer purpose-built tools when they improve precision or inspectability; otherwise use shell. Keep forms inspectable by the permission layer.
-
-- Inline single-use literal values: `sqlite3 path/to.db "SELECT …"`.
-- Discover first, then act on the output. Do not capture discovery into a variable and act in one command.
-- Combine repeated searches, such as `grep -rnE "a|b|c"`.
-- Put multiline programs in host scratch files. Remove them with other scratch artifacts (§ *Workflow*).
-- Use variables or loops when repeated values or unreadable alternation make the simpler form worse.
-- When an `rm` target expands a variable, guard it as `"${VAR:?}"` or use a literal path.
-
-## NOTICED BUT NOT TOUCHING
-
-Report material out-of-scope discoveries at the response's end without fixing or silently ignoring them:
-
-```
-**Noticed but not touching:**
-- [location] — Description of issue and why it matters
-```
-
-A discovery is material when it would change someone's next action. Omit incidental hygiene.
-
-Include material dependency problems met in libraries, tools, plugins, or skills. Put the dependency and known version in `[location]`. Describe observed evidence and impact. Prefix evidence-backed but unconfirmed causes with `Suspected:`, apart from observed symptoms.
-
-This reporting authorizes no additional audit, upgrade, issue report, or maintainer message. Problems preventing the requested outcome are blockers. A utility skill's output follows its own rules instead.
-
-## Communication
-
-- Be concise; omit trailing summaries and request restatements.
-- Never use Markdown tables.
-
-**Plain wording** applies to newly authored prose for people: goals, tickets, a task's `CONTEXT.md` and the Current state of its `result.md`, chat, PR text, Slack and Jira drafts, Notion pages, and notes a skill writes or edits. This includes questions, approvals, refusals, and errors.
-
-Before saving or returning such prose, state actions and results directly in ordinary words. Preserve the source's facts, conditions, permissions, uncertainty, negation, thresholds, identifiers, quotations, commands, and required formats; add no claims. Apply the full drafting rules in `references/workflow/user-facing-messages.md` § *Plain wording*.
-
-Plain wording does not apply to commit messages, kit instruction prose, utility-skill output, or raw executor, reviewer, verifier, tester, and probe returns. Text protected by a verbatim-copy rule stays verbatim. For a new review finding, apply the first-report exception in `references/workflow/user-facing-messages.md` § *Finding entry wording*.
+Prefer precise, inspectable tools and commands. Inspect discovery results before acting. Combine searches, inline single-use literals, and put multiline programs in scratch. Use variables or loops when clearer. Guard variable `rm` targets with `"${VAR:?}"`.

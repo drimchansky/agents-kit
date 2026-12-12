@@ -52,7 +52,9 @@ Consolidate evidence under `./references/workflow/probe-shape-approach-research.
 
 Before saving a new comparison for a task with a plan, explain that saving holds the plan's execution. The hold lasts until selection is recorded and the plan cites that decision (`./references/workflow/task-approaches.md` § *Other readers and writers*). Offer an unsaved presentation and await the engineer's choice. Choosing it invokes § *1. Resolve and ground the task*'s read-only rule, including labeling the research unsaved.
 
-For a new or reopened comparison, save it pending before presenting it. A reopen saves its dated reopen record too. Present each option's material consequences in neutral terms, one recommended option with reasons tied to those consequences, and the smallest deciding questions. Follow `../../CORE_RULES.md` § *Ask Before Assuming*, including its recommendation sequence. With one viable option, explain the constraint and ask only about remaining consequential choices; fabricate no alternative.
+For a new or reopened comparison, save it pending before presenting it. A reopen saves its dated reopen record too.
+
+If the engineer has a decision to make, follow `./references/workflow/asking-questions.md`.
 
 The engineer may choose any supported option, reopen a selection, request focused source research, or leave the choice pending. Record selection, supersession, or a reopen only from that explicit answer under the artifact's revision rules. An answer against the recommendation is still the engineer's choice. An ambiguous answer cannot select or supersede an approach; preserve the decision held before that answer.
 

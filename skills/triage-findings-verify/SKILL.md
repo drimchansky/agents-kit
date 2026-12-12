@@ -27,7 +27,7 @@ Beyond that PR-form head check, the head comparison in `../triage-findings/SKILL
 
 ## Phase 1 — Triage
 
-Execute `../triage-findings/SKILL.md` end to end with the project instructions selected for this run, subject to the classification and merge rules below. Print its **Overview** as the one progress line (`./references/workflow/user-facing-messages.md` § *Blocks*); hold the batch detail for the final Output.
+Execute `../triage-findings/SKILL.md` end to end with the project instructions selected for this run, subject to the classification and merge rules below. Print its **Overview** as the one progress line; hold the batch detail for the final Output.
 
 Departing from `../triage-findings/SKILL.md` § *Classify addressed vs unaddressed*, compare PR-mode anchors with `git show <headRefOid>:<path>`, using the `headRefOid` this phase keeps. Do so even when `HEAD` is that head or descends from it. When `git cat-file -e <headRefOid>^{commit}` fails, keep that section's fallback to `isOutdated` alone. Note each PR-mode anchor whose working-tree lines differ from `headRefOid` for **Know**, keeping its bucket.
 

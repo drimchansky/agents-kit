@@ -22,7 +22,7 @@ Applies to every diff. Comments the diff adds or edits are held to `code-style.m
 
 ### Abstraction Justification
 
-- **Premature extraction:** apply `../../CORE_RULES.md` → Build Only What's Asked. For component boundaries, consult `react.md` → Components.
+- **Premature extraction:** flag speculative options, parameters, or extension points nobody asked for, and abstractions extracted without a demonstrated shared requirement; for component boundaries, consult `react.md` → Components.
 - **Wrapper types:** aliases that re-wrap a library's types without adding information.
 
 ### Complexity Signals
@@ -44,7 +44,7 @@ Prefer `children`, render props, or slot patterns over configuration props (`but
 
 ### Dead Code
 
-Apply Chesterton's Fence: learn why the code exists (`git blame`, callers) before recommending removal, and flag it as a question if you cannot. List dead code explicitly (unused exports, unreachable branches, commented-out blocks), confirm it is unused by grepping all references, and ask before removing it. Skip the question for removal that `../../CORE_RULES.md` § *Ask Before Assuming* rule 1 already requires inside the area a fix covers.
+Apply Chesterton's Fence: learn why the code exists (`git blame`, callers) before recommending removal, and flag it as a question if you cannot. List dead code explicitly (unused exports, unreachable branches, commented-out blocks), confirm it is unused by grepping all references, and ask before removing it. Skip the question for removal that `../../CORE_RULES.md` § *Ask Before Assuming* already requires inside the area a fix covers.
 
 ### Accidental Inclusions
 
@@ -85,7 +85,7 @@ If sibling projects exist, flag naming divergence for equivalent concepts, reinv
 
 ## Calibrate Severity
 
-Severity reflects user and production impact, not code aesthetics. Each level renders as its canonical marker on every user-facing surface (`../workflow/user-facing-messages.md` § *Markers*):
+Assess severity by user and production impact.
 
 - **Critical:** breaks functionality, data loss, a security vulnerability, or a blocking accessibility barrier. Must fix before merge.
 - **Major:** causes problems over time: missing tests for complex logic, performance regressions, types that hide bugs, unverified consumers. Should fix before merge.
@@ -95,7 +95,9 @@ Severity reflects user and production impact, not code aesthetics. Each level re
 
 An **Improvement** is not a finding. It is a non-blocking suggestion with no defect behind it: an optional enhancement, a follow-up, or a refactor beyond the change. It carries no severity and lists under **Improvements**, `file:line` optional. It never affects § *Approval Bar*. § *What NOT to Flag* excludes equally valid alternatives from both lists.
 
-Legacy text prefixes are valid input; `../workflow/user-facing-messages.md` § *Markers* maps each to its marker before rendering.
+### Finding markers
+
+Use `🔴 Critical`, `🟡 Major`, `🟢 Minor`, and `🔵 FYI` for improvements. Keep an entry without a supplied severity or FYI designation unmarked. On input, accept the labels `Critical`, `Major`, `Minor`, `Nit`, `Optional`, and `FYI`, with optional bold markup, when they carry their matching emoji or, without an emoji, a colon. The prefix must be followed by whitespace, the end of the text, or a delimiter such as `(`, `[`, `{`, a backtick, or a dash. Map Nit and Optional to Minor. Replace the whole leading prefix once. Place any `(Pre-existing)` immediately after the marker, before the locator or other text. Keep this contract in sync with `findingMarker` in `scripts/review-misses.ts`.
 
 ## Pre-existing findings
 
@@ -103,7 +105,11 @@ On a branch or range, a finding carries the `Pre-existing` label when its defect
 
 ## Findings output shape
 
-One entry per issue, each carrying its severity, `file:line`, the recommendation, and the impact, the list ordered by severity. Each entry also carries the `Pre-existing` label where § *Pre-existing findings* assigns it, and its base change where § *Impact on Existing Code* requires one. Minor findings take the same shape, listed individually and never collapsed, and the list is never capped, so `/fix-findings` can take findings one at a time. Each citing skill's Output says where the list sits and renders it as the finding entry `../workflow/user-facing-messages.md` § *Blocks* fixes; a reviewer's return keeps this abstract shape (`../workflow/reviewer-contract.md` § *The return*).
+One entry per issue, each carrying its severity, `file:line`, the recommendation, and the impact, the list ordered by severity. Each entry also carries the `Pre-existing` label where § *Pre-existing findings* assigns it, and its base change where § *Impact on Existing Code* requires one. Minor findings take the same shape, listed individually and never collapsed, and the list is never capped, so `/fix-findings` can take findings one at a time. Each skill places findings in its own output. Raw reviewer returns follow `../workflow/reviewer-contract.md` § *The return*.
+
+### Finding wording
+
+The coordinating session, not a delegated reviewer or verifier, keeps the raw report. It prepares each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Restate each finding in plain, direct words without inferring a new cause or fix. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
 
 ## Approval Bar
 
