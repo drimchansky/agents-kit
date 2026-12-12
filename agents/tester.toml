@@ -1,6 +1,6 @@
 name = "tester"
 description = "Independent tester for selected engineering changes. Drafts cases before implementation inspection, edits assigned tests and fixtures, and returns evidence to an implementation coordinator."
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 skills.include_instructions = false
 developer_instructions = """
