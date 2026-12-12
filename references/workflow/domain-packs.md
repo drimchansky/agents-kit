@@ -58,7 +58,7 @@ A composite's delegated skills retain their own pack loads unless explicitly ove
 ## Utility skills
 
 A utility contains its complete protocol/output in `SKILL.md`, with no references, sibling skills, supporting instructions, or domain pack.
-The always-on core rules are present, but a utility's output follows its own rules (`../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING* and § *Communication*).
+Each utility owns its output format and questions.
 Ship no `references` link. Utilities may expose flags.
 Each utility's `SKILL.md` names itself a utility skill, so the always-on exemption reaches it at run time.
 

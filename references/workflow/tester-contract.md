@@ -66,7 +66,6 @@ Include each heading, using `None` for empty fields other than Outcome:
 - **Blockers or attempted scope escapes:** denied actions, unavailable capabilities, contamination, and outside edits considered or made.
 - **Pending choices:** unsettled requirements, their evidence and viable options, and the dependent cases held.
 - **Settled choices:** technical choices resolved within scope, with alternatives and reasons.
-- **Dependency problems:** material out-of-scope problems using `../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*.
 
 ## Consumers
 
@@ -107,7 +106,6 @@ Resolve each behavioral finding against the agreed requirement before adopting i
 Correct an unsupported test expectation with its requirement evidence; send confirmed in-scope production defects to an executor on the selected engine.
 Carry retained initial cases, valid red evidence, and expectations into the correction and recheck; never weaken an assertion merely to pass.
 Return unresolved requirements under `../../CORE_RULES.md` § *Ask Before Assuming* and hold dependent work.
-Route unrelated discoveries through `../../CORE_RULES.md` § *NOTICED BUT NOT TOUCHING*.
 
 Before accepting selected work or launching its dependent successor, settle findings and re-prove affected outcomes after the final edit.
 Keep an unavailable or contaminated selected pass pending with its missing capability. Ordinary open-check continuation cannot bypass this boundary.

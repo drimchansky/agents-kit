@@ -10,7 +10,7 @@ The recipe `implement-task`, `implement`, and `fix-findings` load when carrying 
 - When the manifest leaves a version missing or ambiguous, read it from the lockfile (`package-lock.json`, `pnpm-lock.yaml`, `poetry.lock`, `go.sum`, `Cargo.lock`, …). Ask the user only when neither settles the version.
 - A unit whose ask cites a design source (a Figma node, a mockup, a prototype) reads it before any UI code: `design-to-code.md`.
 - Record sources for non-obvious framework decisions per the consumer's **Record** binding (`../workflow/execution-bindings.md`), with full URLs and deep links. Provenance stays in the record, never in code comments (`code-style.md` → Comments).
-- With no authoritative source, record the uncertainty per **Record**. Settle the pattern yourself unless it falls in a rule 2 class of `../../CORE_RULES.md` § *Ask Before Assuming*, such as significant technical impact (`./rules.md` § *Significant technical impact*); then ask.
+- With no authoritative source, record the uncertainty per **Record**. Settle the pattern yourself unless `../../CORE_RULES.md` § *Ask Before Assuming* requires a decision, including for `./rules.md` § *Significant technical impact*.
 
 Read any per-surface checklist the step touches (`backend.md`, `react.md`, `security.md`, …) before writing. `code-style.md` → Comments governs every code-writing step: validate the comments this unit added or edited when proving its outcome, never as a repo-wide audit.
 
