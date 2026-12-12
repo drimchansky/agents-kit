@@ -22,7 +22,7 @@ Applies to every diff. Comments the diff adds or edits are held to `code-style.m
 
 ### Abstraction Justification
 
-- **Premature extraction:** flag abstractions, options, or extension points with no demonstrated shared requirement; for component boundaries, consult `react.md` → Components.
+- **Premature extraction:** flag speculative options, parameters, or extension points nobody asked for, and abstractions extracted without a demonstrated shared requirement; for component boundaries, consult `react.md` → Components.
 - **Wrapper types:** aliases that re-wrap a library's types without adding information.
 
 ### Complexity Signals
@@ -109,7 +109,7 @@ One entry per issue, each carrying its severity, `file:line`, the recommendation
 
 ### Finding wording
 
-Keep the raw report. Prepare each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Restate each finding in plain, direct words without inferring a new cause or fix. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
+The coordinating session, not a delegated reviewer or verifier, keeps the raw report. It prepares each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Restate each finding in plain, direct words without inferring a new cause or fix. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
 
 ## Approval Bar
 
