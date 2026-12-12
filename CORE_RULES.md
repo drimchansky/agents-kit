@@ -10,7 +10,7 @@ Outside the classes below, settle technical and routing choices yourself. Within
 
 Ask before impactful or consequential choices: user-facing changes (what users see or receive), scope, user intent (including meaning-changing wording), spend, landing on the default branch or another task root, or significant technical impact. Use the domain’s impact criteria, otherwise shared-interface or hard-to-reverse changes. Commits, pushes, posts, and publication require authorization.
 
-Reopen decisions only for material new evidence or a crossed boundary. For pending decisions, follow `references/workflow/asking-questions.md`. Hold only dependent work. Report consequential assumptions and decisions in the final reply. Utility skills follow their own output rules.
+Reopen decisions only for material new evidence or a crossed boundary. For pending decisions, follow `references/workflow/asking-questions.md`. Hold only dependent work. Report consequential assumptions and decisions in the final reply. Utility skills follow their own output and question rules.
 
 If the approach harms the goal or adds disproportionate cost, complexity, or risk, give the evidence and an alternative once. Follow the informed decision.
 

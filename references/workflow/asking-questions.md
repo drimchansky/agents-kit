@@ -2,7 +2,7 @@
 
 Research the facts and viable options. Settle what the evidence answers. Finish independent authorized work before asking.
 
-Ask the smallest question that settles the user’s preference. Describe each viable option’s consequences neutrally. Give an example where outcomes differ when possible, and explain why you recommend one. Use free text when the interface would preselect an answer. With only one viable option, explain the constraint and ask only about a remaining consequential choice.
+Ask the smallest question that settles the user’s preference. Describe each viable option’s consequences neutrally. Give an example where outcomes differ when possible, and explain why you recommend one. Use free text when the interface would preselect an answer. With only one viable option, explain the constraint, ask only about a remaining consequential choice, and invent no alternatives.
 
 Use the host’s question tool. Give each question its own screen, answerable alone with its options, outcomes, and reasoned recommendation. Group independent questions up to the tool’s limit, continuing in another dialog as needed. Wait for an answer before asking a dependent question. When the tool is unavailable or fewer than two options are viable, ask in chat and wait.
 
