@@ -20,7 +20,7 @@ When starting task or code work, read the task's `CONTEXT.md`, relevant project 
 
 For browser UI, use `references/workflow/browser-tools.md` and its host notes. For relevant stored knowledge, consult `references/workflow/runbook.md`.
 
-Follow skill delegation contracts. Parallelize independent investigations when warranted. Batch related edits, serialize dependent or overlapping edits, run domain checks, and clean scratch except retained evidence.
+Follow skill delegation contracts. Parallelize independent investigations when warranted. Batch related edits, serialize dependent edits and edits to the same artifact, run domain checks, and clean scratch except retained evidence.
 
 Require an explicit request to open a PR or draft, change its state or review requests, or merge it.
 
