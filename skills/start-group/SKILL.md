@@ -153,7 +153,9 @@ none (when no child is ready)
 - `/plan-task <token>` | `/choose-approach <token>` | `/implement-task <token>`
 ```
 
-After printing the brief, ask under `../../CORE_RULES.md` § *Ask Before Assuming* only the **You** entries a change set can close. Those are the group questions addressed `ask you`, and the `CONTEXT.md` entries that § *Change sets* step 3 lets a change set edit. They exclude an approach decision for a task holding an `approaches.md` entry. Leave the other **You** entries listed without asking them. A `plan.md` entry closes through `plan-task` (§ *Change sets* step 4), and such an approach decision through `choose-approach` (§ *Change sets* step 7). A waiting question already holds your answer and is not asked. A later brief in this session asks no question the session already asked, whether you answered, declined, or deferred it. Treat each answer as a decision you state, and apply it as an instruction under § *Change sets*.
+After printing the brief, ask only the **You** entries a change set can close. When any qualify, follow `./references/workflow/asking-questions.md`. <!-- cold -->
+
+Eligible entries are the group questions addressed `ask you`, and the `CONTEXT.md` entries that § *Change sets* step 3 lets a change set edit. They exclude an approach decision for a task holding an `approaches.md` entry. Leave the other **You** entries listed without asking them. A `plan.md` entry closes through `plan-task` (§ *Change sets* step 4), and such an approach decision through `choose-approach` (§ *Change sets* step 7). A waiting question already holds your answer and is not asked. A later brief in this session asks no question the session already asked, whether you answered, declined, or deferred it. Treat each answer as a decision you state, and apply it as an instruction under § *Change sets*.
 
 ## Team status
 

@@ -41,7 +41,9 @@ Show an **Open questions** list at the end of each substantive refinement reply.
 
 ### Phase 3 — Sharpen
 
-Print the Open questions list once in the Output body. Ask its questions in the closing dialog where `../../CORE_RULES.md` § *Ask Before Assuming* rule 9 calls for one. Then write the one-pager to the resolved folder's `CONTEXT.md` once, including the answers. Close the chat with the required Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
+Print the Open questions list once in the Output body. If questions remain, follow `./references/workflow/asking-questions.md` § *Closing questions*.
+
+Then write the one-pager to the resolved folder's `CONTEXT.md` once, including the answers. Close the chat with the required Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
 - **Done:** the recommended direction and the weightiest "Not Doing" entry, each pointing at its `CONTEXT.md` section.
 - **Know:** the task's handoff token and the `CONTEXT.md` path.
