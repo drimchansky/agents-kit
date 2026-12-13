@@ -112,6 +112,7 @@ Run the suite covering each changed surface:
 - `references/templates/` and the three scripts its suite drives: `node --test tests/templates.test.ts`.
 - `skills/review-pr-loop/SKILL.md` or `references/workflow/delegated-waiting.md`: `node --test tests/review-pr-loop.test.ts`.
 - `skills/address-pr-loop/SKILL.md` or `references/workflow/delegated-waiting.md`: `node --test tests/address-pr-loop.test.ts`.
+- `references/workflow/probe-engines-cross-vendor.md`: `node --test tests/probe-engines-cross-vendor.test.ts`.
 - `references/engineering/review-evidence.md`, `references/engineering/review.md`, `skills/publish-pr-review/SKILL.md`, `skills/review-code/SKILL.md`, `skills/review-code-triage-verify/SKILL.md`, or `skills/review-pr-loop/SKILL.md`: `node --test tests/review-evidence.test.ts`.
 - `skills/init-config/SKILL.md`, `skills/start-secretary/SKILL.md`, `references/workflow/secretary-contract.md`, `references/secretary/runbook-maintenance.md`, `agents/secretary.md`, `agents/secretary.toml`, `references/workflow/skill-conventions.md`, or `references/workflow/domain-packs.md`: `node --test tests/start-secretary.test.ts tests/setup-install.test.ts`.
 - `skills/start-group/SKILL.md`, `references/workflow/skill-conventions.md`, or `references/workflow/domain-packs.md`: `node --test tests/start-group.test.ts`.
