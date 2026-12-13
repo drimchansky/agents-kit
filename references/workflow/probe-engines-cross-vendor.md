@@ -2,7 +2,7 @@
 
 The engines the opt-in `-x` cross-check runs on. The contract binding every engine is `./agent-fanout.md`; `./probe-cross-check.md` selects between these two. Wait per `./delegated-waiting.md` § *How to wait*; when `skipped` is legitimate is the degrade rule in `./agent-fanout.md` § *Probe contract (every engine)*.
 
-- **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` on PATH (`command -v codex`) and an active login; a failed login degrades to `skipped`.
+- **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` 0.176.0 or later on PATH (`command -v codex`) and an active login. A failed login degrades to `skipped`. Check `codex --version` before listing MCP servers. For older versions, launch no Codex probe and report `Cross-check: skipped (CLI version <version> older than 0.176.0)`.
 
   ```bash
   codex exec --ephemeral --sandbox read-only --skip-git-repo-check --ignore-rules \
