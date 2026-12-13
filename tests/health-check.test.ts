@@ -54,6 +54,12 @@ const HOOK_EVENT = "SubagentStart";
 const KIT_HOOK_COMMAND =
   `node -e 'const p=require("path").join(require("os").homedir(),".claude","rules","agents-kit-core-rules.md");` +
   `process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:require("fs").readFileSync(p,"utf8")}}))'`;
+const PRE_COMPACT_EVENT = "PreCompact";
+const SESSION_EVENT = "SessionStart";
+const CODEX_SESSION_COMMAND = `node -e 'try{require(require("path").join(require("os").homedir(),".codex","references","hooks","codex-compact.mts"))}catch{}'`;
+const CLAUDE_SESSION_COMMAND = `node -e 'try{require(require("path").join(require("os").homedir(),".claude","references","hooks","claude-compact.mts"))}catch{}'`;
+const KIT_PRE_COMPACT_COMMAND =
+  `node -e 'try{process.stdout.write(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","references","workflow","compaction-summary.md")))}catch{}'`;
 const USER_RULE_READER = "cat ~/.claude/rules/agents-kit-core-rules.md";
 const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
 const BLOCK_END = "<!-- agents-kit:core-rules:end -->";
@@ -123,14 +129,34 @@ const HOOK_MISSING_HOME = join(DELIVERY, "hook-missing", ".claude");
 const SETTINGS_MISSING_HOME = join(DELIVERY, "settings-missing", ".claude");
 const HOOK_DIFFERS_HOME = join(DELIVERY, "hook-differs", ".claude");
 const HOOK_DOUBLED_HOME = join(DELIVERY, "hook-doubled", ".claude");
+const PRE_COMPACT_MISSING_HOME = join(DELIVERY, "pre-compact-missing", ".claude");
+const PRE_COMPACT_DIFFERS_HOME = join(DELIVERY, "pre-compact-differs", ".claude");
+const PRE_COMPACT_NONLIST_HOME = join(DELIVERY, "pre-compact-nonlist", ".claude");
+const PRE_COMPACT_NULL_HOME = join(DELIVERY, "pre-compact-null", ".claude");
+const SESSION_MISSING_HOME = join(DELIVERY, "session-missing", ".claude");
+const SESSION_DIFFERS_HOME = join(DELIVERY, "session-differs", ".claude");
 const SETTINGS_INVALID_HOME = join(DELIVERY, "settings-invalid", ".claude");
+const SETTINGS_REPEATED_KEY_HOME = join(DELIVERY, "settings-repeated-key", ".claude");
 const SETTINGS_NONLIST_HOME = join(DELIVERY, "settings-nonlist", ".claude");
+const SETTINGS_HOOKS_ARRAY_HOME = join(DELIVERY, "settings-hooks-array", ".claude");
 const SETTINGS_DANGLING_HOME = join(DELIVERY, "settings-dangling", ".claude");
 const RULES_DANGLING_HOME = join(DELIVERY, "rules-dangling", ".claude");
 const RULES_FILE_HOME = join(DELIVERY, "rules-file", ".claude");
 const RULES_FILE_LINK_HOME = join(DELIVERY, "rules-file-link", ".claude");
 const SETTINGS_DIRECTORY_HOME = join(DELIVERY, "settings-directory", ".claude");
 const BLOCK_MISSING_HOME = join(DELIVERY, "block-missing", ".codex");
+const CODEX_SESSION_MISSING = join(DELIVERY, "session-missing", ".codex");
+const CODEX_SESSION_DIFFERS = join(DELIVERY, "session-differs", ".codex");
+const CODEX_SESSION_DOUBLED = join(DELIVERY, "session-doubled", ".codex");
+const CODEX_SESSION_NULL = join(DELIVERY, "session-null", ".codex");
+const CODEX_HOOKS_INVALID = join(DELIVERY, "hooks-invalid", ".codex");
+const CODEX_ROOT_ARRAY = join(DELIVERY, "root-array", ".codex");
+const CODEX_HOOKS_ARRAY = join(DELIVERY, "hooks-array", ".codex");
+const CODEX_HOOKS_NONLIST = join(DELIVERY, "hooks-nonlist", ".codex");
+const CODEX_HOOKS_UNSAFE_INTEGER = join(DELIVERY, "hooks-unsafe-integer", ".codex");
+const CODEX_HOOKS_LOSSY_EXPONENT = join(DELIVERY, "hooks-lossy-exponent", ".codex");
+const CODEX_HOOKS_EXACT_NUMBER = join(DELIVERY, "hooks-exact-number", ".codex");
+const CODEX_HOOKS_REPEATED_KEY = join(DELIVERY, "hooks-repeated-key", ".codex");
 const BLOCK_DIFFERS_HOME = join(DELIVERY, "block-differs", ".codex");
 const BLOCK_UNMATCHED_HOME = join(DELIVERY, "block-unmatched", ".codex");
 const BLOCK_REVERSED_HOME = join(DELIVERY, "block-reversed", ".codex");
@@ -322,15 +348,31 @@ function hookEntry(command: string, matcher = "^(Explore|Plan)$"): object {
   return { matcher, hooks: [{ type: "command", command }] };
 }
 
-function writeSettings(home: string, subagentStart: readonly object[]): void {
+const CLEAN_SUBAGENT_START: readonly object[] = [
+  hookEntry("echo user-subagent", "general-purpose"),
+  { hooks: [{ command: KIT_HOOK_COMMAND, type: "command" }], matcher: "^(Explore|Plan)$" },
+];
+const CLEAN_PRE_COMPACT: readonly object[] = [
+  hookEntry("echo user-manual-compact", "manual"),
+  { hooks: [{ command: KIT_PRE_COMPACT_COMMAND, type: "command" }] },
+];
+
+function writeSettings(home: string, events: Record<string, unknown> = {}): void {
   const settings = {
     model: "fixture",
     hooks: {
       Stop: [hookEntry("echo user-stop", "")],
-      [HOOK_EVENT]: subagentStart,
+      [HOOK_EVENT]: CLEAN_SUBAGENT_START,
+      [PRE_COMPACT_EVENT]: CLEAN_PRE_COMPACT,
+      [SESSION_EVENT]: [hookEntry(CLAUDE_SESSION_COMMAND, "compact")],
+      ...events,
     },
   };
   writeFileSync(join(home, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
+}
+
+function writeCodexHooks(home: string, sessionStart: unknown): void {
+  writeFileSync(join(home, "hooks.json"), JSON.stringify({ hooks: { SessionStart: sessionStart } }));
 }
 
 function kitBlock(): string {
@@ -374,10 +416,7 @@ function writeCleanHome(home: string, antigravityReferencesTarget = ANTIGRAVITY_
     mkdirSync(join(home, "rules"));
     writeFileSync(join(home, RULE_MARKER), "");
     copyFileSync(join(KIT, "CORE_RULES.md"), join(home, RULE_FILE));
-    writeSettings(home, [
-      hookEntry("echo user-subagent", "general-purpose"),
-      { hooks: [{ command: KIT_HOOK_COMMAND, type: "command" }], matcher: "^(Explore|Plan)$" },
-    ]);
+    writeSettings(home);
   } else if (isAntigravity) {
     mkdirSync(join(home, "rules"));
     writeFileSync(join(home, RULE_MARKER), "");
@@ -387,6 +426,7 @@ function writeCleanHome(home: string, antigravityReferencesTarget = ANTIGRAVITY_
     );
   } else {
     writeFileSync(join(home, "AGENTS.md"), `${USER_CODEX_LINE}\n${kitBlock()}\n`);
+    writeCodexHooks(home, [hookEntry(CODEX_SESSION_COMMAND, "^compact$")]);
   }
 }
 
@@ -421,14 +461,34 @@ function writeDeliveryFixtures(): void {
     SETTINGS_MISSING_HOME,
     HOOK_DIFFERS_HOME,
     HOOK_DOUBLED_HOME,
+    PRE_COMPACT_MISSING_HOME,
+    PRE_COMPACT_DIFFERS_HOME,
+    PRE_COMPACT_NONLIST_HOME,
+    PRE_COMPACT_NULL_HOME,
+    SESSION_MISSING_HOME,
+    SESSION_DIFFERS_HOME,
     SETTINGS_INVALID_HOME,
+    SETTINGS_REPEATED_KEY_HOME,
     SETTINGS_NONLIST_HOME,
+    SETTINGS_HOOKS_ARRAY_HOME,
     SETTINGS_DANGLING_HOME,
     RULES_DANGLING_HOME,
     RULES_FILE_HOME,
     RULES_FILE_LINK_HOME,
     SETTINGS_DIRECTORY_HOME,
     CLEAN_CODEX_HOME,
+    CODEX_SESSION_MISSING,
+    CODEX_SESSION_DIFFERS,
+    CODEX_SESSION_DOUBLED,
+    CODEX_SESSION_NULL,
+    CODEX_HOOKS_INVALID,
+    CODEX_ROOT_ARRAY,
+    CODEX_HOOKS_ARRAY,
+    CODEX_HOOKS_NONLIST,
+    CODEX_HOOKS_UNSAFE_INTEGER,
+    CODEX_HOOKS_LOSSY_EXPONENT,
+    CODEX_HOOKS_EXACT_NUMBER,
+    CODEX_HOOKS_REPEATED_KEY,
     BLOCK_MISSING_HOME,
     BLOCK_DIFFERS_HOME,
     BLOCK_UNMATCHED_HOME,
@@ -455,14 +515,22 @@ function writeDeliveryFixtures(): void {
   rmSync(join(RULE_DIRECTORY_LINK_HOME, RULE_FILE));
   symlinkSync(join(RULE_DIRECTORY_HOME, RULE_FILE), join(RULE_DIRECTORY_LINK_HOME, RULE_FILE));
 
-  writeSettings(HOOK_MISSING_HOME, [hookEntry(USER_RULE_READER, "general-purpose")]);
+  writeSettings(HOOK_MISSING_HOME, { [HOOK_EVENT]: [hookEntry(USER_RULE_READER, "general-purpose")] });
   rmSync(join(SETTINGS_MISSING_HOME, "settings.json"));
-  writeSettings(HOOK_DIFFERS_HOME, [
+  writeSettings(HOOK_DIFFERS_HOME, { [HOOK_EVENT]: [
     { matcher: "^(Explore|Plan)$", hooks: [{ type: "command", command: KIT_HOOK_COMMAND }, { type: "command", command: "echo user-explore" }] },
-  ]);
-  writeSettings(HOOK_DOUBLED_HOME, [hookEntry(KIT_HOOK_COMMAND), hookEntry(KIT_HOOK_COMMAND, "Plan")]);
+  ] });
+  writeSettings(HOOK_DOUBLED_HOME, { [HOOK_EVENT]: [hookEntry(KIT_HOOK_COMMAND), hookEntry(KIT_HOOK_COMMAND, "Plan")] });
+  writeSettings(PRE_COMPACT_MISSING_HOME, { [PRE_COMPACT_EVENT]: [hookEntry("echo user-manual-compact", "manual")] });
+  writeSettings(PRE_COMPACT_DIFFERS_HOME, { [PRE_COMPACT_EVENT]: [hookEntry(KIT_PRE_COMPACT_COMMAND, "manual")] });
+  writeSettings(PRE_COMPACT_NONLIST_HOME, { [PRE_COMPACT_EVENT]: { matcher: "auto" } });
+  writeSettings(PRE_COMPACT_NULL_HOME, { [PRE_COMPACT_EVENT]: null });
+  writeSettings(SESSION_MISSING_HOME, { [SESSION_EVENT]: [hookEntry("echo user-start", "compact")] });
+  writeSettings(SESSION_DIFFERS_HOME, { [SESSION_EVENT]: [hookEntry(CLAUDE_SESSION_COMMAND, "startup")] });
   writeFileSync(join(SETTINGS_INVALID_HOME, "settings.json"), '{\n  "hooks": {\n');
+  writeFileSync(join(SETTINGS_REPEATED_KEY_HOME, "settings.json"), '{"model": "first", "model": "second", "hooks": {}}');
   writeFileSync(join(SETTINGS_NONLIST_HOME, "settings.json"), JSON.stringify({ hooks: { [HOOK_EVENT]: {} } }));
+  writeFileSync(join(SETTINGS_HOOKS_ARRAY_HOME, "settings.json"), '{"hooks":[]}');
   rmSync(join(SETTINGS_DANGLING_HOME, "settings.json"));
   symlinkSync(join(SETTINGS_DANGLING_HOME, "absent-settings.json"), join(SETTINGS_DANGLING_HOME, "settings.json"));
   rmSync(join(RULES_DANGLING_HOME, "rules"), { recursive: true });
@@ -475,6 +543,21 @@ function writeDeliveryFixtures(): void {
   rmSync(join(SETTINGS_DIRECTORY_HOME, "settings.json"));
   mkdirSync(join(SETTINGS_DIRECTORY_HOME, "settings.json"));
 
+  const orca = hookEntry("orca start", "^compact$");
+  const codexEntry = { hooks: [{ command: CODEX_SESSION_COMMAND, type: "command" }], matcher: "^compact$" };
+  writeCodexHooks(CLEAN_CODEX_HOME, [orca, codexEntry]);
+  writeCodexHooks(CODEX_SESSION_MISSING, [orca, hookEntry(`${CODEX_SESSION_COMMAND} --user`, "^compact$")]);
+  writeCodexHooks(CODEX_SESSION_DIFFERS, [hookEntry(CODEX_SESSION_COMMAND, "resume")]);
+  writeCodexHooks(CODEX_SESSION_DOUBLED, [codexEntry, orca, codexEntry]);
+  writeCodexHooks(CODEX_SESSION_NULL, null);
+  writeFileSync(join(CODEX_HOOKS_INVALID, "hooks.json"), '{"hooks":');
+  writeFileSync(join(CODEX_ROOT_ARRAY, "hooks.json"), "[]");
+  writeFileSync(join(CODEX_HOOKS_ARRAY, "hooks.json"), '{"hooks":[]}');
+  writeCodexHooks(CODEX_HOOKS_NONLIST, {});
+  writeFileSync(join(CODEX_HOOKS_UNSAFE_INTEGER, "hooks.json"), '{"version": -9007199254740993, "hooks": {}}');
+  writeFileSync(join(CODEX_HOOKS_LOSSY_EXPONENT, "hooks.json"), '{"version": 9007199254740993e0, "hooks": {}}');
+  writeFileSync(join(CODEX_HOOKS_EXACT_NUMBER, "hooks.json"), '{"version": 9007199254740992, "hooks": {}}');
+  writeFileSync(join(CODEX_HOOKS_REPEATED_KEY, "hooks.json"), '{"hooks": {"SessionStart": [], "SessionStart": []}}');
   writeFileSync(join(BLOCK_MISSING_HOME, "AGENTS.md"), USER_CODEX_LINE);
   writeFileSync(join(BLOCK_DIFFERS_HOME, "AGENTS.md"), `${USER_CODEX_LINE}\n${BLOCK_START}\nstale core rules\n${BLOCK_END}\n`);
   writeFileSync(join(BLOCK_UNMATCHED_HOME, "AGENTS.md"), `${BLOCK_START}\n${USER_CODEX_LINE}\n${kitBlock()}\n`);
@@ -1731,14 +1814,22 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
     const { report, stderr } = installsRun;
     assert.strictEqual(stderr, "", "readable install fixtures must produce no warnings");
     assert.strictEqual(report.scanned, 5, "scanned count of marker-owned items");
-    assert.strictEqual(findingCount(report, "install-drift"), 24, "install-drift finding count");
+    assert.strictEqual(findingCount(report, "install-drift"), 27, "install-drift finding count");
     assert.deepStrictEqual(
       [
         findingDetail(report, "install-drift", ".claude/rules/agents-kit-core-rules.md"),
-        findingDetail(report, "install-drift", ".claude/settings.json"),
+        ...findingDetails(report, "install-drift", ".claude/settings.json"),
         findingDetail(report, "install-drift", ".codex/AGENTS.md"),
+        findingDetail(report, "install-drift", ".codex/hooks.json"),
       ],
-      ["missing in install", `${HOOK_EVENT} hook entry missing in install`, "core-rules block missing in install"],
+      [
+        "missing in install",
+        `${HOOK_EVENT} hook entry missing in install`,
+        `${PRE_COMPACT_EVENT} hook entry missing in install`,
+        `${SESSION_EVENT} hook entry missing in install`,
+        "core-rules block missing in install",
+        `${SESSION_EVENT} hook entry missing in install`,
+      ],
       "a home installed before always-on delivery reports each delivery item it lacks",
     );
     assert.strictEqual(
@@ -1879,10 +1970,12 @@ test("an unreadable ownership marker is a coverage gap, not proof the item is th
 describe("each single-home --installs fixture, compared once", () => {
   const userFixHomes = [
     CONFLICT_HOME, BLOCKED_FRESH_HOME, RULE_UNMARKED_HOME, RULE_SYMLINK_HOME,
-    RULE_DIRECTORY_HOME, RULE_DIRECTORY_LINK_HOME, SETTINGS_INVALID_HOME,
-    SETTINGS_NONLIST_HOME, SETTINGS_DANGLING_HOME, RULES_DANGLING_HOME,
-    RULES_FILE_HOME, RULES_FILE_LINK_HOME, SETTINGS_DIRECTORY_HOME,
+    RULE_DIRECTORY_HOME, RULE_DIRECTORY_LINK_HOME, SETTINGS_INVALID_HOME, SETTINGS_REPEATED_KEY_HOME,
+    SETTINGS_NONLIST_HOME, SETTINGS_HOOKS_ARRAY_HOME, SETTINGS_DANGLING_HOME, RULES_DANGLING_HOME,
+    RULES_FILE_HOME, RULES_FILE_LINK_HOME, SETTINGS_DIRECTORY_HOME, PRE_COMPACT_NONLIST_HOME,
     BLOCK_UNMATCHED_HOME, BLOCK_REVERSED_HOME, AGENTS_DANGLING_HOME,
+    CODEX_HOOKS_INVALID, CODEX_ROOT_ARRAY, CODEX_HOOKS_ARRAY, CODEX_HOOKS_NONLIST, CODEX_HOOKS_UNSAFE_INTEGER, CODEX_HOOKS_LOSSY_EXPONENT,
+    CODEX_HOOKS_REPEATED_KEY,
     AGENTS_DIRECTORY_HOME, OVERRIDE_HOME,
     AGY_RULE_UNMARKED_HOME, AGY_RULE_SYMLINK_HOME, AGY_RULE_DIRECTORY_HOME,
     AGY_RULES_DANGLING_HOME, AGY_RULES_FILE_HOME, AGY_SHARED_CONFLICT_HOME,
@@ -1893,7 +1986,10 @@ describe("each single-home --installs fixture, compared once", () => {
     CLAUDE_HOME, CODEX_HOME, STAGING_HOME, MATERIALIZED_HOME, PARTIAL_HOME,
     FRESH_HOME, ABSENT_HOME, RULE_MISSING_HOME, RULE_DIFFERS_HOME,
     HOOK_MISSING_HOME, SETTINGS_MISSING_HOME, HOOK_DIFFERS_HOME,
-    HOOK_DOUBLED_HOME, BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME,
+    HOOK_DOUBLED_HOME, PRE_COMPACT_MISSING_HOME, PRE_COMPACT_DIFFERS_HOME, PRE_COMPACT_NULL_HOME,
+    SESSION_MISSING_HOME, SESSION_DIFFERS_HOME,
+    CODEX_SESSION_MISSING, CODEX_SESSION_DIFFERS, CODEX_SESSION_DOUBLED, CODEX_SESSION_NULL, CODEX_HOOKS_EXACT_NUMBER,
+    BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME,
     AGY_RULE_MISSING_HOME, AGY_RULE_DIFFERS_HOME, AGY_AGENT_DIFFERS_HOME,
     AGY_AGENT_MISSING_HOME, AGY_SHARED_DIFFERS_HOME, AGY_SHARED_MISSING_HOME,
     AGY_SKILL_LINK_STALE_HOME, FRESH_ANTIGRAVITY_HOME,
@@ -2074,9 +2170,67 @@ describe("each single-home --installs fixture, compared once", () => {
     );
   });
 
+  function assertSettingsDrift(home: string, details: readonly string[], message: string): void {
+    const { report, stderr } = homeRun(home);
+    assert.strictEqual(stderr, "", `${message}: the run must produce no warnings`);
+    assert.deepStrictEqual(
+      report.findings,
+      details.map((detail) => ({ check: "install-drift", path: ".claude/settings.json", detail })),
+      message,
+    );
+  }
+
   test("settings without the kit SubagentStart entry report the hook missing", () => {
     assertOnlyDrift(HOOK_MISSING_HOME, ".claude/settings.json", `${HOOK_EVENT} hook entry missing in install`, "a synced settings copy dropped the entry");
-    assertOnlyDrift(SETTINGS_MISSING_HOME, ".claude/settings.json", `${HOOK_EVENT} hook entry missing in install`, "no settings.json holds no entry");
+  });
+
+  test("a missing settings.json reports each kit hook entry missing", () => {
+    assertSettingsDrift(
+      SETTINGS_MISSING_HOME,
+      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT].map((event) => `${event} hook entry missing in install`),
+      "no settings.json holds no kit entry",
+    );
+  });
+
+  test("a missing or changed Claude SessionStart entry reports one finding for that event", () => {
+    assertOnlyDrift(SESSION_MISSING_HOME, ".claude/settings.json", "SessionStart hook entry missing in install", "only a user hook remains");
+    assertOnlyDrift(SESSION_DIFFERS_HOME, ".claude/settings.json", "SessionStart hook entry differs from the entry setup.ts writes", "wrong matcher");
+  });
+
+  test("settings without the kit PreCompact entry report it missing while user PreCompact hooks stay", () => {
+    assertOnlyDrift(
+      PRE_COMPACT_MISSING_HOME,
+      ".claude/settings.json",
+      `${PRE_COMPACT_EVENT} hook entry missing in install`,
+      "a user PreCompact entry does not stand in for the kit entry",
+    );
+  });
+
+  test("a kit PreCompact entry unlike the one setup.ts writes is drift", () => {
+    assertOnlyDrift(
+      PRE_COMPACT_DIFFERS_HOME,
+      ".claude/settings.json",
+      `${PRE_COMPACT_EVENT} hook entry differs from the entry setup.ts writes`,
+      "a kit command limited to manual compactions differs from the entry for every trigger",
+    );
+  });
+
+  test("a null PreCompact list counts as absent, so the kit entry reads as missing", () => {
+    assertOnlyDrift(
+      PRE_COMPACT_NULL_HOME,
+      ".claude/settings.json",
+      `${PRE_COMPACT_EVENT} hook entry missing in install`,
+      "setup.ts merges into a null event list as if it were absent",
+    );
+  });
+
+  test("settings with a non-list PreCompact value are drift setup.ts cannot clear", () => {
+    assertOnlyDrift(
+      PRE_COMPACT_NONLIST_HOME,
+      ".claude/settings.json",
+      `holds no hooks.${PRE_COMPACT_EVENT} list — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts`,
+      "setup.ts refuses the whole file, so only the misshapen list is reported",
+    );
   });
 
   test("a kit SubagentStart entry unlike the one setup.ts writes is drift", () => {
@@ -2089,7 +2243,7 @@ describe("each single-home --installs fixture, compared once", () => {
     assertOnlyDrift(
       SETTINGS_INVALID_HOME,
       ".claude/settings.json",
-      `not valid JSON — setup.ts cannot merge the ${HOOK_EVENT} hook entry; fix the file and rerun setup.ts`,
+      "not valid JSON — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts",
       "setup.ts refuses to merge into a file it cannot parse",
     );
   });
@@ -2098,9 +2252,59 @@ describe("each single-home --installs fixture, compared once", () => {
     assertOnlyDrift(
       SETTINGS_NONLIST_HOME,
       ".claude/settings.json",
-      `holds no hooks.${HOOK_EVENT} list — setup.ts cannot merge the hook entry; fix the file and rerun setup.ts`,
+      `holds no hooks.${HOOK_EVENT} list — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts`,
       "setup.ts refuses to merge into a hook event that is not a list",
     );
+  });
+
+  test("settings whose hooks value is not an object report one finding for the whole file", () => {
+    assertOnlyDrift(
+      SETTINGS_HOOKS_ARRAY_HOME,
+      ".claude/settings.json",
+      `holds no hooks.${HOOK_EVENT} list — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts`,
+      "setup.ts refuses the whole file once, naming its first kit event",
+    );
+  });
+
+  test("a missing or changed Codex SessionStart entry reports one finding on hooks.json", () => {
+    const missing = "SessionStart hook entry missing in install";
+    const differs = "SessionStart hook entry differs from the entry setup.ts writes";
+    assertOnlyDrift(CODEX_SESSION_MISSING, ".codex/hooks.json", missing, "a command with extra arguments belongs to the user");
+    assertOnlyDrift(CODEX_SESSION_NULL, ".codex/hooks.json", missing, "a null SessionStart list is absent");
+    assertOnlyDrift(CODEX_SESSION_DIFFERS, ".codex/hooks.json", differs, "wrong matcher");
+    assertOnlyDrift(CODEX_SESSION_DOUBLED, ".codex/hooks.json", differs, "duplicate kit entries");
+  });
+
+  test("invalid JSON, non-object containers and a non-list Codex SessionStart need user repair", () => {
+    const repair = "setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts";
+    assertOnlyDrift(CODEX_HOOKS_INVALID, ".codex/hooks.json", `not valid JSON — ${repair}`, "invalid JSON");
+    for (const home of [CODEX_ROOT_ARRAY, CODEX_HOOKS_ARRAY, CODEX_HOOKS_NONLIST]) {
+      assertOnlyDrift(home, ".codex/hooks.json", `holds no hooks.SessionStart list — ${repair}`, home);
+    }
+  });
+
+  test("a hook file holding a number JavaScript reads as a different decimal needs user repair", () => {
+    for (const [home, number, read] of [
+      [CODEX_HOOKS_UNSAFE_INTEGER, "-9007199254740993", "-9007199254740992"],
+      [CODEX_HOOKS_LOSSY_EXPONENT, "9007199254740993e0", "9007199254740992"],
+    ]) {
+      assertOnlyDrift(
+        home,
+        ".codex/hooks.json",
+        `holds the number ${number}, which JavaScript reads as ${read} — fix the file and rerun setup.ts`,
+        "setup.ts refuses a file holding a number JavaScript reads as a different decimal",
+      );
+    }
+  });
+
+  test("a hook file that repeats a key needs user repair, since a rewrite keeps only the last value", () => {
+    const repair = "setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts";
+    assertOnlyDrift(SETTINGS_REPEATED_KEY_HOME, ".claude/settings.json", `repeats the key "model" — ${repair}`, "a repeated root key");
+    assertOnlyDrift(CODEX_HOOKS_REPEATED_KEY, ".codex/hooks.json", `repeats the key "SessionStart" — ${repair}`, "a repeated hook event");
+  });
+
+  test("a hook file holding only numbers JSON keeps exactly reports just the missing kit entry", () => {
+    assertOnlyDrift(CODEX_HOOKS_EXACT_NUMBER, ".codex/hooks.json", `${SESSION_EVENT} hook entry missing in install`, "2^53 is exact, so setup.ts merges the file");
   });
 
   test("a Codex AGENTS.md without the core-rules block is drift", () => {

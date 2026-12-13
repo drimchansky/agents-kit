@@ -24,7 +24,7 @@ In kit work, the user-facing class in `CORE_RULES.md` § *Ask Before Assuming* c
 
 ## The `.ts` sources are unchecked by design
 
-`setup.ts`, `scripts/`, and `tests/` use zero dependencies and direct Node type stripping. **Node 23.6 or newer is the supported floor for every `.ts` source.** State that floor only here.
+`setup.ts`, `references/hooks/`, `scripts/`, and `tests/` use zero dependencies and direct Node type stripping. **Node 23.6 or newer is the supported floor for every `.ts` and `.mts` source.** State that floor only here.
 
 There is no build, typechecker, linter, formatter, or graph-aware test scope. Every health boundary runs `node --test "tests/*.test.ts"` over the whole tree. Engineering boundary manifests still support commit-gate reuse.
 
