@@ -6,8 +6,8 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
 
   ```bash
   codex exec --ephemeral --sandbox read-only --skip-git-repo-check --ignore-rules \
-    -c 'approval_policy="never"' <search mode> \
-    --disable apps --disable plugins <server overrides> \
+    -c 'approval_policy="never"' -c 'notify=[]' <search mode> \
+    --disable apps --disable plugins --disable hooks <server overrides> \
     -C <working-root> -o <scratch>/probe.md - < <scratch>/probe-prompt.md
   ```
 
@@ -19,7 +19,7 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
   set -o pipefail; cd <working-root> && codex mcp list --json --disable apps --disable plugins -c 'mcp_oauth_credentials_store="disabled"' 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let a;try{a=JSON.parse(s)}catch{console.error("unreadable MCP listing");process.exit(1)}for(const x of a)if(x.enabled){if(!/^[\w-]+$/.test(x.name)){console.error("unsafe MCP server name");process.exit(1)}console.log(x.name)}})'
   ```
 
-  Fill `<server overrides>` with `-c 'mcp_servers.<name>.enabled=false'` per printed name, or leave it empty. If the command fails, launch no Codex probe and report `Cross-check: skipped (MCP servers not disabled: <reason>)`, `<reason>` being the filter's message or `listing failed`.
+  Fill `<server overrides>` with `-c 'mcp_servers.<name>.enabled=false'` per printed name, or leave it empty. If the command fails, launch no Codex probe and report `Cross-check: skipped (MCP servers not disabled: <reason>)`, `<reason>` being the filter's message or `listing failed`. An MCP server added or enabled after the listing still loads in the probe.
 
 - **`claude`**: Claude Code, headless, for a Codex host.
 
