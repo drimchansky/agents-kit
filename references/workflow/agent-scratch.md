@@ -35,6 +35,8 @@ A tester follows `./tester-contract.md` § *Test edits and checks* for work-prod
 
 After intake of an agent's return, copy anything still needed out of its assigned directory. Then remove that directory by its exact path.
 
+The agent's return is its record. Never copy, move, or link a launched agent's host transcript or task output file. On Claude Code, this includes `tasks/<agent-id>.output`, which links into `~/.claude/projects/`.
+
 A launch can also end with no return: a failed, dropped, or cancelled run, an executor run with no receipt, or a dead probe. Remove its directory only once the agent is confirmed stopped and needed diagnostics are copied out.
 
 ## Session-owned scratch
