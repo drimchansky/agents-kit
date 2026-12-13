@@ -9,16 +9,17 @@ const RECIPE = new URL("../references/workflow/probe-engines-cross-vendor.md", i
 const LISTING = readFileSync(RECIPE, "utf8").match(/```bash\n\s*(set -o pipefail;[^\n]*codex mcp list[^\n]*)\n\s*```/)?.[1];
 assert.ok(LISTING);
 
-function list(listing: string | null) {
+function list(listing: string, exitCode = 0) {
   const dir = mkdtempSync(join(tmpdir(), "probe-engines-"));
   try {
     writeFileSync(join(dir, "codex"), `#!/bin/sh
 printf '%s\\n' "$@" > "$FIXTURE/args"
 echo "codex stderr" >&2
-${listing === null ? "exit 1" : 'cat "$FIXTURE/listing"'}
+cat "$FIXTURE/listing" || exit 1
+exit ${exitCode}
 `);
     chmodSync(join(dir, "codex"), 0o755);
-    if (listing !== null) writeFileSync(join(dir, "listing"), listing);
+    writeFileSync(join(dir, "listing"), listing);
     const result = spawnSync("bash", ["-c", LISTING.replace("<working-root>", dir)], {
       encoding: "utf8", env: { PATH: `${dir}${delimiter}${process.env.PATH}`, FIXTURE: dir },
     });
@@ -44,7 +45,12 @@ test("an empty listing prints nothing and succeeds", () => {
 });
 
 test("a failed codex run reports listing failed without its stderr", () => {
-  assert.deepEqual(Object.values(list(null)).slice(0, 3), [1, "", "listing failed\n"]);
+  assert.deepEqual(Object.values(list("", 1)).slice(0, 3), [1, "", "listing failed\n"]);
+});
+
+test("the pipeline preserves a failed codex exit even with a valid empty listing", () => {
+  const { status, stdout, stderr } = list("[]", 7);
+  assert.deepEqual([status, stdout, stderr], [7, "", ""]);
 });
 
 for (const listing of ["not json", '{"servers":[]}', "[null]", '[{"name":"alpha"}]', '[{"enabled":true}]', '[{"name":1,"enabled":true}]']) {
