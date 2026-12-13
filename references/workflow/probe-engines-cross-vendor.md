@@ -5,21 +5,25 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
 - **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` 0.176.0 or later on PATH (`command -v codex`) and an active login. A failed login degrades to `skipped`. Check `codex --version` before listing MCP servers. For older versions, launch no Codex probe and report `Cross-check: skipped (CLI version <version> older than 0.176.0)`.
 
   ```bash
-  codex exec --ephemeral --sandbox read-only --skip-git-repo-check --ignore-rules \
+  codex exec --ephemeral --sandbox read-only --skip-git-repo-check \
     -c 'approval_policy="never"' -c 'notify=[]' <search mode> \
     --disable apps --disable plugins --disable hooks <server overrides> \
     -C <working-root> -o <scratch>/probe.md - < <scratch>/probe-prompt.md
   ```
 
-  `--ignore-rules` also drops the user's `forbidden` rules. Fill `<search mode>` with `-c 'web_search="disabled"'` when `${CODEX_HOME:-~/.codex}/config.toml` sets `web_search = "disabled"`, otherwise with `-c 'web_search="cached"'`.
+  Keep user and trusted-project command rules in force. `approval_policy="never"` requests no approval prompts. Managed policy takes precedence over launch settings.
 
-  The sandbox confines only shell commands, so disable every MCP server. Before launching, list the enabled ones with this command, never printing the full listing:
+  Default `<search mode>` to `-c 'web_search="disabled"'`. Use `-c 'web_search="cached"'` only if you already know the effective configuration enables search and policy permits cached mode.
+
+  The sandbox confines only shell commands. Before launch, list enabled MCP servers with this filter. Never print the full listing.
 
   ```bash
   set -o pipefail; cd <working-root> && codex mcp list --json --disable apps --disable plugins -c 'mcp_oauth_credentials_store="disabled"' 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(!s.trim()){console.error("listing failed");process.exit(1)}let a;try{a=JSON.parse(s)}catch{}if(!Array.isArray(a)||!a.every(x=>x&&typeof x.name==="string"&&typeof x.enabled==="boolean")){console.error("unreadable MCP listing");process.exit(1)}for(const x of a)if(x.enabled){if(!/^[\w@:\/-]+$/.test(x.name)){console.error("unsafe MCP server name");process.exit(1)}console.log(x.name)}})'
   ```
 
-  Fill `<server overrides>` with `-c 'mcp_servers.<name>.enabled=false'` per printed name, or leave it empty. If the command fails, launch no Codex probe and report `Cross-check: skipped (MCP servers not disabled: <reason>)`, `<reason>` being the filter's message or `listing failed`. At launch, tell the user that an MCP server added or enabled after the listing still loads in the probe.
+  If the command fails, launch no Codex probe and report `Cross-check: skipped (MCP servers not disabled: <reason>)`. Use the filter's message or `listing failed` for `<reason>`.
+
+  On success, add `-c 'mcp_servers.<name>.enabled=false'` to `<server overrides>` for each printed name. Leave it empty if none printed. At launch, warn the user that unlisted Apps connections and MCP servers added or enabled after listing may still load.
 
 - **`claude`**: Claude Code, headless, for a Codex host.
 
