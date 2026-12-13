@@ -2,16 +2,26 @@
 
 The engines the opt-in `-x` cross-check runs on. The contract binding every engine is `./agent-fanout.md`; `./probe-cross-check.md` selects between these two. Wait per `./delegated-waiting.md` § *How to wait*; when `skipped` is legitimate is the degrade rule in `./agent-fanout.md` § *Probe contract (every engine)*.
 
-- **`codex`**: OpenAI Codex CLI, headless. The cross-vendor engine when the host is Claude Code. Requires `codex` on PATH (`command -v codex`) and an active login; a failed login degrades to `skipped` at run time.
+- **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` on PATH (`command -v codex`) and an active login; a failed login degrades to `skipped`.
 
   ```bash
-  codex exec --ephemeral --sandbox read-only --skip-git-repo-check \
+  codex exec --ephemeral --sandbox read-only --skip-git-repo-check --ignore-rules \
+    -c 'approval_policy="never"' <search mode> \
+    --disable apps --disable plugins <server overrides> \
     -C <working-root> -o <scratch>/probe.md - < <scratch>/probe-prompt.md
   ```
 
-  Write the filled prompt (findings verbatim) to `<scratch>/probe-prompt.md` with the file tool and feed it on stdin through the trailing `-`, never as a command-line argument, so a `$`, backtick, or apostrophe in a finding stays data. `<scratch>` is the probe's assigned scratch directory (`./agent-scratch.md` § *Assignment*), an absolute path. `--sandbox read-only` enforces the read-only promise; `-o` captures the final message; `--ephemeral` leaves no session files.
+  Fill `<search mode>` with `-c 'web_search="indexed"'` for an approach-research probe (`./probe-shape-approach-research.md`). Fill it with `-c 'web_search="cached"'` for every other probe, so no Codex config chooses the mode.
 
-- **`claude`**: Claude Code, headless. The cross-vendor engine when the host is Codex.
+  The sandbox confines only shell commands, so disable every MCP server. Before launching, list the enabled ones with this command, never printing the full listing:
+
+  ```bash
+  set -o pipefail; cd <working-root> && codex mcp list --json --disable apps --disable plugins -c 'mcp_oauth_credentials_store="disabled"' 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let a;try{a=JSON.parse(s)}catch{console.error("unreadable MCP listing");process.exit(1)}for(const x of a)if(x.enabled){if(!/^[\w-]+$/.test(x.name)){console.error("unsafe MCP server name");process.exit(1)}console.log(x.name)}})'
+  ```
+
+  Fill `<server overrides>` with `-c 'mcp_servers.<name>.enabled=false'` per printed name, or leave it empty. If the command fails, launch no Codex probe and report `Cross-check: skipped (MCP servers not disabled: <reason>)`, `<reason>` being the filter's message or `listing failed`.
+
+- **`claude`**: Claude Code, headless, for a Codex host.
 
   ```bash
   cd <working-root> && claude -p --permission-mode plan \
@@ -19,6 +29,6 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
     < <scratch>/probe-prompt.md > <scratch>/probe.md
   ```
 
-  The `cd` pins the working root (`claude` has no `-C`); `--no-session-persistence` mirrors `--ephemeral`. `--setting-sources user` loads only the user's settings, so the working root's project and local settings, including their hooks, stay unloaded. `--strict-mcp-config` uses only MCP servers from `--mcp-config`, so the working root's `.mcp.json` servers stay unconnected. Prompt passing mirrors codex, both `<scratch>` paths absolute because the `cd` changes directory. Its stdout reaches `<scratch>/probe.md` only at exit. State a 30-minute silence interval at launch (`./delegated-waiting.md` § *How to wait*).
+  Its output lands only at exit, so state a 30-minute silence interval at launch.
 
-Launch each probe as its own background command under `./delegated-waiting.md` § *Shell commands*, including probes launched together. Each probe has its own `<scratch>` holding its prompt and output files, its own pid file there on a Claude Code host, and its own silence watch. Launch the probes early, in the background where the host supports it. Collect each one at the merge point through its own completion and exit status. Launch no probe whose scratch directory is `none (<reason>)` (`./agent-scratch.md` § *Assignment*); both recipes need `<scratch>` for the prompt and output files.
+Write the filled prompt (findings verbatim) to `<scratch>/probe-prompt.md` with the file tool and pass it on stdin, never as an argument, so findings stay data. `<scratch>` is the probe's assigned scratch directory (`./agent-scratch.md` § *Assignment*), an absolute path. Launch no probe whose scratch directory is `none (<reason>)`. Launch each probe early as its own background command under `./delegated-waiting.md` § *Shell commands*, with its own `<scratch>`, pid file on a Claude Code host, and silence watch. Collect each at the merge point through its completion and exit status.
