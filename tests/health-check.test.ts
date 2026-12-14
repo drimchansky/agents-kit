@@ -258,6 +258,51 @@ function runCheck(args: readonly string[], cwd?: string): CheckRun {
   return Object.freeze({ report, stderr: run.stderr });
 }
 
+function runCheckAsync(args: readonly string[], cwd?: string): Promise<CheckRun> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(process.execPath, [SCRIPT, ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", (status) => {
+      try {
+        const stdout = Buffer.concat(stdoutChunks).toString("utf8");
+        const stderr = Buffer.concat(stderrChunks).toString("utf8");
+        assert.strictEqual(
+          status,
+          0,
+          `health-check.ts exited ${status} (the contract requires exit 0) for: ${args.join(" ")}\n${stderr}`,
+        );
+        const report: Report = JSON.parse(stdout, (_key, value) =>
+          typeof value === "object" && value !== null ? Object.freeze(value) : value,
+        );
+        resolvePromise(Object.freeze({ report, stderr }));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+async function mapConcurrent<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next;
+        next += 1;
+        await worker(items[index]);
+      }
+    }),
+  );
+}
+
 function findingCount(report: Report, check?: string): number {
   return check === undefined
     ? report.findings.length
@@ -1996,8 +2041,10 @@ describe("each single-home --installs fixture, compared once", () => {
     AGY_SKILL_LINK_STALE_HOME, FRESH_ANTIGRAVITY_HOME,
   ];
   const homeRuns = new Map<string, CheckRun>();
-  before(() => {
-    for (const home of [...userFixHomes, ...rerunHomes]) homeRuns.set(home, runCheck(["--installs", KIT, home]));
+  before(async () => {
+    await mapConcurrent([...userFixHomes, ...rerunHomes], 6, async (home) => {
+      homeRuns.set(home, await runCheckAsync(["--installs", KIT, home]));
+    });
   });
 
   function homeRun(home: string): CheckRun {

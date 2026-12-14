@@ -398,7 +398,43 @@ interface HookMerge {
   readonly after: JsonObject;
 }
 
-function installHookFile(homeDir: string, { file, entries }: HookFile): HookMerge | null {
+type HookMergeResult =
+  | { readonly ok: true; readonly next: string; readonly before: JsonObject; readonly after: JsonObject }
+  | { readonly ok: false; readonly reason: string };
+
+export function mergeHookJson(current: string, host: keyof typeof KIT_HOOKS): HookMergeResult {
+  const { file, entries } = KIT_HOOKS[host];
+  let hookFile: unknown;
+  try {
+    hookFile = JSON.parse(current, file === KIT_HOOKS.codex.file ? preserveNumber : undefined);
+  } catch (error) {
+    return { ok: false, reason: `is not valid JSON (${String(error)})` };
+  }
+  const lossy = lossyNumber(current);
+  if (lossy !== undefined) {
+    return { ok: false, reason: `holds the number ${lossy}, which JavaScript reads as ${Number(lossy)}` };
+  }
+  const repeated = repeatedKey(current);
+  if (repeated !== undefined) {
+    return { ok: false, reason: `repeats the key ${JSON.stringify(repeated)}` };
+  }
+  const hooks = isJsonObject(hookFile) ? (hookFile.hooks ?? {}) : undefined;
+  if (!isJsonObject(hookFile) || !isJsonObject(hooks)) {
+    return { ok: false, reason: `does not hold an object whose hooks.${entries[0].event} is a list` };
+  }
+  const merged = { ...hooks };
+  for (const kitHook of entries) {
+    const list = hooks[kitHook.event] ?? [];
+    if (!Array.isArray(list)) {
+      return { ok: false, reason: `does not hold an object whose hooks.${kitHook.event} is a list` };
+    }
+    merged[kitHook.event] = withKitEntry(list, kitHook);
+  }
+  return { ok: true, next: `${JSON.stringify({ ...hookFile, hooks: merged }, null, 2)}\n`, before: hooks, after: merged };
+}
+
+function installHookFile(homeDir: string, host: keyof typeof KIT_HOOKS): HookMerge | null {
+  const { file, entries } = KIT_HOOKS[host];
   const hookPath = join(homeDir, file);
   let current: string;
   try {
@@ -407,41 +443,21 @@ function installHookFile(homeDir: string, { file, entries }: HookFile): HookMerg
     reportSkipped(`Skipping the kit hooks: ${hookPath} could not be read (${String(error)}). Fix the file and rerun.`);
     return null;
   }
-  const refuse = (reason: string): null => {
+  const result = mergeHookJson(current, host);
+  if (!result.ok) {
     reportSkipped(
-      `Skipping the kit hooks: ${hookPath} ${reason} — setup.ts rewrites the whole file from parsed JSON, so merging into it could drop your settings. Fix the file and rerun.`,
+      `Skipping the kit hooks: ${hookPath} ${result.reason} — setup.ts rewrites the whole file from parsed JSON, so merging into it could drop your settings. Fix the file and rerun.`,
     );
     return null;
-  };
-  let hookFile: unknown;
+  }
   try {
-    hookFile = JSON.parse(current, file === KIT_HOOKS.codex.file ? preserveNumber : undefined);
-  } catch (error) {
-    return refuse(`is not valid JSON (${String(error)})`);
-  }
-  const lossy = lossyNumber(current);
-  if (lossy !== undefined) return refuse(`holds the number ${lossy}, which JavaScript reads as ${Number(lossy)}`);
-  const repeated = repeatedKey(current);
-  if (repeated !== undefined) return refuse(`repeats the key ${JSON.stringify(repeated)}`);
-  const hooks = isJsonObject(hookFile) ? (hookFile.hooks ?? {}) : undefined;
-  if (!isJsonObject(hookFile) || !isJsonObject(hooks)) {
-    return refuse(`does not hold an object whose hooks.${entries[0].event} is a list`);
-  }
-  const merged = { ...hooks };
-  for (const kitHook of entries) {
-    const list = hooks[kitHook.event] ?? [];
-    if (!Array.isArray(list)) return refuse(`does not hold an object whose hooks.${kitHook.event} is a list`);
-    merged[kitHook.event] = withKitEntry(list, kitHook);
-  }
-  const next = `${JSON.stringify({ ...hookFile, hooks: merged }, null, 2)}\n`;
-  try {
-    if (next !== current) replaceFile(hookPath, next);
+    if (result.next !== current) replaceFile(hookPath, result.next);
   } catch (error) {
     reportSkipped(`Skipping the kit hooks: ${hookPath} could not be written (${String(error)}). Fix the file and rerun.`);
     return null;
   }
   for (const { event } of entries) console.log(`  ${file} ${event} hook`);
-  return { before: hooks, after: merged };
+  return { before: result.before, after: result.after };
 }
 
 function printCodexHookNotices(homeDir: string, { before, after }: HookMerge): void {
@@ -480,13 +496,7 @@ function hookConfigLines(text: string): string[] {
   return declarations.split("\n").map((line) => line.trim());
 }
 
-function declaresHooks(configPath: string): boolean {
-  let text: string;
-  try {
-    text = readFileSync(configPath, "utf8");
-  } catch {
-    return false;
-  }
+export function configDeclaresHooks(text: string): boolean {
   let table: keyof typeof CODEX_HOOK_EVENT_LIST | "other" = "root";
   let openList: "inline" | "plain" | undefined;
   for (const line of hookConfigLines(text)) {
@@ -514,6 +524,16 @@ function declaresHooks(configPath: string): boolean {
     openList = "plain";
   }
   return false;
+}
+
+function declaresHooks(configPath: string): boolean {
+  let text: string;
+  try {
+    text = readFileSync(configPath, "utf8");
+  } catch {
+    return false;
+  }
+  return configDeclaresHooks(text);
 }
 
 function occurrences(text: string, needle: string): number {
@@ -608,20 +628,32 @@ function installHome(homeDir: string): void {
   installAgents(homeDir);
   if (homeDir === CLAUDE_HOME) {
     installRuleFile(homeDir);
-    installHookFile(homeDir, KIT_HOOKS.claude);
+    installHookFile(homeDir, "claude");
   }
   if (homeDir === CODEX_HOME) {
     installCodexBlock(homeDir);
-    const codexHooks = installHookFile(homeDir, KIT_HOOKS.codex);
+    const codexHooks = installHookFile(homeDir, "codex");
     if (codexHooks) printCodexHookNotices(homeDir, codexHooks);
   }
   if (homeDir === ANTIGRAVITY_HOME) installRuleFile(homeDir, ANTIGRAVITY_RULE_FRONTMATTER);
 }
 
-for (const home of HOMES) installHome(home);
-if (skippedItems) {
-  console.error("Done, but skipped homes or files were left uninstalled (see above).");
-  process.exitCode = 1;
-} else {
-  console.log("Done.");
+function isMain(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  for (const home of HOMES) installHome(home);
+  if (skippedItems) {
+    console.error("Done, but skipped homes or files were left uninstalled (see above).");
+    process.exitCode = 1;
+  } else {
+    console.log("Done.");
+  }
 }

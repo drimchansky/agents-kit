@@ -2254,7 +2254,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       handle.child.kill("SIGTERM");
       assert.equal((await handle.done).code, 143);
       writeFileSync(release, "");
-      await until(() => existsSync(f.marker));
+      await until(() => existsSync(f.marker) && readFileSync(f.marker, "utf8").length > 0);
       assert.equal(readFileSync(f.marker, "utf8"), "continued");
     } finally {
       writeFileSync(release, "");
@@ -2281,7 +2281,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     await until(() => existsSync(ready));
     handle.child.kill("SIGTERM");
     const result = await handle.done;
-    await until(() => existsSync(f.marker));
+    await until(() => existsSync(f.marker) && readFileSync(f.marker, "utf8").length > 0);
     assert.equal(readFileSync(f.marker, "utf8"), "handled");
     const receipt = read(f.receipt);
     assert.deepEqual([receipt.complete, receipt.launch, receipt.code, receipt.signal, receipt.cancellation], [true, "unknown", null, null, "SIGTERM"]);

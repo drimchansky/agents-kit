@@ -20,6 +20,7 @@ import { basename, delimiter, dirname, join, relative, resolve, sep } from "node
 import { after, before, describe, test, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { configDeclaresHooks, mergeHookJson } from "../setup.ts";
 
 const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = resolve(TESTS_DIR, "..");
@@ -650,20 +651,42 @@ function installedKitEntry(settingsPath: string, event = HOOK_EVENT): HookEntry 
   }
 }
 
-async function referenceKitEntries(scenario: Scenario): Promise<KitEntries> {
-  const referenceHome = join(scenario.root, "reference-home");
-  mkdirSync(referenceHome);
-  await runSetup(referenceHome);
-  const settings = join(referenceHome, ".claude", "settings.json");
-  const subagent = installedKitEntry(settings);
-  const preCompact = installedKitEntry(settings, PRE_COMPACT_EVENT);
-  assert.ok(subagent !== null, `the reference install wrote no ${HOOK_EVENT} entry`);
-  assert.ok(preCompact !== null, `the reference install wrote no ${PRE_COMPACT_EVENT} entry`);
-  const session = installedKitEntry(settings, SESSION_EVENT);
-  assert.ok(session !== null, "the reference install wrote no SessionStart entry");
-  const codexSession = installedKitEntry(join(referenceHome, ".codex", "hooks.json"), SESSION_EVENT);
-  assert.ok(codexSession !== null, "the Codex reference install wrote no SessionStart entry");
-  return { subagent, preCompact, session, codexSession };
+let cachedKitEntries: Promise<KitEntries> | null = null;
+
+function createLimiter(limit: number): <T>(run: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  return async <T>(run: () => Promise<T>): Promise<T> => {
+    if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    active += 1;
+    try {
+      return await run();
+    } finally {
+      active -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+const limitSession = createLimiter(6);
+
+function referenceKitEntries(_scenario?: Scenario): Promise<KitEntries> {
+  cachedKitEntries ??= (async () => {
+    const referenceHome = join(TEST_ROOT, "reference-home");
+    mkdirSync(referenceHome);
+    await runSetup(referenceHome);
+    const settings = join(referenceHome, ".claude", "settings.json");
+    const subagent = installedKitEntry(settings);
+    const preCompact = installedKitEntry(settings, PRE_COMPACT_EVENT);
+    assert.ok(subagent !== null, `the reference install wrote no ${HOOK_EVENT} entry`);
+    assert.ok(preCompact !== null, `the reference install wrote no ${PRE_COMPACT_EVENT} entry`);
+    const session = installedKitEntry(settings, SESSION_EVENT);
+    assert.ok(session !== null, "the reference install wrote no SessionStart entry");
+    const codexSession = installedKitEntry(join(referenceHome, ".codex", "hooks.json"), SESSION_EVENT);
+    assert.ok(codexSession !== null, "the Codex reference install wrote no SessionStart entry");
+    return frozen({ subagent, preCompact, session, codexSession });
+  })();
+  return cachedKitEntries;
 }
 
 function oneCommandProblems(event: string, entry: HookEntry, token: string): string[] {
@@ -712,10 +735,10 @@ function sessionEntryProblems(entry: HookEntry | null, host: "claude" | "codex" 
 
 async function sessionOutput(home: string, command: string, transcript: string | null | undefined): Promise<string> {
   assertIsolatedHome(home);
-  const run = await spawnCollect("sh", ["-c", command], {
+  const run = await limitSession(() => spawnCollect("sh", ["-c", command], {
     env: { ...process.env, NODE_OPTIONS, HOME: home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
     input: JSON.stringify({ hook_event_name: SESSION_EVENT, source: "compact", transcript_path: transcript }),
-  });
+  }));
   assert.strictEqual(run.status, 0, run.stderr !== "" ? run.stderr : run.error?.message);
   assert.strictEqual(run.stderr, "");
   return run.stdout;
@@ -2352,6 +2375,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
     writeFileSync(skill("personal"), "user skill");
   });
 
+  describe("concurrent", { concurrency: 6 }, () => {
   test("after commit and five later skills, only the newest gets a conditional read before the next step", async () => {
     const path = transcriptFile(scenario, [...typed("commit"), ...laterSkills.flatMap((name) => invoke(name))]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), [
@@ -2389,17 +2413,6 @@ describe("the installed Claude SessionStart command after compaction", () => {
   test("a single invoked skill gets a notice with no other paths", async () => {
     const path = transcriptFile(scenario, typed("maintain"));
     assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
-  });
-
-  test("a commonjs package.json in the home still lets the notice print", async () => {
-    const path = transcriptFile(scenario, typed("maintain"));
-    const packageJson = join(scenario.home, "package.json");
-    writeFileSync(packageJson, '{"type":"commonjs"}\n');
-    try {
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
-    } finally {
-      rmSync(packageJson);
-    }
   });
 
   test("a repeated new kit skill stays alone after newer non-kit and invalid sightings are filtered", async () => {
@@ -2447,7 +2460,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
     const credit = (source: string) => ({ type: "attachment", attachment: { type: "invoked_skills", skills: [
       { name: "commit", path: `${source}:commit`, content: "short" },
     ] } });
-    for (const later of [typed("commit"), [credit("userSettings")]]) {
+    await Promise.all([typed("commit"), [credit("userSettings")]].map(async (later) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), credit("projectSettings"), ...later]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), [
         ...notice("commit"),
@@ -2455,7 +2468,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
   test("a branch abandoned by a rewind does not count", async () => {
@@ -2628,26 +2641,25 @@ describe("the installed Claude SessionStart command after compaction", () => {
     const invalidAttachment = { type: "attachment", attachment: { type: "invoked_skills", skills: [
       { name: "../skills/commit", path: "userSettings:../skills/commit", content: "short" },
     ] } };
-    for (const records of [[user("hello")], typed("personal"), typed("explore"), invoke("../skills/commit"), [invalidAttachment]]) {
+    await Promise.all([[user("hello")], typed("personal"), typed("explore"), invoke("../skills/commit"), [invalidAttachment]].map(async (records) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
-    }
+    }));
   });
 
   test("missing or malformed transcripts exit 0 without a partial notice", async () => {
-    for (const path of [undefined, null, join(scenario.root, "missing.jsonl"), scenario.root]) {
+    const malformed = join(scenario.root, "malformed.jsonl");
+    writeFileSync(malformed, typed("implement-task").map((record) => JSON.stringify(record) + "\n").join("") + "{");
+    await Promise.all([undefined, null, join(scenario.root, "missing.jsonl"), scenario.root, malformed].map(async (path) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
-    }
-    const path = join(scenario.root, "malformed.jsonl");
-    writeFileSync(path, typed("implement-task").map((record) => JSON.stringify(record) + "\n").join("") + "{");
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
+    }));
   });
 
   test("malformed hook input exits 0 without output", async () => {
     assertIsolatedHome(scenario.home);
-    const run = await spawnCollect("sh", ["-c", command], {
+    const run = await limitSession(() => spawnCollect("sh", ["-c", command], {
       env: { ...process.env, NODE_OPTIONS, HOME: scenario.home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
       input: "{",
-    });
+    }));
     assert.strictEqual(run.status, 0, run.stderr !== "" ? run.stderr : run.error?.message);
     assert.strictEqual(run.stderr, "");
     assert.strictEqual(run.stdout, "");
@@ -2665,6 +2677,18 @@ describe("the installed Claude SessionStart command after compaction", () => {
       return;
     }
     t.skip("the current user can read files with mode 000");
+  });
+  });
+
+  test("a commonjs package.json in the home still lets the notice print", async () => {
+    const path = transcriptFile(scenario, typed("maintain"));
+    const packageJson = join(scenario.home, "package.json");
+    writeFileSync(packageJson, '{"type":"commonjs"}\n');
+    try {
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
+    } finally {
+      rmSync(packageJson);
+    }
   });
 });
 
@@ -2735,6 +2759,11 @@ describe("the installed Codex SessionStart command after compaction", () => {
     `Most recent kit skill: ${skill(latest)}`,
     "If you were still running it, read it in full and rebuild your place from the task files before your next step.",
   ];
+  const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
+  const skillsDir = join(scenario.codex, "skills");
+  const nestedSkill = join(skillsDir, "commit", "nested", "SKILL.md");
+  const dottedSkill = join(skillsDir, "dotted.name", "SKILL.md");
+  const directoryMarkerSkill = join(skillsDir, "directory-marker", "SKILL.md");
   let command: string;
   before(async () => {
     await runSetup(scenario.home);
@@ -2744,8 +2773,18 @@ describe("the installed Codex SessionStart command after compaction", () => {
     mkdirSync(dirname(skill("personal")), { recursive: true });
     writeFileSync(skill("personal"), "user skill");
     writeFileSync(skill("commit"), "short kit skill");
+    mkdirSync(dirname(projectSkill), { recursive: true });
+    writeFileSync(projectSkill, "project skill");
+    for (const file of [nestedSkill, dottedSkill, directoryMarkerSkill]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "skill text");
+    }
+    writeFileSync(join(dirname(nestedSkill), MARKER), "");
+    writeFileSync(join(dirname(dottedSkill), MARKER), "");
+    mkdirSync(join(dirname(directoryMarkerSkill), MARKER), { recursive: true });
   });
 
+  describe("concurrent", { concurrency: 6 }, () => {
   test("each injected kit skill appears once and plan-task stays the most recent kit skill after a personal skill", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("plan-task"),
@@ -2812,7 +2851,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   test("plain and unclosed-marker messages count as turns", async () => {
-    for (const text of ["thanks", "<environment_context> note"]) {
+    await Promise.all(["thanks", "<environment_context> note"].map(async (text) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), message(text), rollback(1)]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), [
         ...notice("commit"),
@@ -2820,7 +2859,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
   test("a user message tagged outside Codex's context markers counts as a turn", async () => {
@@ -2834,7 +2873,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   test("a zero or missing num_turns changes nothing", async () => {
-    for (const record of [rollback(0), { type: "event_msg", payload: { type: "thread_rolled_back" } }]) {
+    await Promise.all([rollback(0), { type: "event_msg", payload: { type: "thread_rolled_back" } }].map(async (record) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), record]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), [
         ...notice("commit"),
@@ -2842,7 +2881,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
   test("rollbacks add up", async () => {
@@ -2873,16 +2912,20 @@ describe("the installed Codex SessionStart command after compaction", () => {
 
   test("a typed name alone never credits an installed skill or changes the latest injection", async () => {
     const typed = message("$commit please");
-    for (const records of [[typed], [typed, userCompletion, message("Which one?", "assistant")], [typed, message("next turn")]]) {
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
-    }
-    const path = transcriptFile(scenario, [...invoke("commit"), ...invoke("plan-task"), typed]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    await Promise.all([
+      ...[[typed], [typed, userCompletion, message("Which one?", "assistant")], [typed, message("next turn")]].map(async (records) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [...invoke("commit"), ...invoke("plan-task"), typed]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), [
+          ...notice("plan-task"),
+          "Other invoked kit skills (read one in full again before you return to it):",
+          skill("commit"),
+          "",
+        ].join("\n"));
+      })(),
+    ]);
   });
 
   test("a typed name in another input block leaves an injected skill the most recent", async () => {
@@ -2910,10 +2953,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   test("a later same-named project skill leaves the earlier kit invocation listed", async () => {
-    const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
-    mkdirSync(dirname(projectSkill), { recursive: true });
-    writeFileSync(projectSkill, "project skill");
-    for (const kit of [[message("$commit"), message(injection("commit"))], [shellRead(`cat ${skill("commit")}`)]]) {
+    await Promise.all([[message("$commit"), message(injection("commit"))], [shellRead(`cat ${skill("commit")}`)]].map(async (kit) => {
       const path = transcriptFile(scenario, [
         message("$plan-task"),
         message(injection("plan-task")),
@@ -2927,21 +2967,18 @@ describe("the installed Codex SessionStart command after compaction", () => {
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
   test("an unmarked project skill sharing a kit name, typed before its injection as Codex writes it, does not invoke the installed kit skill", async () => {
-    const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
-    mkdirSync(dirname(projectSkill), { recursive: true });
-    writeFileSync(projectSkill, "project skill");
-    for (const records of [
+    await Promise.all([
       [message("$commit please"), message(injection("commit", projectSkill))],
       [message("$commit please"), userCompletion, message(injection("commit", projectSkill))],
       [message(injection("commit", projectSkill))],
       [message("$commit please"), { type: "event_msg", payload: { type: "user_message", message: "$commit please" } }, message(injection("commit", projectSkill))],
-    ]) {
+    ].map(async (records) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
-    }
+    }));
   });
 
   test("an incomplete skill header without an injected path is not a skill invocation", async () => {
@@ -2950,10 +2987,10 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   test("an injected path naming a kit marker instead of a SKILL.md is not a skill invocation", async () => {
-    for (const marker of [join(dirname(skill("commit")), MARKER), join(scenario.codex, "references", MARKER)]) {
+    await Promise.all([join(dirname(skill("commit")), MARKER), join(scenario.codex, "references", MARKER)].map(async (marker) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), message(injection("commit", marker))]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", marker);
-    }
+    }));
   });
 
   test("a code-mode exec call whose shell read of an installed kit skill completed with exit code 0 names it", async () => {
@@ -2969,22 +3006,23 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   test("a shell call alone, or a read whose command failed or exited non-zero, names nothing and leaves an injected skill the most recent", async () => {
-    for (const [cmd, exitCode, status] of [
+    const cases: readonly (readonly [string, number | undefined, string | undefined])[] = [
       ["cat ~/.codex/skills/commit/SKILL.md", undefined, undefined],
       ["false && cat ~/.codex/skills/commit/SKILL.md", 1, "failed"],
       ["test -f optional.txt && cat ~/.codex/skills/commit/SKILL.md", 1, "failed"],
       [`cat ${skill("commit")}`, 1, "completed"],
       [`cat ${skill("commit")}`, 0, "failed"],
-    ] as const) {
+    ];
+    await Promise.all(cases.map(async ([cmd, exitCode, status]) => {
       const records: unknown[] = [...invoke("plan-task"), shellCall(cmd), codeModeCall(cmd)];
       if (exitCode !== undefined) records.push(shellRead(cmd, scenario.root, exitCode, status));
       assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("plan-task").join("\n") + "\n");
-    }
+    }));
   });
 
   test("a shell read of an installed kit skill file is enough to name it", async () => {
     const skills = join(scenario.codex, "skills");
-    for (const read of [
+    await Promise.all([
       shellRead(`cat ${skill("commit")}`),
       shellRead(`sed -n '1,200p' "${skill("commit")}"`),
       shellRead("cat ~/.codex/skills/commit/SKILL.md"),
@@ -2993,14 +3031,14 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead(`bash -lc 'head -n 80 ${skill("commit")}'`),
       shellRead(`/bin/cat ${skill("commit")}`),
       shellRead(`/usr/bin/sed -n '1,5p' ${skill("commit")}`),
-    ]) {
+    ].map(async (read) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
-    }
+    }));
   });
 
   test("a completed shell read through a tilde cd, a pipe, an || fallback, a nested shell after cd, the skill directory as cwd or no cwd names the kit skill", async () => {
     const event = shellRead(`cat ${skill("commit")}`);
-    for (const read of [
+    await Promise.all([
       shellRead("cd ~/.codex/skills/commit && cat SKILL.md"),
       shellRead("cat ~/.codex/skills/commit/SKILL.md | head -145"),
       shellRead("true && cat ~/.codex/skills/commit/SKILL.md"),
@@ -3008,70 +3046,74 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead("cd ~/.codex/skills && bash -lc 'cat commit/SKILL.md'"),
       shellRead("cat SKILL.md", dirname(skill("commit"))),
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, cwd: undefined } } },
-    ]) {
+    ].map(async (read) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
-    }
+    }));
   });
 
   test("an unquoted newline ends a shell command like a semicolon, while a line continuation or a quoted newline does not", async () => {
-    for (const cmd of [
-      "pwd\ncat ~/.codex/skills/commit/SKILL.md",
-      "pwd\r\ncat ~/.codex/skills/commit/SKILL.md\n",
-      "cat \\\n~/.codex/skills/commit/SKILL.md",
-      "cat \\\r\n~/.codex/skills/commit/SKILL.md",
-      "bash -lc 'pwd\ncat ~/.codex/skills/commit/SKILL.md'",
-    ]) {
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n");
-    }
-    for (const cmd of [
-      "echo 'done\ncat ~/.codex/skills/commit/SKILL.md'",
-      "echo \"done\ncat ~/.codex/skills/commit/SKILL.md\"",
-      "pwd \\\ncat ~/.codex/skills/commit/SKILL.md",
-    ]) {
-      const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
+    await Promise.all([
+      ...[
+        "pwd\ncat ~/.codex/skills/commit/SKILL.md",
+        "pwd\r\ncat ~/.codex/skills/commit/SKILL.md\n",
+        "cat \\\n~/.codex/skills/commit/SKILL.md",
+        "cat \\\r\n~/.codex/skills/commit/SKILL.md",
+        "bash -lc 'pwd\ncat ~/.codex/skills/commit/SKILL.md'",
+      ].map(async (cmd) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n");
+      }),
+      ...[
+        "echo 'done\ncat ~/.codex/skills/commit/SKILL.md'",
+        "echo \"done\ncat ~/.codex/skills/commit/SKILL.md\"",
+        "pwd \\\ncat ~/.codex/skills/commit/SKILL.md",
+      ].map(async (cmd) => {
+        const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      }),
+    ]);
   });
 
   test("a connector glued to a word or a background & ends a shell command, while a quoted connector or a redirection does not", async () => {
-    for (const cmd of [
-      "pwd; cat ~/.codex/skills/commit/SKILL.md",
-      "pwd;cat ~/.codex/skills/commit/SKILL.md",
-      "true&&cat ~/.codex/skills/commit/SKILL.md",
-      "false||cat ~/.codex/skills/commit/SKILL.md",
-      "cat ~/.codex/skills/commit/SKILL.md|head",
-      "cd ~/.codex/skills/commit&&cat SKILL.md",
-      "bash -lc 'pwd;cat ~/.codex/skills/commit/SKILL.md'",
-      "pwd & cat ~/.codex/skills/commit/SKILL.md",
-      "pwd&cat ~/.codex/skills/commit/SKILL.md",
-      "cat ~/.codex/skills/commit/SKILL.md 2>&1 | head",
-      "cat ~/.codex/skills/commit/SKILL.md 2>&1|head",
-      "cat ~/.codex/skills/commit/SKILL.md &>/dev/null",
-      "cat ~/.codex/skills/commit/SKILL.md >|/dev/null",
-      "cat ~/.codex/skills/commit/SKILL.md |& head",
-    ]) {
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
-    }
-    for (const cmd of [
-      "echo 'x;cat ~/.codex/skills/commit/SKILL.md'",
-      "echo \"x&&cat ~/.codex/skills/commit/SKILL.md\"",
-      "echo 'x|cat ~/.codex/skills/commit/SKILL.md'",
-      "echo x 2>&1 cat ~/.codex/skills/commit/SKILL.md",
-    ]) {
-      const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
-    }
+    await Promise.all([
+      ...[
+        "pwd; cat ~/.codex/skills/commit/SKILL.md",
+        "pwd;cat ~/.codex/skills/commit/SKILL.md",
+        "true&&cat ~/.codex/skills/commit/SKILL.md",
+        "false||cat ~/.codex/skills/commit/SKILL.md",
+        "cat ~/.codex/skills/commit/SKILL.md|head",
+        "cd ~/.codex/skills/commit&&cat SKILL.md",
+        "bash -lc 'pwd;cat ~/.codex/skills/commit/SKILL.md'",
+        "pwd & cat ~/.codex/skills/commit/SKILL.md",
+        "pwd&cat ~/.codex/skills/commit/SKILL.md",
+        "cat ~/.codex/skills/commit/SKILL.md 2>&1 | head",
+        "cat ~/.codex/skills/commit/SKILL.md 2>&1|head",
+        "cat ~/.codex/skills/commit/SKILL.md &>/dev/null",
+        "cat ~/.codex/skills/commit/SKILL.md >|/dev/null",
+        "cat ~/.codex/skills/commit/SKILL.md |& head",
+      ].map(async (cmd) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
+      }),
+      ...[
+        "echo 'x;cat ~/.codex/skills/commit/SKILL.md'",
+        "echo \"x&&cat ~/.codex/skills/commit/SKILL.md\"",
+        "echo 'x|cat ~/.codex/skills/commit/SKILL.md'",
+        "echo x 2>&1 cat ~/.codex/skills/commit/SKILL.md",
+      ].map(async (cmd) => {
+        const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
+      }),
+    ]);
   });
 
   test("a completed read whose output does not show the skill file, as in a skipped || branch, names nothing", async () => {
-    for (const [cmd, output] of [
+    await Promise.all([
       ["true || cat ~/.codex/skills/commit/SKILL.md", ""],
       ["cat SKILL.md 2>/dev/null || cat ~/.codex/skills/commit/SKILL.md", "local copy\n"],
       [`sed -n '40,60p' ${skill("commit")}`, "a later section\n"],
-    ]) {
+    ].map(async ([cmd, output]) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd, scenario.root, 0, "completed", output)]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
-    }
+    }));
   });
 
   test("a skipped || fallback leaves the skill shown last the most recent, while a later reread promotes the first again", async () => {
@@ -3079,15 +3121,21 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const read = (cmd: string, output: string) => sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", output)]));
     const others = "Other invoked kit skills (read one in full again before you return to it):";
     const [plan, commit] = [skill("plan-task"), skill("commit")];
-    for (const cmd of [`cat ${plan} ${commit} || cat ${plan}`, `cat ${plan} && cat ${commit} || cat ${plan}`]) {
-      assert.strictEqual(await read(cmd, shown("plan-task", "commit")), [...notice("commit"), others, plan, ""].join("\n"), cmd);
-    }
-    assert.strictEqual(await read(`cat ${plan}; cat ${commit}; cat ${plan}`, shown("plan-task", "commit", "plan-task")), [...notice("plan-task"), others, commit, ""].join("\n"));
     const local = join(scenario.root, "source", "skills", "plan-task", "SKILL.md");
     const project = "---\nname: plan-task\ndescription: project skill\n---\n# Project-specific planning\n";
     mkdirSync(dirname(local), { recursive: true });
     writeFileSync(local, project);
-    assert.strictEqual(await read(`cat ${plan} ${commit} ${local}`, `${shown("plan-task", "commit")}\n${project}`), [...notice("commit"), others, plan, ""].join("\n"));
+    await Promise.all([
+      ...[`cat ${plan} ${commit} || cat ${plan}`, `cat ${plan} && cat ${commit} || cat ${plan}`].map(async (cmd) => {
+        assert.strictEqual(await read(cmd, shown("plan-task", "commit")), [...notice("commit"), others, plan, ""].join("\n"), cmd);
+      }),
+      (async () => {
+        assert.strictEqual(await read(`cat ${plan}; cat ${commit}; cat ${plan}`, shown("plan-task", "commit", "plan-task")), [...notice("plan-task"), others, commit, ""].join("\n"));
+      })(),
+      (async () => {
+        assert.strictEqual(await read(`cat ${plan} ${commit} ${local}`, `${shown("plan-task", "commit")}\n${project}`), [...notice("commit"), others, plan, ""].join("\n"));
+      })(),
+    ]);
   });
 
   test("a fallback to an installed skill needs output unique to that copy", async () => {
@@ -3117,47 +3165,44 @@ describe("the installed Codex SessionStart command after compaction", () => {
 
   test("a completed read names a skill only when its output shows that skill file's first line whole, with or without nl numbering", async () => {
     const installed = (name: string) => readFileSync(skill(name), "utf8");
-    for (const [shown, skipped] of [
-      ["review-code-triage-verify", "review-code"],
-      ["implement-task", "implement"],
-      ["triage-findings-verify", "triage-findings"],
-    ]) {
-      const cmd = `cat ~/.codex/skills/${shown}/SKILL.md || cat ~/.codex/skills/${skipped}/SKILL.md`;
-      const path = transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", installed(shown))]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(shown).join("\n") + "\n", cmd);
-    }
     const numbered = installed("review-code").split("\n").map((line, index) => `${String(index + 1).padStart(6)}\t${line}`).join("\n");
-    const path = transcriptFile(scenario, [shellRead("nl -ba ~/.codex/skills/review-code/SKILL.md", scenario.root, 0, "completed", numbered)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("review-code").join("\n") + "\n");
+    await Promise.all([
+      ...[
+        ["review-code-triage-verify", "review-code"],
+        ["implement-task", "implement"],
+        ["triage-findings-verify", "triage-findings"],
+      ].map(async ([shown, skipped]) => {
+        const cmd = `cat ~/.codex/skills/${shown}/SKILL.md || cat ~/.codex/skills/${skipped}/SKILL.md`;
+        const path = transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", installed(shown))]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(shown).join("\n") + "\n", cmd);
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [shellRead("nl -ba ~/.codex/skills/review-code/SKILL.md", scenario.root, 0, "completed", numbered)]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("review-code").join("\n") + "\n");
+      })(),
+    ]);
   });
 
   test("a read through $HOME or ${HOME} outside single quotes names the kit skill", async () => {
-    for (const cmd of [
-      'cat "$HOME/.codex/skills/commit/SKILL.md"',
-      "cat ${HOME}/.codex/skills/commit/SKILL.md",
-      'cd "$HOME/.codex/skills/commit" && cat SKILL.md',
-    ]) {
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
-    }
-    const quoted = transcriptFile(scenario, [...invoke("plan-task"), shellRead("cat '$HOME/.codex/skills/commit/SKILL.md'")]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, quoted), notice("plan-task").join("\n") + "\n");
+    await Promise.all([
+      ...[
+        'cat "$HOME/.codex/skills/commit/SKILL.md"',
+        "cat ${HOME}/.codex/skills/commit/SKILL.md",
+        'cd "$HOME/.codex/skills/commit" && cat SKILL.md',
+      ].map(async (cmd) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
+      }),
+      (async () => {
+        const quoted = transcriptFile(scenario, [...invoke("plan-task"), shellRead("cat '$HOME/.codex/skills/commit/SKILL.md'")]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, quoted), notice("plan-task").join("\n") + "\n");
+      })(),
+    ]);
   });
 
   test("a command event that is not a completed CommandExecution with exit code 0, or reads no installed kit skill file, leaves an injected skill the most recent", async () => {
-    const skills = join(scenario.codex, "skills");
-    const nested = join(skills, "commit", "nested", "SKILL.md");
-    const dotted = join(skills, "dotted.name", "SKILL.md");
-    const directoryMarker = join(skills, "directory-marker", "SKILL.md");
-    for (const file of [nested, dotted, directoryMarker]) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, "skill text");
-    }
-    writeFileSync(join(dirname(nested), MARKER), "");
-    writeFileSync(join(dirname(dotted), MARKER), "");
-    mkdirSync(join(dirname(directoryMarker), MARKER), { recursive: true });
     const event = shellRead(`cat ${skill("commit")}`);
     const { exit_code: _, ...withoutExitCode } = event.payload.item;
-    for (const record of [
+    await Promise.all([
       { ...event, payload: { ...event.payload, item: withoutExitCode } },
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, exit_code: null } } },
       { ...event, payload: { ...event.payload, type: "item_started" } },
@@ -3165,57 +3210,67 @@ describe("the installed Codex SessionStart command after compaction", () => {
       { ...event, type: "response_item" },
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, command: ["/bin/zsh", "-lc", "echo done"], parsed_cmd: [{ type: "read", cmd: "cat SKILL.md", name: "SKILL.md", path: skill("commit") }] } } },
       shellRead(`cat ${skill("personal")}`),
-      shellRead(`cat ${nested}`),
-      shellRead(`cat ${dotted}`),
-      shellRead(`cat ${directoryMarker}`),
-    ]) {
+      shellRead(`cat ${nestedSkill}`),
+      shellRead(`cat ${dottedSkill}`),
+      shellRead(`cat ${directoryMarkerSkill}`),
+    ].map(async (record) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), record]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
+    }));
   });
 
   test("a skills.read call for an installed kit skill's package is enough to name it", async () => {
-    for (const records of [
+    await Promise.all([
       [skillsRead({ package: skillPackage("commit") }), readOutput("commit")],
       [skillsRead({ package: skillPackage("commit") }), readOutput("commit", "SKILL.md")],
       [skillRoots(), skillsRead({ package: "e1/commit" }), readOutput("commit")],
       [skillRoots(), skillsRead({ package: "e1/commit", resource: `${skillPackage("commit")}/SKILL.md`, cursor: null }), readOutput("commit")],
-    ]) {
+    ].map(async (records) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("commit").join("\n") + "\n");
-    }
+    }));
   });
 
   test("a skills.read call counts only once its output arrives", async () => {
     const call = skillsRead({ package: skillPackage("commit") });
-    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...invoke("plan-task"), call])), notice("plan-task").join("\n") + "\n");
-    const answered = transcriptFile(scenario, [...invoke("plan-task"), call, readOutput("commit")]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, answered), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    await Promise.all([
+      (async () => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...invoke("plan-task"), call])), notice("plan-task").join("\n") + "\n");
+      })(),
+      (async () => {
+        const answered = transcriptFile(scenario, [...invoke("plan-task"), call, readOutput("commit")]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, answered), [
+          ...notice("commit"),
+          "Other invoked kit skills (read one in full again before you return to it):",
+          skill("plan-task"),
+          "",
+        ].join("\n"));
+      })(),
+    ]);
   });
 
   test("a skills.read call answered by an error or by another resource names nothing, even after a successful read", async () => {
-    for (const output of [
-      toolOutput("failed to read skill resource"),
-      toolOutput("skill package is not available"),
-      toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md` })),
-      readOutput("commit", `${skillPackage("commit")}/notes.md`),
-      readOutput("plan-task"),
-    ]) {
-      const path = transcriptFile(scenario, [...invoke("plan-task"), skillsRead({ package: skillPackage("commit") }), output]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
-    const path = transcriptFile(scenario, [
-      skillsRead({ package: skillPackage("plan-task") }),
-      readOutput("plan-task"),
-      skillsRead({ package: skillPackage("commit") }),
-      toolOutput("failed to read skill resource"),
-      toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md`, contents: "skill text" })),
+    await Promise.all([
+      ...[
+        toolOutput("failed to read skill resource"),
+        toolOutput("skill package is not available"),
+        toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md` })),
+        readOutput("commit", `${skillPackage("commit")}/notes.md`),
+        readOutput("plan-task"),
+      ].map(async (output) => {
+        const path = transcriptFile(scenario, [...invoke("plan-task"), skillsRead({ package: skillPackage("commit") }), output]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [
+          skillsRead({ package: skillPackage("plan-task") }),
+          readOutput("plan-task"),
+          skillsRead({ package: skillPackage("commit") }),
+          toolOutput("failed to read skill resource"),
+          toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md`, contents: "skill text" })),
+        ]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      })(),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
   test("a later tool read of another kit skill becomes the most recent kit skill", async () => {
@@ -3313,22 +3368,22 @@ describe("the installed Codex SessionStart command after compaction", () => {
 
   test("an instruction from another agent starts a turn a rollback can undo", async () => {
     const instruction = { author: "/root", recipient: "/root/worker", content: "review the diff", trigger_turn: true };
-    for (const boundary of [
+    await Promise.all([
       { type: "inter_agent_communication", payload: instruction },
       { type: "response_item", payload: { type: "agent_message", ...instruction } },
       { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(instruction) }] } },
-    ]) {
+    ].map(async (boundary) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), boundary, shellRead(`cat ${skill("commit")}`), rollback(1)]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
+    }));
   });
 
   test("assistant text that is not an inter-agent instruction starts no turn", async () => {
-    for (const text of ["plain reply", JSON.stringify({ author: "/root", recipient: "/root/worker", content: "go" })]) {
+    await Promise.all(["plain reply", JSON.stringify({ author: "/root", recipient: "/root/worker", content: "go" })].map(async (text) => {
       const reply = { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }] } };
       const path = transcriptFile(scenario, [...invoke("plan-task"), reply, shellRead(`cat ${skill("commit")}`), rollback(1)]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
-    }
+    }));
   });
 
   const earlierMissing = "Kit skills used in an earlier rollout this thread continues may be missing; it could not be read.";
@@ -3378,16 +3433,20 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const short = "0199b0f0-0000-7000-8000-000000000005";
     const zstLines = earlierRollout("sessions", compressed, [sessionMeta(), message(injection("plan-task"))], ".jsonl.zst");
     const shortLines = earlierRollout("sessions", short, [sessionMeta(), message(injection("plan-task"))]);
-    for (const base of [
-      { thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 },
-      historyBase(compressed, zstLines, 2),
-      { ...historyBase(short, shortLines, 2), end_byte_offset: 100000 },
-    ]) {
-      const path = transcriptFile(scenario, [sessionMeta(base), message(injection("commit"))]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
-    }
-    const path = transcriptFile(scenario, [sessionMeta({ thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 })]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), ["Compaction dropped the text of the kit skills this session used.", earlierMissing, ""].join("\n"));
+    await Promise.all([
+      ...[
+        { thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 },
+        historyBase(compressed, zstLines, 2),
+        { ...historyBase(short, shortLines, 2), end_byte_offset: 100000 },
+      ].map(async (base) => {
+        const path = transcriptFile(scenario, [sessionMeta(base), message(injection("commit"))]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [sessionMeta({ thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 })]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), ["Compaction dropped the text of the kit skills this session used.", earlierMissing, ""].join("\n"));
+      })(),
+    ]);
   });
 
   test("an earlier rollout with a malformed line before its offset adds a line that its skills may be missing and names none of them", async () => {
@@ -3413,12 +3472,11 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   test("a null, missing or malformed rollout or a directory prints nothing and exits 0", async () => {
-    for (const path of [undefined, null, join(scenario.root, "missing.jsonl"), scenario.root]) {
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
-    }
     const malformed = join(scenario.root, "malformed.jsonl");
     writeFileSync(malformed, JSON.stringify(message(injection("commit"))) + "\n{");
-    assert.strictEqual(await sessionOutput(scenario.home, command, malformed), "");
+    await Promise.all([undefined, null, join(scenario.root, "missing.jsonl"), scenario.root, malformed].map(async (path) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
+    }));
   });
 
   test("a rollout that can be located but cannot be read prints nothing and exits 0", async (t) => {
@@ -3433,6 +3491,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       return;
     }
     t.skip("the current user can read files with mode 000");
+  });
   });
 });
 
@@ -3561,35 +3620,47 @@ describe("settings whose SubagentStart hooks are not a list", () => {
   });
 });
 
-for (const [name, text, reason] of [
-  ["invalid JSON", '{"hooks":', "is not valid JSON"],
-  ["a numeric root", "1.0", "does not hold an object whose hooks.SessionStart is a list"],
-  ["numeric hooks", '{"hooks":1.0}', "does not hold an object whose hooks.SessionStart is a list"],
-  ["an array root", settingsText([USER_START]), "does not hold an object whose hooks.SessionStart is a list"],
-  ["an array of hooks", settingsText({ hooks: ORCA_STARTS }), "does not hold an object whose hooks.SessionStart is a list"],
-  ["non-list SessionStart", settingsText({ hooks: { SessionStart: {}, Stop: ORCA_STARTS } }), "does not hold an object whose hooks.SessionStart is a list"],
-  ["an integer past 2^53", '{"version": 9007199254740993, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo 12345678901234567890"}]}]}}', "holds the number 9007199254740993, which JavaScript reads as 9007199254740992"],
-  ["an integer past 2^53 in exponent form", '{"version": 9007199254740993e0, "hooks": {}}', "holds the number 9007199254740993e0, which JavaScript reads as 9007199254740992"],
-  ["a fraction past double precision", '{"ratio": 0.10000000000000000001, "hooks": {}}', "holds the number 0.10000000000000000001, which JavaScript reads as 0.1"],
-  ["a number past double range", '{"limit": 1e400, "hooks": {}}', "holds the number 1e400, which JavaScript reads as Infinity"],
-  ["a power of two JavaScript holds exactly but writes with other digits", '{"version": 1152921504606846976, "hooks": {}}', "holds the number 1152921504606846976, which JavaScript reads as 1152921504606847000"],
-  ["a repeated hook event", '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo first"}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "echo second"}]}]}}', 'repeats the key "SessionStart"'],
-  ["a repeated key spelled with an escape", '{"hooks": {"Stop": [], "\\u0053top": []}}', 'repeats the key "Stop"'],
-  ["a repeated key inside a hook", '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo a", "command": "echo b"}]}]}}', 'repeats the key "command"'],
-]) {
-  describe(`Codex hooks.json with ${name}`, () => {
-    const scenario = useScenario(`codex-${name}`);
-    const hooks = join(scenario.codex, "hooks.json");
-    let refused: RefusedRun;
-    before(async () => {
-      refused = frozen(await observeRefusedFile(scenario, hooks, text));
-    });
+const CODEX_REFUSED_HOOKS_CASES: readonly (readonly [string, string, string, boolean])[] = [
+  ["invalid JSON", '{"hooks":', "is not valid JSON", true],
+  ["a numeric root", "1.0", "does not hold an object whose hooks.SessionStart is a list", false],
+  ["numeric hooks", '{"hooks":1.0}', "does not hold an object whose hooks.SessionStart is a list", false],
+  ["an array root", settingsText([USER_START]), "does not hold an object whose hooks.SessionStart is a list", false],
+  ["an array of hooks", settingsText({ hooks: ORCA_STARTS }), "does not hold an object whose hooks.SessionStart is a list", false],
+  ["non-list SessionStart", settingsText({ hooks: { SessionStart: {}, Stop: ORCA_STARTS } }), "does not hold an object whose hooks.SessionStart is a list", true],
+  ["an integer past 2^53", '{"version": 9007199254740993, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo 12345678901234567890"}]}]}}', "holds the number 9007199254740993, which JavaScript reads as 9007199254740992", true],
+  ["an integer past 2^53 in exponent form", '{"version": 9007199254740993e0, "hooks": {}}', "holds the number 9007199254740993e0, which JavaScript reads as 9007199254740992", false],
+  ["a fraction past double precision", '{"ratio": 0.10000000000000000001, "hooks": {}}', "holds the number 0.10000000000000000001, which JavaScript reads as 0.1", false],
+  ["a number past double range", '{"limit": 1e400, "hooks": {}}', "holds the number 1e400, which JavaScript reads as Infinity", false],
+  ["a power of two JavaScript holds exactly but writes with other digits", '{"version": 1152921504606846976, "hooks": {}}', "holds the number 1152921504606846976, which JavaScript reads as 1152921504606847000", false],
+  ["a repeated hook event", '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo first"}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "echo second"}]}]}}', 'repeats the key "SessionStart"', true],
+  ["a repeated key spelled with an escape", '{"hooks": {"Stop": [], "\\u0053top": []}}', 'repeats the key "Stop"', false],
+  ["a repeated key inside a hook", '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo a", "command": "echo b"}]}]}}', 'repeats the key "command"', false],
+];
 
-    test("setup exits 1 and preserves the original bytes", () => {
-      assertRefusal(refused, `${HOOK_SKIP}${hooks} ${reason}`, name);
-      assertNoProblems(refused.problems, "the refusal leaves hooks.json untouched and the other payloads installed");
+for (const [name, text, reason, runCli] of CODEX_REFUSED_HOOKS_CASES) {
+  if (runCli) {
+    describe(`Codex hooks.json with ${name}`, () => {
+      const scenario = useScenario(`codex-${name}`);
+      const hooks = join(scenario.codex, "hooks.json");
+      let refused: RefusedRun;
+      before(async () => {
+        refused = frozen(await observeRefusedFile(scenario, hooks, text));
+      });
+
+      test("setup exits 1 and preserves the original bytes", () => {
+        assertRefusal(refused, `${HOOK_SKIP}${hooks} ${reason}`, name);
+        assertNoProblems(refused.problems, "the refusal leaves hooks.json untouched and the other payloads installed");
+      });
     });
-  });
+  } else {
+    describe(`Codex hooks.json with ${name}`, () => {
+      test("setup refuses the file with its exact reason", () => {
+        const result = mergeHookJson(text, "codex");
+        assert.strictEqual(result.ok, false, name);
+        assert.ok(result.reason.includes(reason), `${name}: expected ${reason}, got ${result.reason}`);
+      });
+    });
+  }
 }
 
 describe("Codex hooks.json holding numbers a rewrite keeps exactly", () => {
@@ -3615,53 +3686,67 @@ describe("Codex hooks.json holding numbers a rewrite keeps exactly", () => {
   });
 });
 
-for (const [name, config, expectNotice] of [
-  ["a hooks array table", 'model = "gpt-5"\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n', true],
-  ["a top-level hooks list", 'hooks.SessionStart = [{ matcher = "startup" }]\n', true],
-  ["a multiline list in the hooks table", '[hooks]\nSessionStart = [\n  # kit\n  { matcher = "startup" },\n]\n', true],
-  ["a quoted hooks array table", '[["hooks".SessionStart]]\nmatcher = "startup"\n', true],
-  ["a quoted hooks table", '["hooks"]\nSessionStart = [{ matcher = "startup" }]\n', true],
-  ["a quoted top-level hooks list", "'hooks'.SessionStart = [{ matcher = \"startup\" }]\n", true],
-  ["an inline hooks table", 'hooks = { SessionStart = [{ matcher = "startup" }] }\n', true],
-  ["a quoted inline hooks table", '"hooks" = { "SessionStart" = [{ matcher = "startup" }] }\n', true],
-  ["an empty top-level hooks list", "hooks.SessionStart = []\n", false],
-  ["an empty list in an inline hooks table", "hooks = { SessionStart = [] }\n", false],
-  ["an empty inline hooks table", "hooks = {}\n", false],
-  ["a commented hook after an empty table", 'hooks = {} # Example: hooks = { SessionStart = [{ matcher = "startup" }] }\n', false],
-  ["a basic string in a notify array", 'notify = ["/bin/echo", """\n[[hooks.SessionStart]]\n"""]\n', false],
-  ["a literal string in a notify array", "notify = [\n  '''\n[[hooks.SessionStart]]\n'''\n]\n", false],
-  ["a real hook after a quoted hash and a comment", 'notify = ["echo", "#"] # """\n[[hooks.SessionStart]]\n', true],
-  ["a real hook after an array string", 'notify = ["""\n[other]\n"""]\nhooks.SessionStart = [{}]\n', true],
-  ["an inline hooks trust table", 'hooks = { state = { "k:session_start:0:0" = { trusted_hash = "sha256:0123" } } }\n', false],
-  ["a multiline list in an inline hooks table", 'hooks = { SessionStart = [\n  { matcher = "startup" },\n] }\n', true],
-  ["a commented multiline list in an inline hooks table", 'hooks = { SessionStart = [ # kit\n  { matcher = "startup" },\n] }\n', true],
-  ["an empty multiline list in an inline hooks table", "hooks = { SessionStart = [\n] }\n", false],
-  ["an empty commented list in an inline hooks table", "hooks = { SessionStart = [ # none yet\n] }\n", false],
-  ["a list after an empty multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [{ matcher = "startup" }] }\n', true],
-  ["an empty list after an empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [] }\n", false],
-  ["a reopened multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [\n  { matcher = "startup" },\n] }\n', true],
-  ["a reopened empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [\n] }\n", false],
-  ["a list after chained empty multiline lists in an inline hooks table", "hooks = { PreCompact = [\n], Stop = [\n], SessionStart = [{}] }\n", true],
-  ["an empty multiline list in the hooks table", "[hooks]\nSessionStart = [\n]\n", false],
-  ["a hooks trust table", 'model = "gpt-5"\n\n[hooks.state."/home/user/.codex/hooks.json:session_start:0:0"]\ntrusted_hash = "sha256:0123"\n', false],
-  ["a dotted hooks trust key", 'hooks.state."k:session_start:0:0".trusted_hash = "sha256:0123"\n', false],
-  ["no hooks", 'model = "gpt-5"\n\n[features]\ncodex_hooks = true\n\n[profiles.work]\nhooks = "not the hooks table"\n', false],
-  ["a multiline basic string holding a hooks table", 'notes = """\n[[hooks.SessionStart]]\nescaped \\""" quote\nmatcher = "startup"\n"""\n', false],
-  ["a multiline literal string holding a hooks table", "notes = '''\n[[hooks.SessionStart]]\n'''\n", false],
-  ["a hooks list holding a one-line multiline string", '[hooks]\nSessionStart = [{ matcher = "startup", command = """echo""" }]\n', true],
-  ["a top-level hooks list after a multiline string holding a table header", 'notes = """\n[notes]\n"""\nhooks.SessionStart = [{ matcher = "startup" }]\n', true],
-] as const) {
-  describe(`Codex config.toml with ${name}`, () => {
-    const scenario = useScenario(`codex-config-${name}`);
-    let problems: readonly string[];
-    before(async () => {
-      problems = frozen(await codexConfigProblems(scenario, config, expectNotice));
-    });
+const CODEX_CONFIG_CASES: readonly (readonly [string, string, boolean, boolean])[] = [
+  ["a hooks array table", 'model = "gpt-5"\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n', true, true],
+  ["a top-level hooks list", 'hooks.SessionStart = [{ matcher = "startup" }]\n', true, false],
+  ["a multiline list in the hooks table", '[hooks]\nSessionStart = [\n  # kit\n  { matcher = "startup" },\n]\n', true, false],
+  ["a quoted hooks array table", '[["hooks".SessionStart]]\nmatcher = "startup"\n', true, false],
+  ["a quoted hooks table", '["hooks"]\nSessionStart = [{ matcher = "startup" }]\n', true, false],
+  ["a quoted top-level hooks list", "'hooks'.SessionStart = [{ matcher = \"startup\" }]\n", true, false],
+  ["an inline hooks table", 'hooks = { SessionStart = [{ matcher = "startup" }] }\n', true, false],
+  ["a quoted inline hooks table", '"hooks" = { "SessionStart" = [{ matcher = "startup" }] }\n', true, false],
+  ["an empty top-level hooks list", "hooks.SessionStart = []\n", false, false],
+  ["an empty list in an inline hooks table", "hooks = { SessionStart = [] }\n", false, false],
+  ["an empty inline hooks table", "hooks = {}\n", false, false],
+  ["a commented hook after an empty table", 'hooks = {} # Example: hooks = { SessionStart = [{ matcher = "startup" }] }\n', false, false],
+  ["a basic string in a notify array", 'notify = ["/bin/echo", """\n[[hooks.SessionStart]]\n"""]\n', false, false],
+  ["a literal string in a notify array", "notify = [\n  '''\n[[hooks.SessionStart]]\n'''\n]\n", false, false],
+  ["a real hook after a quoted hash and a comment", 'notify = ["echo", "#"] # """\n[[hooks.SessionStart]]\n', true, false],
+  ["a real hook after an array string", 'notify = ["""\n[other]\n"""]\nhooks.SessionStart = [{}]\n', true, false],
+  ["an inline hooks trust table", 'hooks = { state = { "k:session_start:0:0" = { trusted_hash = "sha256:0123" } } }\n', false, false],
+  ["a multiline list in an inline hooks table", 'hooks = { SessionStart = [\n  { matcher = "startup" },\n] }\n', true, false],
+  ["a commented multiline list in an inline hooks table", 'hooks = { SessionStart = [ # kit\n  { matcher = "startup" },\n] }\n', true, false],
+  ["an empty multiline list in an inline hooks table", "hooks = { SessionStart = [\n] }\n", false, false],
+  ["an empty commented list in an inline hooks table", "hooks = { SessionStart = [ # none yet\n] }\n", false, false],
+  ["a list after an empty multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [{ matcher = "startup" }] }\n', true, false],
+  ["an empty list after an empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [] }\n", false, false],
+  ["a reopened multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [\n  { matcher = "startup" },\n] }\n', true, false],
+  ["a reopened empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [\n] }\n", false, false],
+  ["a list after chained empty multiline lists in an inline hooks table", "hooks = { PreCompact = [\n], Stop = [\n], SessionStart = [{}] }\n", true, false],
+  ["an empty multiline list in the hooks table", "[hooks]\nSessionStart = [\n]\n", false, false],
+  ["a hooks trust table", 'model = "gpt-5"\n\n[hooks.state."/home/user/.codex/hooks.json:session_start:0:0"]\ntrusted_hash = "sha256:0123"\n', false, false],
+  ["a dotted hooks trust key", 'hooks.state."k:session_start:0:0".trusted_hash = "sha256:0123"\n', false, false],
+  ["no hooks", 'model = "gpt-5"\n\n[features]\ncodex_hooks = true\n\n[profiles.work]\nhooks = "not the hooks table"\n', false, true],
+  ["a multiline basic string holding a hooks table", 'notes = """\n[[hooks.SessionStart]]\nescaped \\""" quote\nmatcher = "startup"\n"""\n', false, false],
+  ["a multiline literal string holding a hooks table", "notes = '''\n[[hooks.SessionStart]]\n'''\n", false, false],
+  ["a hooks list holding a one-line multiline string", '[hooks]\nSessionStart = [{ matcher = "startup", command = """echo""" }]\n', true, false],
+  ["a top-level hooks list after a multiline string holding a table header", 'notes = """\n[notes]\n"""\nhooks.SessionStart = [{ matcher = "startup" }]\n', true, false],
+];
 
-    test(`setup exits 0, installs the kit entry, and ${expectNotice ? "prints" : "omits"} the split-hooks notice`, () => {
-      assertNoProblems(problems, "Codex warns only when config.toml and hooks.json both hold a non-empty hook event list");
+for (const [name, config, expectNotice, runCli] of CODEX_CONFIG_CASES) {
+  if (runCli) {
+    describe(`Codex config.toml with ${name}`, () => {
+      const scenario = useScenario(`codex-config-${name}`);
+      let problems: readonly string[];
+      before(async () => {
+        problems = frozen(await codexConfigProblems(scenario, config, expectNotice));
+      });
+
+      test(`setup exits 0, installs the kit entry, and ${expectNotice ? "prints" : "omits"} the split-hooks notice`, () => {
+        assertNoProblems(problems, "Codex warns only when config.toml and hooks.json both hold a non-empty hook event list");
+      });
     });
-  });
+  } else {
+    describe(`Codex config.toml with ${name}`, () => {
+      test(`setup ${expectNotice ? "detects" : "ignores"} hook declarations for the split-hooks notice`, () => {
+        assert.strictEqual(
+          configDeclaresHooks(config),
+          expectNotice,
+          "Codex warns only when config.toml and hooks.json both hold a non-empty hook event list",
+        );
+      });
+    });
+  }
 }
 
 describe("Claude settings with a non-list SessionStart", () => {
