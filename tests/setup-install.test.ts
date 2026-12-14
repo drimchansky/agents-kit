@@ -657,7 +657,7 @@ function createLimiter(limit: number): <T>(run: () => Promise<T>) => Promise<T> 
   let active = 0;
   const waiting: Array<() => void> = [];
   return async <T>(run: () => Promise<T>): Promise<T> => {
-    if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    while (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
     active += 1;
     try {
       return await run();
@@ -670,7 +670,7 @@ function createLimiter(limit: number): <T>(run: () => Promise<T>) => Promise<T> 
 
 const limitSession = createLimiter(6);
 
-function referenceKitEntries(_scenario?: Scenario): Promise<KitEntries> {
+function referenceKitEntries(): Promise<KitEntries> {
   cachedKitEntries ??= (async () => {
     const referenceHome = join(TEST_ROOT, "reference-home");
     mkdirSync(referenceHome);
@@ -1455,7 +1455,7 @@ function movedHookProblems(stdout: string, names: readonly string[]): string[] {
 }
 
 async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
-  const { subagent: kitEntry, preCompact, session, codexSession } = await referenceKitEntries(scenario);
+  const { subagent: kitEntry, preCompact, session, codexSession } = await referenceKitEntries();
   const hooks = join(scenario.codex, "hooks.json");
   mkdirSync(scenario.codex, { recursive: true });
   const [orcaStart, last] = ORCA_STARTS;
@@ -1533,7 +1533,7 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
 }
 
 async function observeAppendedHooks(scenario: Scenario): Promise<SettingsMerge> {
-  const { subagent, preCompact, session, codexSession } = await referenceKitEntries(scenario);
+  const { subagent, preCompact, session, codexSession } = await referenceKitEntries();
   const hooks = join(scenario.codex, "hooks.json");
   mkdirSync(scenario.codex, { recursive: true });
   const userStarts = [commandEntry(`${codexSession.hooks[0].command} --user`, "^compact$"), ...ORCA_STARTS];
@@ -1561,7 +1561,7 @@ async function observeAppendedHooks(scenario: Scenario): Promise<SettingsMerge> 
 }
 
 async function observeNullHookLists(scenario: Scenario): Promise<NullListMerge> {
-  const { subagent, preCompact, session, codexSession } = await referenceKitEntries(scenario);
+  const { subagent, preCompact, session, codexSession } = await referenceKitEntries();
   const hooks = join(scenario.codex, "hooks.json");
   mkdirSync(scenario.codex, { recursive: true });
   writeFileSync(hooks, settingsText({ hooks: { SessionStart: null } }));
@@ -1629,7 +1629,7 @@ async function observeDanglingSettings(scenario: Scenario): Promise<RefusedRun> 
 }
 
 async function observeLinkedFiles(scenario: Scenario): Promise<LinkedFiles> {
-  const { subagent, preCompact, session, codexSession } = await referenceKitEntries(scenario);
+  const { subagent, preCompact, session, codexSession } = await referenceKitEntries();
   const synced = join(scenario.root, "synced");
   const syncedSettings = join(synced, "settings.json");
   const syncedHooks = join(synced, "hooks.json");
@@ -3522,7 +3522,7 @@ describe("user settings holding moved and duplicated kit hook commands", () => {
 describe("a disabled Codex handler sharing the kit group", () => {
   const scenario = useScenario("codex-disabled");
   test("setup shows the move and explains enablement and trust without editing saved state", async () => {
-    const { codexSession } = await referenceKitEntries(scenario);
+    const { codexSession } = await referenceKitEntries();
     const hooks = join(scenario.codex, "hooks.json");
     const config = join(scenario.codex, "config.toml");
     const state = `[hooks.state."${hooks}:session_start:0:0"]\nenabled = false\n`;

@@ -1016,11 +1016,11 @@ describe("concurrent", { concurrency: 6 }, () => {
     });
 
     await Promise.all([
-      await runExpect(1, home, ["append", "--type", "proposal", "--json", "-"], "{not json"),
-      await runExpect(1, home, ["event", "--seq", "1"]),
-      await runExpect(1, home, ["body", "--hash", hash]),
-      await runExpect(1, home, ["apply", "--attempt", "a1", "--proposal", "p2", "--revision", "1"]),
-      await runExpect(1, home, ["hold", "--attempt", "a1", "--proposal", "p2", "--revision", "1"]),
+      runExpect(1, home, ["append", "--type", "proposal", "--json", "-"], "{not json"),
+      runExpect(1, home, ["event", "--seq", "1"]),
+      runExpect(1, home, ["body", "--hash", hash]),
+      runExpect(1, home, ["apply", "--attempt", "a1", "--proposal", "p2", "--revision", "1"]),
+      runExpect(1, home, ["hold", "--attempt", "a1", "--proposal", "p2", "--revision", "1"]),
     ]);
     assert.deepStrictEqual((await report(home, ["history", "--type", "apply-result"])).events, []);
 
@@ -2048,29 +2048,6 @@ describe("concurrent", { concurrency: 6 }, () => {
       assert.ok(!existsSync(lock));
     }
     assert.ok(readdirSync(store.dir).every((name) => !name.startsWith("lock.")), "no set-aside lock survives");
-  });
-
-  test("a mutation lock released while its owner record is gone and a claim holds another token stays in place with that claim", (t) => {
-    const fx = seeded("foreign-claim-release-lock", { "access/staging.md": "# Staging\n" });
-    const { store } = fx;
-    const id = reviewed(fx, "access/staging.md", "# Staging\n\nUse context example-staging.\n", 0);
-    accept(store, id, 1, at(1));
-    start(store, "apply-1", at(2), OWNER, "apply");
-    const lock = join(store.dir, "lock");
-    const contender = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-    t.after(() => contender.kill("SIGKILL"));
-    const name = `claim-${contender.pid}-successor.json`;
-    const other = JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "successor" });
-    const applied = applyProposal(store, { attempt: "apply-1", proposal: id, revision: 1 }, at(2), {
-      afterReplace: () => {
-        renameSync(join(lock, "owner.json"), join(store.dir, "moved.json"));
-        writeFileSync(join(lock, name), other);
-      },
-    });
-    assert.strictEqual(applied.type, "apply-result");
-    assert.deepStrictEqual(readdirSync(lock), [name], "release leaves a lock whose claim holds another token");
-    assert.strictEqual(readFileSync(join(lock, name), "utf8"), other);
-    rmSync(lock, { recursive: true, force: true });
   });
 
   test("a mutation lock acquisition whose store turns read-only between staging and rename reports the lock error, not the staged directory's removal", async () => {
@@ -3516,6 +3493,29 @@ describe("serial", { concurrency: false }, () => {
     assert.ok(elapsed < 1000, `release took ${elapsed} ms`);
     assert.ok(!existsSync(lock), "release removes the lock while a live claimer's claim holds its record");
     assert.ok(readdirSync(store.dir).every((name) => !name.startsWith("lock.")), "no set-aside lock survives");
+  });
+
+  test("a mutation lock released while its owner record is gone and a claim holds another token stays in place with that claim", (t) => {
+    const fx = seeded("foreign-claim-release-lock", { "access/staging.md": "# Staging\n" });
+    const { store } = fx;
+    const id = reviewed(fx, "access/staging.md", "# Staging\n\nUse context example-staging.\n", 0);
+    accept(store, id, 1, at(1));
+    start(store, "apply-1", at(2), OWNER, "apply");
+    const lock = join(store.dir, "lock");
+    const contender = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+    t.after(() => contender.kill("SIGKILL"));
+    const name = `claim-${contender.pid}-successor.json`;
+    const other = JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "successor" });
+    const applied = applyProposal(store, { attempt: "apply-1", proposal: id, revision: 1 }, at(2), {
+      afterReplace: () => {
+        renameSync(join(lock, "owner.json"), join(store.dir, "moved.json"));
+        writeFileSync(join(lock, name), other);
+      },
+    });
+    assert.strictEqual(applied.type, "apply-result");
+    assert.deepStrictEqual(readdirSync(lock), [name], "release leaves a lock whose claim holds another token");
+    assert.strictEqual(readFileSync(join(lock, name), "utf8"), other);
+    rmSync(lock, { recursive: true, force: true });
   });
 
   test("a contender whose claim of an abandoned mutation lock vanishes before its read takes the lock once nothing replaced it", (t) => {

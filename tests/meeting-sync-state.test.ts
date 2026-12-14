@@ -503,24 +503,6 @@ describe("concurrent", { concurrency: 8 }, () => {
     assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
     assert.equal(status(f.home, f.retained, NOW).active?.token, token);
   });
-  test("a meeting lock released while its owner record is gone and a claim holds another token stays in place with that claim", t => {
-    const f = fixture();
-    const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
-    const lock = join(store, "lock");
-    const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
-    t.after(() => contender.kill("SIGKILL"));
-    const name = `claim-${contender.pid}-successor.json`;
-    const other = JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "successor" });
-    const token = start(f.home, f.retained, { now: NOW });
-    create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
-      renameSync(join(lock, "owner.json"), join(store, "moved.json"));
-      writeFileSync(join(lock, name), other);
-    } });
-    assert.equal(readFileSync(join(f.folder, "prep.md"), "utf8"), "prep");
-    assert.deepEqual(readdirSync(lock), [name]);
-    assert.equal(readFileSync(join(lock, name), "utf8"), other);
-    rmSync(lock, { recursive: true, force: true });
-  });
   test("configuration is disabled without folder, defaults to 60 and retains custom intervals", () => {
     const f = fixture();
     assert.equal(f.retained.intervalMinutes, 60);
@@ -1084,6 +1066,24 @@ describe("serial", { concurrency: false }, () => {
     assert.equal(readFileSync(join(f.folder, "prep.md"), "utf8"), "prep");
     assert.equal(existsSync(lock), false);
     assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  });
+  test("a meeting lock released while its owner record is gone and a claim holds another token stays in place with that claim", t => {
+    const f = fixture();
+    const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
+    const lock = join(store, "lock");
+    const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => contender.kill("SIGKILL"));
+    const name = `claim-${contender.pid}-successor.json`;
+    const other = JSON.stringify({ pid: contender.pid, at: new Date().toISOString(), token: "successor" });
+    const token = start(f.home, f.retained, { now: NOW });
+    create(f.home, f.retained, { token, path: "prep.md", body: "prep", now: NOW, beforePublish: () => {
+      renameSync(join(lock, "owner.json"), join(store, "moved.json"));
+      writeFileSync(join(lock, name), other);
+    } });
+    assert.equal(readFileSync(join(f.folder, "prep.md"), "utf8"), "prep");
+    assert.deepEqual(readdirSync(lock), [name]);
+    assert.equal(readFileSync(join(lock, name), "utf8"), other);
+    rmSync(lock, { recursive: true, force: true });
   });
   test("a contender whose claim of an abandoned meeting lock vanishes before its read takes the lock once nothing replaced it", t => {
     const f = fixture();

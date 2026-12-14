@@ -1,5 +1,5 @@
 import "./fixtures/compile-cache.ts";
-import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock } from "../scripts/heavy-run.ts";
+import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -1850,6 +1850,495 @@ describe("concurrent", { concurrency: 18 }, () => {
     }
   });
 
+  test("withLockAsync reclaims a dead owner's lock and a reused-PID owner's lock while keeping a live owner's lock busy", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => holder.kill("SIGKILL"));
+    const dead = await deadPid();
+    const hourAgo = new Date(Date.now() - 3600000);
+    mkdirSync(lock, { recursive: true });
+    writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+    let insidePid = 0;
+    assert.equal(await withLockAsync(lock, () => {
+      insidePid = read(join(lock, "owner.json")).pid;
+      return "dead-reclaimed";
+    }), "dead-reclaimed");
+    assert.equal(insidePid, process.pid);
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    mkdirSync(lock);
+    writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: holder.pid, at: hourAgo.toISOString(), token: "reused" }));
+    assert.equal(await withLockAsync(lock, () => "reused-reclaimed"), "reused-reclaimed");
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assert.equal(await live(holder.pid!), true);
+
+    mkdirSync(lock);
+    const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
+    writeFileSync(join(lock, "owner.json"), owner);
+    utimesSync(lock, hourAgo, hourAgo);
+    let ran = false;
+    await assert.rejects(
+      () => withLockAsync(lock, () => { ran = true; return "unexpected"; }, AbortSignal.timeout(250)),
+      new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`)
+    );
+    assert.equal(ran, false);
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  });
+
+  test("withLockAsync reclaims an abandoned ownerless lock after ten unchanged seconds for dead claims, empty owner records, and reused claimers", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    const reused = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => reused.kill("SIGKILL"));
+    const dead = await deadPid();
+    const hourAgo = new Date(Date.now() - 3600000);
+    mkdirSync(lock, { recursive: true });
+    const deadClaim = join(lock, `claim-${dead}-interrupted.json`);
+    writeFileSync(deadClaim, JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+    let ran = false;
+    await assert.rejects(
+      () => withLockAsync(lock, () => { ran = true; return "unexpected"; }, AbortSignal.timeout(150)),
+      /heavy-run queue is busy: .* no readable owner record/
+    );
+    assert.equal(ran, false);
+    assert.equal(existsSync(deadClaim), true);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    utimesSync(lock, hourAgo, hourAgo);
+    assert.equal(await withLockAsync(lock, () => "claim-reclaimed"), "claim-reclaimed");
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    mkdirSync(lock);
+    writeFileSync(join(lock, "owner.json"), "");
+    utimesSync(lock, hourAgo, hourAgo);
+    assert.equal(await withLockAsync(lock, () => "empty-reclaimed"), "empty-reclaimed");
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    mkdirSync(lock);
+    writeFileSync(join(lock, `claim-${reused.pid}-reused.json`), JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+    utimesSync(lock, hourAgo, hourAgo);
+    assert.equal(await withLockAsync(lock, () => "reused-claimer-reclaimed"), "reused-claimer-reclaimed");
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assert.equal(await live(reused.pid!), true);
+  });
+
+  test("withLockAsync restores a live owner's record from a dead claimer's claim in an abandoned lock and refuses as busy until that owner exits", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => holder.kill("SIGKILL"));
+    const dead = await deadPid();
+    const hourAgo = new Date(Date.now() - 3600000);
+    const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
+    mkdirSync(lock, { recursive: true });
+    writeFileSync(join(lock, `claim-${dead}-interrupted.json`), owner);
+    utimesSync(lock, hourAgo, hourAgo);
+    let ran = false;
+    let settled = false;
+    const controller = new AbortController();
+    const attempt = withLockAsync(lock, () => {
+      ran = true;
+      return "unexpected";
+    }, controller.signal).finally(() => { settled = true; });
+    attempt.catch(() => {});
+    await until(() => settled || existsSync(join(lock, "owner.json")));
+    controller.abort();
+    await assert.rejects(attempt, new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`));
+    assert.equal(ran, false);
+    assert.deepEqual(readdirSync(lock), ["owner.json"]);
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    holder.kill("SIGKILL");
+    await once(holder, "exit");
+    assert.equal(await withLockAsync(lock, () => "after-exit"), "after-exit");
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  });
+
+  test("withLockAsync reports non-EEXIST rename failures as cannot create lock and cleans up the staged lock directory", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    mkdirSync(store, { recursive: true });
+    writeFileSync(lock, "blocking-file");
+    let ran = false;
+    await assert.rejects(
+      () => withLockAsync(lock, () => { ran = true; return "unexpected"; }),
+      /cannot create lock .*\/heavy-runs\/lock:.*ENOTDIR/
+    );
+    assert.equal(ran, false);
+    assert.equal(readFileSync(lock, "utf8"), "blocking-file");
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  });
+
+  test("withLockAsync stops promptly on pre-aborted and mid-wait AbortSignals without acquiring the lock or leaving a staged directory", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    mkdirSync(store, { recursive: true });
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let ran = false;
+    await assert.rejects(
+      () => withLockAsync(lock, () => { ran = true; return "unexpected"; }, preAborted.signal),
+      /heavy-run queue is busy: .* no readable owner record/
+    );
+    assert.equal(ran, false);
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    mkdirSync(lock);
+    const owner = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" });
+    writeFileSync(join(lock, "owner.json"), owner);
+    await assert.rejects(
+      () => withLockAsync(lock, () => { ran = true; return "unexpected"; }, preAborted.signal),
+      new RegExp(`heavy-run queue is busy: .* held by pid ${process.pid}`)
+    );
+    assert.equal(ran, false);
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    const controller = new AbortController();
+    let settled = false;
+    const attempt = withLockAsync(lock, () => {
+      ran = true;
+      return "unexpected";
+    }, controller.signal).finally(() => { settled = true; });
+    attempt.catch(() => {});
+    let staged = "";
+    await until(() => {
+      if (settled) return true;
+      staged = readdirSync(store).find(name => name.startsWith(`lock.new-${process.pid}-`)) ?? "";
+      return staged.length > 0;
+    });
+    assert.notEqual(staged, "");
+    await delay(75);
+    assert.equal(settled, false);
+    const abortedAt = performance.now();
+    controller.abort();
+    await assert.rejects(attempt, new RegExp(`heavy-run queue is busy: .* held by pid ${process.pid}`));
+    assert.ok(performance.now() - abortedAt < 1500);
+    assert.equal(ran, false);
+    assert.equal(existsSync(join(store, staged)), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+  });
+
+  test("withLockAsync replaces an empty lock, releases on thrown work, and stays busy for live owners with failing ps, unreadable ps, unparseable lock time, or start within clock slack", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    mkdirSync(lock, { recursive: true });
+    assert.equal(await withLockAsync(lock, () => "empty-dir-replaced"), "empty-dir-replaced");
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    await assert.rejects(
+      () => withLockAsync(lock, () => { throw new Error("work-failed"); }),
+      /work-failed/
+    );
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assert.equal(await withLockAsync(lock, () => "after-throw"), "after-throw");
+
+    const spawned = Date.now();
+    const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => holder.kill("SIGKILL"));
+    const busy = new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`);
+    for (const at of ["not-a-time", new Date(spawned - 2000).toISOString()]) {
+      const owner = JSON.stringify({ pid: holder.pid, at, token: "ambiguous" });
+      mkdirSync(lock);
+      writeFileSync(join(lock, "owner.json"), owner);
+      let ran = false;
+      await assert.rejects(
+        () => withLockAsync(lock, () => { ran = true; return "unexpected"; }, AbortSignal.timeout(200)),
+        busy
+      );
+      assert.equal(ran, false);
+      assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+      assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+      rmSync(lock, { recursive: true, force: true });
+    }
+
+    const hourAgo = new Date(Date.now() - 3600000).toISOString();
+    const probeScript = join(f.home, "async-lock-probe.mjs");
+    writeFileSync(probeScript, `import { withLockAsync } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [lock, marker] = process.argv.slice(2);
+try {
+  await withLockAsync(lock, () => { throw new Error("ran:" + marker); }, AbortSignal.timeout(200));
+  process.exitCode = 0;
+} catch (error) {
+  process.stderr.write(String(error) + "\\n");
+  process.exitCode = 2;
+}
+`);
+    const results = await Promise.all(["exit 1", "echo unreadable"].map(async (fakePs, index) => {
+      const v = fixture(t);
+      const vStore = join(v.home, ".local/state/agents-kit/heavy-runs");
+      const vLock = join(vStore, "lock");
+      mkdirSync(vLock, { recursive: true });
+      const owner = JSON.stringify({ pid: holder.pid, at: hourAgo, token: "ps-" + index });
+      writeFileSync(join(vLock, "owner.json"), owner);
+      mkdirSync(join(v.home, "bin"));
+      writeFileSync(join(v.home, "bin/ps"), `#!/bin/sh\n${fakePs}\n`, { mode: 0o755 });
+      const env = { ...v.options.env, PATH: `${join(v.home, "bin")}:${process.env.PATH}` };
+      const outcome = await exec(process.execPath, [probeScript, vLock, String(index)], { cwd: v.home, env, encoding: "utf8", timeout: 10000 });
+      return { outcome, vStore, vLock, owner };
+    }));
+    for (const { outcome, vStore, vLock, owner } of results) {
+      assert.equal(outcome.status, 2, outcome.stderr);
+      assert.match(outcome.stderr, busy);
+      assert.equal(readFileSync(join(vLock, "owner.json"), "utf8"), owner);
+      assert.ok(readdirSync(vStore).every(name => !name.startsWith("lock.")));
+    }
+  });
+
+  test("withLockAsync keeps aged ownerless locks busy for live or ambiguous claimers, reclaims after live claimer exit or reused-PID owner claims, and never overwrites empty owner.json on restore", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    const liveClaimer = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    const reused = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => { liveClaimer.kill("SIGKILL"); reused.kill("SIGKILL"); });
+    const dead = await deadPid();
+    const hourAgo = new Date(Date.now() - 3600000);
+
+    mkdirSync(lock, { recursive: true });
+    const deadClaim = `claim-${dead}-dead.json`;
+    const reusedClaim = `claim-${reused.pid}-reused.json`;
+    const activeClaim = `claim-${liveClaimer.pid}-live.json`;
+    for (const name of [deadClaim, reusedClaim, activeClaim]) {
+      writeFileSync(join(lock, name), JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+    }
+    utimesSync(lock, hourAgo, hourAgo);
+
+    const probeScript = join(f.home, "claimer-probe.mjs");
+    writeFileSync(probeScript, `import { withLockAsync } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [lock, timeoutMs] = process.argv.slice(2);
+try {
+  const value = await withLockAsync(lock, () => "acquired", Number(timeoutMs) > 0 ? AbortSignal.timeout(Number(timeoutMs)) : undefined);
+  process.stdout.write(value);
+} catch (error) {
+  process.stderr.write(String(error) + "\\n");
+  process.exitCode = 2;
+}
+`);
+    psShim(f, `if [ "$1" = "-p" ] && [ "$2" = "${liveClaimer.pid}" ]; then echo "02:00:00"; exit 0; fi`);
+    const whileLive = await exec(process.execPath, [probeScript, lock, "250"], { cwd: f.home, env: f.options.env, encoding: "utf8", timeout: 10000 });
+    assert.equal(whileLive.status, 2, whileLive.stderr);
+    assert.match(whileLive.stderr, /heavy-run queue is busy: .* no readable owner record/);
+    assert.deepEqual(readdirSync(lock).sort(), [activeClaim, deadClaim, reusedClaim].sort());
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    liveClaimer.kill("SIGKILL");
+    await once(liveClaimer, "exit");
+    const afterDeath = await exec(process.execPath, [probeScript, lock, "0"], { cwd: f.home, env: f.options.env, encoding: "utf8", timeout: 10000 });
+    assert.equal(afterDeath.status, 0, afterDeath.stderr);
+    assert.equal(afterDeath.stdout, "acquired");
+    assert.equal(existsSync(lock), false);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assert.equal(await live(reused.pid!), true);
+
+    const withinSlackStart = Math.floor((hourAgo.getTime() + 2000) / 1000);
+    const ambiguousResults = await Promise.all([
+      "exit 1",
+      "echo unreadable",
+      `e=$(( $(date +%s) - ${withinSlackStart} )); printf '%02d:%02d:%02d\\n' $((e/3600)) $((e%3600/60)) $((e%60))`,
+    ].map(async fakePs => {
+      const v = fixture(t);
+      const vStore = join(v.home, ".local/state/agents-kit/heavy-runs");
+      const vLock = join(vStore, "lock");
+      mkdirSync(vLock, { recursive: true });
+      const claim = join(vLock, `claim-${reused.pid}-ambiguous.json`);
+      writeFileSync(claim, JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
+      utimesSync(vLock, hourAgo, hourAgo);
+      mkdirSync(join(v.home, "bin"));
+      writeFileSync(join(v.home, "bin/ps"), `#!/bin/sh\n${fakePs}\n`, { mode: 0o755 });
+      const env = { ...v.options.env, PATH: `${join(v.home, "bin")}:${process.env.PATH}` };
+      const outcome = await exec(process.execPath, [probeScript, vLock, "200"], { cwd: v.home, env, encoding: "utf8", timeout: 10000 });
+      return { outcome, vStore, claim };
+    }));
+    for (const { outcome, vStore, claim } of ambiguousResults) {
+      assert.equal(outcome.status, 2, outcome.stderr);
+      assert.match(outcome.stderr, /heavy-run queue is busy: .* no readable owner record/);
+      assert.equal(existsSync(claim), true);
+      assert.ok(readdirSync(vStore).every(name => !name.startsWith("lock.")));
+    }
+
+    mkdirSync(lock);
+    writeFileSync(join(lock, `claim-${dead}-reused-owner.json`), JSON.stringify({ pid: reused.pid, at: hourAgo.toISOString(), token: "old" }));
+    utimesSync(lock, hourAgo, hourAgo);
+    assert.equal(await withLockAsync(lock, () => "reused-owner-claim-reclaimed"), "reused-owner-claim-reclaimed");
+    assert.equal(existsSync(lock), false);
+    assert.equal(await live(reused.pid!), true);
+
+    const liveOwnerName = `claim-${dead}-live-owner.json`;
+    const liveOwnerRecord = JSON.stringify({ pid: reused.pid, at: new Date().toISOString(), token: "live" });
+    mkdirSync(lock);
+    writeFileSync(join(lock, liveOwnerName), liveOwnerRecord);
+    let ran = false;
+    await assert.rejects(
+      () => withLockAsync(lock, () => { ran = true; return "unexpected"; }, AbortSignal.timeout(150)),
+      /heavy-run queue is busy: .* no readable owner record/
+    );
+    assert.equal(ran, false);
+    assert.deepEqual(readdirSync(lock), [liveOwnerName]);
+    assert.equal(readFileSync(join(lock, liveOwnerName), "utf8"), liveOwnerRecord);
+
+    writeFileSync(join(lock, "owner.json"), "");
+    utimesSync(lock, hourAgo, hourAgo);
+    await assert.rejects(
+      () => withLockAsync(lock, () => { ran = true; return "unexpected"; }, AbortSignal.timeout(200)),
+      /heavy-run queue is busy: .* no readable owner record/
+    );
+    assert.equal(ran, false);
+    assert.deepEqual(readdirSync(lock).sort(), [liveOwnerName, "owner.json"]);
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), "");
+    assert.equal(readFileSync(join(lock, liveOwnerName), "utf8"), liveOwnerRecord);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  });
+
+  test("withLockAsync keeps the event loop responsive while waiting and aborts promptly during a slow ps check without losing a claimed live owner", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    mkdirSync(lock, { recursive: true });
+    writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" }));
+    let timerFired = false;
+    const timer = setTimeout(() => {
+      timerFired = true;
+      releaseStateLock(lock);
+    }, 100);
+    try {
+      const value = await withLockAsync(lock, () => "freed-by-timer");
+      assert.equal(value, "freed-by-timer");
+      assert.equal(timerFired, true);
+      assert.equal(existsSync(lock), false);
+      assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const holder = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => holder.kill("SIGKILL"));
+    const dead = await deadPid();
+    const hourAgo = new Date(Date.now() - 3600000);
+    const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "slow-ps" });
+    const slowScript = join(f.home, "slow-ps-abort.mjs");
+    writeFileSync(slowScript, `import { withLockAsync } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [lock] = process.argv.slice(2);
+const started = performance.now();
+try {
+  await withLockAsync(lock, () => "unexpected", AbortSignal.timeout(150));
+  process.exitCode = 0;
+} catch (error) {
+  process.stdout.write(String(Math.round(performance.now() - started)));
+  process.stderr.write(String(error) + "\\n");
+  process.exitCode = 2;
+}
+`);
+    mkdirSync(join(f.home, "bin"));
+    writeFileSync(join(f.home, "bin/ps"), "#!/bin/sh\nexec sleep 10\n", { mode: 0o755 });
+    const env = { ...f.options.env, PATH: `${join(f.home, "bin")}:${process.env.PATH}` };
+
+    mkdirSync(lock);
+    writeFileSync(join(lock, "owner.json"), owner);
+    const ownerAbort = await exec(process.execPath, [slowScript, lock], { cwd: f.home, env, encoding: "utf8", timeout: 10000 });
+    assert.equal(ownerAbort.status, 2, ownerAbort.stderr);
+    assert.match(ownerAbort.stderr, new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`));
+    assert.ok(Number(ownerAbort.stdout) < 3000, `slow ps abort took ${ownerAbort.stdout} ms`);
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+
+    rmSync(lock, { recursive: true, force: true });
+    mkdirSync(lock);
+    writeFileSync(join(lock, `claim-${dead}-interrupted.json`), owner);
+    utimesSync(lock, hourAgo, hourAgo);
+    const claimAbort = await exec(process.execPath, [slowScript, lock], { cwd: f.home, env, encoding: "utf8", timeout: 10000 });
+    assert.equal(claimAbort.status, 2, claimAbort.stderr);
+    assert.match(claimAbort.stderr, new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`));
+    assert.ok(Number(claimAbort.stdout) < 3000, `slow ps claim abort took ${claimAbort.stdout} ms`);
+    assert.deepEqual(readdirSync(lock), ["owner.json"]);
+    assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
+    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+  });
+
+  test("withLockAsync reclaims only its own abandoned lock token and reports cannot create lock when the store turns read-only after staging", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    const contender = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
+    t.after(() => contender.kill("SIGKILL"));
+    const code = `
+      import assert from "node:assert/strict";
+      import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+      import { join } from "node:path";
+      import { parentPort, workerData } from "node:worker_threads";
+      const { withLockAsync } = await import(workerData.helperUrl);
+      const { store, lock, contenderPid } = workerData;
+      const aside = join(lock, "aside.json");
+      mkdirSync(store, { recursive: true });
+      await withLockAsync(lock, () => {
+        renameSync(join(lock, "owner.json"), aside);
+      });
+      const saved = JSON.parse(readFileSync(aside, "utf8"));
+      rmSync(aside);
+      const otherPid = JSON.stringify({ pid: contenderPid, at: saved.at, token: saved.token });
+      writeFileSync(join(lock, "owner.json"), otherPid);
+      await assert.rejects(() => withLockAsync(lock, () => "other-pid", AbortSignal.timeout(150)), /heavy-run queue is busy:/);
+      assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), otherPid);
+      const ownHeld = JSON.stringify({ pid: process.pid, at: saved.at, token: "held" });
+      writeFileSync(join(lock, "owner.json"), ownHeld);
+      await assert.rejects(() => withLockAsync(lock, () => "own-held", AbortSignal.timeout(150)), /heavy-run queue is busy:/);
+      assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), ownHeld);
+      writeFileSync(join(lock, "owner.json"), JSON.stringify(saved));
+      assert.equal(await withLockAsync(lock, () => "reclaimed-async"), "reclaimed-async");
+      assert.equal(existsSync(lock), false);
+      assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+      parentPort.postMessage(true);
+    `;
+    await runWorker(code, { helperUrl: pathToFileURL(helper).href, store, lock, contenderPid: contender.pid });
+
+    const ro = fixture(t);
+    const roStore = join(ro.home, ".local/state/agents-kit/heavy-runs");
+    const roLock = join(roStore, "lock");
+    mkdirSync(roLock, { recursive: true });
+    writeFileSync(join(roLock, "owner.json"), JSON.stringify({ pid: contender.pid, at: new Date(Date.now() - 3600000).toISOString(), token: "held" }));
+    const roScript = join(ro.home, "ro-async-lock.mjs");
+    writeFileSync(roScript, `import { withLockAsync } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [lock] = process.argv.slice(2);
+try {
+  await withLockAsync(lock, () => "unexpected");
+  process.exitCode = 0;
+} catch (error) {
+  process.stderr.write(String(error) + "\\n");
+  process.exitCode = 2;
+}
+`);
+    mkdirSync(join(ro.home, "bin"));
+    writeFileSync(join(ro.home, "bin/ps"), `#!/bin/sh\nchmod 555 '${roStore}'\nexit 1\n`, { mode: 0o755 });
+    const env = { ...ro.options.env, PATH: `${join(ro.home, "bin")}:${process.env.PATH}` };
+    try {
+      const outcome = await exec(process.execPath, [roScript, roLock], { cwd: ro.home, env, encoding: "utf8", timeout: 10000 });
+      assert.equal(outcome.status, 2, outcome.stderr);
+      assert.match(outcome.stderr, /cannot create lock .*\/heavy-runs\/lock:/);
+      assert.doesNotMatch(outcome.stderr, /heavy-run queue is busy:/);
+    } finally {
+      chmodSync(roStore, 0o700);
+    }
+  });
+
   test("a status read under another time zone leaves a live run active", async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
@@ -2690,6 +3179,199 @@ describe("concurrent", { concurrency: 18 }, () => {
     const { state } = await snapshot(f);
     assert.deepEqual(state.active, []);
     assert.deepEqual(state.terminal.map(run => [run.label, run.result.launch, run.runner !== null, run.finishedAt !== null]), [["registration", "started", true, true]]);
+  });
+
+  test("runner death while registration waits on a held state lock aborts registration, returns 125 not-started with runner null, and exits without lingering", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const stateFile = join(store, "state.json");
+    const lock = join(store, "lock");
+    const runnerFile = join(f.home, "runner");
+    const returnedFile = join(f.home, "returned");
+    const wrapperScript = join(f.home, "disconnect-registration.mjs");
+    writeFileSync(wrapperScript, `import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [receipt, marker, runnerFile, returnedFile, ownerPid] = process.argv.slice(2);
+const lock = join(homedir(), ".local/state/agents-kit/heavy-runs/lock");
+const code = await run({ label: "held registration disconnect", receipt, argv: [process.execPath, "-e", "require('node:fs').writeFileSync(process.argv[1],'started')", marker] }, { barrier: async (stage, pid) => {
+  if (stage !== "ready") return;
+  const staged = join(homedir(), "held-lock");
+  mkdirSync(staged);
+  writeFileSync(join(staged, "owner.json"), JSON.stringify({ pid: Number(ownerPid), at: new Date().toISOString(), token: "held" }));
+  renameSync(staged, lock);
+  writeFileSync(runnerFile, String(pid));
+} });
+process.exitCode = code;
+writeFileSync(returnedFile, String(code));
+`);
+    const handle = controlled(f, wrapperScript, [f.receipt, f.marker, runnerFile, returnedFile, String(process.pid)]);
+    let held = false;
+    let runnerPid = 0;
+    try {
+      const attempts = () => readdirSync(store).filter(name => name.startsWith(`lock.new-${handle.child.pid}-`));
+      await until(() => hasPid(runnerFile) && attempts().length > 0);
+      held = true;
+      runnerPid = Number(readFileSync(runnerFile, "utf8"));
+      const [first] = attempts();
+      process.kill(runnerPid, "SIGKILL");
+      await until(async () => !(await live(runnerPid)));
+      await until(() => existsSync(returnedFile) && readFileSync(returnedFile, "utf8").length > 0);
+      assert.equal(Number(readFileSync(returnedFile, "utf8")), 125);
+      assert.equal(existsSync(join(store, first)), false);
+      assert.deepEqual(receiptFields(read(f.receipt)), [true, "not-started", null, null, null]);
+      assert.equal(read(stateFile).active[0]?.runner, null);
+      assert.deepEqual(await Promise.race([handle.done, delay(10000, null, { ref: false })]), { code: 125, signal: null });
+      releaseStateLock(lock);
+      held = false;
+      await delay(200);
+      assert.equal(existsSync(f.marker), false);
+      const beforeReconcile = read(stateFile);
+      assert.equal(beforeReconcile.active.length, 1);
+      assert.equal(beforeReconcile.active[0].runner, null);
+      const after = await snapshot(f);
+      assert.equal(after.cleared.length, 1);
+      assert.deepEqual(after.state.active, []);
+      assert.deepEqual(after.state.terminal.map(run => [run.label, run.runner, run.result.launch]), [["held registration disconnect", null, "not-started"]]);
+    } finally {
+      if (held) releaseStateLock(lock);
+      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      handle.child.kill("SIGKILL");
+      await handle.done;
+    }
+  });
+
+  test("runner death while registration waits on a held state lock releases cleanly into a not-started terminal record when the lock frees during conclude", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const stateFile = join(store, "state.json");
+    const lock = join(store, "lock");
+    const runnerFile = join(f.home, "runner");
+    const wrapperScript = join(f.home, "disconnect-registration-conclude.mjs");
+    writeFileSync(wrapperScript, `import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [receipt, marker, runnerFile, ownerPid] = process.argv.slice(2);
+const lock = join(homedir(), ".local/state/agents-kit/heavy-runs/lock");
+process.exitCode = await run({ label: "held registration conclude", receipt, argv: [process.execPath, "-e", "require('node:fs').writeFileSync(process.argv[1],'started')", marker] }, { barrier: async (stage, pid) => {
+  if (stage !== "ready") return;
+  const staged = join(homedir(), "held-lock");
+  mkdirSync(staged);
+  writeFileSync(join(staged, "owner.json"), JSON.stringify({ pid: Number(ownerPid), at: new Date().toISOString(), token: "held" }));
+  renameSync(staged, lock);
+  writeFileSync(runnerFile, String(pid));
+} });
+`);
+    const handle = controlled(f, wrapperScript, [f.receipt, f.marker, runnerFile, String(process.pid)]);
+    let held = false;
+    let runnerPid = 0;
+    try {
+      const attempts = () => readdirSync(store).filter(name => name.startsWith(`lock.new-${handle.child.pid}-`));
+      await until(() => hasPid(runnerFile) && attempts().length > 0);
+      held = true;
+      runnerPid = Number(readFileSync(runnerFile, "utf8"));
+      const [first] = attempts();
+      process.kill(runnerPid, "SIGKILL");
+      await until(async () => !(await live(runnerPid)));
+      await until(() => attempts().some(name => name !== first));
+      assert.equal(existsSync(join(store, first)), false);
+      releaseStateLock(lock);
+      held = false;
+      assert.deepEqual(await Promise.race([handle.done, delay(10000, null, { ref: false })]), { code: 125, signal: null });
+      assert.equal(existsSync(f.marker), false);
+      assert.deepEqual(receiptFields(read(f.receipt)), [true, "not-started", null, null, null]);
+      const state = read(stateFile);
+      assert.deepEqual(state.active, []);
+      assert.deepEqual(state.terminal.map(run => [run.label, run.runner, run.result.launch]), [["held registration conclude", null, "not-started"]]);
+    } finally {
+      if (held) releaseStateLock(lock);
+      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      handle.child.kill("SIGKILL");
+      await handle.done;
+    }
+  });
+
+  test("runner death at the registered barrier before start permission returns 125 not-started", async t => {
+    const f = fixture(t);
+    const wrapperScript = join(f.home, "disconnect-registered.mjs");
+    writeFileSync(wrapperScript, `import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [receipt, marker] = process.argv.slice(2);
+process.exitCode = await run({ label: "registered disconnect", receipt, argv: [process.execPath, "-e", "require('node:fs').writeFileSync(process.argv[1],'started')", marker] }, { barrier: async (stage, pid) => {
+  if (stage !== "registered") return;
+  process.kill(pid, "SIGKILL");
+  for (let attempt = 0; attempt < 200; attempt++) {
+    try { process.kill(pid, 0); } catch { break; }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  await new Promise(resolve => setTimeout(resolve, 50));
+} });
+`);
+    const result = await exec(process.execPath, [wrapperScript, f.receipt, f.marker], f.options);
+    assert.equal(result.status, 125, result.stderr.toString());
+    assert.equal(existsSync(f.marker), false);
+    assert.deepEqual(receiptFields(read(f.receipt)), [true, "not-started", null, null, null]);
+    const { state } = await snapshot(f);
+    assert.deepEqual(state.active, []);
+    assert.deepEqual(state.terminal.map(run => [run.label, run.result.launch]), [["registered disconnect", "not-started"]]);
+  });
+
+  test("external SIGTERM while registration waits on a held state lock aborts registration, collects the inert runner, returns 143 with runner null, and leaves no orphaned write after lock release", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const stateFile = join(store, "state.json");
+    const lock = join(store, "lock");
+    const runnerFile = join(f.home, "runner");
+    const wrapperScript = join(f.home, "cancel-held-registration.mjs");
+    writeFileSync(wrapperScript, `import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [receipt, marker, runnerFile, ownerPid] = process.argv.slice(2);
+const lock = join(homedir(), ".local/state/agents-kit/heavy-runs/lock");
+process.exitCode = await run({ label: "held registration sigterm", receipt, argv: [process.execPath, "-e", "require('node:fs').writeFileSync(process.argv[1],'started')", marker] }, { barrier: async (stage, pid) => {
+  if (stage !== "ready") return;
+  const staged = join(homedir(), "held-lock");
+  mkdirSync(staged);
+  writeFileSync(join(staged, "owner.json"), JSON.stringify({ pid: Number(ownerPid), at: new Date().toISOString(), token: "held" }));
+  renameSync(staged, lock);
+  writeFileSync(runnerFile, String(pid));
+} });
+`);
+    const handle = controlled(f, wrapperScript, [f.receipt, f.marker, runnerFile, String(process.pid)]);
+    let held = false;
+    let runnerPid = 0;
+    try {
+      const attempts = () => readdirSync(store).filter(name => name.startsWith(`lock.new-${handle.child.pid}-`));
+      await until(() => hasPid(runnerFile) && attempts().length > 0);
+      held = true;
+      runnerPid = Number(readFileSync(runnerFile, "utf8"));
+      const [first] = attempts();
+      handle.child.kill("SIGTERM");
+      assert.deepEqual(await Promise.race([handle.done, delay(10000, null, { ref: false })]), { code: 128 + constants.signals.SIGTERM, signal: null });
+      await until(async () => !(await live(runnerPid)));
+      assert.equal(existsSync(join(store, first)), false);
+      assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+      assert.equal(existsSync(f.marker), false);
+      assert.deepEqual(receiptFields(read(f.receipt)), [true, "not-started", null, null, "SIGTERM"]);
+      assert.equal(read(stateFile).active[0]?.runner, null);
+      releaseStateLock(lock);
+      held = false;
+      await delay(200);
+      const beforeReconcile = read(stateFile);
+      assert.equal(beforeReconcile.active.length, 1);
+      assert.equal(beforeReconcile.active[0].runner, null);
+      const after = await snapshot(f);
+      assert.equal(after.cleared.length, 1);
+      assert.deepEqual(after.state.active, []);
+      assert.deepEqual(after.state.terminal.map(run => [run.label, run.runner, run.result.launch]), [["held registration sigterm", null, "not-started"]]);
+    } finally {
+      if (held) releaseStateLock(lock);
+      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      handle.child.kill("SIGKILL");
+      await handle.done;
+    }
   });
 
   test("a registration release that finds the caller's owner record nowhere lets the run finish once another process returns that record", async t => {

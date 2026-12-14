@@ -243,15 +243,13 @@ function run(f: ReturnType<typeof fixture>, script = SCRIPT, env: NodeJS.Process
     });
     let stdout = "";
     let stderr = "";
-    let error: Error | undefined;
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => { stdout += chunk; });
     child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.once("error", (cause) => { error = cause; });
+    child.once("error", reject);
     child.once("close", (status) => {
       try {
-        assert.equal(error, undefined);
         assert.equal(stderr, "");
         const receipt = JSON.parse(stdout);
         assert.equal(status, receipt.helperExitCode);
@@ -428,6 +426,16 @@ function alive(pid: number) {
   catch (error: any) { if (error.code === "ESRCH") return false; throw error; }
 }
 
+function killPidFile(pidFile: string) {
+  let raw: string;
+  try { raw = readFileSync(pidFile, "utf8"); }
+  catch (error: any) { if (error.code === "ENOENT") return; throw error; }
+  const pid = Number(raw.trim());
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  try { process.kill(pid, "SIGKILL"); }
+  catch (error: any) { if (error.code !== "ESRCH") throw error; }
+}
+
 async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, signal: NodeJS.Signals, cancelReport?: string) {
   fake(f, { cancel: true, cancelReport });
   const sentinel = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
@@ -492,10 +500,7 @@ test("cancellation during the help probe interrupts it and never launches the CL
   const closed = new Promise<number | null>((done) => child.on("close", (code) => done(code)));
   const cleanup = () => {
     child.kill("SIGKILL");
-    if (existsSync(ready)) {
-      try { process.kill(Number(readFileSync(ready, "utf8")), "SIGKILL"); }
-      catch (error: any) { if (error.code !== "ESRCH") throw error; }
-    }
+    killPidFile(ready);
   };
   t.after(cleanup);
   try {
@@ -514,9 +519,11 @@ test("cancellation during the help probe interrupts it and never launches the CL
   }
 });
 
-test("a descendant holding the output pipes cannot keep the receipt waiting", { timeout: 12000 }, async () => {
+test("a descendant holding the output pipes cannot keep the receipt waiting", { timeout: 12000 }, async (t) => {
   const f = fixture();
   fake(f, { linger: true });
+  const cleanup = () => killPidFile(join(f.dir, "held.pid"));
+  t.after(cleanup);
   try {
     const { status, receipt } = await run(f);
     assert.equal(status, 2);
@@ -525,31 +532,35 @@ test("a descendant holding the output pipes cannot keep the receipt waiting", { 
     assert.equal(receipt.child.strays, false);
     assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nBlockers: fixture permission denied\n");
   } finally {
-    process.kill(Number(readFileSync(join(f.dir, "held.pid"), "utf8")), "SIGKILL");
+    cleanup();
   }
 });
 
-test("processes left in the CLI's own group after a normal exit are stopped and recorded", { timeout: 12000 }, async () => {
+test("processes left in the CLI's own group after a normal exit are stopped and recorded", { timeout: 12000 }, async (t) => {
   const f = fixture();
   fake(f, { stray: "ignore" });
-  let stray = 0;
+  const pidFile = join(f.dir, "stray.pid");
+  const cleanup = () => killPidFile(pidFile);
+  t.after(cleanup);
   try {
     const { status, receipt } = await run(f);
-    stray = Number(readFileSync(join(f.dir, "stray.pid"), "utf8"));
+    const stray = Number(readFileSync(pidFile, "utf8"));
     assert.equal(status, 0);
     assert.equal(receipt.child.strays, true);
     assert.deepEqual(receipt.probes.map((probe: { strays: boolean }) => probe.strays), [false]);
     await until(() => !alive(stray));
   } finally {
-    if (stray) try { process.kill(stray, "SIGKILL"); } catch (error: any) { if (error.code !== "ESRCH") throw error; }
+    cleanup();
   }
 });
 
 for (const holder of ["child", "probe"] as const) {
-  test(`a ${holder} process-group member still holding the output pipes is stopped without a transport error`, { timeout: 12000 }, async () => {
+  test(`a ${holder} process-group member still holding the output pipes is stopped without a transport error`, { timeout: 12000 }, async (t) => {
     const f = fixture();
     fake(f, holder === "child" ? { stray: "inherit" } : { strayHelp: "inherit" });
     const pidFile = join(f.dir, "stray.pid");
+    const cleanup = () => killPidFile(pidFile);
+    t.after(cleanup);
     try {
       const { status, receipt } = await run(f);
       const held = holder === "child" ? receipt.child : receipt.probes[0];
@@ -561,10 +572,7 @@ for (const holder of ["child", "probe"] as const) {
       const stray = Number(readFileSync(pidFile, "utf8"));
       await until(() => !alive(stray));
     } finally {
-      if (existsSync(pidFile)) {
-        try { process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL"); }
-        catch (error: any) { if (error.code !== "ESRCH") throw error; }
-      }
+      cleanup();
     }
   });
 }
@@ -853,9 +861,11 @@ test("an artifact swapped for a link mid-run cannot redirect the helper's writes
   assert.equal(observed.args.includes("--output-last-message"), false);
 });
 
-test("a help probe that exits cleanly with a transport error stops before the packet is delivered", { timeout: 12000 }, async () => {
+test("a help probe that exits cleanly with a transport error stops before the packet is delivered", { timeout: 12000 }, async (t) => {
   const f = fixture();
   fake(f, { helpLinger: true });
+  const cleanup = () => killPidFile(join(f.dir, "held.pid"));
+  t.after(cleanup);
   try {
     const { status, receipt } = await run(f);
     assert.equal(status, 2);
@@ -866,7 +876,7 @@ test("a help probe that exits cleanly with a transport error stops before the pa
     assert.equal(receipt.child.started, false);
     assert.equal(existsSync(join(f.dir, "observed.json")), false);
   } finally {
-    process.kill(Number(readFileSync(join(f.dir, "held.pid"), "utf8")), "SIGKILL");
+    cleanup();
   }
 });
 

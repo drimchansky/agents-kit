@@ -267,16 +267,26 @@ export function withLock<T>(dir: string, work: () => T): T {
   }
 }
 
-async function pidReusedAsync(pid: number, atMs: number): Promise<boolean> {
-  if (!Number.isFinite(atMs)) return false;
+async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
+  if (!Number.isFinite(atMs) || signal?.aborted) return false;
   const checked = Date.now();
   const listed = await new Promise<{ status: number | null; stdout: string }>(resolve => {
     const child = spawn("ps", ["-p", String(pid), "-o", "etime="], { stdio: ["ignore", "pipe", "ignore"] });
     let stdout = "";
+    const abort = () => {
+      if (child.pid !== undefined) {
+        try { child.kill("SIGKILL"); } catch {}
+      }
+    };
+    signal?.addEventListener("abort", abort, { once: true });
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => { stdout += chunk; });
-    child.once("error", () => resolve({ status: null, stdout }));
-    child.once("close", status => resolve({ status, stdout }));
+    const done = (status: number | null) => {
+      signal?.removeEventListener("abort", abort);
+      resolve({ status, stdout });
+    };
+    child.once("error", () => done(null));
+    child.once("close", status => done(status));
   });
   const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout.trim());
   if (listed.status !== 0 || elapsed === null) return false;
@@ -285,15 +295,15 @@ async function pidReusedAsync(pid: number, atMs: number): Promise<boolean> {
   return earliestStart > atMs + LOCK_CLOCK_SLACK_MS;
 }
 
-async function claimerAliveAsync(entry: string, changedAt: number): Promise<boolean> {
+async function claimerAliveAsync(entry: string, changedAt: number, signal?: AbortSignal): Promise<boolean> {
   const claimer = /^claim-(\d+)-/.exec(entry);
   if (claimer === null) return false;
   const pid = Number(claimer[1]);
-  return alive(pid) && !(await pidReusedAsync(pid, changedAt));
+  return alive(pid) && !(await pidReusedAsync(pid, changedAt, signal));
 }
 
-async function ownerAliveAsync(owner: LockOwner): Promise<boolean> {
-  return alive(owner.pid) && !(await pidReusedAsync(owner.pid, Date.parse(owner.at)));
+async function ownerAliveAsync(owner: LockOwner, signal?: AbortSignal): Promise<boolean> {
+  return alive(owner.pid) && !(await pidReusedAsync(owner.pid, Date.parse(owner.at), signal));
 }
 
 async function claimLockAsync(dir: string, entry: string, abandoned: (found: LockOwner | null) => Promise<boolean>): Promise<boolean> {
@@ -320,7 +330,8 @@ async function claimLockAsync(dir: string, entry: string, abandoned: (found: Loc
   return true;
 }
 
-async function breakAbandonedLockAsync(dir: string): Promise<boolean> {
+async function breakAbandonedLockAsync(dir: string, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
   let entries: string[];
   let changedAt: number;
   try {
@@ -332,53 +343,58 @@ async function breakAbandonedLockAsync(dir: string): Promise<boolean> {
     throw err;
   }
   for (const entry of entries) {
-    if (await claimerAliveAsync(entry, changedAt)) return false;
+    if (signal?.aborted || await claimerAliveAsync(entry, changedAt, signal)) return false;
   }
+  if (signal?.aborted) return false;
   const [entry] = entries;
   if (entry === undefined) return false;
   if (entry === "owner.json") return claimLock(dir, entry, found => found === null);
-  return claimLockAsync(dir, entry, async found => found === null || !entry.startsWith("claim-") || !(await ownerAliveAsync(found)));
+  return claimLockAsync(dir, entry, async found => found === null || !entry.startsWith("claim-") || !(await ownerAliveAsync(found, signal)));
 }
 
-async function breakStaleLockAsync(dir: string): Promise<boolean> {
+async function breakStaleLockAsync(dir: string, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
   const owner = readOwner(dir);
-  if (owner === null) return breakAbandonedLockAsync(dir);
+  if (owner === null) return breakAbandonedLockAsync(dir, signal);
   const abandonedOwn = owner.pid === process.pid && abandonedLockTokens.has(owner.token);
-  if (!abandonedOwn && await ownerAliveAsync(owner)) return false;
+  if (!abandonedOwn && await ownerAliveAsync(owner, signal)) return false;
+  if (signal?.aborted) return false;
   const reclaimed = claimLock(dir, "owner.json", found => found?.token === owner.token);
   if (reclaimed && abandonedOwn) abandonedLockTokens.delete(owner.token);
   return reclaimed;
 }
 
-async function withLockAsync<T>(dir: string, work: () => T, signal?: AbortSignal): Promise<T> {
+export async function withLockAsync<T>(dir: string, work: () => T, signal?: AbortSignal): Promise<T> {
   const owner: LockOwner = { pid: process.pid, at: new Date().toISOString(), token: randomUUID() };
   const staged = `${dir}.new-${process.pid}-${owner.token}`;
-  try {
-    mkdirSync(staged, { mode: 0o700 });
-    writeFileSync(join(staged, "owner.json"), JSON.stringify(owner), { flag: "wx", mode: 0o600 });
-  } catch (err) {
-    try {
-      rmSync(staged, { recursive: true, force: true });
-    } catch {}
-    invalid(`cannot prepare lock ${staged}: ${String(err)}`);
-  }
   let held = false;
-  try {
-    for (let attempt = 0; attempt < 40 && !held && !signal?.aborted; attempt++) {
-      try {
-        renameSync(staged, dir);
-        held = true;
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        if (code !== "EEXIST" && code !== "ENOTEMPTY") invalid(`cannot create lock ${dir}: ${String(err)}`);
-        if (!(await breakStaleLockAsync(dir))) await delay(50, undefined, { signal }).catch(() => {});
-      }
-    }
-  } finally {
-    if (!held) {
+  if (!signal?.aborted) {
+    try {
+      mkdirSync(staged, { mode: 0o700 });
+      writeFileSync(join(staged, "owner.json"), JSON.stringify(owner), { flag: "wx", mode: 0o600 });
+    } catch (err) {
       try {
         rmSync(staged, { recursive: true, force: true });
       } catch {}
+      invalid(`cannot prepare lock ${staged}: ${String(err)}`);
+    }
+    try {
+      for (let attempt = 0; attempt < 40 && !held && !signal?.aborted; attempt++) {
+        try {
+          renameSync(staged, dir);
+          held = true;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code !== "EEXIST" && code !== "ENOTEMPTY") invalid(`cannot create lock ${dir}: ${String(err)}`);
+          if (!(await breakStaleLockAsync(dir, signal)) && !signal?.aborted) await delay(50, undefined, { signal }).catch(() => {});
+        }
+      }
+    } finally {
+      if (!held) {
+        try {
+          rmSync(staged, { recursive: true, force: true });
+        } catch {}
+      }
     }
   }
   if (!held) {
@@ -890,8 +906,13 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   let command: Identity | null = null;
   let cause: unknown = "runner exited before reporting the command outcome";
   const child = fork(script, ["--runner", id], { detached: true, stdio: ["inherit", "inherit", "inherit", "ipc"], execArgv: [] });
+  const disconnected = new AbortController();
+  if (!child.connected) disconnected.abort();
+  const registrationSignal = AbortSignal.any([cancellation, disconnected.signal]);
+  let registering: Promise<void> | undefined;
   function disconnect(error: unknown) {
     cause = error;
+    disconnected.abort();
     if (child.connected) child.disconnect();
   }
   function cancel() {
@@ -902,30 +923,39 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   cancellation.addEventListener("abort", cancel, { once: true });
   const collected = new Promise<void>(resolve => {
     let exited = false;
-    let disconnected = !child.connected;
-    const done = () => { if (exited && disconnected) resolve(); };
+    let ipcDisconnected = !child.connected;
+    const done = () => { if (exited && ipcDisconnected) resolve(); };
     child.once("error", error => {
       cause = error;
-      if (child.pid === undefined) resolve();
+      if (child.pid === undefined) {
+        disconnected.abort();
+        resolve();
+      }
     });
-    child.once("exit", () => { exited = true; done(); });
-    child.once("disconnect", () => { disconnected = true; done(); });
+    child.once("exit", () => { exited = true; disconnected.abort(); done(); });
+    child.once("disconnect", () => { ipcDisconnected = true; disconnected.abort(); done(); });
   });
-  child.on("message", async (message: { id: string; type: string; pid: number; result: Result; command?: Identity; started?: Time; finish?: Time }) => {
+  child.on("message", (message: { id: string; type: string; pid: number; result: Result; command?: Identity; started?: Time; finish?: Time }) => {
     try {
       if (message.id !== id) invalid("runner token mismatch");
-      if (message.type === "ready" && !permission) {
-        if (message.pid !== child.pid) invalid("runner PID mismatch");
-        if (barrier) await barrier("ready", message.pid);
-        cancellation.throwIfAborted();
-        const who = identity(message.pid);
-        if (who.group !== who.pid) invalid("runner did not create its group");
-        if (!await writeWhenFree(state => { entry(state, id).runner = who; }, cancellation, () => child.connected)) return;
-        if (barrier) await barrier("registered", message.pid);
-        cancellation.throwIfAborted();
-        permission = true;
-        child.send({ id, type: "start", argv }, error => { if (error) disconnect(error); });
-        if (barrier) await barrier("permitted", message.pid);
+      if (message.type === "ready" && !registering) {
+        registering = (async () => {
+          try {
+            if (message.pid !== child.pid) invalid("runner PID mismatch");
+            if (barrier) await barrier("ready", message.pid);
+            cancellation.throwIfAborted();
+            if (!child.connected || disconnected.signal.aborted) return;
+            const who = identity(message.pid);
+            if (who.group !== who.pid) invalid("runner did not create its group");
+            if (!await writeWhenFree(state => { entry(state, id).runner = who; }, registrationSignal)) return;
+            if (barrier) await barrier("registered", message.pid);
+            cancellation.throwIfAborted();
+            if (!child.connected || disconnected.signal.aborted) return;
+            permission = true;
+            child.send({ id, type: "start", argv }, error => { if (error) disconnect(error); });
+            if (barrier) await barrier("permitted", message.pid);
+          } catch (error) { disconnect(error); }
+        })();
       } else if (message.type === "started") {
         group = message.pid;
         started = message.started ?? null;
@@ -947,7 +977,7 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   const reclaiming = reclaimAbandonedLock(waiting.signal);
   await collected;
   waiting.abort();
-  await reclaiming;
+  await Promise.all([registering, reclaiming]);
   cancellation.removeEventListener("abort", cancel);
   if (permission && !cleaned && !settled) {
     if (group === null || command === null) {
@@ -991,10 +1021,10 @@ async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
 
 const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50 * 2 ** count), undefined, { signal });
 
-async function writeWhenFree(record: (state: State) => void, signal?: AbortSignal, canRetry = () => true) {
-  for (let attempt = 0; !signal?.aborted && canRetry(); attempt++) {
+async function writeWhenFree(record: (state: State) => void, signal?: AbortSignal) {
+  for (let attempt = 0; !signal?.aborted; attempt++) {
     if (await unlessBusyAsync(() => mutateAsync(state => { record(state); return true; }, { signal }))) return true;
-    if (signal?.aborted || !canRetry()) break;
+    if (signal?.aborted) break;
     await backoff(attempt, signal).catch(() => {});
   }
   return false;

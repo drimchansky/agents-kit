@@ -562,7 +562,7 @@ describe("address-pr-loop", { concurrency: 6 }, () => {
     test(`${label} fails the poll without carrying forward observations or quiet time`, async () => {
       const [result, failed] = await Promise.all([
         run([...Array(4).fill(REQUEST), ...badPages, ...Array(6).fill(REQUEST)]),
-        await run(Array.from({ length: 5 }, () => badPages).flat()),
+        run(Array.from({ length: 5 }, () => badPages).flat()),
       ]);
       assert.equal(result.output, "comments: 1 (C1)");
       assert.equal(result.minutes, 10);
