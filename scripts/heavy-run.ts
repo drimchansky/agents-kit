@@ -83,6 +83,7 @@ function sleep(ms: number): void {
 
 const LOCK_CLOCK_SLACK_MS = 5000;
 const LOCK_ABANDONED_MS = 10000;
+const LOCK_BUSY = "heavy-run queue is busy:";
 
 interface LockOwner {
   readonly pid: number;
@@ -132,8 +133,12 @@ function pidReused(pid: number, atMs: number): boolean {
   if (!Number.isFinite(atMs)) return false;
   const checked = Date.now();
   const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8" });
-  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout?.trim() ?? "");
-  if (listed.status !== 0 || elapsed === null) return false;
+  return listed.status === 0 && startedAfter(listed.stdout ?? "", checked, atMs);
+}
+
+function startedAfter(etime: string, checked: number, atMs: number): boolean {
+  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (elapsed === null) return false;
   const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
   const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
   return earliestStart > atMs + LOCK_CLOCK_SLACK_MS;
@@ -225,6 +230,12 @@ function releaseLock(dir: string, token: string): void {
   abandonedLockTokens.add(token);
 }
 
+function lockBusy(dir: string): never {
+  const holder = readOwner(dir);
+  const detail = holder === null ? "no readable owner record, which another process may be reclaiming" : `pid ${holder.pid} since ${holder.at}`;
+  invalid(`${LOCK_BUSY} ${dir} is held by ${detail}. Retry shortly; remove the lock only if that process is gone.`);
+}
+
 export function withLock<T>(dir: string, work: () => T): T {
   const owner: LockOwner = { pid: process.pid, at: new Date().toISOString(), token: randomUUID() };
   const staged = `${dir}.new-${process.pid}-${owner.token}`;
@@ -256,11 +267,7 @@ export function withLock<T>(dir: string, work: () => T): T {
       } catch {}
     }
   }
-  if (!held) {
-    const holder = readOwner(dir);
-    const detail = holder === null ? "no readable owner record, which another process may be reclaiming" : `pid ${holder.pid} since ${holder.at}`;
-    invalid(`heavy-run queue is busy: ${dir} is held by ${detail}. Retry shortly; remove the lock only if that process is gone.`);
-  }
+  if (!held) lockBusy(dir);
   try {
     return work();
   } finally {
@@ -273,12 +280,8 @@ const execFileAsync = promisify(execFile);
 async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
   if (!Number.isFinite(atMs) || signal?.aborted) return false;
   const checked = Date.now();
-  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal, killSignal: "SIGKILL" }).catch(() => null);
-  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed?.stdout.trim() ?? "");
-  if (elapsed === null) return false;
-  const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
-  const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
-  return earliestStart > atMs + LOCK_CLOCK_SLACK_MS;
+  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal }).catch(() => null);
+  return startedAfter(listed?.stdout ?? "", checked, atMs);
 }
 
 async function claimerAliveAsync(entry: string, changedAt: number, signal?: AbortSignal): Promise<boolean> {
@@ -382,13 +385,9 @@ export async function withLockAsync<T>(dir: string, work: () => T, signal?: Abor
       }
     }
   }
-  if (!held) {
-    const holder = readOwner(dir);
-    const detail = holder === null ? "no readable owner record, which another process may be reclaiming" : `pid ${holder.pid} since ${holder.at}`;
-    invalid(`heavy-run queue is busy: ${dir} is held by ${detail}. Retry shortly; remove the lock only if that process is gone.`);
-  }
+  if (!held) lockBusy(dir);
   try {
-    return work();
+    return await work();
   } finally {
     releaseLock(dir, owner.token);
   }
@@ -987,7 +986,7 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   return { result: observed ?? failure(cause, { uncertain: permission }), cleaned, group, command, started, finish };
 }
 
-const isBusy = (error: unknown) => error instanceof Error && error.message.startsWith("heavy-run queue is busy:");
+const isBusy = (error: unknown) => error instanceof Error && error.message.startsWith(LOCK_BUSY);
 
 function unlessBusy<T>(work: () => T): T | null {
   try {
@@ -1006,6 +1005,8 @@ async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
     throw error;
   }
 }
+
+const NOT_STARTED_WRITE_MS = 3000;
 
 const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50 * 2 ** count), undefined, { signal });
 
@@ -1150,7 +1151,7 @@ export async function run({ label, receipt, argv }: { label: string; receipt: st
     retainTerminal(state, run, "finished", finish?.wall ?? Date.now());
   };
   try {
-    if (result.launch === "not-started") mutate(conclude);
+    if (result.launch === "not-started") await mutateAsync(conclude, AbortSignal.timeout(NOT_STARTED_WRITE_MS));
     else await writeWhenFree(conclude);
     for (let failures = 0; unlisted !== null; failures++) {
       if (failures === 0) warn(unlisted);

@@ -639,6 +639,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.deepEqual([beforeKill.startedAt, beforeKill.finishedAt, beforeKill.result], [null, null, null]);
       process.kill(runner.pid, "SIGKILL");
       await until(async () => !(await live(runner.pid)));
+      runnerPid = 0;
       await until(() => attempts(handle.child.pid!).length > 0);
       await delay(5000);
       assert.equal(read(f.receipt).complete, false);
@@ -706,6 +707,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.deepEqual([beforeKill.startedAt, beforeKill.finishedAt, beforeKill.result], [startedAt, null, null]);
       process.kill(runner.pid, "SIGKILL");
       await until(async () => !(await live(runner.pid)));
+      runnerPid = 0;
       await until(() => attempts(handle.child.pid!).length > 0);
       await delay(4000);
       assert.equal(read(f.receipt).complete, false);
@@ -2083,6 +2085,33 @@ try {
     }
   });
 
+  test("withLockAsync holds the lock until async work settles", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    mkdirSync(store, { recursive: true });
+    let started!: () => void;
+    let finish!: () => void;
+    const running = new Promise<void>(resolve => { started = resolve; });
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const first = withLockAsync(lock, async () => {
+      started();
+      await gate;
+      return "async-done";
+    });
+    await running;
+    await delay(20);
+    assert.equal(existsSync(lock), true);
+    await assert.rejects(
+      () => withLockAsync(lock, () => "unexpected", AbortSignal.timeout(150)),
+      new RegExp(`heavy-run queue is busy: .* held by pid ${process.pid}`)
+    );
+    finish();
+    assert.equal(await first, "async-done");
+    assert.equal(existsSync(lock), false);
+    assertNoStagedLock(store);
+  });
+
   test("withLockAsync keeps aged ownerless locks busy for live or ambiguous claimers, reclaims after live claimer exit or reused-PID owner claims, and never overwrites empty owner.json on restore", async t => {
     const f = fixture(t);
     const store = join(f.home, ".local/state/agents-kit/heavy-runs");
@@ -2942,6 +2971,7 @@ try {
       await until(() => attempting(runner.pid));
       process.kill(runner.pid, "SIGKILL");
       await until(async () => !(await live(runner.pid)));
+      runnerPid = 0;
       releaseStateLock(lock);
       held = false;
       const outcome = await Promise.race([handle.done, delay(15000, null, { ref: false })]);
@@ -3196,6 +3226,7 @@ writeFileSync(returnedFile, String(code));
       const [first] = attempts();
       process.kill(runnerPid, "SIGKILL");
       await until(async () => !(await live(runnerPid)));
+      runnerPid = 0;
       await until(() => existsSync(returnedFile) && readFileSync(returnedFile, "utf8").length > 0);
       assert.equal(Number(readFileSync(returnedFile, "utf8")), 125);
       assert.equal(existsSync(join(store, first)), false);
@@ -3254,6 +3285,7 @@ process.exitCode = await run({ label: "held registration conclude", receipt, arg
       const [first] = attempts();
       process.kill(runnerPid, "SIGKILL");
       await until(async () => !(await live(runnerPid)));
+      runnerPid = 0;
       await until(() => attempts().some(name => name !== first));
       assert.equal(existsSync(join(store, first)), false);
       releaseStateLock(lock);
@@ -3330,6 +3362,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       handle.child.kill("SIGTERM");
       assert.deepEqual(await Promise.race([handle.done, delay(10000, null, { ref: false })]), { code: 128 + constants.signals.SIGTERM, signal: null });
       await until(async () => !(await live(runnerPid)));
+      runnerPid = 0;
       assert.equal(existsSync(join(store, first)), false);
       assertNoStagedLock(store);
       assert.equal(existsSync(f.marker), false);
@@ -3345,6 +3378,47 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       assert.equal(after.cleared.length, 1);
       assert.deepEqual(after.state.active, []);
       assert.deepEqual(after.state.terminal.map(run => [run.label, run.runner, run.result.launch]), [["held registration sigterm", null, "not-started"]]);
+    } finally {
+      if (held) releaseStateLock(lock);
+      killIfAlive(runnerPid);
+      handle.child.kill("SIGKILL");
+      await handle.done;
+    }
+  });
+
+  test("a cancelled not-started run returns when its final write meets a held lock and a stalled ps", async t => {
+    const f = fixture(t);
+    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
+    const lock = join(store, "lock");
+    const runnerFile = join(f.home, "runner");
+    const stall = join(f.home, "stall");
+    psShim(f, `if [ "$4" = etime= ] && [ -e '${stall}' ]; then exec sleep 20; fi`);
+    const wrapperScript = join(f.home, "stalled-final-write.mjs");
+    writeFileSync(wrapperScript, `import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [receipt, marker, runnerFile, ownerPid] = process.argv.slice(2);
+process.exitCode = await run({ label: "stalled final write", receipt, argv: [process.execPath, "-e", "require('node:fs').writeFileSync(process.argv[1],'started')", marker] }, { barrier: async (stage, pid) => {
+  if (stage !== "ready") return;
+  const staged = join(homedir(), "held-lock");
+  mkdirSync(staged);
+  writeFileSync(join(staged, "owner.json"), JSON.stringify({ pid: Number(ownerPid), at: new Date().toISOString(), token: "held" }));
+  renameSync(staged, join(homedir(), ".local/state/agents-kit/heavy-runs/lock"));
+  writeFileSync(runnerFile, String(pid));
+} });
+`);
+    const handle = controlled(f, wrapperScript, [f.receipt, f.marker, runnerFile, String(process.pid)]);
+    let held = false;
+    let runnerPid = 0;
+    try {
+      await until(() => hasPid(runnerFile) && readdirSync(store).some(name => name.startsWith(`lock.new-${handle.child.pid}-`)));
+      held = true;
+      runnerPid = Number(readFileSync(runnerFile, "utf8"));
+      writeFileSync(stall, "");
+      handle.child.kill("SIGTERM");
+      assert.deepEqual(await Promise.race([handle.done, delay(10000, null, { ref: false })]), { code: 128 + constants.signals.SIGTERM, signal: null });
+      assert.deepEqual(receiptFields(read(f.receipt)), [true, "not-started", null, null, "SIGTERM"]);
     } finally {
       if (held) releaseStateLock(lock);
       killIfAlive(runnerPid);
