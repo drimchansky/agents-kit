@@ -1,7 +1,7 @@
 import "./fixtures/compile-cache.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import fs, { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
 import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -798,9 +798,20 @@ describe("concurrent", { concurrency: 8 }, () => {
       assert.throws(() => archive(f.home, f.retained, { ...f.request, beforePublish: () => { throw new Error("interrupted"); } }), /interrupted/);
       const receipt = reconcile(f.home, f.retained, f.request);
       assert.ok(receipt);
-      if (replacement === "renamed") renameSync(join(f.folder, "Archive"), join(f.folder, "Old archive"));
-      else rmSync(join(f.folder, "Archive"), { recursive: true });
-      mkdirSync(join(f.folder, "Archive"));
+      const archiveDir = join(f.folder, "Archive");
+      const oldIno = lstatSync(archiveDir).ino;
+      if (replacement === "renamed") {
+        renameSync(archiveDir, join(f.folder, "Old archive"));
+        mkdirSync(archiveDir);
+      } else {
+        rmSync(archiveDir, { recursive: true });
+        for (let attempt = 0; attempt < 16; attempt += 1) {
+          mkdirSync(archiveDir);
+          if (lstatSync(archiveDir).ino !== oldIno) break;
+          renameSync(archiveDir, join(f.home, `archive-inode-holder-${attempt}`));
+        }
+        assert.notEqual(lstatSync(archiveDir).ino, oldIno);
+      }
       assert.throws(() => reconcile(f.home, f.retained, f.request), /archive parent changed/);
       assert.throws(() => archive(f.home, f.retained, f.request), /archive parent changed/);
       const refusal = (error: unknown) => error instanceof Exit && error.code === 1 && error.message.startsWith("archive parent changed") && error.message.includes(receipt.stage.path);
