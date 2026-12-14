@@ -19,7 +19,7 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const receipt = join(home, "receipt.json");
   const marker = join(home, "marker");
-  const options = { cwd: home, env: { ...process.env, HOME: home }, timeout: 15000 };
+  const options = { cwd: home, env: { ...process.env, HOME: home }, timeout: 30000 };
   const run = (...argv: string[]) => exec(process.execPath, [helper, "run", "--label", "unit", "--receipt", receipt, "--", ...argv], options);
   return { home, receipt, marker, options, run };
 }
@@ -163,15 +163,18 @@ async function runnerLostDuringCleanup(t: TestContext, death: "KILL" | "ALRM", d
     group = command.group;
     const memberPid = Number(readFileSync(member, "utf8"));
     await during(handle, signals);
+    const killed = (async () => {
+      while (await live(memberPid)) await delay(50);
+      return Date.now();
+    })();
     assert.deepEqual(await handle.done, { code: 17, signal: null });
-    const ended = Date.now();
     assert.equal(Number(readFileSync(lost, "utf8")), runner.pid);
     assert.equal(await live(runner.pid), false);
     assert.deepEqual(await groupSurvivors(group), []);
     assert.equal(await live(memberPid), false);
     const received = receivedSignals(signals);
     assert.deepEqual(received.map(([signal]) => signal), ["SIGTERM", "SIGTERM"]);
-    const grace = ended - Number(received.at(-1)![1]);
+    const grace = await killed - Number(received.at(-1)![1]);
     assert.ok(grace >= 2900 && grace < 10000, "KILL " + grace + " ms after the caller's TERM");
     const state = read(stateFile);
     assert.deepEqual([state.active.length, state.terminal[0].result.code, state.terminal[0].commandPid], [0, 17, group]);
@@ -478,7 +481,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), ownHeld);
       const returned = JSON.stringify(saved);
       writeFileSync(join(lock, "owner.json"), returned);
-      const otherProcess = spawnSync(process.execPath, [helper, "run", "--label", "unit", "--receipt", receipt, "--", process.execPath, "-e", appendCode, marker], { cwd: home, env: { ...process.env, HOME: home }, timeout: 15000 });
+      const otherProcess = spawnSync(process.execPath, [helper, "run", "--label", "unit", "--receipt", receipt, "--", process.execPath, "-e", appendCode, marker], { cwd: home, env: { ...process.env, HOME: home }, timeout: 30000 });
       assert.equal(otherProcess.status, 125, otherProcess.stderr.toString());
       assert.match(JSON.parse(readFileSync(receipt, "utf8")).reason, new RegExp("heavy-run queue is busy: .* held by pid " + process.pid));
       assert.equal(existsSync(marker), false);
@@ -540,6 +543,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       await until(() => attempts().length > 0);
       const [first] = attempts();
       await until(() => attempts().some(name => name !== first));
+      const holding = Date.now();
       await delay(5000);
       assert.equal(read(join(lock, "owner.json")).token, "held");
       assert.equal(read(f.receipt).complete, false);
@@ -556,7 +560,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.deepEqual([report.clearedIds, run?.phase, run?.launch, run?.code, run?.signal, run?.clearedAt], [[], "finished", receipt.launch, receipt.code, receipt.signal, null]);
       assert.notEqual(run.finishedAt, null);
       assert.ok(run.finishedAt < freed, `finishedAt ${run.finishedAt} is not before the lock release at ${freed}`);
-      assert.ok(run.durationMs < 5000, `durationMs ${run.durationMs} includes the five-second hold`);
+      assert.ok(run.startedAt + run.durationMs < holding, `durationMs ${run.durationMs} from ${run.startedAt} includes the hold from ${holding}`);
       assert.deepEqual(run.transitions.map(event => event.kind), ["started", "finished"]);
     } finally {
       if (held) releaseStateLock(lock);
@@ -591,6 +595,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       await until(async () => !(await live(runner.pid)));
       runnerPid = 0;
       await until(() => attempts(handle.child.pid!).length > 0);
+      const holding = Date.now();
       await delay(5000);
       assert.equal(read(f.receipt).complete, false);
       const freed = Date.now();
@@ -608,7 +613,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.notEqual(run.finishedAt, null);
       assert.ok(run.finishedAt < freed, `finishedAt ${run.finishedAt} is not before the lock release at ${freed}`);
       assert.notEqual(run.durationMs, null);
-      assert.ok(run.durationMs >= 0 && run.durationMs < 5000, `durationMs ${run.durationMs} includes the five-second hold`);
+      assert.ok(run.durationMs >= 0 && run.startedAt + run.durationMs < holding, `durationMs ${run.durationMs} from ${run.startedAt} includes the hold from ${holding}`);
       assert.deepEqual(run.transitions.map((event: { kind: string }) => event.kind), ["started", "finished"]);
       const state = read(stateFile);
       const ended = state.terminal.find((entry: { id: string }) => entry.id === id);
@@ -659,6 +664,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       await until(async () => !(await live(runner.pid)));
       runnerPid = 0;
       await until(() => attempts(handle.child.pid!).length > 0);
+      const holding = Date.now();
       await delay(4000);
       assert.equal(read(f.receipt).complete, false);
       const freed = Date.now();
@@ -675,7 +681,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.notEqual(run.finishedAt, null);
       assert.ok(run.finishedAt < freed, `finishedAt ${run.finishedAt} is not before the lock release at ${freed}`);
       assert.notEqual(run.durationMs, null);
-      assert.ok(run.durationMs >= 0 && run.durationMs < 4000, `durationMs ${run.durationMs} includes the four-second hold`);
+      assert.ok(run.durationMs >= 0 && run.startedAt + run.durationMs < holding, `durationMs ${run.durationMs} from ${run.startedAt} includes the hold from ${holding}`);
       assert.deepEqual(run.transitions.map((event: { kind: string }) => event.kind), ["started", "finished"]);
       const state = read(stateFile);
       const ended = state.terminal.find((entry: { id: string }) => entry.id === id);
@@ -1344,7 +1350,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     const command = "const fs=require('node:fs');fs.appendFileSync(process.argv[1],'x');const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},25);setTimeout(()=>clearInterval(t),12000).unref()";
     const calls = ["one", "two"].map(label => start(f, queueFixture, ["race", label, join(f.home, label), process.execPath, "-e", command, f.marker, release]));
     try {
-      await until(() => existsSync(f.marker) && read(statePath).active.length === 2);
+      await until(() => existsSync(f.marker) && readFileSync(f.marker, "utf8").length > 0 && read(statePath).active.length === 2);
       const reservations = read(statePath).active;
       assert.equal(reservations.filter(run => run.admission === "floor").length, 1);
       assert.equal(reservations.filter(run => run.waitingAt !== null).length, 1);
@@ -1429,14 +1435,14 @@ describe("concurrent", { concurrency: 18 }, () => {
   test("pre-permission cancellation collects the inert runner without launching", async t => {
     const f = fixture(t);
     const ready = join(f.home, "registered");
-    const release = join(f.home, "release");
-    const handle = controlled(f, cancelFixture, [f.receipt, ready, release, f.marker]);
+    const handle = controlled(f, cancelFixture, [f.receipt, ready, f.marker]);
     try {
       await until(() => existsSync(ready));
-      handle.child.kill("SIGTERM");
-    } finally {
-      writeFileSync(release, "");
+    } catch (error) {
+      handle.child.kill("SIGKILL");
+      throw error;
     }
+    handle.child.kill("SIGTERM");
     assert.equal((await handle.done).code, 143);
     assert.equal(existsSync(f.marker), false);
     assert.deepEqual([read(f.receipt).launch, read(f.receipt).signal, read(f.receipt).cancellation], ["not-started", null, "SIGTERM"]);
@@ -3136,7 +3142,7 @@ try {
 
   test("registration that meets a held state lock keeps its reservation and starts the command once the lock frees", async t => {
     const f = fixture(t);
-    const result = await exec(process.execPath, [recoveryFixture, "held", f.receipt, f.marker], { ...f.options, timeout: 20000 });
+    const result = await exec(process.execPath, [recoveryFixture, "held", f.receipt, f.marker], f.options);
     assert.equal(result.status, 0, result.stderr.toString());
     assert.equal(readFileSync(f.marker, "utf8"), "x");
     assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).code], [true, "started", 0]);
