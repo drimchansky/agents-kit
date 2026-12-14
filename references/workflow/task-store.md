@@ -40,6 +40,9 @@ A task store groups folders under a directory tree. Detect optional files by exi
 - `secretary.duties["meeting-sync"].folder` and `.intervalMinutes` configure the meeting duty under `../secretary/meeting-sync.md` § *Configuration*.
 - `review.ignoredChecks` configures the review default under `../engineering/review.md` § *Stored defaults*.
 - A valid `review.ignoredChecks` is an array of nonempty strings. One empty or non-string name makes the whole list invalid. A run compares each string to a PR's check names by exact match. A string that names no check on the PR matches nothing.
+- `codex.fullAccess` grants Codex full access to two launches. They are the granted probe launch in `./probe-engines-cross-vendor.md` and the executor and tester start in `./executor-engines-cross-vendor.md` § *Codex*.
+- A valid `codex.fullAccess` is the JSON boolean `true` or `false`. Only `true` grants; `false` or an absent key grants nothing.
+- Any other stored `codex.fullAccess` value, such as the string `"true"`, `1`, or `null`, grants nothing. A run about to launch Codex that finds one names the key with that value in its output.
 - Every key is optional. Missing/empty taskRoots means canonical-only discovery; absent kitRoot means no registered source checkout. A file with none of these keys is inert. Omit derivable defaults.
 
 `WALK_SKIP_DIRS`, `TASK_STORE_DIR`, and `classifyWalkEntry` in `scripts/lifecycle-constants.ts` preserve the prunes and their ordering, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.

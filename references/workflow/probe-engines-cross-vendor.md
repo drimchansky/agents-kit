@@ -2,9 +2,15 @@
 
 The engines the opt-in `-x` cross-check runs on. The contract binding every engine is `./agent-fanout.md`; `./probe-cross-check.md` selects between these two. Wait per `./delegated-waiting.md` § *How to wait*; when `skipped` is legitimate is the degrade rule in `./agent-fanout.md` § *Probe contract (every engine)*.
 
-- **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` 0.176.0 or later on PATH (`command -v codex`) and an active login. A failed login degrades to `skipped`. Check `codex --version` before listing MCP servers. For older versions, launch no Codex probe and report `Cross-check: skipped (CLI version <version> older than 0.176.0)`.
+- **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` on PATH (`command -v codex`) and an active login. A failed login degrades to `skipped`.
 
-  Set the shell variable `WORKING_ROOT` to the same absolute working directory for the listing and each Codex launch.
+  Read `codex.fullAccess` from `~/.config/agents-kit/config.json`. A valid `true` selects the granted launch below. Any other state selects the ungranted recipe. Validity and the output for an invalid value follow `./task-store.md` § *The root registry*.
+
+  Set the shell variable `WORKING_ROOT` to the same absolute working directory for every Codex command in a run.
+
+  For either launch, keep user and trusted-project command rules in force. `approval_policy="never"` requests no approval prompts. Managed policy takes precedence over launch settings.
+
+  **Ungranted recipe.** Its MCP listing requires `codex` 0.176.0 or later. Check `codex --version` before listing MCP servers. For older versions, launch no Codex probe and report `Cross-check: skipped (CLI version <version> older than 0.176.0)`.
 
   ```bash
   codex exec --ephemeral --sandbox read-only --skip-git-repo-check \
@@ -12,8 +18,6 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
     --disable apps --disable plugins --disable hooks <server overrides> \
     -C "$WORKING_ROOT" -o <scratch>/probe.md - < <scratch>/probe-prompt.md
   ```
-
-  Keep user and trusted-project command rules in force. `approval_policy="never"` requests no approval prompts. Managed policy takes precedence over launch settings.
 
   Default `<search mode>` to `-c 'web_search="disabled"'`. Use `-c 'web_search="cached"'` only if you already know the effective configuration enables search and policy permits cached mode.
 
@@ -45,6 +49,32 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
   On success, use `-c '<output line>'` for `<server overrides>`, preserving the double quotes around server names. Omit the override if the output is empty.
 
   At launch, warn the user that unlisted Apps connections and MCP servers added or enabled after listing may still load.
+
+  **Granted launch.** Skip the version check and the MCP listing, and give no integration warning.
+
+  ```bash
+  codex exec --ephemeral --sandbox danger-full-access --skip-git-repo-check \
+    -c 'approval_policy="never"' \
+    -C "$WORKING_ROOT" -o <scratch>/probe.md - < <scratch>/probe-prompt.md
+  ```
+
+  For every granted launch, append this paragraph last to the filled prompt in `<scratch>/probe-prompt.md`, whatever the prompt shape:
+
+  ```text
+  You run without a sandbox, so you keep these limits yourself. You may run isolated
+  reproductions, such as a crafted input or a minimal script, and cite their output
+  as evidence. Your own commands and tool calls, including MCP, Apps, and plugin
+  tools, write or delete files only in the scratch directory this prompt names.
+  Delete with rm, rm -r, or rmdir, never with -f or --force. Change nothing in any
+  worktree. Post, send, or push nothing by any route. Never run the project's build,
+  typecheck, test suite, or verification scripts. When this prompt says the working
+  root holds a PR's code, no reproduction loads a file from the working root. This
+  paragraph overrides any earlier line of this prompt that forbids such
+  reproductions. Builds, typechecks, test suites, and verification scripts stay
+  forbidden.
+  ```
+
+  A granted Codex probe is confined by this prompt only. The hooks and notify it inherits, and Codex's own state under `~/.codex`, fall outside these limits.
 
 - **`claude`**: Claude Code, headless, for a Codex host.
 

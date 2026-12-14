@@ -30,10 +30,10 @@ build, typecheck, or test. Do not delegate. Report denied or unavailable actions
 do not work around restrictions.
 ```
 
-For requested cross-vendor passes, use the same prompt through `./probe-cross-check.md`; engine selection changes no research permission.
+For requested cross-vendor passes, use the same prompt through `./probe-cross-check.md`. A granted Codex pass also gets the paragraph `./probe-engines-cross-vendor.md` appends last. That paragraph lifts the prompt's prototype ban only for isolated scratch reproductions. Benchmarks, builds, typechecks, and tests stay banned. Otherwise, engine selection changes no research permission.
 
 ## Synthesis
 
 Group semantically equivalent proposals and retain distinct alternatives. Keep source citations and disagreements visible when combining them. Re-read contested sources before adopting a claim; if sources cannot settle it, retain the uncertainty. Compare options against the common criteria, not by votes or researcher count.
 
-The review-specific finding, severity, location-pooling, and reproduction rules in `./agent-fanout.md` § *Merge contract* do not apply here. Resolve source claims by inspection only. The engineer's selection and retained evidence follow `./task-approaches.md`.
+The review-specific finding, severity, location-pooling, and reproduction rules in `./agent-fanout.md` § *Merge contract* do not apply here. The session resolves source claims by inspection only. A granted Codex pass's cited reproduction output counts as that pass's evidence. The engineer's selection and retained evidence follow `./task-approaches.md`.

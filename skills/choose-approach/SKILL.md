@@ -38,7 +38,9 @@ Launch the requested native probes using `./references/workflow/probe-engines.md
 
 With `-x`, launch the supplementary cold probes as soon as the common brief is ready, alongside native research. Use `./references/workflow/probe-cross-check.md` and its engine recipe, preserving content-sharing, scratch, and waiting requirements. Give every pass the same brief and dedicated approach prompt; provide no native answers. <!-- cold -->
 
-Inspect sources while probes run. Collect them through `./references/workflow/delegated-waiting.md`; apply the dedicated prompt's synthesis rules. Source research excludes prototypes, benchmarks, builds, typechecks, and tests, including inline work. Leave runtime feasibility unverified when sources cannot settle it.
+Inspect sources while probes run. Collect them through `./references/workflow/delegated-waiting.md`; apply the dedicated prompt's synthesis rules. Native and inline source research excludes prototypes, benchmarks, builds, typechecks, and tests. Leave runtime feasibility unverified when sources cannot settle it.
+
+With `-x`, a granted Codex pass may also run scratch reproductions under its paragraph in `./references/workflow/probe-engines-cross-vendor.md`. Builds, typechecks, and tests stay excluded for every pass. <!-- cold -->
 
 Retain successful passes when another fails. If native research is unavailable or returns no usable evidence, research the missing question inline within existing permissions. Report each failure or unavailable pass and label inline fallback; it never counts as an independent pass. Re-check unsupported claims inline without inventing coverage. If evidence remains insufficient, retain the gap for discussion.
 

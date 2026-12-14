@@ -33,7 +33,13 @@ Copy needed diagnostics into the coordinator's record, then remove the assigned 
 The Claude Code coordinator launches Codex CLI through [the launcher contract](../scripts/executor-run.md).
 Select `codex` only for an effective root inside a Git repository.
 
-Start from `workspace-write`, approval `never`, and command networking disabled. Enable networking only within an applicable grant.
+Read `codex.fullAccess` from `~/.config/agents-kit/config.json` before each Codex executor or tester launch.
+Validity and the output for an invalid value follow [the root registry](./task-store.md#the-root-registry-optional).
+
+A valid `true` starts the executor or tester from `danger-full-access`, approval `never`, and command networking enabled.
+Name `codex.fullAccess` in that launch request's `policy.provenance`, and ask no per-launch access question.
+
+Any other state starts it from `workspace-write`, approval `never`, and command networking disabled. Enable networking only within an applicable grant.
 Broader access requires an applicable user grant before launch; denial does not authorize a broader retry.
 These are [Codex sandbox controls](https://learn.chatgpt.com/docs/agent-approvals-security), not a general network ban on hosted tools or existing connectors.
 

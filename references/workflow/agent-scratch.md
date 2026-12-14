@@ -21,6 +21,7 @@ Creating an assigned directory and removing it under § *Cleanup* count as launc
 - Write and remove scratch files only inside the assigned directory.
 - When the scratch directory is `none (<reason>)`, create no scratch files.
 - Delete by exact path, never by glob at the shared scratch root.
+- Delete with `rm`, `rm -r`, or `rmdir`, never with `-f` or `--force`.
 - Create links with `ln -sn`, so an existing link at the destination fails instead of being followed into its target.
 
 ## Worktrees

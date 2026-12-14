@@ -1,7 +1,7 @@
 ---
 name: init-config
-description: Use when asked to create, update, or repair agents-kit config: task roots, runbook, meeting folder, secretary intervals, or review defaults. Turns on heavy-run reporting, an opt-in secretary duty. Writes `~/.config/agents-kit/config.json` only after you confirm. Never drops a hand-authored entry unasked.
-argument-hint: '[search directories — defaults to the usual project parents; or runbook, meeting-folder, duty, or review-defaults (ignored checks) setup]'
+description: Use when asked to create, update, or repair agents-kit config: task roots, runbook, meeting folder, secretary intervals, review defaults, or the Codex full-access grant. Turns on heavy-run reporting, an opt-in secretary duty. Writes `~/.config/agents-kit/config.json` only after you confirm. Never drops a hand-authored entry unasked.
+argument-hint: '[search directories — defaults to the usual project parents; or runbook, meeting-folder, duty, review-defaults (ignored checks), or codex-access (full-access grant on or off) setup]'
 ---
 
 ## Core Rules
@@ -14,7 +14,7 @@ Writes only `~/.config/agents-kit/config.json`, after confirmation of its comple
 
 ## When to Use
 
-Use for machine config setup, refresh, repair, task-root registration, runbook-directory or meeting-folder configuration, secretary-duty cadence, turning on heavy-run reporting as an opt-in secretary duty, or review defaults. Root semantics belong to `./references/workflow/task-layout.md`; task creation/discovery belongs to `plan-task` or `refine-idea`.
+Use for machine config setup, refresh, repair, task-root registration, runbook-directory or meeting-folder configuration, secretary-duty cadence, turning on heavy-run reporting as an opt-in secretary duty, review defaults, or the Codex full-access grant. Root semantics belong to `./references/workflow/task-layout.md`; task creation/discovery belongs to `plan-task` or `refine-idea`.
 
 ## Process
 
@@ -24,7 +24,7 @@ Read `./references/workflow/task-store.md` § *The root registry* for the schema
 
 ### 2. Select setup and inspect inputs
 
-A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) first proposes the run as one question: the directories it will search, the runbook path or duty settings it will inspect, the review defaults it will set, as the request needs, and `~/.config/agents-kit/config.json` as the file it writes. For review defaults, the question also says that stored check names apply in every repository on this machine. It adds that an ignored check that fails no longer blocks approval. When runbook or meeting setup lacks a path, or review-defaults setup lacks a value, ask for it in the same question. It walks nothing before the answer; a user-invoked run has passed it.
+A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) first proposes the run as one question: the directories it will search, the runbook path or duty settings it will inspect, the review defaults it will set, the Codex grant state it will set, as the request needs, and `~/.config/agents-kit/config.json` as the file it writes. For review defaults, the question also says that stored check names apply in every repository on this machine. It adds that an ignored check that fails no longer blocks approval. For Codex access, the question also states the grant's effect as §3 previews it. When runbook or meeting setup lacks a path, or review-defaults setup lacks a value, ask for it in the same question. It walks nothing before the answer; a user-invoked run has passed it.
 
 Inspect a runbook directory only when runbook setup is requested. Use the supplied path or ask for it; do not search for one. Apply the registry's path contract and confirm directory identity and readability without reading entries. Report invalid, missing, or unreadable paths. Do not propose an invalid supplied path; ask for an absolute or `~/...` path instead. Create no runbook directories or notes. Otherwise preserve existing `runbookRoot` unchanged without probing it.
 
@@ -51,6 +51,13 @@ Store each check name exactly as given. Reject an empty or non-string name, writ
 Changing or removing an existing value requires the user's explicit choice, including dropping a stored check name. Removal deletes only that leaf.
 Preserve unknown keys under `review`. Apply the malformed-container repair gate above to `review`.
 Review-defaults-only setup skips task-root and kit-checkout discovery and probes no runbook path or meeting folder.
+
+For Codex-access setup, change only `codex.fullAccess` under the registry's `codex` entries.
+Turning the grant on stores the JSON boolean `true`. Turning it off removes only that leaf.
+Show a stored invalid value in the delta. Replacing or removing it requires the user's explicit choice.
+When the stored state already matches the request, skip the gate and write nothing. A stored `false` already matches an off request.
+Preserve unknown keys under `codex`. Apply the malformed-container repair gate above to `codex`.
+Codex-access-only setup skips task-root and kit-checkout discovery and probes no runbook path or meeting folder.
 
 Search invocation directories, or existing `~/Documents`, `~/Developer`, `~/Projects`, `~/repos`, `~/src`, `~/Work`, plus the current project. Full-home search requires an explicit `~` argument because it is expensive.
 
@@ -85,6 +92,11 @@ For runbook duty setup, show the current and proposed interval, its effective de
 
 For review-defaults setup, show each requested key's current and proposed value. Say that stored check names apply in every repository on this machine. Say that an ignored check that fails no longer blocks approval.
 
+For Codex-access setup, show the current and proposed `codex.fullAccess` value, with `removed` when turning the grant off.
+Say that the grant lets Codex probes, executors, and testers run without a sandbox or approval prompts.
+Say that executors and testers also get command networking.
+Say that these launches use the user's Codex integrations: MCP servers, Apps, plugins, hooks, notify, and web search.
+
 Build the proposal from the existing parsed file, changing only the requested fields. Preserve unrelated values, including unknown nested entries, `taskRoots`, `kitRoot`, and an unchanged `runbookRoot`. Preview changed entries and the complete final JSON.
 
 ### 4. Gate the write
@@ -97,18 +109,18 @@ Re-read, parse, and compare the written file against approval. Report an unparse
 
 For task-root setup, count tasks under each resolvable root; name zero-task roots and confirm absent roots appear as skips. Report *N roots, M task folders, K skipped, U unreadable*. Nonzero unreadable counts make discovered totals lower bounds.
 
-For requested runbook setup, recheck the approved directory's identity and readability. Report missing or unreadable sources rather than claiming verified access. For requested meeting setup, recheck the approved folder's identity and readability the same way, reading no notes. Runbook-only, duty-only, and review-defaults-only requests walk no task roots. Verify an approved duty setting against the same cadence rules without starting the secretary or reading its records. Verify approved ignored checks in the written file against the same check-name rule.
+For requested runbook setup, recheck the approved directory's identity and readability. Report missing or unreadable sources rather than claiming verified access. For requested meeting setup, recheck the approved folder's identity and readability the same way, reading no notes. Runbook-only, duty-only, review-defaults-only, and Codex-access-only requests walk no task roots. Verify an approved duty setting against the same cadence rules without starting the secretary or reading its records. Verify approved ignored checks in the written file against the same check-name rule. Verify that the written `codex` entry holds exactly the approved `codex.fullAccess` leaf, or no such leaf after removal.
 
 ## Output
 
 Use lists:
 
 - **Contract**: config path and governing section.
-- **Discovered**: each proposed root's path, label, task count, then kitRoot; requested runbook path and availability; requested meeting folder and availability; requested duty interval and activation state; requested review defaults.
+- **Discovered**: each proposed root's path, label, task count, then kitRoot; requested runbook path and availability; requested meeting folder and availability; requested duty interval and activation state; requested review defaults; requested Codex grant state.
 - **Delta**: populated §3 classes.
 - **Excluded** and **Unreadable**: paths and reasons; omit empty classes.
-- **Written**: `wrote <path>` or `declined (nothing written)`.
-- **Verified**: task-discovery totals and zero-task roots when checked; requested runbook-directory, meeting-folder, duty-setting, or review-default checks and any unavailable source.
+- **Written**: `wrote <path>`, `declined (nothing written)`, or `nothing to change (nothing written)`.
+- **Verified**: task-discovery totals and zero-task roots when checked; requested runbook-directory, meeting-folder, duty-setting, review-default, or Codex-access checks and any unavailable source.
 
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
