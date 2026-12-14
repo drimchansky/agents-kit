@@ -123,7 +123,7 @@ Run the suite covering each changed surface:
 - `scripts/worktree-merge.ts`: `node --test tests/worktree-merge.test.ts`.
 - `scripts/secretary-state.ts` or `references/scripts/secretary-state.md`: `node --test tests/secretary-state.test.ts`, plus the start-secretary suite, which runs the skill's helper commands.
 - `scripts/meeting-sync-state.ts` or `references/scripts/meeting-sync-state.md`: `node --test tests/meeting-sync-state.test.ts tests/start-secretary.test.ts`.
-- `skills/sync-meeting-notes/SKILL.md` or `references/secretary/meeting-sync.md`: `node --test tests/start-secretary.test.ts tests/invocation-gate.test.ts tests/setup-install.test.ts`.
+- `skills/sync-meeting-notes/SKILL.md` or `references/secretary/meeting-sync.md`: `node --test tests/meeting-sync-state.test.ts tests/start-secretary.test.ts tests/invocation-gate.test.ts tests/setup-install.test.ts`.
 - `scripts/heavy-run.ts`, its [CLI contract](../scripts/heavy-run.md), `references/secretary/heavy-runs.md`, or `references/workflow/heavy-runs.md`: `node --test tests/heavy-run.test.ts tests/start-secretary.test.ts tests/setup-install.test.ts`. For host command collection, use the manual fixture in [Heavy command runner](./tests.md#heavy-command-runner).
 - `scripts/executor-run.ts`, `references/scripts/executor-run.md`, or either Claude executor/tester adapter: `node --test tests/executor-run.test.ts`. Native tester adapters also use the setup-install suite; generic agent drift stays covered by health-check fixtures.
 - `scripts/lifecycle-constants.ts`: health-check, task-move, task-state, sweep-scope, and templates suites, which cover its six importers.
