@@ -36,9 +36,9 @@ function runWatch(responses: readonly string[], options: ProgramOptions = {}) {
   return runProgram("The watch", responses, options);
 }
 
-function spawnShell(program: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<{ status: number | null; stdout: string; stderr: string }> {
+function spawnShell(program: string, env: NodeJS.ProcessEnv): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("sh", ["-c", program], { cwd: REPO_DIR, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("sh", ["-c", program], { cwd: REPO_DIR, env, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000, killSignal: "SIGKILL" });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
@@ -49,18 +49,8 @@ function spawnShell(program: string, env: NodeJS.ProcessEnv, timeoutMs: number):
     child.stderr.on("data", (chunk: string) => {
       stderr += chunk;
     });
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-    }, timeoutMs);
-    timer.unref();
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on("close", (status) => {
-      clearTimeout(timer);
-      resolvePromise({ status, stdout, stderr });
-    });
+    child.on("error", reject);
+    child.on("close", (status) => resolvePromise({ status, stdout, stderr }));
   });
 }
 
@@ -121,7 +111,6 @@ async function runProgram(heading: string, responses: readonly string[], { sleep
         WATCH_RESPONSE_PREFIX: responsePrefix,
         WATCH_SLEEP_MULTIPLIER: String(sleepMultiplier),
       },
-      30_000,
     );
     return {
       status: result.status,

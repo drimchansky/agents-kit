@@ -1,8 +1,8 @@
 import "./fixtures/compile-cache.ts";
+import { deadPid } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
@@ -71,13 +71,6 @@ function exec(
   });
 }
 
-async function deadPid(): Promise<number> {
-  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-  const pid = child.pid!;
-  await once(child, "exit");
-  return pid;
-}
-
 function run(args: readonly string[], env = HELPER_ENV): Promise<Run> {
   return exec(process.execPath, [SCRIPT, ...args], { env });
 }
@@ -98,12 +91,9 @@ async function checkout(name: string): Promise<string> {
   const dir = join(TEST_ROOT, name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const init = await exec("git", ["init", "-q", dir]);
+  const init = await exec("git", ["-c", "init.defaultBranch=main", "init", "-q", dir]);
   assert.strictEqual(init.status, 0, `git init failed: ${init.stderr}`);
-  await git(dir, ["symbolic-ref", "HEAD", "refs/heads/main"]);
-  await git(dir, ["config", "user.email", "test@example.invalid"]);
-  await git(dir, ["config", "user.name", "agents-kit test"]);
-  await git(dir, ["config", "commit.gpgsign", "false"]);
+  appendFileSync(join(dir, ".git", "config"), "[user]\n\temail = test@example.invalid\n\tname = agents-kit test\n[commit]\n\tgpgsign = false\n");
   return dir;
 }
 

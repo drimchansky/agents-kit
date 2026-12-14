@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { createLimiter } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn } from "node:child_process";
 import {
@@ -184,6 +185,7 @@ interface SpawnOutput {
   readonly stdout: string;
   readonly stdoutBuffer: Buffer;
   readonly stderr: string;
+  readonly diagnostic: string;
   readonly error?: Error;
 }
 
@@ -598,7 +600,7 @@ function spawnCollect(
       if (settled) return;
       settled = true;
       const stdoutBuffer = Buffer.concat(stdoutChunks);
-      resolveRun({ status, stdout: stdoutBuffer.toString("utf8"), stdoutBuffer, stderr, error });
+      resolveRun({ status, stdout: stdoutBuffer.toString("utf8"), stdoutBuffer, stderr, diagnostic: stderr !== "" ? stderr : (error?.message ?? ""), error });
     };
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -624,7 +626,7 @@ async function spawnSetup(isolatedHome: string): Promise<SetupRun & { readonly s
   const run = await spawnCollect(process.execPath, [SETUP], {
     env: { ...process.env, HOME: isolatedHome },
   });
-  const stderr = run.stderr !== "" ? run.stderr : (run.error?.message ?? "");
+  const stderr = run.diagnostic;
   return { status: run.status, stdout: run.stdout, stderr, log: `${run.stdout}\n${stderr}` };
 }
 
@@ -652,21 +654,6 @@ function installedKitEntry(settingsPath: string, event = HOOK_EVENT): HookEntry 
 }
 
 let cachedKitEntries: Promise<KitEntries> | null = null;
-
-function createLimiter(limit: number): <T>(run: () => Promise<T>) => Promise<T> {
-  let active = 0;
-  const waiting: Array<() => void> = [];
-  return async <T>(run: () => Promise<T>): Promise<T> => {
-    while (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
-    active += 1;
-    try {
-      return await run();
-    } finally {
-      active -= 1;
-      waiting.shift()?.();
-    }
-  };
-}
 
 const limitSession = createLimiter(6);
 
@@ -739,7 +726,7 @@ async function sessionOutput(home: string, command: string, transcript: string |
     env: { ...process.env, NODE_OPTIONS, HOME: home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
     input: JSON.stringify({ hook_event_name: SESSION_EVENT, source: "compact", transcript_path: transcript }),
   }));
-  assert.strictEqual(run.status, 0, run.stderr !== "" ? run.stderr : run.error?.message);
+  assert.strictEqual(run.status, 0, run.diagnostic);
   assert.strictEqual(run.stderr, "");
   return run.stdout;
 }
@@ -761,7 +748,7 @@ async function hookOutputProblems(isolatedHome: string, entry: HookEntry | null)
     input: JSON.stringify({ hook_event_name: HOOK_EVENT, agent_type: "Explore" }),
   });
   if (run.error !== undefined || run.status !== 0 || run.stderr !== "") {
-    return [`the hook command exited ${run.status}: ${run.stderr !== "" ? run.stderr : (run.error?.message ?? "")}`];
+    return [`the hook command exited ${run.status}: ${run.diagnostic}`];
   }
   let output: unknown;
   try {
@@ -789,7 +776,7 @@ async function preCompactRunProblems(isolatedHome: string, entry: HookEntry | nu
         env: { ...process.env, HOME: isolatedHome, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
         input: JSON.stringify({ hook_event_name: PRE_COMPACT_EVENT, trigger, custom_instructions: "" }),
       });
-      const stderr = run.stderr !== "" ? run.stderr : (run.error?.message ?? "");
+      const stderr = run.diagnostic;
       if (run.status !== 0 || stderr !== "") return [`the ${trigger} ${PRE_COMPACT_EVENT} command exited ${run.status}: ${stderr}`];
       return run.stdoutBuffer.equals(expected)
         ? []
@@ -819,12 +806,12 @@ async function settingsDriftProblems(scenario: Scenario): Promise<string[]> {
   const run = await spawnCollect(process.execPath, [HEALTH_CHECK, "--installs", REPO_DIR, scenario.claude, scenario.codex], {
     env: { ...process.env, NODE_OPTIONS, HOME: scenario.home },
   });
-  if (run.status !== 0 || run.stderr !== "") return [`health-check exited ${run.status}: ${run.stderr !== "" ? run.stderr : run.error?.message}`];
+  if (run.status !== 0 || run.stderr !== "") return [`health-check exited ${run.status}: ${run.diagnostic}`];
   let report: { readonly findings: readonly { readonly path: string; readonly detail: string }[]; readonly unreadable: number };
   try {
     report = JSON.parse(run.stdout);
   } catch {
-    return [`health-check printed no JSON report (exit ${run.status}): ${run.stderr !== "" ? run.stderr : (run.error?.message ?? "")}`];
+    return [`health-check printed no JSON report (exit ${run.status}): ${run.diagnostic}`];
   }
   if (report.unreadable !== 0) return [`health-check found ${report.unreadable} unreadable paths`];
   return report.findings.map((finding) => `health-check reports ${finding.path}: ${finding.detail}`);
@@ -2660,7 +2647,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
       env: { ...process.env, NODE_OPTIONS, HOME: scenario.home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
       input: "{",
     }));
-    assert.strictEqual(run.status, 0, run.stderr !== "" ? run.stderr : run.error?.message);
+    assert.strictEqual(run.status, 0, run.diagnostic);
     assert.strictEqual(run.stderr, "");
     assert.strictEqual(run.stdout, "");
   });

@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { deadPid, runWorker } from "./fixtures/process.ts";
 import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
@@ -10,7 +11,6 @@ import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { describe, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Worker } from "node:worker_threads";
 const helper = fileURLToPath(new URL("../scripts/heavy-run.ts", import.meta.url));
 const barrier = fileURLToPath(new URL("./fixtures/heavy-run/barrier.ts", import.meta.url));
 type ExecOptions = {
@@ -58,29 +58,6 @@ function exec(command: string, args: string[], options: ExecOptions = {}): Promi
   });
 }
 const realPs = (await exec("/bin/sh", ["-c", "command -v ps"], { encoding: "utf8" })).stdout.trim();
-async function deadPid() {
-  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-  const pid = child.pid!;
-  await once(child, "exit");
-  return pid;
-}
-function runWorker<T>(code: string, workerData: Record<string, unknown>): Promise<T> {
-  return new Promise((resolveWorker, rejectWorker) => {
-    const worker = new Worker(code, { eval: true, workerData });
-    let result: T | undefined;
-    let settled = false;
-    worker.on("message", (value: T) => {
-      result = value;
-      settled = true;
-    });
-    worker.once("error", rejectWorker);
-    worker.once("exit", exitCode => {
-      if (exitCode !== 0) rejectWorker(new Error(`worker exited with code ${exitCode}`));
-      else if (!settled) rejectWorker(new Error("worker exited without message"));
-      else resolveWorker(result as T);
-    });
-  });
-}
 function fixture(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "heavy-run-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -146,7 +123,8 @@ async function groupSurvivors(group: number) {
   return result.stdout.trim().split("\n").map(row => row.trim().split(/\s+/))
     .filter(([, pgid, stat]) => Number(pgid) === group && !stat.startsWith("Z")).map(([pid]) => Number(pid));
 }
-function killIfAlive(target: number) {
+function killIfAlive(target: number | null | undefined) {
+  if (!target || target === -1) return;
   try {
     process.kill(target, "SIGKILL");
   } catch (error) {
@@ -167,6 +145,7 @@ async function holdStateLock(f: ReturnType<typeof fixture>) {
     }
   });
 }
+const assertNoStagedLock = (store: string) => assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
 let releaseCount = 0;
 function releaseStateLock(lock: string) {
   const aside = `${lock}.release-${process.pid}-${++releaseCount}`;
@@ -250,7 +229,7 @@ async function runnerLostDuringCleanup(t: TestContext, death: "KILL" | "ALRM", d
   } finally {
     handle.child.kill("SIGKILL");
     await handle.done;
-    if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+    if (group) killIfAlive(-group);
   }
 }
 const receiptFields = (receipt: Record<string, unknown>) => [receipt.complete, receipt.launch, receipt.code, receipt.signal, receipt.cancellation];
@@ -299,7 +278,7 @@ process.exitCode = await run({ label: "unlisted group", receipt, argv }, { barri
   } finally {
     if (held) releaseStateLock(lock);
     writeFileSync(release, "");
-    if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+    killIfAlive(runnerPid);
     await wrapper;
   }
 }
@@ -320,9 +299,9 @@ function claimedRelease(f: ReturnType<typeof fixture>, trigger: string, leader: 
     handle.child.kill("SIGKILL");
     await handle.done;
     const { runner = 0, contender = 0 } = hasJson(files.pids) ? read(files.pids) : {};
-    for (const pid of [runner, contender]) if (pid && await live(pid)) killIfAlive(pid);
+    for (const pid of [runner, contender]) killIfAlive(pid);
     const group = commandGroup();
-    if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+    if (group) killIfAlive(-group);
   };
   return { ...files, handle, commandGroup, stop };
 }
@@ -404,7 +383,7 @@ function storeFixture(t: TestContext) {
     }
   };
   const status = async (...args: string[]) => {
-    const output = await exec(process.execPath, [helper, "status", ...args], { ...f.options, timeout: 15000 });
+    const output = await exec(process.execPath, [helper, "status", ...args], f.options);
     assert.equal(output.status, 0, output.stderr.toString());
     return JSON.parse(output.stdout.toString());
   };
@@ -414,7 +393,7 @@ function storeFixture(t: TestContext) {
 describe("concurrent", { concurrency: 18 }, () => {
   test("status CLI prints an empty snapshot whose storeId it saves, and rejects malformed persisted state without rewriting it", async t => {
     const runStatus = (f: ReturnType<typeof fixture>, ...args: string[]) =>
-      exec(process.execPath, [helper, "status", ...args], { ...f.options, timeout: 15000 });
+      exec(process.execPath, [helper, "status", ...args], f.options);
     const plant = (content: string) => {
       const f = fixture(t);
       const file = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
@@ -475,7 +454,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     const store = join(f.home, ".local/state/agents-kit/heavy-runs");
     mkdirSync(store, { recursive: true });
     writeFileSync(join(store, "state.json"), JSON.stringify(state));
-    const status = (...args: string[]) => exec(process.execPath, [helper, "status", ...args], { ...f.options, timeout: 15000 });
+    const status = (...args: string[]) => exec(process.execPath, [helper, "status", ...args], f.options);
     const result = await status("--after", String(state.highestSeq - 3));
     assert.equal(result.status, 0, result.stderr.toString());
     assert.ok(result.stdout.length < 4 * 1024, String(result.stdout.length));
@@ -512,7 +491,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(ran.status, 3, ran.stderr.toString());
     assert.equal(readFileSync(f.marker, "utf8"), "x");
     assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).code], [true, "started", 3]);
-    const status = await exec(process.execPath, [entry, "status"], { ...f.options, timeout: 15000 });
+    const status = await exec(process.execPath, [entry, "status"], f.options);
     assert.equal(status.status, 0, status.stderr.toString());
     assert.deepEqual(JSON.parse(status.stdout.toString()).terminal.map(r => [r.label, r.code]), [["linked", 3]]);
   });
@@ -646,7 +625,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     let held = true;
     let runnerPid = 0;
     try {
-      await until(() => existsSync(ready) && Number(readFileSync(ready, "utf8")) > 0);
+      await until(() => hasPid(ready));
       const leader = Number(readFileSync(ready, "utf8"));
       const { id, runner } = read(stateFile).active[0];
       runnerPid = runner.pid;
@@ -687,7 +666,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.equal(ended.commandPid, leader);
     } finally {
       if (held) releaseStateLock(lock);
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      killIfAlive(runnerPid);
       handle.child.kill("SIGKILL");
       await handle.done;
     }
@@ -753,7 +732,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     } finally {
       if (held) releaseStateLock(lock);
       writeFileSync(release, "");
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      killIfAlive(runnerPid);
       handle.child.kill("SIGKILL");
       await handle.done;
     }
@@ -802,7 +781,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       if (held) releaseStateLock(join(store, "lock"));
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -893,7 +872,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(malformed.status, 0, malformed.stderr.toString());
     assert.equal(readFileSync(f.marker, "utf8"), "xxx");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("an ownerless state lock whose claimer pid now names a later-started process is reclaimed, while an unreadable or near-lock-time claimer keeps it busy", async t => {
@@ -911,7 +890,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(reclaimed.status, 0, reclaimed.stderr.toString());
     assert.equal(readFileSync(f.marker, "utf8"), "x");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
     assert.equal(await live(reused.pid!), true);
 
     const withinSlackStart = Math.floor((hourAgo.getTime() + 2000) / 1000);
@@ -1036,7 +1015,7 @@ describe("concurrent", { concurrency: 18 }, () => {
         } finally {
           handle.child.kill("SIGTERM");
           await handle.done;
-          if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+          if (group) killIfAlive(-group);
         }
       }),
       t.test("SIGTERM escalation leaves a descendant in its own session running", async t => {
@@ -1052,7 +1031,7 @@ describe("concurrent", { concurrency: 18 }, () => {
         const handle = controlled(f, helper, ["run", "--label", "session", "--receipt", f.receipt, "--", process.execPath, "-e", leader, detached]);
         let outside = 0;
         try {
-          await until(() => existsSync(detached) && Number(readFileSync(detached, "utf8")) > 0 && !!read(statePath).active[0]?.startedAt);
+          await until(() => hasPid(detached) && !!read(statePath).active[0]?.startedAt);
           outside = Number(readFileSync(detached, "utf8"));
           const group = read(statePath).active[0].command.group;
           await escalate(handle, "SIGTERM");
@@ -1062,7 +1041,7 @@ describe("concurrent", { concurrency: 18 }, () => {
         } finally {
           handle.child.kill("SIGTERM");
           await handle.done;
-          if (outside && await live(outside)) killIfAlive(outside);
+          killIfAlive(outside);
         }
       })
     ]);
@@ -1102,7 +1081,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     } finally {
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -1173,7 +1152,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     let runnerPid = 0;
     let leaderPid = 0;
     try {
-      await until(() => existsSync(leader) && Number(readFileSync(leader, "utf8")) > 0 && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
+      await until(() => hasPid(leader) && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
       leaderPid = Number(readFileSync(leader, "utf8"));
       const { id, runner } = read(stateFile).active[0];
       runnerPid = runner.pid;
@@ -1197,8 +1176,8 @@ describe("concurrent", { concurrency: 18 }, () => {
       if (held) releaseStateLock(lock);
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
-      if (leaderPid && (await groupSurvivors(leaderPid)).length) killIfAlive(-leaderPid);
+      killIfAlive(runnerPid);
+      if (leaderPid) killIfAlive(-leaderPid);
     }
   });
 
@@ -1207,7 +1186,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal((await f.run(process.execPath, "-e", "process.exitCode=3")).status, 3);
     const args = [helper, "status"];
     const snap = async (since: string) => {
-      const output = await exec(process.execPath, [...args, "--since", since], { ...f.options, timeout: 15000 });
+      const output = await exec(process.execPath, [...args, "--since", since], f.options);
       assert.equal(output.status, 0, output.stderr.toString());
       return JSON.parse(output.stdout.toString());
     };
@@ -1678,7 +1657,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       if (held) releaseStateLock(join(store, "lock"));
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -1699,7 +1678,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     const owner = JSON.stringify({ pid: holder.pid, at: new Date().toISOString(), token: "live" });
     writeFileSync(join(lock, "owner.json"), owner);
     utimesSync(lock, hourAgo, hourAgo);
-    const busy = await exec(process.execPath, [helper, "run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker], { ...f.options, timeout: 15000 });
+    const busy = await f.run(process.execPath, "-e", append, f.marker);
     assert.equal(busy.status, 125, busy.stderr.toString());
     assert.match(read(f.receipt).reason, new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`));
     assert.equal(readFileSync(f.marker, "utf8"), "x");
@@ -1733,7 +1712,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(reclaimed.status, 0, reclaimed.stderr.toString());
     assert.equal(readFileSync(f.marker, "utf8"), "x");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("an ownerless state lock with multiple claims stays busy while its claimer is alive and not reused, and is reclaimed once all claimers are dead or reused", async t => {
@@ -1771,7 +1750,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(reclaimed.status, 0, reclaimed.stderr.toString());
     assert.equal(readFileSync(f.marker, "utf8"), "x");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
     assert.equal(await live(reused.pid!), true);
   });
 
@@ -1810,7 +1789,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(reclaimed.status, 0, reclaimed.stderr.toString());
     assert.equal(readFileSync(f.marker, "utf8"), "xx");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("an ownerless state lock whose dead claimer's claim holds an empty or malformed record is reclaimed once unchanged for ten seconds", async t => {
@@ -1829,7 +1808,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.equal(readFileSync(f.marker, "utf8"), "x".repeat(index + 1));
       assert.equal(existsSync(lock), false);
     }
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("a state lock acquisition whose store turns read-only between staging and rename reports the lock error, not the staged directory's removal", async t => {
@@ -1867,13 +1846,13 @@ describe("concurrent", { concurrency: 18 }, () => {
     }), "dead-reclaimed");
     assert.equal(insidePid, process.pid);
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     mkdirSync(lock);
     writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: holder.pid, at: hourAgo.toISOString(), token: "reused" }));
     assert.equal(await withLockAsync(lock, () => "reused-reclaimed"), "reused-reclaimed");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
     assert.equal(await live(holder.pid!), true);
 
     mkdirSync(lock);
@@ -1887,7 +1866,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     );
     assert.equal(ran, false);
     assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("withLockAsync reclaims an abandoned ownerless lock after ten unchanged seconds for dead claims, empty owner records, and reused claimers", async t => {
@@ -1908,26 +1887,26 @@ describe("concurrent", { concurrency: 18 }, () => {
     );
     assert.equal(ran, false);
     assert.equal(existsSync(deadClaim), true);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     utimesSync(lock, hourAgo, hourAgo);
     assert.equal(await withLockAsync(lock, () => "claim-reclaimed"), "claim-reclaimed");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     mkdirSync(lock);
     writeFileSync(join(lock, "owner.json"), "");
     utimesSync(lock, hourAgo, hourAgo);
     assert.equal(await withLockAsync(lock, () => "empty-reclaimed"), "empty-reclaimed");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     mkdirSync(lock);
     writeFileSync(join(lock, `claim-${reused.pid}-reused.json`), JSON.stringify({ pid: dead, at: hourAgo.toISOString(), token: "dead" }));
     utimesSync(lock, hourAgo, hourAgo);
     assert.equal(await withLockAsync(lock, () => "reused-claimer-reclaimed"), "reused-claimer-reclaimed");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
     assert.equal(await live(reused.pid!), true);
   });
 
@@ -1957,13 +1936,13 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(ran, false);
     assert.deepEqual(readdirSync(lock), ["owner.json"]);
     assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     holder.kill("SIGKILL");
     await once(holder, "exit");
     assert.equal(await withLockAsync(lock, () => "after-exit"), "after-exit");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("withLockAsync reports non-EEXIST rename failures as cannot create lock and cleans up the staged lock directory", async t => {
@@ -1979,7 +1958,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     );
     assert.equal(ran, false);
     assert.equal(readFileSync(lock, "utf8"), "blocking-file");
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("withLockAsync stops promptly on pre-aborted and mid-wait AbortSignals without acquiring the lock or leaving a staged directory", async t => {
@@ -1996,7 +1975,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     );
     assert.equal(ran, false);
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     mkdirSync(lock);
     const owner = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" });
@@ -2007,7 +1986,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     );
     assert.equal(ran, false);
     assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     const controller = new AbortController();
     let settled = false;
@@ -2031,7 +2010,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.ok(performance.now() - abortedAt < 1500);
     assert.equal(ran, false);
     assert.equal(existsSync(join(store, staged)), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
     assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
   });
 
@@ -2042,14 +2021,14 @@ describe("concurrent", { concurrency: 18 }, () => {
     mkdirSync(lock, { recursive: true });
     assert.equal(await withLockAsync(lock, () => "empty-dir-replaced"), "empty-dir-replaced");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     await assert.rejects(
       () => withLockAsync(lock, () => { throw new Error("work-failed"); }),
       /work-failed/
     );
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
     assert.equal(await withLockAsync(lock, () => "after-throw"), "after-throw");
 
     const spawned = Date.now();
@@ -2067,7 +2046,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       );
       assert.equal(ran, false);
       assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
-      assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+      assertNoStagedLock(store);
       rmSync(lock, { recursive: true, force: true });
     }
 
@@ -2100,7 +2079,7 @@ try {
       assert.equal(outcome.status, 2, outcome.stderr);
       assert.match(outcome.stderr, busy);
       assert.equal(readFileSync(join(vLock, "owner.json"), "utf8"), owner);
-      assert.ok(readdirSync(vStore).every(name => !name.startsWith("lock.")));
+      assertNoStagedLock(vStore);
     }
   });
 
@@ -2139,7 +2118,7 @@ try {
     assert.equal(whileLive.status, 2, whileLive.stderr);
     assert.match(whileLive.stderr, /heavy-run queue is busy: .* no readable owner record/);
     assert.deepEqual(readdirSync(lock).sort(), [activeClaim, deadClaim, reusedClaim].sort());
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     liveClaimer.kill("SIGKILL");
     await once(liveClaimer, "exit");
@@ -2147,7 +2126,7 @@ try {
     assert.equal(afterDeath.status, 0, afterDeath.stderr);
     assert.equal(afterDeath.stdout, "acquired");
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
     assert.equal(await live(reused.pid!), true);
 
     const withinSlackStart = Math.floor((hourAgo.getTime() + 2000) / 1000);
@@ -2173,7 +2152,7 @@ try {
       assert.equal(outcome.status, 2, outcome.stderr);
       assert.match(outcome.stderr, /heavy-run queue is busy: .* no readable owner record/);
       assert.equal(existsSync(claim), true);
-      assert.ok(readdirSync(vStore).every(name => !name.startsWith("lock.")));
+      assertNoStagedLock(vStore);
     }
 
     mkdirSync(lock);
@@ -2206,7 +2185,7 @@ try {
     assert.deepEqual(readdirSync(lock).sort(), [liveOwnerName, "owner.json"]);
     assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), "");
     assert.equal(readFileSync(join(lock, liveOwnerName), "utf8"), liveOwnerRecord);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("withLockAsync keeps the event loop responsive while waiting and aborts promptly during a slow ps check without losing a claimed live owner", async t => {
@@ -2225,7 +2204,7 @@ try {
       assert.equal(value, "freed-by-timer");
       assert.equal(timerFired, true);
       assert.equal(existsSync(lock), false);
-      assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+      assertNoStagedLock(store);
     } finally {
       clearTimeout(timer);
     }
@@ -2259,7 +2238,7 @@ try {
     assert.match(ownerAbort.stderr, new RegExp(`heavy-run queue is busy: .* held by pid ${holder.pid}`));
     assert.ok(Number(ownerAbort.stdout) < 3000, `slow ps abort took ${ownerAbort.stdout} ms`);
     assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
 
     rmSync(lock, { recursive: true, force: true });
     mkdirSync(lock);
@@ -2271,7 +2250,7 @@ try {
     assert.ok(Number(claimAbort.stdout) < 3000, `slow ps claim abort took ${claimAbort.stdout} ms`);
     assert.deepEqual(readdirSync(lock), ["owner.json"]);
     assert.equal(readFileSync(join(lock, "owner.json"), "utf8"), owner);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("withLockAsync reclaims only its own abandoned lock token and reports cannot create lock when the store turns read-only after staging", async t => {
@@ -2345,7 +2324,7 @@ try {
     const zoned = controlled(f, helper, ["run", "--label", "zoned", "--receipt", f.receipt, "--", process.execPath, "-e", "setTimeout(()=>{},20000)"], { ...f.options.env, TZ: "EST5" });
     try {
       await until(() => existsSync(stateFile) && !!read(stateFile).lastStart);
-      const result = await exec(process.execPath, [helper, "status"], { ...f.options, env: { ...f.options.env, TZ: "JST-9" }, timeout: 15000 });
+      const result = await exec(process.execPath, [helper, "status"], { ...f.options, env: { ...f.options.env, TZ: "JST-9" } });
       assert.equal(result.status, 0, result.stderr.toString());
       const report = JSON.parse(result.stdout.toString());
       assert.deepEqual(report.clearedIds, []);
@@ -2471,7 +2450,7 @@ try {
     } finally {
       handle.child.kill("SIGTERM");
       await handle.done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -2634,7 +2613,7 @@ try {
     } finally {
       handle.child.kill("SIGTERM");
       await handle.done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -2657,7 +2636,7 @@ try {
     let group = 0;
     let outside = 0;
     try {
-      await until(() => existsSync(member) && existsSync(detached) && Number(readFileSync(detached, "utf8")) > 0 && !!read(stateFile).active[0]?.command);
+      await until(() => existsSync(member) && hasPid(detached) && !!read(stateFile).active[0]?.command);
       const { caller, command, runner } = read(stateFile).active[0];
       group = command.group;
       outside = Number(readFileSync(detached, "utf8"));
@@ -2677,8 +2656,8 @@ try {
       assert.deepEqual([receipt.complete, receipt.launch, receipt.code, receipt.signal, receipt.cancellation], [true, "started", null, "SIGKILL", "SIGTERM"]);
       assert.equal(read(stateFile).active.length, 0);
     } finally {
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
-      if (outside && await live(outside)) killIfAlive(outside);
+      if (group) killIfAlive(-group);
+      killIfAlive(outside);
       await wrapper;
     }
   });
@@ -2841,7 +2820,7 @@ try {
       writeFileSync(release, "");
       handle.child.kill("SIGKILL");
       await done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -2933,8 +2912,8 @@ try {
       handle.child.kill("SIGKILL");
       await handle.done;
       const runner = existsSync(stateFile) ? read(stateFile).active[0]?.runner : undefined;
-      if (runner && await live(runner.pid)) killIfAlive(runner.pid);
-      if (pgid && (await groupSurvivors(pgid)).length) killIfAlive(-pgid);
+      killIfAlive(runner?.pid);
+      if (pgid) killIfAlive(-pgid);
     }
   });
 
@@ -2977,8 +2956,8 @@ try {
       writeFileSync(release, "");
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      killIfAlive(runnerPid);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -3027,7 +3006,7 @@ try {
         writeFileSync(release, "");
         caller.child.kill("SIGKILL");
         await caller.done;
-        if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+        if (group) killIfAlive(-group);
       }
     };
     await Promise.all([
@@ -3236,7 +3215,7 @@ writeFileSync(returnedFile, String(code));
       assert.deepEqual(after.state.terminal.map(run => [run.label, run.runner, run.result.launch]), [["held registration disconnect", null, "not-started"]]);
     } finally {
       if (held) releaseStateLock(lock);
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      killIfAlive(runnerPid);
       handle.child.kill("SIGKILL");
       await handle.done;
     }
@@ -3287,7 +3266,7 @@ process.exitCode = await run({ label: "held registration conclude", receipt, arg
       assert.deepEqual(state.terminal.map(run => [run.label, run.runner, run.result.launch]), [["held registration conclude", null, "not-started"]]);
     } finally {
       if (held) releaseStateLock(lock);
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      killIfAlive(runnerPid);
       handle.child.kill("SIGKILL");
       await handle.done;
     }
@@ -3352,7 +3331,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       assert.deepEqual(await Promise.race([handle.done, delay(10000, null, { ref: false })]), { code: 128 + constants.signals.SIGTERM, signal: null });
       await until(async () => !(await live(runnerPid)));
       assert.equal(existsSync(join(store, first)), false);
-      assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+      assertNoStagedLock(store);
       assert.equal(existsSync(f.marker), false);
       assert.deepEqual(receiptFields(read(f.receipt)), [true, "not-started", null, null, "SIGTERM"]);
       assert.equal(read(stateFile).active[0]?.runner, null);
@@ -3368,7 +3347,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       assert.deepEqual(after.state.terminal.map(run => [run.label, run.runner, run.result.launch]), [["held registration sigterm", null, "not-started"]]);
     } finally {
       if (held) releaseStateLock(lock);
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      killIfAlive(runnerPid);
       handle.child.kill("SIGKILL");
       await handle.done;
     }
@@ -3482,7 +3461,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
     let held = true;
     let leader = 0;
     try {
-      await until(() => existsSync(ready) && Number(readFileSync(ready, "utf8")) > 0);
+      await until(() => hasPid(ready));
       leader = Number(readFileSync(ready, "utf8"));
       const { id, runner } = read(stateFile).active[0];
       await until(() => readdirSync(store).some(name => name.startsWith(`lock.new-${runner.pid}-`)));
@@ -3502,7 +3481,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
     } finally {
       if (held) releaseStateLock(lock);
       await handle.done;
-      if (leader && await live(leader)) killIfAlive(leader);
+      killIfAlive(leader);
     }
   });
 
@@ -3521,7 +3500,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
     let runnerPid = 0;
     let leaderPid = 0;
     try {
-      await until(() => existsSync(leader) && Number(readFileSync(leader, "utf8")) > 0 && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
+      await until(() => hasPid(leader) && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
       leaderPid = Number(readFileSync(leader, "utf8"));
       const { id, runner } = read(stateFile).active[0];
       runnerPid = runner.pid;
@@ -3551,8 +3530,8 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       if (held) releaseStateLock(lock);
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
-      if (leaderPid && (await groupSurvivors(leaderPid)).length) killIfAlive(-leaderPid);
+      killIfAlive(runnerPid);
+      if (leaderPid) killIfAlive(-leaderPid);
     }
   });
 
@@ -3571,7 +3550,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
     let held = true;
     let leader = 0;
     try {
-      await until(() => existsSync(ready) && Number(readFileSync(ready, "utf8")) > 0);
+      await until(() => hasPid(ready));
       leader = Number(readFileSync(ready, "utf8"));
       const { runner } = read(stateFile).active[0];
       await until(() => readdirSync(store).some(name => name.startsWith(`lock.new-${runner.pid}-`)));
@@ -3588,7 +3567,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       if (held) releaseStateLock(lock);
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (leader && await live(leader)) killIfAlive(leader);
+      killIfAlive(leader);
     }
   });
 
@@ -3620,7 +3599,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       handle.child.kill("SIGKILL");
       await handle.done;
       if (!group && existsSync(spawned)) group = Number(readFileSync(spawned, "utf8").trim()) || 0;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -3652,7 +3631,7 @@ process.exitCode = await run({ label: "held registration sigterm", receipt, argv
       assert.deepEqual([state.active.length, state.terminal[0]?.result.code, state.terminal[0]?.clearedAt], [0, 13, null]);
     } finally {
       if (!outside && existsSync(detached)) outside = Number(readFileSync(detached, "utf8")) || 0;
-      if (outside && await live(outside)) killIfAlive(outside);
+      killIfAlive(outside);
       child.kill("SIGKILL");
       child.stdout.destroy();
       child.stderr.destroy();
@@ -3877,7 +3856,7 @@ describe("serial", { concurrency: false }, () => {
     } finally {
       if (held) releaseStateLock(lock);
       writeFileSync(release, "");
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
+      killIfAlive(runnerPid);
       handle.child.kill("SIGKILL");
       await handle.done;
     }
@@ -3899,7 +3878,7 @@ describe("serial", { concurrency: false }, () => {
     const elapsed = performance.now() - claimedAt;
     assert.ok(elapsed < 1000, `release took ${elapsed} ms`);
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("a state lock released while its owner record is gone and a claim holds another token stays in place with that claim", t => {
@@ -3947,7 +3926,7 @@ describe("serial", { concurrency: false }, () => {
     }
     assert.equal(released, true);
     assert.equal(existsSync(lock), false);
-    assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
+    assertNoStagedLock(store);
   });
 
   test("a contender whose claim of an abandoned state lock vanishes before its read leaves the lock that replaced it", t => {
@@ -4012,7 +3991,7 @@ describe("serial", { concurrency: false }, () => {
       } finally {
         handle.child.kill("SIGKILL");
         await handle.done;
-        if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+        if (group) killIfAlive(-group);
       }
     };
     await Promise.all([
@@ -4086,7 +4065,7 @@ describe("serial", { concurrency: false }, () => {
     let memberPid = 0;
     let group = 0;
     try {
-      await until(() => existsSync(member) && Number(readFileSync(member, "utf8")) > 0 && !!read(stateFile).active[0]?.command);
+      await until(() => hasPid(member) && !!read(stateFile).active[0]?.command);
       const { runner, command } = read(stateFile).active[0];
       runnerPid = runner.pid;
       group = command.group;
@@ -4106,10 +4085,10 @@ describe("serial", { concurrency: false }, () => {
     } finally {
       writeFileSync(release, "");
       handle.child.kill("SIGKILL");
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
-      if (memberPid && await live(memberPid)) killIfAlive(memberPid);
+      killIfAlive(runnerPid);
+      killIfAlive(memberPid);
       await handle.done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 
@@ -4127,7 +4106,7 @@ describe("serial", { concurrency: false }, () => {
     let runnerPid = 0;
     let leaderPid = 0;
     try {
-      await until(() => existsSync(leader) && Number(readFileSync(leader, "utf8")) > 0 && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
+      await until(() => hasPid(leader) && existsSync(stateFile) && !!read(stateFile).active[0]?.runner);
       leaderPid = Number(readFileSync(leader, "utf8"));
       const { id, runner } = read(stateFile).active[0];
       runnerPid = runner.pid;
@@ -4150,10 +4129,10 @@ describe("serial", { concurrency: false }, () => {
     } finally {
       if (held) releaseStateLock(lock);
       handle.child.kill("SIGKILL");
-      if (runnerPid && await live(runnerPid)) killIfAlive(runnerPid);
-      if (leaderPid && await live(leaderPid)) killIfAlive(leaderPid);
+      killIfAlive(runnerPid);
+      killIfAlive(leaderPid);
       await handle.done;
-      if (leaderPid && (await groupSurvivors(leaderPid)).length) killIfAlive(-leaderPid);
+      if (leaderPid) killIfAlive(-leaderPid);
     }
   });
 
@@ -4199,7 +4178,7 @@ describe("serial", { concurrency: false }, () => {
       const state = read(stateFile);
       assert.deepEqual([state.active.length, state.terminal[0].result.code], [0, 17]);
     } finally {
-      if (memberPid > 0 && await live(memberPid)) killIfAlive(memberPid);
+      if (memberPid > 0) killIfAlive(memberPid);
     }
   });
 
@@ -4277,7 +4256,7 @@ describe("serial", { concurrency: false }, () => {
       if (held) releaseStateLock(lock);
       handle.child.kill("SIGKILL");
       await handle.done;
-      if (group && (await groupSurvivors(group)).length) killIfAlive(-group);
+      if (group) killIfAlive(-group);
     }
   });
 });

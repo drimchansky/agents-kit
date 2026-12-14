@@ -59,9 +59,9 @@ function environment(dir: string) {
     HEARTBEAT: join(dir, "heartbeat"), STOP: join(dir, "stop"), NODE_COMPILE_CACHE };
 }
 
-function execSh(program: string, cwd: string, env: NodeJS.ProcessEnv) {
+function execSh(program: string, env: NodeJS.ProcessEnv) {
   return new Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }>(resolve => {
-    const child = spawn("sh", ["-c", program], { cwd, env, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
+    const child = spawn("sh", ["-c", program], { cwd: tmpdir(), env, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
     let stdout = "";
     let stderr = "";
     let error: Error | undefined;
@@ -119,7 +119,7 @@ if [ -n "$STOP_AT" ] && [ "$slept" -ge "$STOP_AT" ]; then
   : > "$STOP"
 fi
 `, { mode: 0o755 });
-    const result = await execSh(program, dir, { ...env, STOP_AT: stopAt ? String(stopAt) : "" });
+    const result = await execSh(program, { ...env, STOP_AT: stopAt ? String(stopAt) : "" });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr, "");
@@ -658,7 +658,7 @@ describe("address-pr-loop", { concurrency: 6 }, () => {
     const dir = mkdtempSync(join(tmpdir(), "address-pr-loop-"));
     try {
       const { STOP, ...env } = environment(dir);
-      const result = await execSh(PROGRAM, dir, env);
+      const result = await execSh(PROGRAM, env);
       assert.ifError(result.error);
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /Missing stop path/);

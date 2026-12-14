@@ -1,10 +1,11 @@
-import { execFileSync, fork, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, fork, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants, cpus, homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 type Identity = { pid: number; start: string; group: number };
 type Result = { launch: "started" | "not-started" | "unknown"; code: number | null; signal: NodeJS.Signals | null; reason: string | null };
@@ -267,29 +268,14 @@ export function withLock<T>(dir: string, work: () => T): T {
   }
 }
 
+const execFileAsync = promisify(execFile);
+
 async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
   if (!Number.isFinite(atMs) || signal?.aborted) return false;
   const checked = Date.now();
-  const listed = await new Promise<{ status: number | null; stdout: string }>(resolve => {
-    const child = spawn("ps", ["-p", String(pid), "-o", "etime="], { stdio: ["ignore", "pipe", "ignore"] });
-    let stdout = "";
-    const abort = () => {
-      if (child.pid !== undefined) {
-        try { child.kill("SIGKILL"); } catch {}
-      }
-    };
-    signal?.addEventListener("abort", abort, { once: true });
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", chunk => { stdout += chunk; });
-    const done = (status: number | null) => {
-      signal?.removeEventListener("abort", abort);
-      resolve({ status, stdout });
-    };
-    child.once("error", () => done(null));
-    child.once("close", status => done(status));
-  });
-  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout.trim());
-  if (listed.status !== 0 || elapsed === null) return false;
+  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal, killSignal: "SIGKILL" }).catch(() => null);
+  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed?.stdout.trim() ?? "");
+  if (elapsed === null) return false;
   const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
   const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
   return earliestStart > atMs + LOCK_CLOCK_SLACK_MS;
@@ -331,7 +317,6 @@ async function claimLockAsync(dir: string, entry: string, abandoned: (found: Loc
 }
 
 async function breakAbandonedLockAsync(dir: string, signal?: AbortSignal): Promise<boolean> {
-  if (signal?.aborted) return false;
   let entries: string[];
   let changedAt: number;
   try {
@@ -386,7 +371,7 @@ export async function withLockAsync<T>(dir: string, work: () => T, signal?: Abor
         } catch (err) {
           const code = (err as NodeJS.ErrnoException).code;
           if (code !== "EEXIST" && code !== "ENOTEMPTY") invalid(`cannot create lock ${dir}: ${String(err)}`);
-          if (!(await breakStaleLockAsync(dir, signal)) && !signal?.aborted) await delay(50, undefined, { signal }).catch(() => {});
+          if (!(await breakStaleLockAsync(dir, signal))) await delay(50, undefined, { signal }).catch(() => {});
         }
       }
     } finally {
@@ -619,8 +604,8 @@ function mutate<T>(work: (state: State) => T, { skipUnchanged = false }: { skipU
   return withLock(join(dir(), "lock"), () => applyMutation(work, skipUnchanged));
 }
 
-function mutateAsync<T>(work: (state: State) => T, { skipUnchanged = false, signal }: { skipUnchanged?: boolean; signal?: AbortSignal } = {}): Promise<T> {
-  return withLockAsync(join(dir(), "lock"), () => applyMutation(work, skipUnchanged), signal);
+function mutateAsync<T>(work: (state: State) => T, signal?: AbortSignal): Promise<T> {
+  return withLockAsync(join(dir(), "lock"), () => applyMutation(work, false), signal);
 }
 
 function entry(state: State, id: string): Run {
@@ -920,6 +905,23 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
       child.send({ id, type: "cancel", signal: cancellation.reason }, error => { if (error) disconnect(error); });
     } else disconnect(cancellation.reason);
   }
+  async function register(pid: number) {
+    try {
+      if (pid !== child.pid) invalid("runner PID mismatch");
+      if (barrier) await barrier("ready", pid);
+      cancellation.throwIfAborted();
+      if (!child.connected || disconnected.signal.aborted) return;
+      const who = identity(pid);
+      if (who.group !== who.pid) invalid("runner did not create its group");
+      if (!await writeWhenFree(state => { entry(state, id).runner = who; }, registrationSignal)) return;
+      if (barrier) await barrier("registered", pid);
+      cancellation.throwIfAborted();
+      if (!child.connected || disconnected.signal.aborted) return;
+      permission = true;
+      child.send({ id, type: "start", argv }, error => { if (error) disconnect(error); });
+      if (barrier) await barrier("permitted", pid);
+    } catch (error) { disconnect(error); }
+  }
   cancellation.addEventListener("abort", cancel, { once: true });
   const collected = new Promise<void>(resolve => {
     let exited = false;
@@ -939,23 +941,7 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
     try {
       if (message.id !== id) invalid("runner token mismatch");
       if (message.type === "ready" && !registering) {
-        registering = (async () => {
-          try {
-            if (message.pid !== child.pid) invalid("runner PID mismatch");
-            if (barrier) await barrier("ready", message.pid);
-            cancellation.throwIfAborted();
-            if (!child.connected || disconnected.signal.aborted) return;
-            const who = identity(message.pid);
-            if (who.group !== who.pid) invalid("runner did not create its group");
-            if (!await writeWhenFree(state => { entry(state, id).runner = who; }, registrationSignal)) return;
-            if (barrier) await barrier("registered", message.pid);
-            cancellation.throwIfAborted();
-            if (!child.connected || disconnected.signal.aborted) return;
-            permission = true;
-            child.send({ id, type: "start", argv }, error => { if (error) disconnect(error); });
-            if (barrier) await barrier("permitted", message.pid);
-          } catch (error) { disconnect(error); }
-        })();
+        registering = register(message.pid);
       } else if (message.type === "started") {
         group = message.pid;
         started = message.started ?? null;
@@ -1001,11 +987,13 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   return { result: observed ?? failure(cause, { uncertain: permission }), cleaned, group, command, started, finish };
 }
 
+const isBusy = (error: unknown) => error instanceof Error && error.message.startsWith("heavy-run queue is busy:");
+
 function unlessBusy<T>(work: () => T): T | null {
   try {
     return work();
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("heavy-run queue is busy:")) return null;
+    if (isBusy(error)) return null;
     throw error;
   }
 }
@@ -1014,7 +1002,7 @@ async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("heavy-run queue is busy:")) return null;
+    if (isBusy(error)) return null;
     throw error;
   }
 }
@@ -1023,8 +1011,7 @@ const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50
 
 async function writeWhenFree(record: (state: State) => void, signal?: AbortSignal) {
   for (let attempt = 0; !signal?.aborted; attempt++) {
-    if (await unlessBusyAsync(() => mutateAsync(state => { record(state); return true; }, { signal }))) return true;
-    if (signal?.aborted) break;
+    if (await unlessBusyAsync(() => mutateAsync(state => { record(state); return true; }, signal))) return true;
     await backoff(attempt, signal).catch(() => {});
   }
   return false;

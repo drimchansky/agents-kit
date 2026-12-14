@@ -399,35 +399,30 @@ interface HookMerge {
 }
 
 type HookMergeResult =
-  | { readonly ok: true; readonly next: string; readonly before: JsonObject; readonly after: JsonObject }
+  | ({ readonly ok: true; readonly next: string } & HookMerge)
   | { readonly ok: false; readonly reason: string };
 
 export function mergeHookJson(current: string, host: keyof typeof KIT_HOOKS): HookMergeResult {
-  const { file, entries } = KIT_HOOKS[host];
+  const { entries } = KIT_HOOKS[host];
+  const refuse = (reason: string): HookMergeResult => ({ ok: false, reason });
   let hookFile: unknown;
   try {
-    hookFile = JSON.parse(current, file === KIT_HOOKS.codex.file ? preserveNumber : undefined);
+    hookFile = JSON.parse(current, host === "codex" ? preserveNumber : undefined);
   } catch (error) {
-    return { ok: false, reason: `is not valid JSON (${String(error)})` };
+    return refuse(`is not valid JSON (${String(error)})`);
   }
   const lossy = lossyNumber(current);
-  if (lossy !== undefined) {
-    return { ok: false, reason: `holds the number ${lossy}, which JavaScript reads as ${Number(lossy)}` };
-  }
+  if (lossy !== undefined) return refuse(`holds the number ${lossy}, which JavaScript reads as ${Number(lossy)}`);
   const repeated = repeatedKey(current);
-  if (repeated !== undefined) {
-    return { ok: false, reason: `repeats the key ${JSON.stringify(repeated)}` };
-  }
+  if (repeated !== undefined) return refuse(`repeats the key ${JSON.stringify(repeated)}`);
   const hooks = isJsonObject(hookFile) ? (hookFile.hooks ?? {}) : undefined;
   if (!isJsonObject(hookFile) || !isJsonObject(hooks)) {
-    return { ok: false, reason: `does not hold an object whose hooks.${entries[0].event} is a list` };
+    return refuse(`does not hold an object whose hooks.${entries[0].event} is a list`);
   }
   const merged = { ...hooks };
   for (const kitHook of entries) {
     const list = hooks[kitHook.event] ?? [];
-    if (!Array.isArray(list)) {
-      return { ok: false, reason: `does not hold an object whose hooks.${kitHook.event} is a list` };
-    }
+    if (!Array.isArray(list)) return refuse(`does not hold an object whose hooks.${kitHook.event} is a list`);
     merged[kitHook.event] = withKitEntry(list, kitHook);
   }
   return { ok: true, next: `${JSON.stringify({ ...hookFile, hooks: merged }, null, 2)}\n`, before: hooks, after: merged };
@@ -457,7 +452,7 @@ function installHookFile(homeDir: string, host: keyof typeof KIT_HOOKS): HookMer
     return null;
   }
   for (const { event } of entries) console.log(`  ${file} ${event} hook`);
-  return { before: result.before, after: result.after };
+  return result;
 }
 
 function printCodexHookNotices(homeDir: string, { before, after }: HookMerge): void {
@@ -638,7 +633,7 @@ function installHome(homeDir: string): void {
   if (homeDir === ANTIGRAVITY_HOME) installRuleFile(homeDir, ANTIGRAVITY_RULE_FRONTMATTER);
 }
 
-function isMain(): boolean {
+function isDirectRun(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
   try {
@@ -648,7 +643,7 @@ function isMain(): boolean {
   }
 }
 
-if (isMain()) {
+if (isDirectRun()) {
   for (const home of HOMES) installHome(home);
   if (skippedItems) {
     console.error("Done, but skipped homes or files were left uninstalled (see above).");

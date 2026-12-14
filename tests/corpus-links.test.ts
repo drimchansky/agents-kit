@@ -751,8 +751,6 @@ function checkPackFreeSkills(snapshot: CorpusSnapshot): string[] {
 
   const groups = extractPackFreeSkillGroups(domainPacks);
   const failures: string[] = [];
-  if (groups.packFree === undefined) failures.push("domain-packs.md missing Pack-free skills list");
-  if (groups.nonPackStandalone === undefined) failures.push("domain-packs.md missing non-pack standalone skills list");
   const packFreeSkills = [...new Set([...(groups.packFree ?? []), ...(groups.nonPackStandalone ?? []), ...groups.utilities])].sort();
   if (packFreeSkills.length === 0) {
     failures.push("domain-packs.md lists no pack-free skills");

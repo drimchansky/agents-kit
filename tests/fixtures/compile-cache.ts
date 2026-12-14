@@ -18,20 +18,12 @@ function isPrivateOwnedDir(path: string, uid: number | undefined): boolean {
 }
 
 function resolveCompileCacheDir(): string {
-  const base = tmpdir();
-  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
-  const preferred = join(base, `agents-kit-node-compile-cache-${uid ?? "user"}`);
+  const uid = process.getuid?.();
+  const preferred = join(tmpdir(), `agents-kit-node-compile-cache-${uid ?? "user"}`);
   try {
     mkdirSync(preferred, { mode: 0o700 });
-  } catch (error) {
-    if (typeof error !== "object" || error === null || (error as { code?: unknown }).code !== "EEXIST") {
-      return mkdtempSync(join(base, "agents-kit-node-compile-cache-"));
-    }
-  }
-  if (isPrivateOwnedDir(preferred, uid)) {
-    return preferred;
-  }
-  return mkdtempSync(join(base, "agents-kit-node-compile-cache-"));
+  } catch {}
+  return isPrivateOwnedDir(preferred, uid) ? preferred : mkdtempSync(join(tmpdir(), "agents-kit-node-compile-cache-"));
 }
 
 if (!process.env.NODE_COMPILE_CACHE) {

@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { deadPid, runWorker } from "./fixtures/process.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs, { appendFileSync, chmodSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
@@ -8,7 +9,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { Worker } from "node:worker_threads";
 import { configure, status, start, finish, create, observe, archive, reconcile, remove, Exit, LEASE_MS } from "../scripts/meeting-sync-state.ts";
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "meeting-sync-")));
 const NOW = Date.parse("2026-11-02T10:00:00Z");
@@ -37,31 +37,8 @@ function exec(command: string, args: readonly string[], options: { env?: NodeJS.
   });
 }
 const realPs = (await exec("/bin/sh", ["-c", "command -v ps"])).stdout.trim();
-async function deadPid() {
-  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-  const pid = child.pid!;
-  await once(child, "exit");
-  return pid;
-}
 function meetingCli(home: string, command: string, request: unknown, env?: NodeJS.ProcessEnv) {
   return exec(process.execPath, [MEETING_SCRIPT, command, "-"], { env: { ...process.env, HOME: home, ...env }, input: JSON.stringify(request) });
-}
-function runWorker<T>(code: string, workerData: Record<string, unknown>): Promise<T> {
-  return new Promise((resolveWorker, rejectWorker) => {
-    const worker = new Worker(code, { eval: true, workerData });
-    let result: T | undefined;
-    let settled = false;
-    worker.on("message", (value: T) => {
-      result = value;
-      settled = true;
-    });
-    worker.once("error", rejectWorker);
-    worker.once("exit", exitCode => {
-      if (exitCode !== 0) rejectWorker(new Error(`worker exited with code ${exitCode}`));
-      else if (!settled) rejectWorker(new Error("worker exited without message"));
-      else resolveWorker(result as T);
-    });
-  });
 }
 const caseInsensitive = (() => {
   writeFileSync(join(ROOT, "case-probe"), "");
@@ -786,12 +763,10 @@ describe("concurrent", { concurrency: 8 }, () => {
         renameSync(archiveDir, join(f.folder, "Old archive"));
         mkdirSync(archiveDir);
       } else {
+        const recreated = join(f.folder, "Archive recreated");
+        mkdirSync(recreated);
         rmSync(archiveDir, { recursive: true });
-        for (let attempt = 0; attempt < 16; attempt += 1) {
-          mkdirSync(archiveDir);
-          if (lstatSync(archiveDir).ino !== oldIno) break;
-          renameSync(archiveDir, join(f.home, `archive-inode-holder-${attempt}`));
-        }
+        renameSync(recreated, archiveDir);
         assert.notEqual(lstatSync(archiveDir).ino, oldIno);
       }
       assert.throws(() => reconcile(f.home, f.retained, f.request), /archive parent changed/);

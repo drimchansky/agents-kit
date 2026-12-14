@@ -426,14 +426,18 @@ function alive(pid: number) {
   catch (error: any) { if (error.code === "ESRCH") return false; throw error; }
 }
 
+function killIfAlive(pid: number) {
+  try { process.kill(pid, "SIGKILL"); }
+  catch (error: any) { if (error.code !== "ESRCH") throw error; }
+}
+
 function killPidFile(pidFile: string) {
   let raw: string;
   try { raw = readFileSync(pidFile, "utf8"); }
   catch (error: any) { if (error.code === "ENOENT") return; throw error; }
   const pid = Number(raw.trim());
   if (!Number.isInteger(pid) || pid <= 0) return;
-  try { process.kill(pid, "SIGKILL"); }
-  catch (error: any) { if (error.code !== "ESRCH") throw error; }
+  killIfAlive(pid);
 }
 
 async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, signal: NodeJS.Signals, cancelReport?: string) {
@@ -450,9 +454,7 @@ async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, sign
     sentinel.kill("SIGKILL");
     child.kill("SIGKILL");
     if (owned) {
-      for (const pid of [owned.parent, owned.child]) {
-        try { process.kill(pid, "SIGKILL"); } catch (error: any) { if (error.code !== "ESRCH") throw error; }
-      }
+      for (const pid of [owned.parent, owned.child]) killIfAlive(pid);
     }
   };
   t.after(cleanup);

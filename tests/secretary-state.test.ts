@@ -1,8 +1,8 @@
 import "./fixtures/compile-cache.ts";
+import { createLimiter, deadPid, mapLimit, runWorker } from "./fixtures/process.ts";
 import assert from "node:assert";
 
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 
 import { createHash } from "node:crypto";
 
@@ -33,7 +33,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Worker } from "node:worker_threads";
 import {
   append,
   applyProposal,
@@ -125,49 +124,7 @@ function exec(command: string, args: readonly string[], options: { env?: NodeJS.
 const realPs = (await exec("/bin/sh", ["-c", "command -v ps"])).stdout.trim();
 const SCRIPT_URL = pathToFileURL(SCRIPT).href;
 
-async function deadPid(): Promise<number> {
-  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-  const pid = child.pid!;
-  await once(child, "exit");
-  return pid;
-}
-
-async function runPool<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
-  let index = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (index < items.length) {
-      const current = index++;
-      await work(items[current]);
-    }
-  });
-  await Promise.all(workers);
-}
-
-function runWorker<T>(code: string, workerData: Record<string, unknown>): Promise<T> {
-  return new Promise((resolveWorker, rejectWorker) => {
-    const worker = new Worker(code, { eval: true, workerData });
-    let result: T | undefined;
-    let settled = false;
-    worker.on("message", (value: T) => {
-      result = value;
-      settled = true;
-    });
-    worker.once("error", rejectWorker);
-    worker.once("exit", (exitCode) => {
-      if (exitCode !== 0) rejectWorker(new Error(`worker exited with code ${exitCode}`));
-      else if (!settled) rejectWorker(new Error("worker exited without message"));
-      else resolveWorker(result as T);
-    });
-  });
-}
-
-let heavyIo: Promise<unknown> = Promise.resolve();
-
-function serializeHeavyIo<T>(work: () => Promise<T>): Promise<T> {
-  const next = heavyIo.then(work, work);
-  heavyIo = next.then(() => undefined, () => undefined);
-  return next;
-}
+const serializeHeavyIo = createLimiter(1);
 
 function buildLargeHistory(home: string): Promise<{ pending: string[]; decisions: number[]; step: number }> {
   const code = `
@@ -965,7 +922,7 @@ describe("concurrent", { concurrency: 6 }, () => {
       assert.notStrictEqual(escaped, plain);
       checks.push({ shape, value, input: escaped, checkEcho: false, message: "JSON escapes cannot hide a credential shape" });
     }
-    await runPool(checks, 4, async ({ shape, value, input, checkEcho, message }) => {
+    await mapLimit(checks, 4, async ({ shape, value, input, checkEcho, message }) => {
       const refused = await runExpect(1, home, ["append", "--type", "proposal", "--json", "-"], input);
       assert.match(refused.stderr, new RegExp(`${shape} credential shape`), message);
       if (checkEcho) assert.ok(!refused.stderr.includes(value) && !refused.stdout.includes(value), `the ${shape} value was echoed`);
@@ -984,7 +941,7 @@ describe("concurrent", { concurrency: 6 }, () => {
   test("usage errors exit 2 and invalid payloads exit 1", async () => {
     const { home } = fixture("usage");
     const hash = "0".repeat(64);
-    await runPool([
+    await mapLimit([
       [],
       ["bogus"],
       ["status", "--bogus"],
@@ -1190,7 +1147,7 @@ describe("concurrent", { concurrency: 6 }, () => {
       mkdirSync(dirname(blocker.path), { recursive: true });
       writeFileSync(blocker.path, "not a store\n");
       const mode = statSync(blocker.path).mode;
-      await runPool(records, 4, async (args) => {
+      await mapLimit(records, 4, async (args) => {
         const refused = await runExpect(2, home, args);
         assert.strictEqual(refused.stdout, "", `${args.join(" ")} reports no records`);
         assert.ok(refused.stderr.includes(blocker.reason), `${args.join(" ")} names the non-directory store\n${refused.stderr}`);
@@ -1230,7 +1187,7 @@ describe("concurrent", { concurrency: 6 }, () => {
       ["recover"], ["status"], ["rejected"], ["history"], ["event", "--seq", "2"],
       ["body", "--hash", status(other, null, at(1)).pending[0].bodyHash],
     ];
-    await runPool(commands, 4, async (command) => {
+    await mapLimit(commands, 4, async (command) => {
       const refused = await runExpect(1, home, [...command, "--expect-runbook", runbook], decision);
       assert.strictEqual(refused.stdout, "");
       assert.match(refused.stderr, /differs from expected runbook/);
@@ -1267,7 +1224,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     const { home, runbook } = fixture("explicit-refusals");
     const store = openStore(home);
     const settings = ["--runbook", runbook, "--interval-minutes", "17"];
-    await runPool([
+    await mapLimit([
       ["--runbook", runbook], ["--interval-minutes", "17"], [...settings, "--expect-runbook", runbook],
       ["--runbook", "relative", "--interval-minutes", "17"],
       ...["0", "-1", "1.5", "NaN", "Infinity", "1e3", String(Number.MAX_SAFE_INTEGER), String(Math.floor(8.64e15 / MINUTE_MS))].map((value) => ["--runbook", runbook, "--interval-minutes", value]),

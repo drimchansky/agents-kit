@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { mapLimit } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -240,22 +241,25 @@ interface CheckRun {
   readonly stderr: string;
 }
 
+function checkRun(args: readonly string[], status: number | null, stdout: string, stderr: string): CheckRun {
+  assert.strictEqual(
+    status,
+    0,
+    `health-check.ts exited ${status} (the contract requires exit 0) for: ${args.join(" ")}\n${stderr}`,
+  );
+  const report: Report = JSON.parse(stdout, (_key, value) =>
+    typeof value === "object" && value !== null ? Object.freeze(value) : value,
+  );
+  return Object.freeze({ report, stderr });
+}
+
 function runCheck(args: readonly string[], cwd?: string): CheckRun {
   const run = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd,
     encoding: "utf8",
     maxBuffer: MAX_BUFFER_BYTES,
   });
-  assert.strictEqual(
-    run.status,
-    0,
-    `health-check.ts exited ${run.status} (the contract requires exit 0) for: ${args.join(" ")}\n` +
-      `${run.stderr ?? run.error?.message ?? ""}`,
-  );
-  const report: Report = JSON.parse(run.stdout, (_key, value) =>
-    typeof value === "object" && value !== null ? Object.freeze(value) : value,
-  );
-  return Object.freeze({ report, stderr: run.stderr });
+  return checkRun(args, run.status, run.stdout, run.stderr ?? run.error?.message ?? "");
 }
 
 function runCheckAsync(args: readonly string[], cwd?: string): Promise<CheckRun> {
@@ -270,37 +274,12 @@ function runCheckAsync(args: readonly string[], cwd?: string): Promise<CheckRun>
       try {
         const stdout = Buffer.concat(stdoutChunks).toString("utf8");
         const stderr = Buffer.concat(stderrChunks).toString("utf8");
-        assert.strictEqual(
-          status,
-          0,
-          `health-check.ts exited ${status} (the contract requires exit 0) for: ${args.join(" ")}\n${stderr}`,
-        );
-        const report: Report = JSON.parse(stdout, (_key, value) =>
-          typeof value === "object" && value !== null ? Object.freeze(value) : value,
-        );
-        resolvePromise(Object.freeze({ report, stderr }));
+        resolvePromise(checkRun(args, status, stdout, stderr));
       } catch (error) {
         reject(error);
       }
     });
   });
-}
-
-async function mapConcurrent<T>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const index = next;
-        next += 1;
-        await worker(items[index]);
-      }
-    }),
-  );
 }
 
 function findingCount(report: Report, check?: string): number {
@@ -2042,7 +2021,7 @@ describe("each single-home --installs fixture, compared once", () => {
   ];
   const homeRuns = new Map<string, CheckRun>();
   before(async () => {
-    await mapConcurrent([...userFixHomes, ...rerunHomes], 6, async (home) => {
+    await mapLimit([...userFixHomes, ...rerunHomes], 6, async (home) => {
       homeRuns.set(home, await runCheckAsync(["--installs", KIT, home]));
     });
   });
