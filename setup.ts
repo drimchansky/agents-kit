@@ -36,12 +36,39 @@ const RULE_NAME = "agents-kit-core-rules";
 const RULE_FILE = `${RULE_NAME}.md`;
 const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
-const HOOK_EVENT = "SubagentStart";
-const HOOK_SCRIPT = `const p=require("path").join(require("os").homedir(),".claude","rules","${RULE_FILE}");process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"${HOOK_EVENT}",additionalContext:require("fs").readFileSync(p,"utf8")}}))`;
-const HOOK_ENTRY = {
-  matcher: "^(Explore|Plan)$",
-  hooks: [{ type: "command", command: `node -e '${HOOK_SCRIPT}'` }],
-};
+const SUBAGENT_HOOK_SCRIPT = `const p=require("path").join(require("os").homedir(),".claude","rules","${RULE_FILE}");process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:require("fs").readFileSync(p,"utf8")}}))`;
+const PRE_COMPACT_HOOK_SCRIPT = `try{process.stdout.write(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","references","workflow","compaction-summary.md")))}catch{}`;
+interface KitHook {
+  readonly event: string;
+  readonly entry: { readonly matcher?: string; readonly hooks: readonly { readonly type: string; readonly command: string }[] };
+}
+interface HookFile {
+  readonly file: string;
+  readonly entries: readonly KitHook[];
+}
+
+function sessionStartHook(host: "claude" | "codex"): KitHook {
+  const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-compact.mts"))}catch{}'`;
+  return {
+    event: "SessionStart",
+    entry: { matcher: host === "claude" ? "compact" : "^compact$", hooks: [{ type: "command", command }] },
+  };
+}
+
+const KIT_HOOKS = {
+  claude: {
+    file: "settings.json",
+    entries: [
+      {
+        event: "SubagentStart",
+        entry: { matcher: "^(Explore|Plan)$", hooks: [{ type: "command", command: `node -e '${SUBAGENT_HOOK_SCRIPT}'` }] },
+      },
+      { event: "PreCompact", entry: { hooks: [{ type: "command", command: `node -e '${PRE_COMPACT_HOOK_SCRIPT}'` }] } },
+      sessionStartHook("claude"),
+    ],
+  },
+  codex: { file: "hooks.json", entries: [sessionStartHook("codex")] },
+} satisfies Record<"claude" | "codex", HookFile>;
 const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
 const BLOCK_END = "<!-- agents-kit:core-rules:end -->";
 const AGENT_MARKER_PREFIX = ".agents-kit-";
@@ -66,7 +93,7 @@ const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false
 const isDirectory = (path: string): boolean =>
   statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const isJsonObject = (value: unknown): value is JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+  typeof value === "object" && value !== null && !Array.isArray(value) && !JSON.isRawJSON(value);
 
 function reportSkipped(message: string): void {
   console.error(message);
@@ -258,55 +285,235 @@ function installRuleFile(homeDir: string, frontmatter = ""): void {
   console.log(`  rules/${RULE_FILE}`);
 }
 
-const isKitHook = (hook: unknown): boolean => isJsonObject(hook) && hook.command === HOOK_ENTRY.hooks[0].command;
+const isKitHook = (hook: unknown, command: string): boolean => isJsonObject(hook) && hook.command === command;
 
-function isKitHookEntry(entry: unknown): entry is JsonObject & { hooks: unknown[] } {
-  return isJsonObject(entry) && Array.isArray(entry.hooks) && entry.hooks.some(isKitHook);
+function isKitHookEntry(entry: unknown, command: string): entry is JsonObject & { hooks: unknown[] } {
+  return isJsonObject(entry) && Array.isArray(entry.hooks) && entry.hooks.some((hook) => isKitHook(hook, command));
 }
 
-function withoutKitHooks(entry: unknown): unknown[] {
-  if (!isKitHookEntry(entry)) return [entry];
-  const hooks = entry.hooks.filter((hook) => !isKitHook(hook));
-  return hooks.length === 0 ? [] : [{ ...entry, hooks }];
+function withKitEntry(entries: readonly unknown[], { entry }: KitHook): unknown[] {
+  const command = entry.hooks[0].command;
+  const kitIndex = entries.findIndex((candidate) => isKitHookEntry(candidate, command));
+  const userEntries = entries.flatMap((candidate) => {
+    if (!isKitHookEntry(candidate, command)) return [candidate];
+    const hooks = candidate.hooks.filter((hook) => !isKitHook(hook, command));
+    return hooks.length === 0 ? [] : [{ ...candidate, hooks }];
+  });
+  return userEntries.toSpliced(kitIndex === -1 ? userEntries.length : kitIndex, 0, entry);
 }
 
-function installSubagentHook(homeDir: string): void {
-  const settingsPath = join(homeDir, "settings.json");
+const isNamedString = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+const SHOWN_ASSIGNMENT = /^[A-Za-z_]\w*(?:\[\w*\])?\+?=[\w.\/:@%+,=-]*$/;
+const SHOWN_PROGRAM = /^[\w.\/~@%+-]+$/;
+
+function shownCommand(command: string): string {
+  const words = command.split(/[ \t\n]+/).filter((word) => word !== "");
+  const index = words.findIndex((word) => !SHOWN_ASSIGNMENT.test(word));
+  if (index === -1 || !SHOWN_PROGRAM.test(words[index])) return "…";
+  return words.length > 1 ? `${words[index]} …` : words[index];
+}
+
+function userHookName(event: string, previous: string, { hook, matcher, position }: UserHook): string | null {
+  if (!isJsonObject(hook)) return null;
+  let handler: string;
+  if (typeof hook.command === "string") handler = `command ${JSON.stringify(shownCommand(hook.command))}`;
+  else if (hook.type === "mcp_tool" && isNamedString(hook.server) && isNamedString(hook.tool)) {
+    handler = `MCP tool ${JSON.stringify(`${hook.server}/${hook.tool}`)}`;
+  } else return null;
+  const details = typeof matcher === "string" ? [`matcher ${JSON.stringify(matcher)}`, handler] : [handler];
+  return `${event} hook from ${previous} to ${position} (${details.join(", ")})`;
+}
+
+interface UserHook {
+  readonly hook: unknown;
+  readonly matcher: unknown;
+  readonly position: string;
+}
+
+function userHookPositions(hooks: JsonObject, { event, entry }: KitHook): UserHook[] {
+  const groups = hooks[event];
+  if (!Array.isArray(groups)) return [];
+  return groups.flatMap((group, groupIndex) =>
+    isJsonObject(group) && Array.isArray(group.hooks)
+      ? group.hooks.flatMap((hook, hookIndex) =>
+          isKitHook(hook, entry.hooks[0].command) ? [] : [{ hook, matcher: group.matcher, position: `${groupIndex}:${hookIndex}` }],
+        )
+      : [],
+  );
+}
+
+function movedUserHooks(before: JsonObject, after: JsonObject, entries: readonly KitHook[]): string[] {
+  return entries.flatMap((kitHook) => {
+    const merged = userHookPositions(after, kitHook);
+    return userHookPositions(before, kitHook).flatMap(({ position }, index) => {
+      const name = merged[index].position === position ? null : userHookName(kitHook.event, position, merged[index]);
+      return name === null ? [] : [name];
+    });
+  });
+}
+
+const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+function exactDecimal(number: string): string {
+  const [, sign = "", whole = "", fraction = "", exponent = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(number) ?? [];
+  const digits = (whole + fraction).replace(/^0+/, "");
+  const significant = digits.replace(/0+$/, "");
+  return significant === "" ? "0" : `${sign}${significant}e${Number(exponent) - fraction.length + digits.length - significant.length}`;
+}
+
+function lossyNumber(json: string): string | undefined {
+  return json.match(JSON_TOKEN)?.find((token) => {
+    if (token.startsWith('"')) return false;
+    const value = Number(token);
+    return !Number.isFinite(value) || exactDecimal(String(value)) !== exactDecimal(token);
+  });
+}
+
+const JSON_STRUCTURE = /"(?:[^"\\]|\\.)*"|[{}[\]:]/g;
+
+function repeatedKey(json: string): string | undefined {
+  const objects: (Set<string> | undefined)[] = [];
+  let previous = "";
+  for (const [token] of json.matchAll(JSON_STRUCTURE)) {
+    if (token === "{" || token === "[") objects.push(token === "{" ? new Set() : undefined);
+    else if (token === "}" || token === "]") objects.pop();
+    else if (token === ":") {
+      const key: string = JSON.parse(previous);
+      const keys = objects.at(-1);
+      if (keys?.has(key)) return key;
+      keys?.add(key);
+    }
+    previous = token;
+  }
+  return undefined;
+}
+
+function preserveNumber(_key: string, value: unknown, context: { source: string }): unknown {
+  return typeof value === "number" ? JSON.rawJSON(context.source) : value;
+}
+
+interface HookMerge {
+  readonly before: JsonObject;
+  readonly after: JsonObject;
+}
+
+function installHookFile(homeDir: string, { file, entries }: HookFile): HookMerge | null {
+  const hookPath = join(homeDir, file);
   let current: string;
   try {
-    current = existsSync(settingsPath) ? readFileSync(settingsPath, "utf8") : "{}";
+    current = existsSync(hookPath) ? readFileSync(hookPath, "utf8") : "{}";
   } catch (error) {
-    reportSkipped(`Skipping the ${HOOK_EVENT} hook: ${settingsPath} could not be read (${String(error)}). Fix the file and rerun.`);
-    return;
+    reportSkipped(`Skipping the kit hooks: ${hookPath} could not be read (${String(error)}). Fix the file and rerun.`);
+    return null;
   }
-  const refuse = (reason: string): void =>
+  const refuse = (reason: string): null => {
     reportSkipped(
-      `Skipping the ${HOOK_EVENT} hook: ${settingsPath} ${reason} — setup.ts rewrites the whole file from parsed JSON, so merging into it could drop your settings. Fix the file and rerun.`,
+      `Skipping the kit hooks: ${hookPath} ${reason} — setup.ts rewrites the whole file from parsed JSON, so merging into it could drop your settings. Fix the file and rerun.`,
     );
-  let settings: unknown;
+    return null;
+  };
+  let hookFile: unknown;
   try {
-    settings = JSON.parse(current);
+    hookFile = JSON.parse(current, file === KIT_HOOKS.codex.file ? preserveNumber : undefined);
   } catch (error) {
-    refuse(`is not valid JSON (${String(error)})`);
-    return;
+    return refuse(`is not valid JSON (${String(error)})`);
   }
-  const hooks = isJsonObject(settings) ? (settings.hooks ?? {}) : undefined;
-  const entries = isJsonObject(hooks) ? (hooks[HOOK_EVENT] ?? []) : undefined;
-  if (!isJsonObject(settings) || !isJsonObject(hooks) || !Array.isArray(entries)) {
-    refuse(`does not hold an object whose hooks.${HOOK_EVENT} is a list`);
-    return;
+  const lossy = lossyNumber(current);
+  if (lossy !== undefined) return refuse(`holds the number ${lossy}, which JavaScript reads as ${Number(lossy)}`);
+  const repeated = repeatedKey(current);
+  if (repeated !== undefined) return refuse(`repeats the key ${JSON.stringify(repeated)}`);
+  const hooks = isJsonObject(hookFile) ? (hookFile.hooks ?? {}) : undefined;
+  if (!isJsonObject(hookFile) || !isJsonObject(hooks)) {
+    return refuse(`does not hold an object whose hooks.${entries[0].event} is a list`);
   }
-  const kitIndex = entries.findIndex(isKitHookEntry);
-  const userEntries = entries.flatMap(withoutKitHooks);
-  const merged = userEntries.toSpliced(kitIndex === -1 ? userEntries.length : kitIndex, 0, HOOK_ENTRY);
-  const next = `${JSON.stringify({ ...settings, hooks: { ...hooks, [HOOK_EVENT]: merged } }, null, 2)}\n`;
+  const merged = { ...hooks };
+  for (const kitHook of entries) {
+    const list = hooks[kitHook.event] ?? [];
+    if (!Array.isArray(list)) return refuse(`does not hold an object whose hooks.${kitHook.event} is a list`);
+    merged[kitHook.event] = withKitEntry(list, kitHook);
+  }
+  const next = `${JSON.stringify({ ...hookFile, hooks: merged }, null, 2)}\n`;
   try {
-    if (next !== current) replaceFile(settingsPath, next);
+    if (next !== current) replaceFile(hookPath, next);
   } catch (error) {
-    reportSkipped(`Skipping the ${HOOK_EVENT} hook: ${settingsPath} could not be written (${String(error)}). Fix the file and rerun.`);
-    return;
+    reportSkipped(`Skipping the kit hooks: ${hookPath} could not be written (${String(error)}). Fix the file and rerun.`);
+    return null;
   }
-  console.log(`  settings.json ${HOOK_EVENT} hook`);
+  for (const { event } of entries) console.log(`  ${file} ${event} hook`);
+  return { before: hooks, after: merged };
+}
+
+function printCodexHookNotices(homeDir: string, { before, after }: HookMerge): void {
+  const moved = movedUserHooks(before, after, KIT_HOOKS.codex.entries);
+  const retrust = moved.length === 0
+    ? ""
+    : ` Setup moved ${moved.join(", ")}. Codex keys enable settings by position, so each now applies to whichever hook sits in that slot. In /hooks, check that the kit hook and each moved hook are enabled only as intended before renewing trust.`;
+  console.log(`  Trust the kit SessionStart hook in Codex /hooks.${retrust} Codex skips untrusted hooks.`);
+  if (declaresHooks(join(homeDir, "config.toml"))) {
+    console.log("  config.toml also declares hooks, so Codex warns at startup. Keep hooks in one file.");
+  }
+}
+
+const CODEX_HOOK_EVENT = `["']?(?:PreToolUse|PermissionRequest|PostToolUse|PreCompact|PostCompact|SessionStart|SessionEnd|UserPromptSubmit|SubagentStart|SubagentStop|Stop|Interrupt|PreModelRequest|PostModelRequest)["']?`;
+const CODEX_HOOKS_KEY = `["']?hooks["']?`;
+const CODEX_HOOK_EVENT_TABLE = new RegExp(`^\\[\\[\\s*${CODEX_HOOKS_KEY}\\s*\\.\\s*${CODEX_HOOK_EVENT}\\s*\\]\\]`);
+const CODEX_HOOKS_TABLE = new RegExp(`^\\[\\s*${CODEX_HOOKS_KEY}\\s*\\]\\s*$`);
+const CODEX_INLINE_HOOK_EVENT = `^${CODEX_HOOKS_KEY}\\s*=\\s*\\{(?:.*[{,])?\\s*${CODEX_HOOK_EVENT}\\s*=\\s*\\[\\s*`;
+const CODEX_INLINE_HOOK_EVENT_LIST = new RegExp(`${CODEX_INLINE_HOOK_EVENT}[^\\s\\]]`);
+const CODEX_INLINE_OPEN_HOOK_EVENT_LIST = new RegExp(`${CODEX_INLINE_HOOK_EVENT}$`);
+const CODEX_INLINE_NEXT_HOOK_EVENT = `^\\](?:.*[{,])?\\s*${CODEX_HOOK_EVENT}\\s*=\\s*\\[\\s*`;
+const CODEX_INLINE_NEXT_HOOK_EVENT_LIST = new RegExp(`${CODEX_INLINE_NEXT_HOOK_EVENT}[^\\s\\]]`);
+const CODEX_INLINE_NEXT_OPEN_HOOK_EVENT_LIST = new RegExp(`${CODEX_INLINE_NEXT_HOOK_EVENT}$`);
+const CODEX_HOOK_EVENT_LIST = {
+  root: new RegExp(`^${CODEX_HOOKS_KEY}\\s*\\.\\s*${CODEX_HOOK_EVENT}\\s*=\\s*\\[\\s*(\\S?)`),
+  hooks: new RegExp(`^${CODEX_HOOK_EVENT}\\s*=\\s*\\[\\s*(\\S?)`),
+} as const;
+
+const TOML_STRING_OR_COMMENT = /#[^\n]*|"""(?:\\[\s\S]|[^"\\]|"(?!""))*"{3,5}|'''[\s\S]*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/g;
+
+function hookConfigLines(text: string): string[] {
+  const declarations = text.replace(TOML_STRING_OR_COMMENT, (token) => {
+    if (token.startsWith("#")) return "";
+    return /^["']\w+["']$/.test(token) ? token : '""';
+  });
+  return declarations.split("\n").map((line) => line.trim());
+}
+
+function declaresHooks(configPath: string): boolean {
+  let text: string;
+  try {
+    text = readFileSync(configPath, "utf8");
+  } catch {
+    return false;
+  }
+  let table: keyof typeof CODEX_HOOK_EVENT_LIST | "other" = "root";
+  let openList: "inline" | "plain" | undefined;
+  for (const line of hookConfigLines(text)) {
+    if (line === "") continue;
+    if (openList !== undefined) {
+      if (!line.startsWith("]")) return true;
+      if (openList === "inline" && CODEX_INLINE_NEXT_HOOK_EVENT_LIST.test(line)) return true;
+      openList = openList === "inline" && CODEX_INLINE_NEXT_OPEN_HOOK_EVENT_LIST.test(line) ? "inline" : undefined;
+      continue;
+    }
+    if (line.startsWith("[")) {
+      if (CODEX_HOOK_EVENT_TABLE.test(line)) return true;
+      table = CODEX_HOOKS_TABLE.test(line) ? "hooks" : "other";
+      continue;
+    }
+    if (table === "other") continue;
+    if (table === "root" && CODEX_INLINE_HOOK_EVENT_LIST.test(line)) return true;
+    if (table === "root" && CODEX_INLINE_OPEN_HOOK_EVENT_LIST.test(line)) {
+      openList = "inline";
+      continue;
+    }
+    const afterBracket = CODEX_HOOK_EVENT_LIST[table].exec(line)?.[1];
+    if (afterBracket === undefined || afterBracket === "]") continue;
+    if (afterBracket !== "") return true;
+    openList = "plain";
+  }
+  return false;
 }
 
 function occurrences(text: string, needle: string): number {
@@ -401,9 +608,13 @@ function installHome(homeDir: string): void {
   installAgents(homeDir);
   if (homeDir === CLAUDE_HOME) {
     installRuleFile(homeDir);
-    installSubagentHook(homeDir);
+    installHookFile(homeDir, KIT_HOOKS.claude);
   }
-  if (homeDir === CODEX_HOME) installCodexBlock(homeDir);
+  if (homeDir === CODEX_HOME) {
+    installCodexBlock(homeDir);
+    const codexHooks = installHookFile(homeDir, KIT_HOOKS.codex);
+    if (codexHooks) printCodexHookNotices(homeDir, codexHooks);
+  }
   if (homeDir === ANTIGRAVITY_HOME) installRuleFile(homeDir, ANTIGRAVITY_RULE_FRONTMATTER);
 }
 

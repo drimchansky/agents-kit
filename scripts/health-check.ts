@@ -71,13 +71,39 @@ const AGENT_SPECS: Readonly<Record<HomeKind, AgentSpec>> = {
 const RULE_NAME = "agents-kit-core-rules";
 const RULE_FILE = join("rules", `${RULE_NAME}.md`);
 const RULE_MARKER = join("rules", CORE_RULES_MARKER);
-const SETTINGS_FILE = "settings.json";
-const HOOK_EVENT = "SubagentStart";
-const HOOK_SCRIPT = `const p=require("path").join(require("os").homedir(),".claude","rules","${RULE_NAME}.md");process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"${HOOK_EVENT}",additionalContext:require("fs").readFileSync(p,"utf8")}}))`;
-const HOOK_ENTRY = {
-  matcher: "^(Explore|Plan)$",
-  hooks: [{ type: "command", command: `node -e '${HOOK_SCRIPT}'` }],
-};
+const SUBAGENT_HOOK_SCRIPT = `const p=require("path").join(require("os").homedir(),".claude","rules","${RULE_NAME}.md");process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:require("fs").readFileSync(p,"utf8")}}))`;
+const PRE_COMPACT_HOOK_SCRIPT = `try{process.stdout.write(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","references","workflow","compaction-summary.md")))}catch{}`;
+interface KitHook {
+  readonly event: string;
+  readonly entry: { readonly matcher?: string; readonly hooks: readonly { readonly type: string; readonly command: string }[] };
+}
+interface HookFile {
+  readonly file: string;
+  readonly entries: readonly KitHook[];
+}
+
+function sessionStartHook(host: "claude" | "codex"): KitHook {
+  const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-compact.mts"))}catch{}'`;
+  return {
+    event: "SessionStart",
+    entry: { matcher: host === "claude" ? "compact" : "^compact$", hooks: [{ type: "command", command }] },
+  };
+}
+
+const KIT_HOOKS = {
+  claude: {
+    file: "settings.json",
+    entries: [
+      {
+        event: "SubagentStart",
+        entry: { matcher: "^(Explore|Plan)$", hooks: [{ type: "command", command: `node -e '${SUBAGENT_HOOK_SCRIPT}'` }] },
+      },
+      { event: "PreCompact", entry: { hooks: [{ type: "command", command: `node -e '${PRE_COMPACT_HOOK_SCRIPT}'` }] } },
+      sessionStartHook("claude"),
+    ],
+  },
+  codex: { file: "hooks.json", entries: [sessionStartHook("codex")] },
+} satisfies Record<"claude" | "codex", HookFile>;
 const CODEX_AGENTS_FILE = "AGENTS.md";
 const CODEX_OVERRIDE_FILE = "AGENTS.override.md";
 const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
@@ -1195,38 +1221,87 @@ function ruleFileFindings(
   return [installDrift(shown, "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts")];
 }
 
-function isKitHookEntry(entry: unknown): boolean {
+function isKitHookEntry(entry: unknown, command: string): boolean {
   return (
     isJsonObject(entry) &&
     Array.isArray(entry.hooks) &&
-    entry.hooks.some((hook) => isJsonObject(hook) && hook.command === HOOK_ENTRY.hooks[0].command)
+    entry.hooks.some((hook) => isJsonObject(hook) && hook.command === command)
   );
 }
 
-function hookFindings(home: string, display: string): InstallFinding[] {
-  const shown = join(display, SETTINGS_FILE);
-  const settings = homeText(join(home, SETTINGS_FILE), shown);
-  if (settings.dangling) return [installDrift(shown, DANGLING_LINK)];
-  if (settings.directory) return [installDrift(shown, DIRECTORY_FILE)];
-  if (settings.missing) return [installDrift(shown, `${HOOK_EVENT} hook entry missing in install`)];
-  if (settings.text === null) return [];
+const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+function exactDecimal(number: string): string {
+  const [, sign = "", whole = "", fraction = "", exponent = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(number) ?? [];
+  const digits = (whole + fraction).replace(/^0+/, "");
+  const significant = digits.replace(/0+$/, "");
+  return significant === "" ? "0" : `${sign}${significant}e${Number(exponent) - fraction.length + digits.length - significant.length}`;
+}
+
+function lossyNumber(json: string): string | undefined {
+  return json.match(JSON_TOKEN)?.find((token) => {
+    if (token.startsWith('"')) return false;
+    const value = Number(token);
+    return !Number.isFinite(value) || exactDecimal(String(value)) !== exactDecimal(token);
+  });
+}
+
+const JSON_STRUCTURE = /"(?:[^"\\]|\\.)*"|[{}[\]:]/g;
+
+function repeatedKey(json: string): string | undefined {
+  const objects: (Set<string> | undefined)[] = [];
+  let previous = "";
+  for (const [token] of json.matchAll(JSON_STRUCTURE)) {
+    if (token === "{" || token === "[") objects.push(token === "{" ? new Set() : undefined);
+    else if (token === "}" || token === "]") objects.pop();
+    else if (token === ":") {
+      const key: string = JSON.parse(previous);
+      const keys = objects.at(-1);
+      if (keys?.has(key)) return key;
+      keys?.add(key);
+    }
+    previous = token;
+  }
+  return undefined;
+}
+
+function hookFindings(home: string, display: string, { file, entries }: HookFile): InstallFinding[] {
+  const shown = join(display, file);
+  const missing = (event: string): InstallFinding => installDrift(shown, `${event} hook entry missing in install`);
+  const hookText = homeText(join(home, file), shown);
+  if (hookText.dangling) return [installDrift(shown, DANGLING_LINK)];
+  if (hookText.directory) return [installDrift(shown, DIRECTORY_FILE)];
+  if (hookText.missing) return entries.map(({ event }) => missing(event));
+  if (hookText.text === null) return [];
   let parsed: unknown;
   try {
-    parsed = JSON.parse(settings.text);
+    parsed = JSON.parse(hookText.text);
   } catch {
-    return [installDrift(shown, `not valid JSON — setup.ts cannot merge the ${HOOK_EVENT} hook entry; fix the file and rerun setup.ts`)];
+    return [installDrift(shown, "not valid JSON — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts")];
   }
+  const lossy = lossyNumber(hookText.text);
+  if (lossy !== undefined) return [installDrift(shown, `holds the number ${lossy}, which JavaScript reads as ${Number(lossy)} — fix the file and rerun setup.ts`)];
+  const repeated = repeatedKey(hookText.text);
+  if (repeated !== undefined) return [installDrift(shown, `repeats the key ${JSON.stringify(repeated)} — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts`)];
+  const misshapenList = (event: string) =>
+    installDrift(shown, `holds no hooks.${event} list — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts`);
   const hooks = isJsonObject(parsed) ? (parsed.hooks ?? {}) : undefined;
-  const entries = isJsonObject(hooks) ? (hooks[HOOK_EVENT] ?? []) : undefined;
-  if (!Array.isArray(entries)) {
-    return [installDrift(shown, `holds no hooks.${HOOK_EVENT} list — setup.ts cannot merge the hook entry; fix the file and rerun setup.ts`)];
+  if (!isJsonObject(hooks)) return [misshapenList(entries[0].event)];
+  const misshapen: InstallFinding[] = [];
+  const findings: InstallFinding[] = [];
+  for (const { event, entry } of entries) {
+    const list = hooks[event] ?? [];
+    if (!Array.isArray(list)) {
+      misshapen.push(misshapenList(event));
+      continue;
+    }
+    const kitEntries = list.filter((candidate) => isKitHookEntry(candidate, entry.hooks[0].command));
+    if (kitEntries.length === 0) findings.push(missing(event));
+    else if (kitEntries.length > 1 || !isDeepStrictEqual(kitEntries[0], entry)) {
+      findings.push(installDrift(shown, `${event} hook entry differs from the entry setup.ts writes`));
+    }
   }
-  const kitEntries = entries.filter(isKitHookEntry);
-  if (kitEntries.length === 0) return [installDrift(shown, `${HOOK_EVENT} hook entry missing in install`)];
-  if (kitEntries.length > 1 || !isDeepStrictEqual(kitEntries[0], HOOK_ENTRY)) {
-    return [installDrift(shown, `${HOOK_EVENT} hook entry differs from the entry setup.ts writes`)];
-  }
-  return [];
+  return misshapen.length ? misshapen : findings;
 }
 
 function codexBlockFindings(kitRoot: string, home: string, display: string): InstallFinding[] {
@@ -1275,10 +1350,14 @@ function coreRulesDeliveryFindings(
   ruleMarker: MarkerState,
 ): InstallFinding[] {
   if (kind === "claude") {
-    return [...ruleFileFindings(kitRoot, home, display, ruleMarker), ...hookFindings(home, display)];
+    return [...ruleFileFindings(kitRoot, home, display, ruleMarker), ...hookFindings(home, display, KIT_HOOKS.claude)];
   }
   if (kind === "codex") {
-    return [...codexBlockFindings(kitRoot, home, display), ...overrideFindings(home, display)];
+    return [
+      ...codexBlockFindings(kitRoot, home, display),
+      ...overrideFindings(home, display),
+      ...hookFindings(home, display, KIT_HOOKS.codex),
+    ];
   }
   if (kind === "antigravity") {
     return ruleFileFindings(kitRoot, home, display, ruleMarker, ANTIGRAVITY_RULE_FRONTMATTER);

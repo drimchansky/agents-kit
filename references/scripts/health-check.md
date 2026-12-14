@@ -80,15 +80,19 @@ If `.local/share/agents-kit` is a symlink or exists as a non-directory, `setup.t
 
 A detail naming a user action marks drift that `setup.ts` cannot clear. Every other install-drift detail is cleared by a rerun.
 
-Once any kit marker shows `setup.ts` ran, the home's name selects its always-on core-rules checks. A markerless home keeps its one `never installed` line instead. Each check reports `install-drift`:
+Once any kit marker shows `setup.ts` ran, the home's name selects its core-rules and hook checks. A markerless home keeps its one `never installed` line instead. Each check reports `install-drift`:
 
 - `.claude/rules/agents-kit-core-rules.md` is missing or differs from the kit's `CORE_RULES.md`. Its marker `rules/.agents-kit-core-rules` counts toward `scanned`. A same-named unmarked file or symlinked rule file is drift that `setup.ts` never replaces.
 - `.gemini/config/rules/agents-kit-core-rules.md` is missing or differs from the `always_on` YAML frontmatter plus the kit's `CORE_RULES.md`. Its marker `rules/.agents-kit-core-rules` counts toward `scanned`, and the same unmarked, symlink, and directory checks apply.
-- `.claude/settings.json` lacks the kit `SubagentStart` entry, or holds a kit entry unlike the one `setup.ts` writes. A kit entry holds the exact command `setup.ts` writes; a command that only names the rule file is the user's. A second kit entry also differs. The comparison is structural, so key order and other settings never count.
-- `.claude/settings.json` is not valid JSON, or holds no `hooks.SubagentStart` list. `setup.ts` refuses to merge into it. A `null` `hooks` or `hooks.SubagentStart` counts as absent, so the kit entry reads as missing.
+- `.claude/settings.json` lacks or changes a kit `SubagentStart`, `PreCompact` or `SessionStart` entry.
+- `.codex/hooks.json` lacks or changes the kit `SessionStart` entry. The check cannot verify trust in `/hooks`.
+- Each missing or differing kit entry is its own finding. Only an exact command match identifies a kit entry. A duplicate also differs. The comparison ignores key order and unrelated settings.
+- Either hook file contains invalid JSON, a non-object root or `hooks`, or a non-list value for a kit event. `setup.ts` refuses to merge into that file. A non-object root or `hooks` is one finding naming the file's first kit event, as `setup.ts` does. Each non-list event value is its own finding, and the kit entries are not compared. A `null` `hooks` or event list counts as absent, so its kit entry reads as missing.
+- Either hook file holds a number that JavaScript reads as a different decimal, such as an integer past JavaScript's safe range. `setup.ts` refuses the file. The finding names the number and the value JavaScript reads it as.
+- Either hook file repeats a key within one object. `JSON.parse` keeps only the last value, so `setup.ts` refuses the file rather than drop the others.
 - `.codex/AGENTS.md` lacks the marked core-rules block, or the block differs from the start marker, a newline, the kit's `CORE_RULES.md`, and the end marker. Any other marker count or order is drift that `setup.ts` refuses to repair.
 - `.codex/AGENTS.override.md` is a file with non-whitespace text. Codex then reads it instead of `AGENTS.md`, hiding the block. An empty or whitespace-only override hides nothing.
-- `.claude/settings.json`, `.codex/AGENTS.md`, `.claude/rules`, or `.gemini/config/rules` is a dangling symlink. `setup.ts` cannot write through it, so the user repairs or removes the link.
+- `.claude/settings.json`, `.codex/hooks.json`, `.codex/AGENTS.md`, `.claude/rules`, or `.gemini/config/rules` is a dangling symlink. `setup.ts` cannot write through it, so the user repairs or removes the link.
 - `.claude/rules` or `.gemini/config/rules` exists but is not a directory after following links. `setup.ts` cannot create the rule file, so the user moves it aside. The rule marker is then neither read nor counted toward `scanned`.
-- `.claude/settings.json` or `.codex/AGENTS.md` is a directory, or a link to one. `setup.ts` cannot write it, so the user moves it aside.
+- `.claude/settings.json`, `.codex/hooks.json` or `.codex/AGENTS.md` is a directory, or a link to one. `setup.ts` cannot write it, so the user moves it aside.
 - A marked `.claude/rules/agents-kit-core-rules.md` or `.gemini/config/rules/agents-kit-core-rules.md` is a directory, or a link to one. `setup.ts` cannot write it, so the user moves it aside.

@@ -89,7 +89,14 @@ node <kit-root>/scripts/health-check.ts --installs <kit-root> ~/.claude ~/.codex
 
 Read marker-owned comparisons and kit items wholly absent from each home. User-installed paths remain outside comparison; classify reported conflicts under the setup-rerun gate below. A markerless home receives one `never installed` line, including any conflict, rather than a finding per kit file.
 
-An installed home also reports drift in its always-on core rules. In `~/.claude`, that covers the rule file `rules/agents-kit-core-rules.md` and the Explore/Plan `SubagentStart` entry in `settings.json`. In `~/.codex`, it covers the marked core-rules block in `AGENTS.md` and a non-empty `AGENTS.override.md` that hides it. In `~/.gemini/config`, it covers `rules/agents-kit-core-rules.md` with its `always_on` frontmatter. A missing hook entry often means a synced `settings.json` copy replaced the installed one.
+An installed home also reports drift in its core rules and hooks.
+
+- In `~/.claude`, check `rules/agents-kit-core-rules.md` and the `SubagentStart`, `PreCompact` and `SessionStart` entries in `settings.json`.
+- In `~/.codex`, check the marked core-rules block in `AGENTS.md` and a non-empty `AGENTS.override.md` that hides it.
+  Check the kit `SessionStart` entry in `~/.codex/hooks.json`.
+- In `~/.gemini/config`, check `rules/agents-kit-core-rules.md` with its `always_on` frontmatter.
+
+A synced copy of a hook file can replace an installed entry.
 
 **Uncommitted work:** read `git worktree list --porcelain` once from the kit root for this probe and the husk probe. Run `git -C <root> status --porcelain` for the kit, each task root inside a repository, and every listed linked worktree. Deduplicate paths already covered. Include worktrees belonging to no kit task. A root below a repository's top level still reports that repository. Report dirty paths only.
 
@@ -108,7 +115,12 @@ Judge matched candidates only under `./references/workflow/task-delivery-edges.m
 
 When the health helper or Node is unavailable, skip both script probes and state why. A non-repository root skips its status line with the reason. Do not report skipped probes as clean.
 
-**Gate — rerun `setup.ts`.** Withhold this gate when the plugin manages `~/.claude`: `setup.ts` always writes all three homes, so every Claude skill would be listed twice. Report any Codex or Antigravity drift with that reason. Preview drifted paths grouped by home. Before confirmation, warn that `node <kit-root>/setup.ts` replaces installed skills and references (`~/.local/share/agents-kit` for Antigravity) beneath live sessions, including this one. Also warn that it rewrites `~/.claude/rules/agents-kit-core-rules.md`, `~/.gemini/config/rules/agents-kit-core-rules.md`, and the core-rules block in `~/.codex/AGENTS.md`. It also rewrites `~/.claude/settings.json` as reformatted JSON holding the kit's `SubagentStart` entry. Label every drift whose health-check detail names a user action as the user's fix in the preview. A `setup.ts` rerun cannot clear it; see `./references/scripts/health-check.md` § *`--installs` mode* for the cases. Run only on confirmation and only as a whole installation; there is no per-path mode. Declining leaves all three homes unchanged. Retain drift findings in Output either way.
+**Gate — rerun `setup.ts`.** Withhold this gate when the plugin manages `~/.claude`: `setup.ts` always writes all three homes, so every Claude skill would be listed twice. Report any Codex or Antigravity drift with that reason. Preview drifted paths grouped by home. Before confirmation, warn that `node <kit-root>/setup.ts` replaces installed skills and references (`~/.local/share/agents-kit` for Antigravity) beneath live sessions, including this one. Also warn that it rewrites `~/.claude/rules/agents-kit-core-rules.md`, `~/.gemini/config/rules/agents-kit-core-rules.md`, and the core-rules block in `~/.codex/AGENTS.md`.
+
+Warn that setup reformats `~/.claude/settings.json` and merges the kit’s `SubagentStart`, `PreCompact` and `SessionStart` entries.
+Also warn that setup reformats `~/.codex/hooks.json` and merges the kit’s `SessionStart` entry.
+
+Label every drift whose health-check detail names a user action as the user's fix in the preview. A `setup.ts` rerun cannot clear it; see `./references/scripts/health-check.md` § *`--installs` mode* for the cases. Run only on confirmation and only as a whole installation; there is no per-path mode. Declining leaves all three homes unchanged. Retain drift findings in Output either way.
 
 **Gate — remove the worktree husks.** Preview each eligible path, branch, and merge proof; label branch-only entries as having no worktree. Confirm **per item**, never as a batch. Exclude terminal-but-unmerged entries. On confirmation, use the resolved path, checks, order, and unforced commands in `./references/workflow/task-delivery-edges.md` § *Removal*. Branch-only candidates run `git branch -d` alone. Report refusals without forcing cleanup. If worktree removal succeeded before branch deletion failed, report partial cleanup and the surviving branch. Declining removes nothing. With no removable candidate, skip this gate and its contract load. <!-- cold -->
 
@@ -203,7 +215,7 @@ Use lists, not tables. Confine writes to the resolved kit/task roots, listed lin
   - `duplicate-slug`: each colliding folder and its peers, labelled by root; propose no move or rename.
   - `nested-task`: claimed folder and hidden task descendants; propose no move.
   - `coverage`: when unreadable is non-zero, name every absolute `unreadablePaths` entry as unseen coverage and attribute it by path.
-- **Installs:** one line per home with drift count, clean, never installed, or plugin-managed, plus installation outcome. Name unreadable paths and qualify coverage; unreadable content cannot support a bare clean verdict.
+- **Installs:** one line per home with drift count, clean, never installed, or plugin-managed, plus installation outcome. Name unreadable paths and qualify coverage; unreadable content cannot support a bare clean verdict. When the confirmed `setup.ts` rerun prints its Codex trust line, relay it verbatim. Note that the drift check cannot verify hook trust.
 - **Git:** one line per read tree, identified by its path, with dirty paths or clean. Add this run's subsequent writes, including findings and markers, explicitly labelled as such; no second status read is needed.
 - **Worktrees:** each husk's path or `no worktree (branch only)`, branch, merge proof or `terminal, unmerged (report only)`, and outcome. For `./references/workflow/task-delivery-edges.md` § *Removal*'s missing-PR-head refusal, extend that label to `terminal, unmerged (report only; PR head <headRefOid> missing locally, fetch refs/pull/<n>/head)`. Use removed, declined, partially removed with surviving branch, or not removable with reason. Include out-of-scope and ambiguous entries, naming competing folders; report none when no source yields a husk. <!-- cold -->
 - **Active kit tasks:** Phase 3's list for handoff, without analysis.
@@ -221,7 +233,7 @@ Use lists, not tables. Confine writes to the resolved kit/task roots, listed lin
 Close with one Handoff block for the whole run (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
 - **Done:** the findings reported and the confirmed changes applied, each pointing at its bucket.
-- **Know:** that this run's writes sit uncommitted, pointing at **Git** for the paths. Ask the user to review `git diff` and commit them in the kit and each affected root's repository; this skill commits nothing. Name skipped phases or probes and partial coverage.
+- **Know:** that this run's writes sit uncommitted, pointing at **Git** for the paths. Ask the user to review `git diff` and commit them in the kit and each affected root's repository; this skill commits nothing. Name skipped phases or probes and partial coverage. If **Installs** includes the trust instruction, remind the user to trust the kit `SessionStart` hook in Codex `/hooks`.
 - **Next:** the routes below that this run's findings reach.
 
 Use a bare slug only where `./references/workflow/task-layout.md` § *One task, one flat folder* resolves it. For grouped tasks in an unregistered canonical root, use paths. Resolve duplicate-slug ambiguity before other slug-based handoffs.
