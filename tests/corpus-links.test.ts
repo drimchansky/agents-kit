@@ -707,6 +707,11 @@ function checkColdMarkers(snapshot: CorpusSnapshot): string[] {
   return failures;
 }
 
+function parseFrontmatterValue(raw: string): string {
+  const quoted = /^(["'])(.*?)\1(?:\s+#.*)?\s*$/.exec(raw);
+  return quoted ? quoted[2] : raw.replace(/(?:^|\s+)#.*$/, "");
+}
+
 function parseSkillFrontmatter(text: string): { readonly fields?: ReadonlyMap<string, string>; readonly error?: string } {
   const lines = text.split(/\r?\n/);
   if (lines[0] !== "---") return { error: "does not open with a frontmatter fence" };
@@ -715,7 +720,7 @@ function parseSkillFrontmatter(text: string): { readonly fields?: ReadonlyMap<st
   const fields = new Map<string, string>();
   for (const line of lines.slice(1, end)) {
     const match = /^([a-z-]+):\s*(.*)$/.exec(line);
-    if (match) fields.set(match[1], match[2].replace(/^(["'])(.*)\1$/, "$2"));
+    if (match) fields.set(match[1], parseFrontmatterValue(match[2]));
   }
   return { fields };
 }
@@ -1152,28 +1157,44 @@ describe("detector fault-based self-tests", () => {
     assert.match(failures[6], /^skills\/spaced\/SKILL\.md:5 places <!-- cold --> inside numbered ## Core Rules block$/);
   });
 
-  test("skill frontmatter detector catches missing fences, mismatched names, and blank or quoted empty descriptions", () => {
+  test("skill frontmatter detector catches missing fences, mismatched names, and blank, quoted empty, or comment-only descriptions", () => {
     const snapshot: CorpusSnapshot = {
-      skills: new Set(["valid", "no-fence", "unterminated", "wrong-name", "double-empty", "single-empty", "blank-desc"]),
+      skills: new Set([
+        "valid",
+        "quoted-hash",
+        "no-fence",
+        "unterminated",
+        "wrong-name",
+        "double-empty",
+        "single-empty",
+        "blank-desc",
+        "comment-desc",
+        "quoted-comment",
+      ]),
       docs: new Map([
         ["skills/valid/SKILL.md", "---\nname: valid\ndescription: A valid skill.\n---\n# Valid\n"],
+        ["skills/quoted-hash/SKILL.md", '---\nname: quoted-hash\ndescription: "# x"\n---\n'],
         ["skills/no-fence/SKILL.md", "# No fence\n"],
         ["skills/unterminated/SKILL.md", "---\nname: unterminated\ndescription: Missing end fence.\n"],
         ["skills/wrong-name/SKILL.md", "---\nname: other\ndescription: Wrong name.\n---\n"],
         ["skills/double-empty/SKILL.md", '---\nname: double-empty\ndescription: ""\n---\n'],
         ["skills/single-empty/SKILL.md", "---\nname: single-empty\ndescription: ''\n---\n"],
         ["skills/blank-desc/SKILL.md", "---\nname: blank-desc\ndescription:   \n---\n"],
+        ["skills/comment-desc/SKILL.md", "---\nname: comment-desc\ndescription: # x\n---\n"],
+        ["skills/quoted-comment/SKILL.md", '---\nname: quoted-comment\ndescription: "" # placeholder\n---\n'],
       ]),
     };
 
     const failures = checkSkillFrontmatter(snapshot);
-    assert.equal(failures.length, 6, failures.join("\n"));
+    assert.equal(failures.length, 8, failures.join("\n"));
     assert.ok(failures.some((f) => f.includes("skills/no-fence/SKILL.md does not open with a frontmatter fence")), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes("skills/unterminated/SKILL.md frontmatter is not terminated")), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes('skills/wrong-name/SKILL.md frontmatter name "other" does not match directory "wrong-name"')), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes("skills/double-empty/SKILL.md frontmatter description is empty")), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes("skills/single-empty/SKILL.md frontmatter description is empty")), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes("skills/blank-desc/SKILL.md frontmatter description is empty")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/comment-desc/SKILL.md frontmatter description is empty")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/quoted-comment/SKILL.md frontmatter description is empty")), failures.join("\n"));
   });
 
   test("pack-free detector flags domain-pack citations in pack-free, standalone non-pack, and utility skills while ignoring fenced examples and domain skills", () => {

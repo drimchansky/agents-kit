@@ -1729,6 +1729,23 @@ test("the repository agents/ directory holds no subdirectory for the Claude Code
   );
 });
 
+describe("an import of setup.ts", () => {
+  const scenario = useScenario("import-only");
+
+  test("importing setup.ts installs nothing", async () => {
+    assertIsolatedHome(scenario.home);
+    const run = await spawnCollect(
+      process.execPath,
+      ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(SETUP).href)});`],
+      { env: { ...process.env, NODE_OPTIONS, HOME: scenario.home } },
+    );
+    assert.deepStrictEqual(
+      { status: run.status, stdout: run.stdout, stderr: run.diagnostic, home: readdirSync(scenario.home) },
+      { status: 0, stdout: "", stderr: "", home: [] },
+    );
+  });
+});
+
 describe("a clean install into an empty home", () => {
   const scenario = useScenario("clean-install");
   let clean: CleanInstall;

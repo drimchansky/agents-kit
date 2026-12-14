@@ -2,7 +2,7 @@ import "./fixtures/compile-cache.ts";
 import { deadPid, exec, runWorker } from "./fixtures/process.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import fs, { appendFileSync, chmodSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
 import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -660,7 +660,7 @@ describe("concurrent", { concurrency: 8 }, () => {
     assert.equal(reconcile(f.home, f.retained, f.request), null);
     archive(f.home, f.retained, f.request);
     assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), f.request.body);
-    remove(f.home, f.retained, { ...f.request, covered: true });
+    remove(f.home, f.retained, { token: f.request.token, operation: f.request.operation, covered: true, now: NOW });
     finish(f.home, f.retained, { token: f.request.token, outcome: "partial", now: NOW });
     for (const path of siblings) assert.equal(readFileSync(join(f.folder, path), "utf8"), "My unresolved prep\n");
     assert.equal(existsSync(join(f.folder, "incoming.md")), false);
@@ -735,13 +735,12 @@ describe("concurrent", { concurrency: 8 }, () => {
     assert.equal(existsSync(join(f.folder, "incoming.md")), true);
   });
   for (const replacement of ["renamed", "deleted"] as const) {
-    test(`an unpublished receipt refuses after its archive folder is ${replacement} and recreated`, () => {
+    test(`an unpublished receipt refuses after its archive folder is ${replacement === "renamed" ? "renamed and recreated" : "replaced by a new folder"}`, () => {
       const f = archiveFixture();
       assert.throws(() => archive(f.home, f.retained, { ...f.request, beforePublish: () => { throw new Error("interrupted"); } }), /interrupted/);
       const receipt = reconcile(f.home, f.retained, f.request);
       assert.ok(receipt);
       const archiveDir = join(f.folder, "Archive");
-      const oldIno = lstatSync(archiveDir).ino;
       if (replacement === "renamed") {
         renameSync(archiveDir, join(f.folder, "Old archive"));
         mkdirSync(archiveDir);
@@ -750,7 +749,6 @@ describe("concurrent", { concurrency: 8 }, () => {
         mkdirSync(recreated);
         rmSync(archiveDir, { recursive: true });
         renameSync(recreated, archiveDir);
-        assert.notEqual(lstatSync(archiveDir).ino, oldIno);
       }
       assert.throws(() => reconcile(f.home, f.retained, f.request), /archive parent changed/);
       assert.throws(() => archive(f.home, f.retained, f.request), /archive parent changed/);
