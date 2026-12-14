@@ -239,16 +239,19 @@ function run(f: ReturnType<typeof fixture>, script = SCRIPT, env: NodeJS.Process
     const child = spawn(process.execPath, [script, f.requestPath], {
       env: { ...process.env, PATH: f.dir, ...env },
       stdio: ["ignore", "pipe", "pipe"],
-      timeout: 15000,
     });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); }, 15000);
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => { stdout += chunk; });
     child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.once("error", reject);
+    child.once("error", (error) => { clearTimeout(timer); reject(error); });
     child.once("close", (status) => {
+      clearTimeout(timer);
+      if (timedOut) return reject(new Error("run timed out after 15000 ms"));
       try {
         assert.equal(stderr, "");
         const receipt = JSON.parse(stdout);

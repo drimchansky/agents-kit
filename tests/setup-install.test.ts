@@ -1,7 +1,6 @@
 import "./fixtures/compile-cache.ts";
-import { createLimiter } from "./fixtures/process.ts";
+import { createLimiter, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   lstatSync,
@@ -582,43 +581,14 @@ function assertIsolatedHome(candidate: string): void {
   assert.strictEqual(pathKind(resolved), "directory", `the isolated HOME must be a real directory: ${candidate}`);
 }
 
-function spawnCollect(
+async function spawnCollect(
   command: string,
   args: readonly string[],
   options: { readonly env?: NodeJS.ProcessEnv; readonly input?: string } = {},
 ): Promise<SpawnOutput> {
-  return new Promise((resolveRun) => {
-    const child = spawn(command, args, {
-      env: options.env,
-      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-    });
-    const stdoutChunks: Buffer[] = [];
-    let stderr = "";
-    let error: Error | undefined;
-    let settled = false;
-    const finish = (status: number | null) => {
-      if (settled) return;
-      settled = true;
-      const stdoutBuffer = Buffer.concat(stdoutChunks);
-      resolveRun({ status, stdout: stdoutBuffer.toString("utf8"), stdoutBuffer, stderr, diagnostic: stderr !== "" ? stderr : (error?.message ?? ""), error });
-    };
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdoutChunks.push(chunk);
-    });
-    child.stderr?.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    if (options.input !== undefined && child.stdin !== null) {
-      child.stdin.on("error", () => {});
-      child.stdin.end(options.input);
-    }
-    child.once("error", (cause) => {
-      error = cause;
-      finish(null);
-    });
-    child.once("close", (status) => finish(status));
-  });
+  const run = await exec(command, args, options);
+  const stderr = run.stderr.toString("utf8");
+  return { status: run.status, stdout: run.stdout.toString("utf8"), stdoutBuffer: run.stdout, stderr, diagnostic: stderr !== "" ? stderr : (run.error?.message ?? ""), error: run.error };
 }
 
 async function spawnSetup(isolatedHome: string): Promise<SetupRun & { readonly stdout: string }> {
@@ -2321,7 +2291,7 @@ describe("a user file where the Claude rules directory belongs", () => {
   });
 });
 
-describe("the installed Claude SessionStart command after compaction", () => {
+describe("the installed Claude SessionStart command after compaction", { concurrency: false }, () => {
   const scenario = useScenario("claude-compaction");
   const skillsDir = join(scenario.claude, "skills");
   const skill = (name: string) => join(skillsDir, name, "SKILL.md");

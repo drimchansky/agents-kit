@@ -1,7 +1,6 @@
 import "./fixtures/compile-cache.ts";
-import { deadPid } from "./fixtures/process.ts";
+import { deadPid, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
-import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -49,30 +48,10 @@ interface Run {
   readonly stderr: string;
 }
 
-function exec(
-  command: string,
-  args: readonly string[],
-  options: { readonly cwd?: string; readonly env?: NodeJS.ProcessEnv } = {},
-): Promise<Run> {
-  return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
-    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.once("error", reject);
-    child.once("close", (status) => resolveRun({ status, stdout, stderr }));
-  });
-}
-
-function run(args: readonly string[], env = HELPER_ENV): Promise<Run> {
-  return exec(process.execPath, [SCRIPT, ...args], { env });
+async function run(args: readonly string[], env = HELPER_ENV): Promise<Run> {
+  const result = await exec(process.execPath, [SCRIPT, ...args], { env, encoding: "utf8" });
+  assert.ifError(result.error);
+  return result;
 }
 
 async function report(dir: string): Promise<TaskState> {
@@ -82,7 +61,8 @@ async function report(dir: string): Promise<TaskState> {
 }
 
 async function git(cwd: string, args: readonly string[]): Promise<string> {
-  const child = await exec("git", ["-C", cwd, ...args]);
+  const child = await exec("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  assert.ifError(child.error);
   assert.strictEqual(child.status, 0, `git ${args.join(" ")} failed: ${child.stderr}`);
   return child.stdout;
 }
@@ -91,7 +71,8 @@ async function checkout(name: string): Promise<string> {
   const dir = join(TEST_ROOT, name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const init = await exec("git", ["-c", "init.defaultBranch=main", "init", "-q", dir]);
+  const init = await exec("git", ["-c", "init.defaultBranch=main", "init", "-q", dir], { encoding: "utf8" });
+  assert.ifError(init.error);
   assert.strictEqual(init.status, 0, `git init failed: ${init.stderr}`);
   appendFileSync(join(dir, ".git", "config"), "[user]\n\temail = test@example.invalid\n\tname = agents-kit test\n[commit]\n\tgpgsign = false\n");
   return dir;
@@ -1447,7 +1428,8 @@ test("repair sweeps staging files whose writer is gone and keeps a live writer's
 test("a staging write that fails after creating its file leaves no staging file behind", async () => {
   const dir = folder("repair-staging-write-failure", { goals: `## Goals\n- G1: — ${"delivered ".repeat(1024)}\n` });
   const original = readFileSync(join(dir, "goals.md"));
-  const limited = await exec("/bin/sh", ["-c", 'ulimit -f 1 && exec "$0" "$@"', process.execPath, SCRIPT, "--repair", dir], { env: HELPER_ENV });
+  const limited = await exec("/bin/sh", ["-c", 'ulimit -f 1 && exec "$0" "$@"', process.execPath, SCRIPT, "--repair", dir], { env: HELPER_ENV, encoding: "utf8" });
+  assert.ifError(limited.error);
   assert.strictEqual(limited.status, 2, limited.stderr + limited.stdout);
   const repaired = JSON.parse(limited.stdout);
   assert.match(repaired.error, /EFBIG/);
@@ -2192,7 +2174,8 @@ test("goals listed under Retired stay valid in task history without Git", async 
   const accepted = await report(dir);
   assert.strictEqual(accepted.structure.reliable, true, JSON.stringify(accepted.structure.diagnostics));
   assert.deepStrictEqual(accepted.goalCoverage.goals, [{ id: "G1", steps: ["1"] }]);
-  const health = await exec(process.execPath, [HEALTH_CHECK, walkRoot], { env: HELPER_ENV });
+  const health = await exec(process.execPath, [HEALTH_CHECK, walkRoot], { env: HELPER_ENV, encoding: "utf8" });
+  assert.ifError(health.error);
   assert.strictEqual(health.status, 0, health.stderr);
   assert.deepStrictEqual((JSON.parse(health.stdout).findings as { check: string; path: string }[])
     .filter((item) => item.check === "goal-id" && item.path.endsWith("retired-list")), []);
@@ -2202,7 +2185,8 @@ test("goals listed under Retired stay valid in task history without Git", async 
     { code: "retired-goal-reference", file: "plan.md", line: 5, detail: "G2" },
     { code: "retired-goal-reference", file: "plan.md", line: 9, detail: "G2" },
   ]);
-  const retiredCited = await exec(process.execPath, [HEALTH_CHECK, walkRoot], { env: HELPER_ENV });
+  const retiredCited = await exec(process.execPath, [HEALTH_CHECK, walkRoot], { env: HELPER_ENV, encoding: "utf8" });
+  assert.ifError(retiredCited.error);
   assert.strictEqual(retiredCited.status, 0, retiredCited.stderr);
   assert.deepStrictEqual((JSON.parse(retiredCited.stdout).findings as { check: string; path: string; detail: string }[])
     .filter((item) => item.check === "goal-id" && item.path.endsWith("retired-list")).map((item) => item.detail), [
@@ -2210,7 +2194,8 @@ test("goals listed under Retired stay valid in task history without Git", async 
     "retired-goal-reference G2 in plan.md:9",
   ]);
   writeFileSync(join(dir, "plan.md"), plan.replace("**Goal:** G1", "**Goal:** G1, `G9`"));
-  const codeCited = await exec(process.execPath, [HEALTH_CHECK, walkRoot], { env: HELPER_ENV });
+  const codeCited = await exec(process.execPath, [HEALTH_CHECK, walkRoot], { env: HELPER_ENV, encoding: "utf8" });
+  assert.ifError(codeCited.error);
   assert.strictEqual(codeCited.status, 0, codeCited.stderr);
   assert.deepStrictEqual((JSON.parse(codeCited.stdout).findings as { check: string; path: string; detail: string }[])
     .filter((item) => item.check === "goal-id" && item.path.endsWith("retired-list")).map((item) => item.detail), [
@@ -2455,7 +2440,8 @@ test("a sibling step stays external after archiving in a registered root named B
   const before = await run([dir], env);
   assert.strictEqual(before.status, 0, before.stderr);
   assert.deepStrictEqual(JSON.parse(before.stdout).steps[0].dependsOn, []);
-  const move = await exec(process.execPath, [join(REPO_DIR, "scripts", "task-move.ts"), schema, "--to", "archive"], { env });
+  const move = await exec(process.execPath, [join(REPO_DIR, "scripts", "task-move.ts"), schema, "--to", "archive"], { env, encoding: "utf8" });
+  assert.ifError(move.error);
   assert.strictEqual(move.status, 0, move.stderr);
   assert.ok(existsSync(join(root, "Archive", "schema", "plan.md")));
   const state = await run([dir], env);
@@ -2844,7 +2830,8 @@ describe("serial", { concurrency: false }, () => {
 test("repair and rollback keep each replaced file's permission bits under a narrowing umask", async () => {
   const dir = await historicalRepairFolder("repair-mode");
   chmodSync(join(dir, "goals.md"), 0o664);
-  const repaired = await exec("/bin/sh", ["-c", 'umask 077 && exec "$0" "$@"', process.execPath, SCRIPT, "--repair", dir], { env: HELPER_ENV });
+  const repaired = await exec("/bin/sh", ["-c", 'umask 077 && exec "$0" "$@"', process.execPath, SCRIPT, "--repair", dir], { env: HELPER_ENV, encoding: "utf8" });
+  assert.ifError(repaired.error);
   assert.strictEqual(repaired.status, 0, repaired.stderr + repaired.stdout);
   assert.ok(JSON.parse(repaired.stdout).applied.some((item: { file: string }) => item.file === "goals.md"));
   assert.strictEqual(statSync(join(dir, "goals.md")).mode & 0o7777, 0o664);

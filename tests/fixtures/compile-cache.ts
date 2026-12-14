@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,7 +23,12 @@ function resolveCompileCacheDir(): string {
   try {
     mkdirSync(preferred, { mode: 0o700 });
   } catch {}
-  return isPrivateOwnedDir(preferred, uid) ? preferred : mkdtempSync(join(tmpdir(), "agents-kit-node-compile-cache-"));
+  if (isPrivateOwnedDir(preferred, uid)) {
+    return preferred;
+  }
+  const fallback = mkdtempSync(join(tmpdir(), "agents-kit-node-compile-cache-"));
+  process.once("exit", () => rmSync(fallback, { recursive: true, force: true }));
+  return fallback;
 }
 
 if (!process.env.NODE_COMPILE_CACHE) {

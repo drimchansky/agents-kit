@@ -1,6 +1,6 @@
 import "./fixtures/compile-cache.ts";
+import { exec } from "./fixtures/process.ts";
 import assert from "node:assert";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -34,31 +34,8 @@ interface Run {
   readonly stderr: string;
 }
 
-function exec(
-  command: string,
-  args: readonly string[],
-  options: { readonly cwd?: string; readonly env?: NodeJS.ProcessEnv } = {},
-): Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string; readonly error?: Error }> {
-  return new Promise((resolveRun) => {
-    const child = spawn(command, args, {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    let error: Error | undefined;
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
-    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.once("error", (cause) => { error = cause; });
-    child.once("close", (status) => resolveRun({ status, stdout, stderr, error }));
-  });
-}
-
 async function run(expectedStatus: number, args: readonly string[], env?: NodeJS.ProcessEnv): Promise<Run> {
-  const result = await exec(process.execPath, [SCRIPT, ...args], { env: env ?? process.env });
+  const result = await exec(process.execPath, [SCRIPT, ...args], { env: env ?? process.env, encoding: "utf8" });
   assert.strictEqual(
     result.status,
     expectedStatus,
@@ -69,7 +46,7 @@ async function run(expectedStatus: number, args: readonly string[], env?: NodeJS
 }
 
 async function git(cwd: string, ...args: readonly string[]): Promise<string> {
-  const result = await exec("git", args, { cwd });
+  const result = await exec("git", args, { cwd, encoding: "utf8" });
   assert.strictEqual(result.status, 0, `git ${args.join(" ")} failed:\n${result.stderr}`);
   return result.stdout;
 }

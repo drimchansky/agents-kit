@@ -1,5 +1,5 @@
 import "./fixtures/compile-cache.ts";
-import { deadPid, runWorker } from "./fixtures/process.ts";
+import { deadPid, exec, runWorker } from "./fixtures/process.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs, { appendFileSync, chmodSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync, linkSync, existsSync, readdirSync, utimesSync } from "node:fs";
@@ -15,30 +15,13 @@ const NOW = Date.parse("2026-11-02T10:00:00Z");
 const MEETING_SCRIPT = join(import.meta.dirname, "../scripts/meeting-sync-state.ts");
 const MEETING_SCRIPT_URL = pathToFileURL(MEETING_SCRIPT).href;
 after(() => rmSync(ROOT, { recursive: true, force: true }));
-type ExecResult = { status: number | null; stdout: string; stderr: string };
-function exec(command: string, args: readonly string[], options: { env?: NodeJS.ProcessEnv; input?: string } = {}): Promise<ExecResult> {
-  return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, {
-      env: options.env,
-      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
-    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.once("error", reject);
-    child.once("close", status => resolveRun({ status, stdout, stderr }));
-    if (options.input !== undefined) {
-      child.stdin.on("error", () => {});
-      child.stdin.end(options.input);
-    }
-  });
-}
-const realPs = (await exec("/bin/sh", ["-c", "command -v ps"])).stdout.trim();
-function meetingCli(home: string, command: string, request: unknown, env?: NodeJS.ProcessEnv) {
-  return exec(process.execPath, [MEETING_SCRIPT, command, "-"], { env: { ...process.env, HOME: home, ...env }, input: JSON.stringify(request) });
+const psLookup = await exec("/bin/sh", ["-c", "command -v ps"], { encoding: "utf8" });
+assert.ifError(psLookup.error);
+const realPs = psLookup.stdout.trim();
+async function meetingCli(home: string, command: string, request: unknown, env?: NodeJS.ProcessEnv) {
+  const result = await exec(process.execPath, [MEETING_SCRIPT, command, "-"], { env: { ...process.env, HOME: home, ...env }, input: JSON.stringify(request), encoding: "utf8" });
+  assert.ifError(result.error);
+  return result;
 }
 const caseInsensitive = (() => {
   writeFileSync(join(ROOT, "case-probe"), "");

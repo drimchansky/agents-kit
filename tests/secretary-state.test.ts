@@ -1,5 +1,5 @@
 import "./fixtures/compile-cache.ts";
-import { createLimiter, deadPid, mapLimit, runWorker } from "./fixtures/process.ts";
+import { createLimiter, deadPid, exec, mapLimit, runWorker } from "./fixtures/process.ts";
 import assert from "node:assert";
 
 import { spawn } from "node:child_process";
@@ -98,30 +98,7 @@ function fixture(name: string): Fixture {
   return { home, runbook };
 }
 
-function exec(command: string, args: readonly string[], options: { env?: NodeJS.ProcessEnv; input?: string; timeout?: number } = {}): Promise<Run> {
-  return new Promise((resolveRun) => {
-    const child = spawn(command, args, {
-      env: options.env,
-      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-      timeout: options.timeout,
-    });
-    let stdout = "";
-    let stderr = "";
-    let error: Error | undefined;
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
-    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.once("error", (cause) => { error = cause; });
-    child.once("close", (status) => resolveRun({ status, stdout, stderr, error }));
-    if (options.input !== undefined) {
-      child.stdin.on("error", () => {});
-      child.stdin.end(options.input);
-    }
-  });
-}
-
-const realPs = (await exec("/bin/sh", ["-c", "command -v ps"])).stdout.trim();
+const realPs = (await exec("/bin/sh", ["-c", "command -v ps"], { encoding: "utf8" })).stdout.trim();
 const SCRIPT_URL = pathToFileURL(SCRIPT).href;
 
 const serializeHeavyIo = createLimiter(1);
@@ -185,6 +162,7 @@ function run(home: string, args: readonly string[], input?: string, env?: NodeJS
   return exec(process.execPath, [SCRIPT, ...args], {
     env: { ...process.env, HOME: home, ...env },
     input,
+    encoding: "utf8",
   });
 }
 
@@ -762,15 +740,10 @@ describe("concurrent", { concurrency: 6 }, () => {
       const env = { ...process.env, HOME: vHome, PATH: `${join(vHome, "bin")}:${process.env.PATH}` };
       return { claim, env };
     });
-    const results = await Promise.all(planted.map(({ env }) => new Promise<{ code: number | null; stderr: string }>((done, reject) => {
-      const child = spawn(process.execPath, [SCRIPT, "status"], { env, stdio: ["ignore", "ignore", "pipe"] });
-      let stderr = "";
-      child.stderr.on("data", (chunk) => { stderr += chunk; });
-      child.once("error", reject);
-      child.once("close", (code) => done({ code, stderr }));
-    })));
+    const results = await Promise.all(planted.map(({ env }) => exec(process.execPath, [SCRIPT, "status"], { env, encoding: "utf8" })));
     for (const [index, result] of results.entries()) {
-      assert.strictEqual(result.code, 2, `${variants[index].name}: ${result.stderr}`);
+      assert.ifError(result.error);
+      assert.strictEqual(result.status, 2, `${variants[index].name}: ${result.stderr}`);
       assert.match(result.stderr, /busy: .* no readable owner record/);
       assert.ok(existsSync(planted[index].claim));
     }
@@ -869,15 +842,10 @@ describe("concurrent", { concurrency: 6 }, () => {
       }
       return { lock, owner, env };
     });
-    const results = await Promise.all(planted.map(({ env }) => new Promise<{ code: number | null; stderr: string }>((done, reject) => {
-      const child = spawn(process.execPath, [SCRIPT, "status"], { env, stdio: ["ignore", "ignore", "pipe"] });
-      let stderr = "";
-      child.stderr.on("data", (chunk) => { stderr += chunk; });
-      child.once("error", reject);
-      child.once("close", (code) => done({ code, stderr }));
-    })));
+    const results = await Promise.all(planted.map(({ env }) => exec(process.execPath, [SCRIPT, "status"], { env, encoding: "utf8" })));
     for (const [index, result] of results.entries()) {
-      assert.strictEqual(result.code, 2, `${variants[index].name}: ${result.stderr}`);
+      assert.ifError(result.error);
+      assert.strictEqual(result.status, 2, `${variants[index].name}: ${result.stderr}`);
       assert.match(result.stderr, new RegExp(`busy: .* held by pid ${holder.pid}`));
       assert.strictEqual(readFileSync(join(planted[index].lock, "owner.json"), "utf8"), planted[index].owner);
     }
@@ -1107,6 +1075,7 @@ describe("concurrent", { concurrency: 6 }, () => {
           env: { ...process.env, HOME: home },
           input,
           timeout: 5000,
+          encoding: "utf8",
         });
         assert.ifError(result.error);
         assert.strictEqual(result.status, 0, result.stderr);
@@ -1773,7 +1742,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     for (const [zone, offsetMinutes] of expectations) {
       const local = new Date(slotUtc.getTime() + offsetMinutes * MINUTE_MS);
       const cron = `${local.getUTCMinutes()} ${local.getUTCHours()} ${local.getUTCDate()} ${local.getUTCMonth() + 1} *`;
-      const result = await exec(process.execPath, [SCRIPT, "status"], { env: { ...process.env, HOME: home, TZ: zone } });
+      const result = await exec(process.execPath, [SCRIPT, "status"], { env: { ...process.env, HOME: home, TZ: zone }, encoding: "utf8" });
       assert.strictEqual(result.status, 0, result.stderr);
       const parsed = JSON.parse(result.stdout);
       assert.strictEqual(parsed.id, store.id);
@@ -2616,6 +2585,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     const untouched = manifest(runbook);
     const limited = await exec("/bin/sh", ["-c", 'ulimit -f 2; exec "$0" "$@"', process.execPath, SCRIPT, "apply", "--attempt", "apply-1", "--proposal", id, "--revision", "1"], {
       env: { ...process.env, HOME: home },
+      encoding: "utf8",
     });
     assert.strictEqual(limited.status, 1, limited.stderr);
     assert.match(limited.stderr, /EFBIG[^\n]*recorded held/);

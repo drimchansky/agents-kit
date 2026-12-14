@@ -1,5 +1,5 @@
 import "./fixtures/compile-cache.ts";
-import { deadPid, runWorker } from "./fixtures/process.ts";
+import { deadPid, exec, runWorker } from "./fixtures/process.ts";
 import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
@@ -13,50 +13,6 @@ import test, { describe, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const helper = fileURLToPath(new URL("../scripts/heavy-run.ts", import.meta.url));
 const barrier = fileURLToPath(new URL("./fixtures/heavy-run/barrier.ts", import.meta.url));
-type ExecOptions = {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
-  timeout?: number;
-  killSignal?: NodeJS.Signals | number;
-  encoding?: BufferEncoding;
-};
-type ExecResult<T extends Buffer | string = Buffer> = {
-  status: number | null;
-  signal: NodeJS.Signals | null;
-  stdout: T;
-  stderr: T;
-  error?: Error;
-};
-function exec(command: string, args: string[], options: ExecOptions & { encoding: BufferEncoding }): Promise<ExecResult<string>>;
-function exec(command: string, args: string[], options?: ExecOptions): Promise<ExecResult<Buffer>>;
-function exec(command: string, args: string[], options: ExecOptions = {}): Promise<ExecResult<Buffer | string>> {
-  return new Promise(resolve => {
-    const child = spawn(command, args, {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: options.timeout,
-      killSignal: options.killSignal
-    });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    let error: Error | undefined;
-    child.stdout.on("data", chunk => out.push(chunk));
-    child.stderr.on("data", chunk => err.push(chunk));
-    child.once("error", cause => { error = cause; });
-    child.once("close", (status, signal) => {
-      const stdout = Buffer.concat(out);
-      const stderr = Buffer.concat(err);
-      resolve({
-        status,
-        signal,
-        stdout: options.encoding ? stdout.toString(options.encoding) : stdout,
-        stderr: options.encoding ? stderr.toString(options.encoding) : stderr,
-        error
-      });
-    });
-  });
-}
 const realPs = (await exec("/bin/sh", ["-c", "command -v ps"], { encoding: "utf8" })).stdout.trim();
 function fixture(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "heavy-run-"));
@@ -79,16 +35,10 @@ const hasJson = (path: string) => {
 const hasPid = (path: string) => existsSync(path) && Number(readFileSync(path, "utf8")) > 0;
 const append = "require('node:fs').appendFileSync(process.argv[1], 'x');";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-function start(f: ReturnType<typeof fixture>, script: string, args: string[], timeout?: number) {
-  const child = spawn(process.execPath, [script, ...args], { cwd: f.home, env: f.options.env, stdio: ["ignore", "pipe", "pipe"], timeout, killSignal: "SIGKILL" });
-  let stdout = "", stderr = "";
-  child.stdout.on("data", chunk => { stdout += chunk; });
-  child.stderr.on("data", chunk => { stderr += chunk; });
-  const done = new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", code => resolve({ code, stdout, stderr }));
-  });
-  return done;
+async function start(f: ReturnType<typeof fixture>, script: string, args: string[], timeout?: number) {
+  const { status: code, stdout, stderr, error } = await exec(process.execPath, [script, ...args], { cwd: f.home, env: f.options.env, timeout, killSignal: "SIGKILL", encoding: "utf8" });
+  assert.ifError(error);
+  return { code, stdout, stderr };
 }
 async function until(predicate: () => boolean | Promise<boolean>) {
   for (let attempt = 0; attempt < 400; attempt++) {
@@ -279,7 +229,7 @@ process.exitCode = await run({ label: "unlisted group", receipt, argv }, { barri
     if (held) releaseStateLock(lock);
     writeFileSync(release, "");
     killIfAlive(runnerPid);
-    await wrapper;
+    await wrapper.catch(() => {});
   }
 }
 const recoveryFixture = fileURLToPath(new URL("./fixtures/heavy-run/recover.ts", import.meta.url));
@@ -1479,9 +1429,14 @@ describe("concurrent", { concurrency: 18 }, () => {
   test("pre-permission cancellation collects the inert runner without launching", async t => {
     const f = fixture(t);
     const ready = join(f.home, "registered");
-    const handle = controlled(f, cancelFixture, [f.receipt, ready, f.marker]);
-    await until(() => existsSync(ready));
-    handle.child.kill("SIGTERM");
+    const release = join(f.home, "release");
+    const handle = controlled(f, cancelFixture, [f.receipt, ready, release, f.marker]);
+    try {
+      await until(() => existsSync(ready));
+      handle.child.kill("SIGTERM");
+    } finally {
+      writeFileSync(release, "");
+    }
     assert.equal((await handle.done).code, 143);
     assert.equal(existsSync(f.marker), false);
     assert.deepEqual([read(f.receipt).launch, read(f.receipt).signal, read(f.receipt).cancellation], ["not-started", null, "SIGTERM"]);

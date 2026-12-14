@@ -1,10 +1,11 @@
 import assert from "node:assert";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { exec } from "./fixtures/process.ts";
 
 const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = resolve(TESTS_DIR, "..");
@@ -36,22 +37,10 @@ function runWatch(responses: readonly string[], options: ProgramOptions = {}) {
   return runProgram("The watch", responses, options);
 }
 
-function spawnShell(program: string, env: NodeJS.ProcessEnv): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn("sh", ["-c", program], { cwd: REPO_DIR, env, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000, killSignal: "SIGKILL" });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on("error", reject);
-    child.on("close", (status) => resolvePromise({ status, stdout, stderr }));
-  });
+async function spawnShell(program: string, env: NodeJS.ProcessEnv) {
+  const result = await exec("sh", ["-c", program], { cwd: REPO_DIR, env, timeout: 30_000, killSignal: "SIGKILL", encoding: "utf8" });
+  assert.ifError(result.error);
+  return result;
 }
 
 async function runProgram(heading: string, responses: readonly string[], { sleepMultiplier = 1, ciChecks = "", ignoredChecks = "[]" }: ProgramOptions = {}) {

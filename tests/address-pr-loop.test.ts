@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, test } from "node:test";
 import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
+import { exec } from "./fixtures/process.ts";
 
 const SKILL = new URL("../skills/address-pr-loop/SKILL.md", import.meta.url);
 const SECTION = readFileSync(SKILL, "utf8").split("\n## The watch\n")[1].split("\n## ")[0];
@@ -60,18 +60,7 @@ function environment(dir: string) {
 }
 
 function execSh(program: string, env: NodeJS.ProcessEnv) {
-  return new Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }>(resolve => {
-    const child = spawn("sh", ["-c", program], { cwd: tmpdir(), env, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
-    let stdout = "";
-    let stderr = "";
-    let error: Error | undefined;
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", chunk => { stdout += chunk; });
-    child.stderr.on("data", chunk => { stderr += chunk; });
-    child.once("error", cause => { error = cause; });
-    child.once("close", status => resolve({ status, stdout, stderr, error }));
-  });
+  return exec("sh", ["-c", program], { cwd: tmpdir(), env, timeout: 30_000, encoding: "utf8" });
 }
 
 async function run(

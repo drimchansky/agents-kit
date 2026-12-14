@@ -1,7 +1,7 @@
 import "./fixtures/compile-cache.ts";
+import { exec } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { createHash } from "node:crypto";
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -34,33 +34,14 @@ interface Run {
   readonly stderr: string;
 }
 
-function exec(command: string, args: readonly string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; input?: string } = {}): Promise<Run> {
-  return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
-    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.once("error", reject);
-    child.once("close", (status) => resolveRun({ status, stdout, stderr }));
-    if (options.input !== undefined) {
-      child.stdin.on("error", () => {});
-      child.stdin.end(options.input);
-    }
-  });
-}
-
-function helper(home: string, args: readonly string[], input?: string): Promise<Run> {
-  return exec(process.execPath, [HELPER, ...args], {
+async function helper(home: string, args: readonly string[], input?: string): Promise<Run> {
+  const result = await exec(process.execPath, [HELPER, ...args], {
     env: { ...process.env, HOME: home },
     input,
+    encoding: "utf8",
   });
+  assert.ifError(result.error);
+  return result;
 }
 
 function configuredHome(name: string): { readonly home: string; readonly runbook: string } {
@@ -75,7 +56,8 @@ function configuredHome(name: string): { readonly home: string; readonly runbook
 
 const MEETING_HELPER = join(REPO_DIR, "scripts/meeting-sync-state.ts");
 async function meetingCommand(home: string, command: string, request: unknown) {
-  const result = await exec(process.execPath, [MEETING_HELPER, command, "-"], { env: { ...process.env, HOME: home }, input: JSON.stringify(request) });
+  const result = await exec(process.execPath, [MEETING_HELPER, command, "-"], { env: { ...process.env, HOME: home }, input: JSON.stringify(request), encoding: "utf8" });
+  assert.ifError(result.error);
   assert.strictEqual(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
@@ -89,8 +71,9 @@ describe("concurrent", { concurrency: 6 }, () => {
     const home = join(TEST_ROOT, "queue-report");
     mkdirSync(home);
     const heavy = join(REPO_DIR, "scripts/heavy-run.ts");
-    const options = { cwd: home, env: { ...process.env, HOME: home, LC_ALL: "C", TZ: "UTC0" } };
+    const options = { cwd: home, env: { ...process.env, HOME: home, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8" as const };
     const seed = await exec(process.execPath, [heavy, "run", "--label", "seed", "--receipt", join(home, "receipt"), "--", process.execPath, "-e", "process.exitCode=3"], options);
+    assert.ifError(seed.error);
     assert.strictEqual(seed.status, 3, seed.stderr);
     const queue = join(home, ".local", "state", "agents-kit", "heavy-runs", "state.json");
     const state = JSON.parse(readFileSync(queue, "utf8"));
@@ -105,6 +88,7 @@ describe("concurrent", { concurrency: 6 }, () => {
       result: null, runner: null, command: null, commandPid: null, startedAt: null, finishedAt: null, durationMs: null, endedAt: null,
       transitions: [{ seq: ++state.highestSeq, kind: "waiting", at: record.waitingAt }] };
     const identity = await exec("ps", ["-p", String(process.pid), "-o", "pgid=,lstart="], options);
+    assert.ifError(identity.error);
     assert.strictEqual(identity.status, 0, identity.stderr);
     const match = /^(\d+)\s+(.+)$/.exec(identity.stdout.trim());
     assert.ok(match);
@@ -116,6 +100,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     writeFileSync(queue, JSON.stringify(state));
     const collect = async (call: string[], value: string) => {
       const result = await exec(process.execPath, [heavy, ...call, value], options);
+      assert.ifError(result.error);
       assert.strictEqual(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
     };
@@ -148,6 +133,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     renameSync(queue, `${queue}.refused`);
     for (let n = 0; n < 6; n++) {
       const ran = await exec(process.execPath, [heavy, "run", "--label", `after-${n}`, "--receipt", join(home, `receipt-${n}`), "--", process.execPath, "-e", "0"], options);
+      assert.ifError(ran.error);
       assert.strictEqual(ran.status, 0, ran.stderr);
     }
     const restart = await collect(boundaryCall, String(kept.boundary));
@@ -335,8 +321,11 @@ describe("concurrent", { concurrency: 6 }, () => {
       mkdirSync(other);
       writeFileSync(join(other, "README.md"), "# Other runbook\n");
       const snapshot = { root: realpathSync(runbook), interval: 17, helper: HELPER, owner: "session-retained", id: "" };
-      const call = (args: readonly string[], payload?: unknown): Promise<Run> =>
-        exec(process.execPath, [snapshot.helper, ...args, "--runbook", snapshot.root, "--interval-minutes", String(snapshot.interval)], { env: { ...process.env, HOME: home }, input: payload === undefined ? undefined : JSON.stringify(payload) });
+      const call = async (args: readonly string[], payload?: unknown): Promise<Run> => {
+        const result = await exec(process.execPath, [snapshot.helper, ...args, "--runbook", snapshot.root, "--interval-minutes", String(snapshot.interval)], { env: { ...process.env, HOME: home }, input: payload === undefined ? undefined : JSON.stringify(payload), encoding: "utf8" });
+        assert.ifError(result.error);
+        return result;
+      };
       const ok = async (args: readonly string[], payload?: unknown) => {
         const result = await call(args, payload);
         assert.strictEqual(result.status, 0, result.stderr);
@@ -457,7 +446,8 @@ describe("concurrent", { concurrency: 6 }, () => {
     await meetingCommand(home, "create", { retained, token: attempt.token, path: "meeting.md", body: "prep" });
     await meetingCommand(home, "finish", { retained, token: attempt.token, outcome: "complete" });
     const second = await meetingCommand(home, "start", { retained, explicit: true });
-    const duplicate = await exec(process.execPath, [MEETING_HELPER, "create", "-"], { env: { ...process.env, HOME: home }, input: JSON.stringify({ retained, token: second.token, path: "meeting.md", body: "replacement" }) });
+    const duplicate = await exec(process.execPath, [MEETING_HELPER, "create", "-"], { env: { ...process.env, HOME: home }, input: JSON.stringify({ retained, token: second.token, path: "meeting.md", body: "replacement" }), encoding: "utf8" });
+    assert.ifError(duplicate.error);
     assert.strictEqual(duplicate.status, 1);
     assert.match(duplicate.stderr, /destination exists/);
     await meetingCommand(home, "finish", { retained, token: second.token, outcome: "complete" });

@@ -1,5 +1,5 @@
 import "./fixtures/compile-cache.ts";
-import { mapLimit } from "./fixtures/process.ts";
+import { exec, mapLimit } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -262,24 +262,10 @@ function runCheck(args: readonly string[], cwd?: string): CheckRun {
   return checkRun(args, run.status, run.stdout, run.stderr ?? run.error?.message ?? "");
 }
 
-function runCheckAsync(args: readonly string[], cwd?: string): Promise<CheckRun> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
-    child.on("error", reject);
-    child.on("close", (status) => {
-      try {
-        const stdout = Buffer.concat(stdoutChunks).toString("utf8");
-        const stderr = Buffer.concat(stderrChunks).toString("utf8");
-        resolvePromise(checkRun(args, status, stdout, stderr));
-      } catch (error) {
-        reject(error);
-      }
-    });
-  });
+async function runCheckAsync(args: readonly string[], cwd?: string): Promise<CheckRun> {
+  const run = await exec(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8" });
+  assert.ifError(run.error);
+  return checkRun(args, run.status, run.stdout, run.stderr);
 }
 
 function findingCount(report: Report, check?: string): number {
