@@ -12,7 +12,7 @@ Publishes one review from this session's upstream review. Git writes include the
 
 ## Preconditions — stop if unmet
 
-- Require the findings source (`/review-code`'s Findings, or `/review-code-triage-verify`'s Batches) and Reviewed provenance from the latest of those runs: head SHA, merge-base SHA, model, and any `delta from` head. If absent, request `/review-code` followed by this skill. Do not review or invent findings here.
+- Require the findings source (`/review-code`'s Findings, or `/review-code-triage-verify`'s Batches) and Reviewed provenance from the latest of those runs: head SHA, merge-base SHA, reviewing models, and any `delta from` head. If absent, request `/review-code` followed by this skill. Do not review or invent findings here.
 - Read Reviewed kind before lookup. Reject `paths` in one line: a path set proposes no change; publishing requires branch/PR review. Unrecognized forms: `../review-code/SKILL.md` § *Output*. <!-- cold -->
 - For branch/range, match an open PR at the reviewed head through `./references/workflow/pr-lookup.md`, taking its repository scope and stop outcome. Preserve the selected number. A caller that already matched and carries the selected PR supplies its number, host, and repository instead. A Reviewed line naming `in <host>/<owner>/<repo>#<n>` also supplies them, with no lookup. Scope every `gh` call to that host and repository. GitHub missing the head requires push then rerun; an existing head without an exact open PR requires fresh review. Lookup authorizes no push.
 - Read that number with `number,title,url,state,author,headRefOid,baseRefName`; require OPEN. Compare author.login with `gh api user --jq .login` to establish an own PR. Do not substitute the checkout's PR.
@@ -29,7 +29,7 @@ Publishes one review from this session's upstream review. Git writes include the
 
    Consume that source's Evidence field and presented evidence under `./references/engineering/review-evidence.md` §§ *Presentation and sign-off* and *Approval eligibility*. Use the same evidence when tiers come from the loop. Missing metadata remains unknown; do not infer applicability from an empty findings list or invent evidence here.
 
-2. **Name reviewing models.** Take the model from Reviewed, dropping `×N`; do not attribute the review to the current publisher. A non-skipped Cross-check adds its cross-vendor engine (`./references/workflow/probe-cross-check.md`). <!-- cold --> Use `Reviewed by <model>`, plus `, cross-checked by <engine>` when applicable.
+2. **Name reviewing models.** Keep every model named after `by` on Reviewed, in order. Remove each `×N` multiplier and retain the ` + ` separators. Use only these names for `<model>`, regardless of which model publishes. A non-skipped Cross-check adds its cross-vendor engine (`./references/workflow/probe-cross-check.md`). <!-- cold --> Use `Reviewed by <model>`, plus `, cross-checked by <engine>` when applicable.
 
 3. **Build selectable payloads.** Each selection includes its tier and preceding tiers.
 

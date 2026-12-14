@@ -59,7 +59,7 @@ Join one `Change map` per slice. Use its lowest-numbered standing reviewer's map
 
 Choose the line from the slice coverage recorded at intake:
 
-- With at least one usable delegated return and all slices covered: `Review pass: delegated (<model> ×<completed>; <S> slices; completed <completed>/<requested>; …)`. Use the installed adapter's resolved model.
+- With at least one usable delegated return and all slices covered: `Review pass: delegated (<model groups>; <S> slices; completed <completed>/<requested>; …)`. Use `./reviewer-fleet.md` § *Review pass output* for model groups.
 - With all slices recovered inline after their launched reviewers failed: `Review pass: inline (reviewer failed; <S> slices; completed 0/<requested>; …)`. Attribute the review to the session model on `Reviewed`, without a multiplier.
 - On a terminal safety block: `Review pass: blocked (<S> slices; completed <completed>/<requested>; …)`. Count usable returns from the other slices. End the line after the drops and follow the host's **Blocked output** rule.
 
@@ -67,4 +67,4 @@ In place of the ellipsis, list every `reviewer <i> (slice <s>) dropped (<reason>
 
 For a usable review, name every slice recovered inline and every oversized slice with its counted lines in the final Handoff's **Know** slot. When a caller suppresses the inner Handoff, retain that pass's disclosures for **Know** in the caller's final Handoff.
 
-When a usable review mixes delegated returns and inline recoveries, **Reviewed** names only the adapter model (`../../skills/review-code/SKILL.md` § *Output*). The published `Reviewed by` line inherits it (`../../skills/publish-pr-review/SKILL.md` step 2). This limit is accepted. Only **Know** discloses the session model's share, and publication does not carry **Know**.
+When a usable review mixes delegated returns and inline recoveries, **Reviewed** names only the contributing delegated models (`../../skills/review-code/SKILL.md` § *Output*). The published `Reviewed by` line inherits those names (`../../skills/publish-pr-review/SKILL.md` step 2). Only **Know** discloses the session model's share, and publication does not carry **Know**.

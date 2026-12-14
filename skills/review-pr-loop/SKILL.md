@@ -1,7 +1,7 @@
 ---
 name: review-pr-loop
 description: Use when asked to watch a PR until it is clean. Posts findings and watches pushes. Approval may need evidence and engineer sign-off. Runs a same-repo PR's documented build and start commands locally. Removes any review worktree it adds once clean.
-argument-hint: '[PR number or URL; defaults to the PR of the checked-out branch]'
+argument-hint: '[PR number or URL; defaults to the PR of the checked-out branch] [-n N (independent reviewers per pass, per slice when sliced, default 1)]'
 ---
 
 ## Core Rules
@@ -19,17 +19,22 @@ Apply `./references/engineering/review-evidence.md` throughout the pass. Session
 
 The PR's checks stand in for the project's verification scripts, so no pass runs lint, typecheck, or tests locally (`./references/engineering/review.md` § *Verification Scripts*). This substitution does not skip evidence capture.
 
+## Flags
+
+`-n N` requests N independent reviewer passes on each revision, defaulting to one. The ten-pass cap counts loop iterations under § *The pass*, regardless of N.
+
 ## Host
 
 Launch and collect the check poll and watch through `./references/workflow/delegated-waiting.md` § *Shell commands*. The check poll and the watch take the default silence interval. The check poll keeps it despite its own deadline, because a `gh` read inside it can block past that deadline (`./references/workflow/delegated-waiting.md` § *How to wait*). If the host's named shell tools are unavailable, stop under § *Output* and name the missing capability. When the silence watch for the check poll or the watch is missing, denied, or failed, do not run that program unwatched. If it was launched, stop it under `./references/workflow/delegated-waiting.md` § *Per-host primitives*, including its cooperative-termination fallback. Then stop under § *Output* and name the missing watch.
 
 ## Setup
 
+- Parse and consume `-n N` under `../review-code/SKILL.md` § *Flags* before treating a number as the PR target.
 - Resolve the PR once. With a number or URL, read that PR; with no argument, read the checked-out branch's. Use `gh pr view <target> --json number,title,url,state,headRefOid,headRefName,baseRefName,isCrossRepository`. Require `OPEN`, naming any other state and stopping.
 - Read the run's tier once per `./references/engineering/review.md` § *Published tier*.
 - Read the run's ignored checks: resolve `review.ignoredChecks` once per `./references/engineering/review.md` § *Stored defaults*. Every checks read under that file's § *Verification Scripts*, as in step 1 **Already reviewed** and step 3 **CI snapshot**, applies that result. § *Check poll* and § *The watch* receive it as `<ignored-checks>` and leave those checks out of their pending tests.
 - A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the run here as one question. Nothing is searched, fetched, added, or posted before the confirmation; a user-invoked run has passed it. The question names:
-  - the PR by number and title;
+  - the PR by number and title, and the requested reviewer count per slice when above one;
   - the home search below, where the current checkout is not this repository;
   - the worktree it would add where no checkout holds the branch, with the local branch and fork upstream config that come with it;
   - the `refs/pull/<number>/head` fetches, fast-forwards, and base-branch fetches each pass makes;
@@ -74,7 +79,7 @@ Announce pass `i` as one progress line: `🔵 In progress: review pass <i>/10 on
 
    On a settled head, skip steps 2–7. A skipped pass does not count toward the cap; the next pass reuses its number. When open Critical/Major findings settle the head and every one is a CI entry, report `🔵 In progress: <expected head> already reviewed; waiting for a push or for <checks> to pass` as one progress line, naming their checks. Start § *The watch* with the expected head as `<reviewed-head>` and those check names as `<ci-checks>`. Otherwise report `🔵 In progress: <expected head> already reviewed; waiting for a push` as one progress line. Then start § *The watch* with the expected head as `<reviewed-head>` and no check names. An unsettled head, including one with no matching candidate, runs the pass from step 2, where **Dedupe** keeps entries already posted from posting again.
 
-2. **Review.** Execute `../review-code/SKILL.md` with no review argument and only `-i`, supervising it under § *Review head checks*. Supply the selected PR context, expected head, and this loop as the outer workflow. Suppress the inner sign-off question. `review-code` resolves the delta base from the PR's published reviews on every pass (`./references/workflow/review-delta.md` § *Resolving the previous head*). Carry no previous head from an earlier pass. Record its `delta from <prev-head>` or `full review (<reason>)` announcement as the pass's review mode. Because this skill has no verify phase, its standalone settle runs in full unless a head check interrupts it. Its launch packet carries `verification scripts: skip — the session reads the PR's checks` (`./references/workflow/reviewer-contract.md` § *Launch packet*). Session-owned evidence capture still runs; only its documented startup/build commands are added to the existing execution surface. A fork PR adds none (`./references/engineering/review-evidence.md` § *Capture*). Sync leaves `Divergence` at `None`. Retain its Evidence field, object identity, and fingerprint for every publication. On completion, print **Summary**, **Evidence**, **Reviewed**, and **Review pass**, with `scripts: CI` on the latter. Any terminal stop other than the named head-moved outcome stops the loop. That outcome takes **Head moved** below.
+2. **Review.** Execute `../review-code/SKILL.md` with no review object argument, `-i` and the run's `-n N` when supplied, supervising it under § *Review head checks*. Supply the selected PR context, expected head, and this loop as the outer workflow. Suppress the inner sign-off question. `review-code` resolves the delta base from the PR's published reviews on every pass (`./references/workflow/review-delta.md` § *Resolving the previous head*). Carry no previous head from an earlier pass. Record its `delta from <prev-head>` or `full review (<reason>)` announcement as the pass's review mode. Because this skill has no verify phase, its standalone settle runs in full unless a head check interrupts it. Its launch packet carries `verification scripts: skip — the session reads the PR's checks` (`./references/workflow/reviewer-contract.md` § *Launch packet*). Session-owned evidence capture still runs; only its documented startup/build commands are added to the existing execution surface. A fork PR adds none (`./references/engineering/review-evidence.md` § *Capture*). Sync leaves `Divergence` at `None`. Retain its Evidence field, object identity, and fingerprint for every publication. On completion, print **Summary**, **Evidence**, **Reviewed**, and **Review pass**, with `scripts: CI` on the latter. Any terminal stop other than the named head-moved outcome stops the loop. That outcome takes **Head moved** below.
 
 3. **CI snapshot.** Read the selected PR's `state,headRefOid`; a head mismatch takes **Head moved**, while a failed read or non-OPEN state stops. Read the checks per `./references/engineering/review.md` § *Verification Scripts*. Repeat the selected PR read after the checks before any decision.
    - A snapshot yields CI findings only when no check is pending or this pass has already polled. There, append the Major findings that section makes to the review's Findings.

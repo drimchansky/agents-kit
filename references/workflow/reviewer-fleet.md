@@ -8,7 +8,7 @@ Dispatch all requested primary packets in one message using the host primitive f
 
 ## Intake and verification
 
-Classify and check each return. Record drops on `Review pass:` with the reason `identity mismatch`, `malformed return`, `no return`, `reviewer failed: <error>`, or `safety blocked: <error>`. Preserve only the available error code and message.
+Classify and check each return. Record drops on `Review pass:` with the reason `identity mismatch`, `malformed return`, `no return`, `reviewer failed: <error>`, or `safety blocked: <error>`. For an unavailable adapter use `reviewer failed: <role> <reason>` with the reason from `./reviewer-session.md` § *Degrade rule*. Preserve only the available error code and message.
 
 For a sliced review, apply `./review-slices.md` § *Intake and recovery* for the identity stop, per-slice coverage, and drop record. For an unsliced fleet, record each `reviewer <i> dropped (<reason>)` and settle on the standing returns with `completed <completed>/<requested>` coverage. When none stands, stop for any identity mismatch, then for any safety block (**Blocked output**). Only ordinary failures permit inline fallback with reason `reviewer failed`.
 
@@ -22,7 +22,9 @@ Draw the `Summary` from all standing returns and any recovered slices. Merge the
 
 ## Review pass output
 
-For a sliced review use `./review-slices.md` § *Review pass output*. For an unsliced review with `-n N` above 1, use `delegated (<model> ×<completed>; completed <completed>/<requested>)`, naming every dropped return as `reviewer <i> dropped (<reason>)`.
+For both `Review pass:` and `Reviewed`, group usable delegated returns by resolved model in pass order. Render each as `<model> ×<count>`, joining groups with ` + `. Counts sum to the completed total. Omit models with no usable returns and exclude inline recoveries.
+
+For a sliced review use `./review-slices.md` § *Review pass output*. For an unsliced review with `-n N` above 1, use `delegated (<model groups>; completed <completed>/<requested>)`, naming every dropped return as `reviewer <i> dropped (<reason>)`.
 
 ### Scripts on the Review pass line
 

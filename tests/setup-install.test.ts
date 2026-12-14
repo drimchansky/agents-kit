@@ -1828,7 +1828,23 @@ describe("a clean install into an empty home", () => {
     );
   });
 
-  test("all three hosts install a verifier definition carrying the role name and contract citation the session's launch checks read", () => {
+  test("Codex installs both independent reviewer roles and the verification model", () => {
+    for (const [role, model, effort, contract] of [
+      ["reviewer", "gpt-6.2-sol", "xhigh", "reviewer"],
+      ["reviewer_astra", "gpt-6.3-astra", "high", "reviewer"],
+      ["verifier", "gpt-6.2-sol", "high", "verifier"],
+    ]) {
+      const adapter = readFileSync(join(scenario.codex, "agents", `${role}.toml`), "utf8");
+      const [header, instructions = ""] = adapter.split('developer_instructions = """');
+      const fields = header.split("\n");
+      assert.ok(fields.includes(`name = "${role}"`), role);
+      assert.ok(fields.includes(`model = "${model}"`), role);
+      assert.ok(fields.includes(`model_reasoning_effort = "${effort}"`), role);
+      assert.ok(instructions.split('"""')[0].includes(`~/.codex/references/workflow/${contract}-contract.md`), role);
+    }
+  });
+
+  test("Claude Code and Antigravity install the verifier role and its contract citation", () => {
     for (const [host, home, citation] of [
       ["Claude Code", scenario.claude, /`references\/workflow\/verifier-contract\.md`/],
       ["Antigravity", scenario.antigravity, /`~\/\.local\/share\/agents-kit\/references\/workflow\/verifier-contract\.md`/],
@@ -1837,13 +1853,6 @@ describe("a clean install into an empty home", () => {
       assert.match(header, /^name: verifier$/m, `the installed ${host} verifier must carry the role name its launch selects by`);
       assert.match(body, citation, `the installed ${host} verifier body must cite the contract, or the session treats the adapter as not installed`);
     }
-    const codex = readFileSync(join(scenario.codex, "agents", "verifier.toml"), "utf8");
-    assert.match(codex, /^name = "verifier"$/m, "the installed Codex verifier must carry the role name its launch selects by");
-    assert.match(
-      codex,
-      /^developer_instructions = """(?:(?!""")[\s\S])*~\/\.codex\/references\/workflow\/verifier-contract\.md/m,
-      "the installed Codex verifier's developer_instructions must cite the contract, or the session treats the adapter as not installed",
-    );
   });
 
   test("installed Codex agent TOML definitions parse without permission overrides", (t: TestContext) => {

@@ -4,7 +4,7 @@ This file is for the session that launches and settles delegated reviewers. Its 
 
 ## The launch
 
-Launch the named native `reviewer` adapter using § *Adapter defaults* and a packet built from host Setup.
+Select the native adapter for each pass under § *Adapter defaults*. Build each packet from host Setup.
 On an unsliced review, each primary reviewer independently reviews the complete object. `-n N` requests N complete passes.
 On a sliced review, launch N independent passes per slice, in pass order and then slice order within each pass.
 Include the whole object's identity and change map in each slice packet under `./reviewer-contract.md` § *Launch packet*.
@@ -45,15 +45,19 @@ On every path, including composites and identity hard stops, remove each reviewe
 
 The install root holding `references/` and `CORE_RULES.md` is `~/.claude`, `~/.codex`, `~/.local/share/agents-kit` for Antigravity, or the plugin root for a Claude Code plugin install. Adapters: `agents/reviewer.md` under the Claude install root, launched as `agents-kit:reviewer` from the plugin, `~/.codex/agents/reviewer.toml`, and `~/.gemini/config/agents/reviewer.md`. Claude uses `model:`/`effort:`; Codex uses `model =`/`model_reasoning_effort =`; Antigravity uses `model:` with no effort key. Prompt posture supplements withheld tools (`./probe-engines.md`); live security remains authoritative.
 
-Read the adapter's model pin for launch announcements, `Review pass:`, and `Reviewed ... by <model>`, and its effort pin for launch announcements. Resolve `model: inherit` to the parent session's model in all three places. If Antigravity's `reviewer.md` sets another tier keyword (`pro`, `flash`, `flash_lite`), report the concrete model that tier resolves to when known, otherwise the tier name. When the adapter defines no effort key, omit `, <effort>` from launch announcements, rendering `(<model>)`.
+Use `reviewer` for every pass by default. On Codex with `-n 2`, use `reviewer` for pass 1 and `reviewer_astra` from `~/.codex/agents/reviewer_astra.toml` for pass 2. Apply this pair to each slice on every reviewed revision. Select by pass within the review, independent of global reviewer number and PR loop iteration.
+
+On Codex call `spawn_agent` with the selected `agent_type`, `fork_turns: "none"`, and no model or effort override. Give each reviewer a fresh context. Check each selected adapter independently. If only one of the pair is available, dispatch its packets and record the missing returns under `./reviewer-fleet.md` § *Intake and verification*. Keep the requested count and the original reviewer numbers. If no adapter can launch, apply § *Safety blocks* and § *Degrade rule*.
+
+Read each adapter's model and effort pins for the launch announcement. For multiple adapters list each `<model>, <effort>` pair in pass order, separated by ` + `. Use the resolved model names for `Review pass:` and `Reviewed` under `./reviewer-fleet.md` § *Review pass output* for fleets. Resolve `model: inherit` to the parent session's model in all three places. If Antigravity's `reviewer.md` sets another tier keyword (`pro`, `flash`, `flash_lite`), report the concrete model that tier resolves to when known, otherwise the tier name. When the adapter defines no effort key, omit `, <effort>` from launch announcements, rendering `(<model>)`.
 
 The Claude and Codex adapters inherit the parent session's permissions; the Codex adapter omits sandbox, approval, and network overrides. The Antigravity adapter declares `tools` (`read_file`, `run_command`, `search_web`), since omitting `tools` defaults to `[]` and withholds `run_command`. It omits `commandExecutionPolicy`, whose documented default is `sandbox`, so parent command-approval rules govern execution. Verification writes require permission from the parent; the reviewer's no-edit posture still applies.
 
-Unresolved pins in a `setup.ts` install require user retuning in the installed definition and removal of its sibling `.agents-kit-reviewer` marker (`./executor-routing.md` § *Write-mode engine registry*). A plugin install has no durable retune: each update replaces its cached definition. Report and fall back inline; make no installation edits. A kit adapter cites installed reviewer-contract.md in its body. Other same-name definitions are user agents: do not launch them with this packet; report `adapter not installed`.
+Unresolved pins in a `setup.ts` install require user retuning in the installed definition and removal of its sibling `.agents-kit-<role>` marker (`./executor-routing.md` § *Write-mode engine registry*). A plugin install has no durable retune: each update replaces its cached definition. Report the unavailable adapter and make no installation edits. A kit adapter cites installed reviewer-contract.md in its body. Other same-name definitions are user agents: do not launch them with this packet; report `adapter not installed`.
 
 ## Degrade rule
 
-Subject to Safety blocks, announce an explicit user request or an unavailable or unusable delegated review, and run the host's inline pass. Preserve object, root, and output obligations. Always record `Review pass:` as `delegated (<model>)` or `inline (<reason>)`. Reasons are limited to:
+Apply § *Safety blocks* and fleet intake first. When the whole review falls back inline, announce the user request or delegation failure and run the host's inline pass. Preserve object, root, and output obligations. For a single unsliced reviewer, record `Review pass:` as `delegated (<model>)` or `inline (<reason>)`. Reasons are limited to:
 
 - `user requested`: the user explicitly asked for an in-session review pass.
 - `no subagent support`: host cannot launch subagents.
