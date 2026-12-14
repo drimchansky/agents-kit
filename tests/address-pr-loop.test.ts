@@ -635,7 +635,7 @@ describe("address-pr-loop", { concurrency: 6 }, () => {
 
   test("hung reads that ignore SIGTERM are killed at the two-minute read timeout and fail their polls", async () => {
     assert.equal(Number(PROGRAM.match(/\btimeout: ([\d_]+)/)?.[1].replaceAll("_", "")), 2 * 60 * 1000);
-    const program = PROGRAM.replace(/\btimeout: [\d_]+/, "timeout: 300");
+    const program = PROGRAM.replace(/\btimeout: [\d_]+/, "timeout: 2000");
     assert.notEqual(program, PROGRAM);
     const result = await run(Array(5).fill(HANG), [], { program });
     assert.equal(result.output, "error: five consecutive incomplete GitHub reads");

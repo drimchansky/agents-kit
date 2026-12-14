@@ -41,7 +41,8 @@ async function start(f: ReturnType<typeof fixture>, script: string, args: string
   return { code, stdout, stderr };
 }
 async function until(predicate: () => boolean | Promise<boolean>) {
-  for (let attempt = 0; attempt < 400; attempt++) {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
     if (await predicate()) return;
     await delay(25);
   }
@@ -135,6 +136,7 @@ const timedRecording = `
   fs.writeFileSync(pid, String(process.pid));
   setTimeout(() => {}, 20000);
 `;
+const commandRecorded = `(state => { try { return !!JSON.parse(require("node:fs").readFileSync(state, "utf8")).active[0]?.command; } catch { return false; } })`;
 const receivedSignals = (signals: string) => readFileSync(signals, "utf8").trim().split("\n").map(line => line.split(" "));
 async function runnerLostDuringCleanup(t: TestContext, death: "KILL" | "ALRM", during: (handle: ReturnType<typeof controlled>, signals: string) => Promise<void> = async () => {}) {
   const f = fixture(t);
@@ -146,16 +148,16 @@ async function runnerLostDuringCleanup(t: TestContext, death: "KILL" | "ALRM", d
   const leader = `
     const { spawn } = require("node:child_process");
     const fs = require("node:fs");
-    const [code, member, signals, trigger] = process.argv.slice(1);
+    const [code, member, signals, trigger, state] = process.argv.slice(1);
     spawn(process.execPath, ["-e", code, member, signals], { stdio: "ignore" }).unref();
     const wait = setInterval(() => {
-      if (!fs.existsSync(member)) return;
+      if (!fs.existsSync(member) || !${commandRecorded}(state)) return;
       clearInterval(wait);
       fs.writeFileSync(trigger, "");
       process.exitCode = 17;
     }, 10);
   `;
-  const handle = controlled(f, helper, ["run", "--label", "takeover", "--receipt", f.receipt, "--", process.execPath, "-e", leader, timedRecording, member, signals, trigger]);
+  const handle = controlled(f, helper, ["run", "--label", "takeover", "--receipt", f.receipt, "--", process.execPath, "-e", leader, timedRecording, member, signals, trigger, stateFile]);
   let group = 0;
   try {
     await until(() => hasPid(member) && !!read(stateFile).active[0]?.command);
@@ -2343,7 +2345,8 @@ try {
       const observed = Date.now();
       assert.equal(await live(Number(readFileSync(member, "utf8"))), true);
       await until(async () => !(await live(Number(readFileSync(member, "utf8")))));
-      assert.ok(Date.now() - observed >= 2500);
+      const grace = Date.now() - observed;
+      assert.ok(grace >= 2500 && grace < 10000, "KILL " + grace + " ms after the result");
       if (mode === "stray") {
         assert.equal((await handle.done).code, 17);
         assert.equal(read(f.receipt).code, 17);
@@ -2795,7 +2798,7 @@ try {
       const termed = Number(receivedSignals(signals)[0][1]);
       await until(async () => !(await live(command.pid)));
       const killed = Date.now();
-      assert.ok(killed - termed >= 2900, "KILL " + (killed - termed) + " ms after the caller's TERM");
+      assert.ok(killed - termed >= 2900 && killed - termed < 10000, "KILL " + (killed - termed) + " ms after the caller's TERM");
       await delay(1000);
       assert.equal(returned, false);
       writeFileSync(release, "");
@@ -4010,7 +4013,7 @@ describe("serial", { concurrency: false }, () => {
       const member = join(f.home, "member");
       const signals = join(f.home, "signals");
       const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
-      const handle = controlled(f, helper, ["run", "--label", "grace", "--receipt", f.receipt, "--", process.execPath, "-e", leader, recording, member, signals]);
+      const handle = controlled(f, helper, ["run", "--label", "grace", "--receipt", f.receipt, "--", process.execPath, "-e", leader, recording, member, signals, stateFile]);
       let group = 0;
       try {
         await until(() => hasPid(member) && !!read(stateFile).active[0]?.command?.group);
@@ -4055,9 +4058,9 @@ describe("serial", { concurrency: false }, () => {
         const leader = `
           const { spawn } = require("node:child_process");
           const fs = require("node:fs");
-          const [code, member, signals] = process.argv.slice(1);
+          const [code, member, signals, state] = process.argv.slice(1);
           spawn(process.execPath, ["-e", code, member, signals], { stdio: "ignore" });
-          setInterval(() => { if (fs.existsSync(member)) process.exit(4); }, 10);
+          setInterval(() => { if (fs.existsSync(member) && ${commandRecorded}(state)) process.exit(4); }, 10);
         `;
         let sent = 0;
         const outcome = await supervise(t, leader, 4, async (handle, signals) => {
