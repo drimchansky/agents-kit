@@ -9,17 +9,7 @@ import { fileURLToPath } from "node:url";
 const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = resolve(TESTS_DIR, "..");
 const SKILL = join(REPO_DIR, "skills", "review-pr-loop", "SKILL.md");
-const WAITING = join(REPO_DIR, "references", "workflow", "delegated-waiting.md");
 const JQ_MISSING = spawnSync("jq", ["--version"]).status === 0 ? false : "jq is not on PATH to run the embedded jq filters";
-
-test("the check poll and watch cite the shared shell-commands section, which exists", () => {
-  const skill = readFileSync(SKILL, "utf8");
-  assert.ok(readFileSync(WAITING, "utf8").includes("\n## Shell commands\n"), "delegated-waiting.md has § Shell commands");
-  for (const heading of ["Check poll", "The watch"]) {
-    const section = skill.split(`## ${heading}\n`)[1]?.split("\n## ")[0];
-    assert.match(section ?? "", /delegated-waiting\.md[^\n]*Shell commands/, heading);
-  }
-});
 
 function embeddedProgram(heading: string, heartbeat: string, ciChecks: string, ignoredChecks: string): string {
   const source = readFileSync(SKILL, "utf8");

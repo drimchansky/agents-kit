@@ -1,9 +1,10 @@
+import "./fixtures/compile-cache.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { after, test, type TestContext } from "node:test";
+import { after, describe, test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { exitStatus, readRequest, type Request } from "../scripts/executor-run.ts";
 
@@ -34,6 +35,7 @@ function fixture(engine: "codex" | "claude" = "codex") {
   return { dir, root, request, requestPath, save };
 }
 
+describe("concurrent", { concurrency: 8 }, () => {
 test("request retains the explicit root, model provenance and bounded policy", () => {
   const f = fixture();
   assert.deepEqual(readRequest(f.requestPath), f.request);
@@ -108,17 +110,17 @@ function gitAbove(dir: string): boolean {
 }
 
 test("Codex refuses a root outside a Git repository before launching",
-  { skip: gitAbove(TEMP) && "a .git above the temporary directory makes every fixture root a Git root" }, () => {
+  { skip: gitAbove(TEMP) && "a .git above the temporary directory makes every fixture root a Git root" }, async () => {
   const f = fixture();
   rmSync(join(f.dir, ".git"), { recursive: true });
   assert.throws(() => readRequest(f.requestPath), /inside a Git repository/);
   fake(f);
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 2);
   assert.deepEqual(receipt.probes, []);
 });
 
-test("Codex accepts a linked root outside Git whose target lies inside a Git repository", () => {
+test("Codex accepts a linked root outside Git whose target lies inside a Git repository", async () => {
   const f = fixture();
   const linked = join(mkdtempSync(join(TEMP, "outside-git-")), "linked root");
   symlinkSync(f.root, linked);
@@ -126,7 +128,7 @@ test("Codex accepts a linked root outside Git whose target lies inside a Git rep
   f.save();
   assert.deepEqual(readRequest(f.requestPath), f.request);
   fake(f);
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 0);
   assert.equal(receipt.root, linked);
   const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
@@ -232,21 +234,39 @@ if (args.includes("--help")) {
 `, { mode: 0o755 });
 }
 
-function run(f: ReturnType<typeof fixture>, script = SCRIPT, env: NodeJS.ProcessEnv = {}) {
-  const result = spawnSync(process.execPath, [script, f.requestPath], {
-    encoding: "utf8", env: { ...process.env, PATH: f.dir, ...env }, timeout: 15000, maxBuffer: 8 * 1024 * 1024,
+function run(f: ReturnType<typeof fixture>, script = SCRIPT, env: NodeJS.ProcessEnv = {}): Promise<{ status: number | null; receipt: any }> {
+  return new Promise((resolveRun, reject) => {
+    const child = spawn(process.execPath, [script, f.requestPath], {
+      env: { ...process.env, PATH: f.dir, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 15000,
+    });
+    let stdout = "";
+    let stderr = "";
+    let error: Error | undefined;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
+    child.once("error", (cause) => { error = cause; });
+    child.once("close", (status) => {
+      try {
+        assert.equal(error, undefined);
+        assert.equal(stderr, "");
+        const receipt = JSON.parse(stdout);
+        assert.equal(status, receipt.helperExitCode);
+        resolveRun({ status, receipt });
+      } catch (cause) {
+        reject(cause);
+      }
+    });
   });
-  assert.equal(result.error, undefined);
-  assert.equal(result.stderr, "");
-  const receipt = JSON.parse(result.stdout);
-  assert.equal(result.status, receipt.helperExitCode);
-  return { status: result.status, receipt };
 }
 
-test("Codex receives literal stdin, exact cwd and contract bootstrap with explicit policy", () => {
+test("Codex receives literal stdin, exact cwd and contract bootstrap with explicit policy", async () => {
   const f = fixture();
   fake(f, { itemError: true });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 0);
   const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
   assert.equal(observed.cwd, f.root);
@@ -264,10 +284,10 @@ test("Codex receives literal stdin, exact cwd and contract bootstrap with explic
   assert(readFileSync(receipt.artifacts.events, "utf8").includes("fixture warning"));
 });
 
-test("Codex receives the requested policy, model and effort as exec argv without an approval flag in its help", () => {
+test("Codex receives the requested policy, model and effort as exec argv without an approval flag in its help", async () => {
   const f = fixture();
   fake(f, { missingFlag: "--ask-for-approval" });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 0);
   const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
   assert.deepEqual(observed.args, ["exec", "--json", "--color", "never", "-C", f.root, "--sandbox", "workspace-write",
@@ -280,10 +300,10 @@ test("Codex receives the requested policy, model and effort as exec argv without
   assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nBlockers: fixture permission denied\n");
 });
 
-test("nonzero child status retains its final reply and partial fixture edit", () => {
+test("nonzero child status retains its final reply and partial fixture edit", async () => {
   const f = fixture();
   fake(f, { exit: 7, failed: true, edit: true, report: "Outcome: blocked\nPartial fixture edit retained\n" });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 1);
   assert.equal(receipt.child.exitCode, 7);
   assert.equal(receipt.engineStatus.failed, true);
@@ -291,13 +311,13 @@ test("nonzero child status retains its final reply and partial fixture edit", ()
   assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nPartial fixture edit retained\n");
 });
 
-test("a CLI exiting before it reads the packet decides the status by its own exit at any packet size", () => {
+test("a CLI exiting before it reads the packet decides the status by its own exit at any packet size", async () => {
   for (const { size, exit, expected } of [{ size: 0, exit: 3, expected: 1 }, { size: 1024 * 1024, exit: 3, expected: 1 },
     { size: 1024 * 1024, exit: 0, expected: 2 }]) {
     const f = fixture();
     if (size) writeFileSync(f.request.packet, "p".repeat(size));
     fake(f, { unread: true, exit });
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, expected);
     assert.equal(receipt.child.exitCode, exit);
     if (exit) assert.equal(receipt.child.error, null);
@@ -305,14 +325,14 @@ test("a CLI exiting before it reads the packet decides the status by its own exi
   }
 });
 
-test("missing final reply is a transport failure and an old output directory is refused", () => {
+test("missing final reply is a transport failure and an old output directory is refused", async () => {
   const f = fixture();
   fake(f, { missing: true });
-  const first = run(f);
+  const first = await run(f);
   assert.equal(first.status, 2);
   assert.equal(first.receipt.report, null);
   writeFileSync(join(f.request.outputDir, "report.txt"), "stale reply");
-  const second = run(f);
+  const second = await run(f);
   assert.equal(second.status, 2);
   assert.equal(second.receipt.child.started, false);
   assert.equal(second.receipt.report, null);
@@ -320,25 +340,25 @@ test("missing final reply is a transport failure and an old output directory is 
   assert.equal(readFileSync(join(f.dir, "calls.jsonl"), "utf8").trim().split("\n").length, 2);
 });
 
-test("missing CLI and launch failure after preflight cannot reach a real vendor", () => {
+test("missing CLI and launch failure after preflight cannot reach a real vendor", async () => {
   const absent = fixture();
-  const missing = run(absent);
+  const missing = await run(absent);
   assert.equal(missing.status, 2);
   assert.equal(missing.receipt.probes[0].started, false);
   assert.match(missing.receipt.probes[0].error, /ENOENT/);
   const vanished = fixture();
   fake(vanished, { unlink: true });
-  const failed = run(vanished);
+  const failed = await run(vanished);
   assert.equal(failed.status, 2);
   assert.equal(failed.receipt.child.started, false);
   assert.match(failed.receipt.child.error, /ENOENT/);
 });
 
-test("unsupported required flags are diagnosed before the packet is delivered", () => {
+test("unsupported required flags are diagnosed before the packet is delivered", async () => {
   for (const flag of ["--json", "--color", "--config"]) {
     const f = fixture();
     fake(f, { missingFlag: flag });
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 2);
     assert.match(receipt.diagnostics[0], new RegExp(`required ${flag}`));
     assert.equal(existsSync(join(f.dir, "observed.json")), false);
@@ -346,10 +366,10 @@ test("unsupported required flags are diagnosed before the packet is delivered", 
   }
 });
 
-test("a help probe exiting non-zero stops before the packet is delivered", () => {
+test("a help probe exiting non-zero stops before the packet is delivered", async () => {
   const f = fixture();
   fake(f, { helpExit: 3 });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 2);
   assert.equal(receipt.probes[0].exitCode, 3);
   assert.match(receipt.diagnostics[0], /cannot inspect codex CLI flags/);
@@ -365,28 +385,28 @@ test("a missing or empty supplied contract is refused before launching", () => {
   assert.throws(() => readRequest(f.requestPath), /ENOENT/);
 });
 
-test("ANSI-coloured help satisfies the flag check while its saved output keeps the raw escapes", () => {
+test("ANSI-coloured help satisfies the flag check while its saved output keeps the raw escapes", async () => {
   for (const engine of ["codex", "claude"] as const) {
     const f = fixture(engine);
     fake(f, { colorHelp: true });
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 0);
     assert.equal(existsSync(join(f.dir, "observed.json")), true);
     for (const probe of receipt.probes) assert(readFileSync(probe.stdout, "utf8").includes("\x1b[1m--model\x1b[0m"));
     const missing = fixture(engine);
     const flag = engine === "codex" ? "--color" : "--agent";
     fake(missing, { colorHelp: true, missingFlag: flag });
-    const refused = run(missing);
+    const refused = await run(missing);
     assert.equal(refused.status, 2);
     assert.match(refused.receipt.diagnostics[0], new RegExp(`required ${flag}`));
     assert.equal(existsSync(join(missing.dir, "observed.json")), false);
   }
 });
 
-test("large UTF-8 event and stderr logs are captured completely", () => {
+test("large UTF-8 event and stderr logs are captured completely", async () => {
   const f = fixture();
   fake(f, { large: true, report: "unchanged final reply\n" });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 0);
   assert.equal(readFileSync(receipt.artifacts.stderr, "utf8"), "diagnostic".repeat(200000));
   const event = readFileSync(receipt.artifacts.events, "utf8").trim().split("\n").map((line) => JSON.parse(line))[1];
@@ -408,7 +428,7 @@ function alive(pid: number) {
   catch (error: any) { if (error.code === "ESRCH") return false; throw error; }
 }
 
-async function cancelFixture(f: ReturnType<typeof fixture>, signal: NodeJS.Signals, cancelReport?: string) {
+async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, signal: NodeJS.Signals, cancelReport?: string) {
   fake(f, { cancel: true, cancelReport });
   const sentinel = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
   const child = spawn(process.execPath, [SCRIPT, f.requestPath], { env: { ...process.env, PATH: f.dir }, stdio: "pipe" });
@@ -418,6 +438,16 @@ async function cancelFixture(f: ReturnType<typeof fixture>, signal: NodeJS.Signa
   child.stderr.on("data", (chunk) => stderr += chunk);
   const closed = new Promise<number | null>((done) => child.on("close", (code) => done(code)));
   let owned: { parent: number; child: number } | undefined;
+  const cleanup = () => {
+    sentinel.kill("SIGKILL");
+    child.kill("SIGKILL");
+    if (owned) {
+      for (const pid of [owned.parent, owned.child]) {
+        try { process.kill(pid, "SIGKILL"); } catch (error: any) { if (error.code !== "ESRCH") throw error; }
+      }
+    }
+  };
+  t.after(cleanup);
   try {
     await until(() => {
       try { owned = JSON.parse(readFileSync(join(f.dir, "owned.json"), "utf8")); return true; }
@@ -438,25 +468,19 @@ async function cancelFixture(f: ReturnType<typeof fixture>, signal: NodeJS.Signa
     assert(readFileSync(receipt.artifacts.stdout, "utf8").includes(f.request.engine === "codex" ? "thread.started" : "init"));
     return receipt;
   } finally {
-    sentinel.kill("SIGKILL");
-    child.kill("SIGKILL");
-    if (owned) {
-      for (const pid of [owned.parent, owned.child]) {
-        try { process.kill(pid, "SIGKILL"); } catch (error: any) { if (error.code !== "ESRCH") throw error; }
-      }
-    }
+    cleanup();
   }
 }
 
-test("cancellation terminates the owned process and resisting child while preserving unrelated work", { timeout: 12000 }, async () => {
+test("cancellation terminates the owned process and resisting child while preserving unrelated work", { timeout: 12000 }, async (t) => {
   const f = fixture();
-  const receipt = await cancelFixture(f, "SIGTERM");
+  const receipt = await cancelFixture(t, f, "SIGTERM");
   assert.equal(readFileSync(join(f.dir, "interrupted"), "utf8"), "SIGINT");
   assert.equal(receipt.child.signal, "SIGKILL");
   assert.equal(receipt.report, null);
 });
 
-test("cancellation during the help probe interrupts it and never launches the CLI", { timeout: 12000 }, async () => {
+test("cancellation during the help probe interrupts it and never launches the CLI", { timeout: 12000 }, async (t) => {
   const f = fixture();
   fake(f, { helpStall: true });
   const ready = join(f.dir, "probe.ready");
@@ -466,6 +490,14 @@ test("cancellation during the help probe interrupts it and never launches the CL
   child.stdout.on("data", (chunk) => stdout += chunk);
   child.stderr.on("data", (chunk) => stderr += chunk);
   const closed = new Promise<number | null>((done) => child.on("close", (code) => done(code)));
+  const cleanup = () => {
+    child.kill("SIGKILL");
+    if (existsSync(ready)) {
+      try { process.kill(Number(readFileSync(ready, "utf8")), "SIGKILL"); }
+      catch (error: any) { if (error.code !== "ESRCH") throw error; }
+    }
+  };
+  t.after(cleanup);
   try {
     await until(() => existsSync(ready));
     child.kill("SIGTERM");
@@ -478,19 +510,15 @@ test("cancellation during the help probe interrupts it and never launches the CL
     assert.equal(receipt.child.started, false);
     assert.deepEqual(Object.keys(receipt.artifacts), ["request", "input"]);
   } finally {
-    child.kill("SIGKILL");
-    if (existsSync(ready)) {
-      try { process.kill(Number(readFileSync(ready, "utf8")), "SIGKILL"); }
-      catch (error: any) { if (error.code !== "ESRCH") throw error; }
-    }
+    cleanup();
   }
 });
 
-test("a descendant holding the output pipes cannot keep the receipt waiting", { timeout: 12000 }, () => {
+test("a descendant holding the output pipes cannot keep the receipt waiting", { timeout: 12000 }, async () => {
   const f = fixture();
   fake(f, { linger: true });
   try {
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 2);
     assert.equal(receipt.child.exitCode, 0);
     assert.match(receipt.child.error, /still holds its output pipes/);
@@ -506,7 +534,7 @@ test("processes left in the CLI's own group after a normal exit are stopped and 
   fake(f, { stray: "ignore" });
   let stray = 0;
   try {
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     stray = Number(readFileSync(join(f.dir, "stray.pid"), "utf8"));
     assert.equal(status, 0);
     assert.equal(receipt.child.strays, true);
@@ -523,7 +551,7 @@ for (const holder of ["child", "probe"] as const) {
     fake(f, holder === "child" ? { stray: "inherit" } : { strayHelp: "inherit" });
     const pidFile = join(f.dir, "stray.pid");
     try {
-      const { status, receipt } = run(f);
+      const { status, receipt } = await run(f);
       const held = holder === "child" ? receipt.child : receipt.probes[0];
       assert.equal(held.exitCode, 0);
       assert.equal(held.error, null);
@@ -541,36 +569,36 @@ for (const holder of ["child", "probe"] as const) {
   });
 }
 
-test("hangup cancels like an interrupt and collects the owned processes", { timeout: 12000 }, async () => {
-  const receipt = await cancelFixture(fixture(), "SIGHUP");
+test("hangup cancels like an interrupt and collects the owned processes", { timeout: 12000 }, async (t) => {
+  const receipt = await cancelFixture(t, fixture(), "SIGHUP");
   assert.equal(receipt.report, null);
 });
 
-test("quit cancels like an interrupt and collects the owned processes", { timeout: 12000 }, async () => {
+test("quit cancels like an interrupt and collects the owned processes", { timeout: 12000 }, async (t) => {
   const f = fixture();
-  await cancelFixture(f, "SIGQUIT");
+  await cancelFixture(t, f, "SIGQUIT");
   assert.equal(readFileSync(join(f.dir, "interrupted"), "utf8"), "SIGINT");
 });
 
-test("a failed turn remains distinct from zero OS exit and malformed streams remain available", () => {
+test("a failed turn remains distinct from zero OS exit and malformed streams remain available", async () => {
   const failed = fixture();
   fake(failed, { failed: true, topError: true });
-  const failure = run(failed);
+  const failure = await run(failed);
   assert.equal(failure.status, 1);
   assert.equal(failure.receipt.child.exitCode, 0);
   assert.equal(failure.receipt.engineStatus.errorEvent, true);
   const truncated = fixture();
   fake(truncated, { badEvent: true, missing: true });
-  const unreadable = run(truncated);
+  const unreadable = await run(truncated);
   assert.equal(unreadable.status, 2);
   assert(unreadable.receipt.diagnostics.some((x: string) => x.includes("unreadable event")));
   assert(readFileSync(unreadable.receipt.artifacts.stdout, "utf8").includes('{"type":'));
 });
 
-test("Claude receives a local executor definition referencing an independent contract root and literal packet", () => {
+test("Claude receives a local executor definition referencing an independent contract root and literal packet", async () => {
   const f = fixture("claude");
   fake(f, { denied: true, report: "Outcome: needs-decision\nPending choices: fixture unresolved\n" });
-  const { status, receipt } = run(f, SCRIPT, { CLAUDE_CODE_EFFORT_LEVEL: "low" });
+  const { status, receipt } = await run(f, SCRIPT, { CLAUDE_CODE_EFFORT_LEVEL: "low" });
   assert.equal(status, 0);
   const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
   assert.equal(observed.effortVariable, null);
@@ -603,10 +631,10 @@ test("Claude receives a local executor definition referencing an independent con
   assert.deepEqual(receipt.engineStatus.permissionDenials, ["Bash"]);
 });
 
-test("Claude engine error and permission diagnostics preserve the raw zero exit and unchanged reply", () => {
+test("Claude engine error and permission diagnostics preserve the raw zero exit and unchanged reply", async () => {
   const f = fixture("claude");
   fake(f, { failed: true, topError: true, denied: true, edit: true, report: "Outcome: blocked\nUnfinished work\n" });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 1);
   assert.equal(receipt.child.exitCode, 0);
   assert.equal(receipt.engineStatus.failed, true);
@@ -616,11 +644,11 @@ test("Claude engine error and permission diagnostics preserve the raw zero exit 
   assert.equal(readFileSync(join(f.root, "partial.txt"), "utf8"), "partial fixture edit");
 });
 
-test("a Claude model switch fails the run and names both models", () => {
+test("a Claude model switch fails the run and names both models", async () => {
   for (const fallback of ["model_fallback", "model_refusal_fallback"]) {
     const f = fixture("claude");
     fake(f, { fallback });
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 1);
     assert.deepEqual(receipt.engineStatus.modelFallbacks, ["fixture-model -> other-model"]);
     assert(receipt.diagnostics.includes("CLI switched models: fixture-model -> other-model"));
@@ -628,11 +656,11 @@ test("a Claude model switch fails the run and names both models", () => {
   }
 });
 
-test("Claude truncated streams retain raw evidence and any available final reply", () => {
+test("Claude truncated streams retain raw evidence and any available final reply", async () => {
   for (const scenario of [{ truncated: true }, { truncateAfterFinal: true }]) {
     const f = fixture("claude");
     fake(f, scenario);
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 2);
     assert.equal(receipt.child.exitCode, 0);
     assert(receipt.diagnostics.some((x: string) => x.includes("unreadable event")));
@@ -642,10 +670,10 @@ test("Claude truncated streams retain raw evidence and any available final reply
   }
 });
 
-test("a Codex stream ending without a terminal turn event keeps its last message but is not a normal collection", () => {
+test("a Codex stream ending without a terminal turn event keeps its last message but is not a normal collection", async () => {
   const f = fixture();
   fake(f, { noTerminal: true });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 2);
   assert.equal(receipt.child.exitCode, 0);
   assert.equal(receipt.engineStatus.completed, false);
@@ -653,13 +681,13 @@ test("a Codex stream ending without a terminal turn event keeps its last message
   assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nBlockers: fixture permission denied\n");
 });
 
-test("Claude refuses missing role definitions, unresolved settings and unsupported flags without recovery writes", () => {
+test("Claude refuses missing role definitions, unresolved settings and unsupported flags without recovery writes", async () => {
   const noRole = fixture("claude");
   const script = join(noRole.dir, "source/scripts/executor-run.ts");
   mkdirSync(dirname(script), { recursive: true });
   copyFileSync(SCRIPT, script);
   fake(noRole);
-  const missing = run(noRole, script);
+  const missing = await run(noRole, script);
   assert.equal(missing.status, 2);
   assert.match(missing.receipt.diagnostics[0], /cannot read executor role/);
   assert.equal(existsSync(join(noRole.dir, "calls.jsonl")), false);
@@ -668,20 +696,20 @@ test("Claude refuses missing role definitions, unresolved settings and unsupport
   writeFileSync(roleFile, readFileSync(join(REPO, "agents/executor.md"), "utf8").replace(/^Install root: .+$/m, ""));
   noRole.request.outputDir = join(noRole.dir, "output-2");
   noRole.save();
-  const malformed = run(noRole, script);
+  const malformed = await run(noRole, script);
   assert.equal(malformed.status, 2);
   assert.match(malformed.receipt.diagnostics[0], /unsupported executor role definition/);
   assert.equal(existsSync(join(noRole.dir, "calls.jsonl")), false);
   const unresolved = fixture("claude");
   unresolved.request.model.name = "${UNRESOLVED_MODEL}";
   unresolved.save();
-  const settings = run(unresolved);
+  const settings = await run(unresolved);
   assert.equal(settings.status, 2);
   assert.match(settings.receipt.diagnostics[0], /resolved model/);
   for (const flag of ["--agent", "--settings", "--permission-prompts"]) {
     const unsupported = fixture("claude");
     fake(unsupported, { missingFlag: flag });
-    const result = run(unsupported);
+    const result = await run(unsupported);
     assert.equal(result.status, 2);
     assert.match(result.receipt.diagnostics[0], new RegExp(`required ${flag}`));
     assert.equal(existsSync(join(unsupported.dir, "observed.json")), false);
@@ -708,13 +736,13 @@ test("Claude request validation rejects unscoped shell allowances and names each
   }
 });
 
-test("Claude refuses an unscoped shell allowance with status 2 before probing or launching the CLI", () => {
+test("Claude refuses an unscoped shell allowance with status 2 before probing or launching the CLI", async () => {
   const f = fixture("claude");
   if (f.request.engine !== "claude") assert.fail("Claude fixture required");
   f.request.policy.allowedTools = ["Bash(git status)", "Bash(*)"];
   f.save();
   fake(f);
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 2);
   assert.match(receipt.diagnostics[0], /scoped tool allowances/);
   assert.ok(receipt.diagnostics[0].includes(JSON.stringify("Bash(*)")));
@@ -738,7 +766,7 @@ test("Claude accepts hyphenated tool names, MCP server wildcards, and scoped Mon
   }
 });
 
-test("Claude reads a linked contract root through both paths and refuses one a Read rule cannot express", () => {
+test("Claude reads a linked contract root through both paths and refuses one a Read rule cannot express", async () => {
   const f = fixture("claude");
   const linked = join(f.dir, "linked contract");
   symlinkSync(f.request.contractRoot, linked);
@@ -746,7 +774,7 @@ test("Claude reads a linked contract root through both paths and refuses one a R
   (f.request.policy as any).allowedTools = [];
   f.save();
   fake(f);
-  const { status } = run(f);
+  const { status } = await run(f);
   assert.equal(status, 0);
   const args: string[] = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8")).args;
   assert.deepEqual(args.slice(args.indexOf("--allowedTools") + 1), [`Read(/${linked}/references/**)`, `Read(/${linked}/CORE_RULES.md)`, `Read(/${realpathSync(linked)}/references/**)`, `Read(/${realpathSync(linked)}/CORE_RULES.md)`]);
@@ -757,17 +785,17 @@ test("Claude reads a linked contract root through both paths and refuses one a R
   assert.throws(() => readRequest(f.requestPath), /becomes a Read allowance/);
 });
 
-test("Claude cancellation also collects its owned processes and preserves unrelated work", { timeout: 12000 }, async () => {
+test("Claude cancellation also collects its owned processes and preserves unrelated work", { timeout: 12000 }, async (t) => {
   const f = fixture("claude");
-  const receipt = await cancelFixture(f, "SIGINT", "Outcome: blocked\nReply before interruption\n");
+  const receipt = await cancelFixture(t, f, "SIGINT", "Outcome: blocked\nReply before interruption\n");
   assert.equal(readFileSync(join(f.dir, "terminated"), "utf8"), "SIGTERM");
   assert.equal(receipt.child.signal, "SIGKILL");
   assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nReply before interruption\n");
 });
 
-test("Claude receives SIGTERM whatever signal cancels it", { timeout: 12000 }, async () => {
+test("Claude receives SIGTERM whatever signal cancels it", { timeout: 12000 }, async (t) => {
   const f = fixture("claude");
-  await cancelFixture(f, "SIGHUP");
+  await cancelFixture(t, f, "SIGHUP");
   assert.equal(readFileSync(join(f.dir, "terminated"), "utf8"), "SIGTERM");
 });
 
@@ -787,21 +815,21 @@ test("unsupported policy fields and incompatible network promises are refused", 
   assert.throws(() => readRequest(codex.requestPath), /read-only requires false/);
 });
 
-test("a receipt larger than a pipe buffer is complete JSON after natural process termination", () => {
+test("a receipt larger than a pipe buffer is complete JSON after natural process termination", async () => {
   const f = fixture();
   f.request.model.provenance = "fixture provenance ".repeat(10000);
   f.save();
   fake(f);
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 0);
   assert.equal(receipt.model.provenance, f.request.model.provenance);
 });
 
-test("an output directory swapped for a link mid-run cannot redirect the final-reply write or the receipt's paths", () => {
+test("an output directory swapped for a link mid-run cannot redirect the final-reply write or the receipt's paths", async () => {
   const f = fixture();
   const outside = mkdtempSync(join(TEMP, "outside-"));
   fake(f, { swapOutput: outside });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 2);
   assert.equal(receipt.report, null);
   assert.deepEqual(receipt.artifacts, {});
@@ -812,12 +840,12 @@ test("an output directory swapped for a link mid-run cannot redirect the final-r
     "Outcome: blocked\nBlockers: fixture permission denied\n");
 });
 
-test("an artifact swapped for a link mid-run cannot redirect the helper's writes", () => {
+test("an artifact swapped for a link mid-run cannot redirect the helper's writes", async () => {
   const f = fixture();
   const outside = join(f.dir, "outside.txt");
   writeFileSync(outside, "ORIGINAL TARGET\n");
   fake(f, { swapEvents: outside });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 0);
   assert.equal(readFileSync(outside, "utf8"), "ORIGINAL TARGET\n");
   assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nBlockers: fixture permission denied\n");
@@ -825,11 +853,11 @@ test("an artifact swapped for a link mid-run cannot redirect the helper's writes
   assert.equal(observed.args.includes("--output-last-message"), false);
 });
 
-test("a help probe that exits cleanly with a transport error stops before the packet is delivered", { timeout: 12000 }, () => {
+test("a help probe that exits cleanly with a transport error stops before the packet is delivered", { timeout: 12000 }, async () => {
   const f = fixture();
   fake(f, { helpLinger: true });
   try {
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 2);
     assert.equal(receipt.probes.length, 1);
     assert.equal(receipt.probes[0].exitCode, 0);
@@ -842,10 +870,10 @@ test("a help probe that exits cleanly with a transport error stops before the pa
   }
 });
 
-test("a failed child record stops the started child and returns a transport-failure receipt", () => {
+test("a failed child record stops the started child and returns a transport-failure receipt", async () => {
   const f = fixture();
   fake(f, { recordConflict: true });
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 2);
   assert.equal(receipt.child.started, true);
   assert.match(receipt.child.error, /^child record: .*EEXIST/);
@@ -857,14 +885,14 @@ test("a failed child record stops the started child and returns a transport-fail
 
 
 for (const engine of ["codex", "claude"] as const) {
-  test(`${engine} tester role selects its contract while preserving packet, root, policy and failing evidence`, () => {
+  test(`${engine} tester role selects its contract while preserving packet, root, policy and failing evidence`, async () => {
     const f = fixture(engine);
     f.request.role = "tester";
     writeFileSync(join(f.request.contractRoot, "references/workflow/tester-contract.md"), "Fixture tester contract\n");
     f.save();
     const report = "Outcome: complete\nFindings: requirement-backed behavioral failure\n";
     fake(f, { report });
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 0);
     assert.equal(receipt.role, "tester");
     assert.deepEqual(receipt.policy, f.request.policy);
@@ -895,13 +923,13 @@ for (const engine of ["codex", "claude"] as const) {
     }
   });
 
-  test(`${engine} omitted and explicit executor roles retain the executor route`, () => {
+  test(`${engine} omitted and explicit executor roles retain the executor route`, async () => {
     for (const role of [undefined, "executor"] as const) {
       const f = fixture(engine);
       if (role !== undefined) f.request.role = role;
       f.save();
       fake(f);
-      const { status, receipt } = run(f);
+      const { status, receipt } = await run(f);
       assert.equal(status, 0);
       assert.equal(receipt.role, "executor");
       const input = readFileSync(receipt.artifacts.input, "utf8");
@@ -910,12 +938,12 @@ for (const engine of ["codex", "claude"] as const) {
     }
   });
 
-  test(`${engine} a missing tester contract refuses dispatch instead of substituting executor`, () => {
+  test(`${engine} a missing tester contract refuses dispatch instead of substituting executor`, async () => {
     const f = fixture(engine);
     f.request.role = "tester";
     f.save();
     fake(f);
-    const { status, receipt } = run(f);
+    const { status, receipt } = await run(f);
     assert.equal(status, 2);
     assert.match(receipt.diagnostics[0], /tester-contract/);
     assert.deepEqual(receipt.probes, []);
@@ -923,7 +951,7 @@ for (const engine of ["codex", "claude"] as const) {
   });
 }
 
-test("unknown roles are rejected before any vendor dispatch", () => {
+test("unknown roles are rejected before any vendor dispatch", async () => {
   const f = fixture();
   for (const role of ["reviewer", "", null, 0, {}]) {
     (f.request as any).role = role;
@@ -931,13 +959,13 @@ test("unknown roles are rejected before any vendor dispatch", () => {
     assert.throws(() => readRequest(f.requestPath), /role must be executor or tester/);
   }
   fake(f);
-  const { status, receipt } = run(f);
+  const { status, receipt } = await run(f);
   assert.equal(status, 2);
   assert.deepEqual(receipt.probes, []);
   assert.equal(existsSync(join(f.dir, "calls.jsonl")), false);
 });
 
-test("Claude tester requires the selected source definition before CLI probing", () => {
+test("Claude tester requires the selected source definition before CLI probing", async () => {
   const f = fixture("claude");
   f.request.role = "tester";
   writeFileSync(join(f.request.contractRoot, "references/workflow/tester-contract.md"), "Tester contract\n");
@@ -948,8 +976,9 @@ test("Claude tester requires the selected source definition before CLI probing",
   mkdirSync(join(f.dir, "source/agents"));
   copyFileSync(join(REPO, "agents/executor.md"), join(f.dir, "source/agents/executor.md"));
   fake(f);
-  const { status, receipt } = run(f, script);
+  const { status, receipt } = await run(f, script);
   assert.equal(status, 2);
   assert.match(receipt.diagnostics[0], /cannot read tester role/);
   assert.equal(existsSync(join(f.dir, "calls.jsonl")), false);
+});
 });

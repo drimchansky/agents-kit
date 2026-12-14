@@ -18,6 +18,7 @@ Paths without `./` are relative to the source checkout. Entry rules and the supp
 - `.claude-plugin/` owns the Claude Code plugin and its single-plugin marketplace. The plugin root is the repository root, so skill `./references` links and `../../CORE_RULES.md` citations resolve inside the plugin cache. The plugin delivers no always-on core rules; only `setup.ts` installs them. Neither manifest pins `version`, so every commit is a new version for `/plugin update`. Antigravity adapter sources live in `antigravity/agents/` because the plugin scans `agents/` recursively and would register them.
 - `scripts/` owns zero-dependency Node helpers. For a helper skills run, `references/scripts/<name>.md` owns CLI and stdout contracts, installed with other references. Its `references/maintenance/scripts.md` section owns rationale and mirror notes. For maintainer-only helpers, that section owns all three. Sources carry no comments; change a contract at its owner in the same edit.
 - `tests/` owns verification. `references/maintenance/tests.md` owns the testing strategy and explains suite commands and dependencies; § *Change routing* maps scripts to suites. `tests/dup-allow.json` records intentional prose mirrors, each entry explaining why its copy stays.
+- `.github/workflows/` owns the CI workflow (`.github/workflows/ci.yml`). `references/maintenance/tests.md` § *Testing strategy* documents its events, commands, and Node version.
 - `.agents/tasks/` owns task artifacts and active work context.
 
 ## Type stripping and verification
@@ -121,20 +122,19 @@ Run the suite covering each changed surface:
 - `scripts/dup-check.ts` or its `corpus.ts` import: `node --test tests/dup-check.test.ts tests/corpus-links.test.ts`.
 - `scripts/worktree-merge.ts`: `node --test tests/worktree-merge.test.ts`.
 - `scripts/secretary-state.ts` or `references/scripts/secretary-state.md`: `node --test tests/secretary-state.test.ts`, plus the start-secretary suite, which runs the skill's helper commands.
-- `scripts/meeting-sync-state.ts` or `references/scripts/meeting-sync-state.md`: `node --test tests/meeting-sync-state.test.ts tests/sync-meeting-notes.test.ts tests/start-secretary.test.ts`.
-- `skills/sync-meeting-notes/SKILL.md` or `references/secretary/meeting-sync.md`: `node --test tests/sync-meeting-notes.test.ts tests/start-secretary.test.ts tests/invocation-gate.test.ts tests/setup-install.test.ts`.
+- `scripts/meeting-sync-state.ts` or `references/scripts/meeting-sync-state.md`: `node --test tests/meeting-sync-state.test.ts tests/start-secretary.test.ts`.
+- `skills/sync-meeting-notes/SKILL.md` or `references/secretary/meeting-sync.md`: `node --test tests/start-secretary.test.ts tests/invocation-gate.test.ts tests/setup-install.test.ts`.
 - `scripts/heavy-run.ts`, its [CLI contract](../scripts/heavy-run.md), `references/secretary/heavy-runs.md`, or `references/workflow/heavy-runs.md`: `node --test tests/heavy-run.test.ts tests/start-secretary.test.ts tests/setup-install.test.ts`. For host command collection, use the manual fixture in [Heavy command runner](./tests.md#heavy-command-runner).
 - `scripts/executor-run.ts`, `references/scripts/executor-run.md`, or either Claude executor/tester adapter: `node --test tests/executor-run.test.ts`. Native tester adapters also use the setup-install suite; generic agent drift stays covered by health-check fixtures.
 - `scripts/lifecycle-constants.ts`: health-check, task-move, task-state, sweep-scope, and templates suites, which cover its six importers.
 - `references/templates/` and the three scripts its suite drives: `node --test tests/templates.test.ts`.
-- `skills/review-pr-loop/SKILL.md` or `references/workflow/delegated-waiting.md`: `node --test tests/review-pr-loop.test.ts`.
-- `skills/address-pr-loop/SKILL.md` or `references/workflow/delegated-waiting.md`: `node --test tests/address-pr-loop.test.ts`.
+- `skills/review-pr-loop/SKILL.md`: `node --test tests/review-pr-loop.test.ts`.
+- `skills/address-pr-loop/SKILL.md`: `node --test tests/address-pr-loop.test.ts`.
 - `references/workflow/probe-engines-cross-vendor.md`: `node --test tests/probe-engines-cross-vendor.test.ts`.
-- `references/engineering/review-evidence.md`, `references/engineering/review.md`, `skills/publish-pr-review/SKILL.md`, `skills/review-code/SKILL.md`, `skills/review-code-triage-verify/SKILL.md`, or `skills/review-pr-loop/SKILL.md`: `node --test tests/review-evidence.test.ts`.
-- `skills/init-config/SKILL.md`, `skills/start-secretary/SKILL.md`, `references/workflow/secretary-contract.md`, `references/secretary/runbook-maintenance.md`, `agents/secretary.md`, `agents/secretary.toml`, `references/workflow/skill-conventions.md`, or `references/workflow/domain-packs.md`: `node --test tests/start-secretary.test.ts tests/setup-install.test.ts`.
-- `skills/start-group/SKILL.md`, `references/workflow/skill-conventions.md`, or `references/workflow/domain-packs.md`: `node --test tests/start-group.test.ts`.
+- `references/workflow/secretary-contract.md`, `references/secretary/runbook-maintenance.md`, `agents/secretary.md`, or `agents/secretary.toml`: `node --test tests/setup-install.test.ts`.
+- `skills/start-secretary/SKILL.md`: `node --test tests/start-secretary.test.ts tests/setup-install.test.ts`.
 - Invocation-gate changes: `node --test tests/invocation-gate.test.ts`. This checks that only the manual-only skills disable implicit invocation in both host settings, and that the `**Confirm-gated skills:**` roster in `references/workflow/skill-conventions.md` matches the skills carrying the `**Model invocation:**` line.
-- Any corpus Markdown file (`skills/*/SKILL.md`, `references/**/*.md`, `CORE_RULES.md`, or `AGENTS.md`), including links, headings, section citations, `references/workflow/domain-packs.md`, `references/workflow/skill-conventions.md`, or `<!-- cold -->` markers: `node --test tests/corpus-links.test.ts`.
+- Any corpus Markdown file (`skills/*/SKILL.md`, `references/**/*.md`, `CORE_RULES.md`, or `AGENTS.md`), including skill frontmatter, `skills/<name>/AGENTS.md` absence, pack-free citations, links, headings, section citations, `references/workflow/domain-packs.md`, `references/workflow/skill-conventions.md`, or `<!-- cold -->` markers: `node --test tests/corpus-links.test.ts`.
 
 Helper rationale belongs in its `references/maintenance/scripts.md` section. Skills invoking helpers cite the contract path.
 

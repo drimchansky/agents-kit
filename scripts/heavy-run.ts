@@ -267,6 +267,132 @@ export function withLock<T>(dir: string, work: () => T): T {
   }
 }
 
+async function pidReusedAsync(pid: number, atMs: number): Promise<boolean> {
+  if (!Number.isFinite(atMs)) return false;
+  const checked = Date.now();
+  const listed = await new Promise<{ status: number | null; stdout: string }>(resolve => {
+    const child = spawn("ps", ["-p", String(pid), "-o", "etime="], { stdio: ["ignore", "pipe", "ignore"] });
+    let stdout = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", chunk => { stdout += chunk; });
+    child.once("error", () => resolve({ status: null, stdout }));
+    child.once("close", status => resolve({ status, stdout }));
+  });
+  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout.trim());
+  if (listed.status !== 0 || elapsed === null) return false;
+  const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
+  const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
+  return earliestStart > atMs + LOCK_CLOCK_SLACK_MS;
+}
+
+async function claimerAliveAsync(entry: string, changedAt: number): Promise<boolean> {
+  const claimer = /^claim-(\d+)-/.exec(entry);
+  if (claimer === null) return false;
+  const pid = Number(claimer[1]);
+  return alive(pid) && !(await pidReusedAsync(pid, changedAt));
+}
+
+async function ownerAliveAsync(owner: LockOwner): Promise<boolean> {
+  return alive(owner.pid) && !(await pidReusedAsync(owner.pid, Date.parse(owner.at)));
+}
+
+async function claimLockAsync(dir: string, entry: string, abandoned: (found: LockOwner | null) => Promise<boolean>): Promise<boolean> {
+  const record = join(dir, entry);
+  const claim = join(dir, `claim-${process.pid}-${randomUUID()}.json`);
+  try {
+    renameSync(record, claim);
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
+    throw err;
+  }
+  const found = readOwnerFile(claim);
+  if (found === null && !existsSync(claim)) return false;
+  if (!(await abandoned(found))) {
+    if (entry !== "owner.json" && restoreOwner(dir, claim)) return false;
+    try {
+      renameSync(claim, record);
+    } catch {
+      return false;
+    }
+    return false;
+  }
+  removeLock(dir);
+  return true;
+}
+
+async function breakAbandonedLockAsync(dir: string): Promise<boolean> {
+  let entries: string[];
+  let changedAt: number;
+  try {
+    entries = readdirSync(dir);
+    changedAt = lstatSync(dir).mtimeMs;
+    if (Date.now() - changedAt < LOCK_ABANDONED_MS) return false;
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
+    throw err;
+  }
+  for (const entry of entries) {
+    if (await claimerAliveAsync(entry, changedAt)) return false;
+  }
+  const [entry] = entries;
+  if (entry === undefined) return false;
+  if (entry === "owner.json") return claimLock(dir, entry, found => found === null);
+  return claimLockAsync(dir, entry, async found => found === null || !entry.startsWith("claim-") || !(await ownerAliveAsync(found)));
+}
+
+async function breakStaleLockAsync(dir: string): Promise<boolean> {
+  const owner = readOwner(dir);
+  if (owner === null) return breakAbandonedLockAsync(dir);
+  const abandonedOwn = owner.pid === process.pid && abandonedLockTokens.has(owner.token);
+  if (!abandonedOwn && await ownerAliveAsync(owner)) return false;
+  const reclaimed = claimLock(dir, "owner.json", found => found?.token === owner.token);
+  if (reclaimed && abandonedOwn) abandonedLockTokens.delete(owner.token);
+  return reclaimed;
+}
+
+async function withLockAsync<T>(dir: string, work: () => T, signal?: AbortSignal): Promise<T> {
+  const owner: LockOwner = { pid: process.pid, at: new Date().toISOString(), token: randomUUID() };
+  const staged = `${dir}.new-${process.pid}-${owner.token}`;
+  try {
+    mkdirSync(staged, { mode: 0o700 });
+    writeFileSync(join(staged, "owner.json"), JSON.stringify(owner), { flag: "wx", mode: 0o600 });
+  } catch (err) {
+    try {
+      rmSync(staged, { recursive: true, force: true });
+    } catch {}
+    invalid(`cannot prepare lock ${staged}: ${String(err)}`);
+  }
+  let held = false;
+  try {
+    for (let attempt = 0; attempt < 40 && !held && !signal?.aborted; attempt++) {
+      try {
+        renameSync(staged, dir);
+        held = true;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== "EEXIST" && code !== "ENOTEMPTY") invalid(`cannot create lock ${dir}: ${String(err)}`);
+        if (!(await breakStaleLockAsync(dir))) await delay(50, undefined, { signal }).catch(() => {});
+      }
+    }
+  } finally {
+    if (!held) {
+      try {
+        rmSync(staged, { recursive: true, force: true });
+      } catch {}
+    }
+  }
+  if (!held) {
+    const holder = readOwner(dir);
+    const detail = holder === null ? "no readable owner record, which another process may be reclaiming" : `pid ${holder.pid} since ${holder.at}`;
+    invalid(`heavy-run queue is busy: ${dir} is held by ${detail}. Retry shortly; remove the lock only if that process is gone.`);
+  }
+  try {
+    return work();
+  } finally {
+    releaseLock(dir, owner.token);
+  }
+}
+
 export function replaceJson(path: string, value: unknown, beforeRename?: () => void) {
   const temporary = path + "." + randomUUID();
   try {
@@ -464,15 +590,21 @@ function readState(): State {
   return loadState().state;
 }
 
+function applyMutation<T>(work: (state: State) => T, skipUnchanged: boolean): T {
+  const { state, unsaved } = loadState();
+  const before = skipUnchanged ? JSON.stringify(state.active) : null;
+  const result = work(state);
+  if (skipUnchanged && !unsaved && before === JSON.stringify(state.active)) return result;
+  replaceJson(join(dir(), "state.json"), state);
+  return result;
+}
+
 function mutate<T>(work: (state: State) => T, { skipUnchanged = false }: { skipUnchanged?: boolean } = {}): T {
-  return withLock(join(dir(), "lock"), () => {
-    const { state, unsaved } = loadState();
-    const before = skipUnchanged ? JSON.stringify(state.active) : null;
-    const result = work(state);
-    if (skipUnchanged && !unsaved && before === JSON.stringify(state.active)) return result;
-    replaceJson(join(dir(), "state.json"), state);
-    return result;
-  });
+  return withLock(join(dir(), "lock"), () => applyMutation(work, skipUnchanged));
+}
+
+function mutateAsync<T>(work: (state: State) => T, { skipUnchanged = false, signal }: { skipUnchanged?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+  return withLockAsync(join(dir(), "lock"), () => applyMutation(work, skipUnchanged), signal);
 }
 
 function entry(state: State, id: string): Run {
@@ -848,11 +980,21 @@ function unlessBusy<T>(work: () => T): T | null {
   }
 }
 
+async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("heavy-run queue is busy:")) return null;
+    throw error;
+  }
+}
+
 const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50 * 2 ** count), undefined, { signal });
 
 async function writeWhenFree(record: (state: State) => void, signal?: AbortSignal, canRetry = () => true) {
   for (let attempt = 0; !signal?.aborted && canRetry(); attempt++) {
-    if (unlessBusy(() => mutate(state => { record(state); return true; }))) return true;
+    if (await unlessBusyAsync(() => mutateAsync(state => { record(state); return true; }, { signal }))) return true;
+    if (signal?.aborted || !canRetry()) break;
     await backoff(attempt, signal).catch(() => {});
   }
   return false;
@@ -864,7 +1006,7 @@ async function reclaimAbandonedLock(stop: AbortSignal) {
     await backoff(attempt, stop).catch(() => {});
     if (stop.aborted || abandonedLockTokens.size === 0) continue;
     try {
-      if (unlessBusy(() => withLock(join(dir(), "lock"), () => true))) failing = false;
+      if (await unlessBusyAsync(() => withLockAsync(join(dir(), "lock"), () => true, stop))) failing = false;
     } catch (error) {
       if (!failing) warn(error);
       failing = true;
