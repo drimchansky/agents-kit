@@ -5,9 +5,11 @@ import { createInterface } from "node:readline";
 
 interface TranscriptRecord {
   type: string;
+  subtype?: unknown;
   uuid?: unknown;
   parentUuid?: unknown;
   logicalParentUuid?: unknown;
+  compactMetadata?: { preservedSegment?: { tailUuid?: unknown } };
   isMeta?: boolean;
   isCompactSummary?: boolean;
   message?: { content?: string | { type: string; text?: string }[] };
@@ -36,6 +38,12 @@ function sightingsOf({ type, isMeta, message, attachment }: TranscriptRecord): S
 function startsPrompt({ type, isMeta, isCompactSummary, message }: TranscriptRecord): boolean {
   if (type !== "user" || isMeta === true || isCompactSummary === true) return false;
   return !Array.isArray(message?.content) || !message.content.some((block) => block.type === "tool_result");
+}
+
+function boundaryParent({ type, subtype, logicalParentUuid, compactMetadata }: TranscriptRecord, parents: Map<string, string | undefined>, previous: string | undefined): string | undefined {
+  if (type !== "system" || subtype !== "compact_boundary") return undefined;
+  const links = [logicalParentUuid, compactMetadata?.preservedSegment?.tailUuid];
+  return links.find((link): link is string => typeof link === "string" && parents.has(link)) ?? previous;
 }
 
 function liveBranch(parents: Map<string, string | undefined>, prompts: Set<string>, leaf: string): Set<string> {
@@ -69,7 +77,9 @@ function installedKitSkill(name: string): string[] {
 }
 
 async function main(): Promise<void> {
-  const path: unknown = JSON.parse(readFileSync(0, "utf8"))?.transcript_path;
+  const hookInput = JSON.parse(readFileSync(0, "utf8"));
+  if (typeof hookInput?.agent_id === "string") return;
+  const path: unknown = hookInput?.transcript_path;
   if (typeof path !== "string" || !statSync(path).isFile()) return;
   const parents = new Map<string, string | undefined>();
   const prompts = new Set<string>();
@@ -82,8 +92,7 @@ async function main(): Promise<void> {
       const record: TranscriptRecord = JSON.parse(line);
       const uuid = typeof record.uuid === "string" && (record.parentUuid === null || typeof record.parentUuid === "string") ? record.uuid : undefined;
       if (uuid !== undefined) {
-        const parent = record.parentUuid ?? record.logicalParentUuid;
-        parents.set(uuid, typeof parent === "string" ? parent : undefined);
+        parents.set(uuid, typeof record.parentUuid === "string" ? record.parentUuid : boundaryParent(record, parents, leaf));
         if (startsPrompt(record)) prompts.add(uuid);
         leaf = uuid;
       }
@@ -102,14 +111,15 @@ async function main(): Promise<void> {
       if (!otherSource) names.add(name);
     }
   }
-  const [latest, ...others] = [...names].reverse().flatMap(installedKitSkill);
-  if (!latest) return;
+  const skills = [...names].reverse().flatMap(installedKitSkill);
+  if (!skills.length) return;
   console.log("Compaction may have cut or dropped the kit skills this session used.");
-  console.log(`Most recent kit skill: ${latest}`);
-  console.log("If you were still running it, read it in full before your next step.");
-  if (others.length) {
-    console.log("Other invoked kit skills (read one in full again before you return to it):");
-    console.log(others.join("\n"));
+  console.log("Kit skills this session invoked, newest first:");
+  console.log(skills.join("\n"));
+  console.log("Before your next step, read in full each one you are still running whose text is cut or missing.");
+  if (skills.length > 1) {
+    console.log("That includes an outer skill that invoked a newer one.");
+    console.log("Read any other in full again before you return to it.");
   }
 }
 
