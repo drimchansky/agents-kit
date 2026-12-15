@@ -690,11 +690,11 @@ function sessionEntryProblems(entry: HookEntry | null, host: "claude" | "codex" 
   ];
 }
 
-async function sessionOutput(home: string, command: string, transcript: string | null | undefined): Promise<string> {
+async function sessionOutput(home: string, command: string, transcript: string | null | undefined, extra: Record<string, unknown> = {}): Promise<string> {
   assertIsolatedHome(home);
   const run = await limitSession(() => spawnCollect("sh", ["-c", command], {
     env: { ...process.env, NODE_OPTIONS, HOME: home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
-    input: JSON.stringify({ hook_event_name: SESSION_EVENT, source: "compact", transcript_path: transcript }),
+    input: JSON.stringify({ hook_event_name: SESSION_EVENT, source: "compact", transcript_path: transcript, ...extra }),
   }));
   assert.strictEqual(run.status, 0, run.diagnostic);
   assert.strictEqual(run.stderr, "");
@@ -2331,12 +2331,24 @@ describe("the installed Claude SessionStart command after compaction", { concurr
   };
   const reply = { type: "assistant", message: { content: [{ type: "text", text: "done" }] } };
   const node = (uuid: string, parentUuid: string | null, record: object) => ({ ...record, uuid, parentUuid });
+  const boundary = (uuid: string, logicalParentUuid: string, tailUuid: string) => ({
+    ...node(uuid, null, {
+      type: "system",
+      subtype: "compact_boundary",
+      compactMetadata: { trigger: "auto", preservedSegment: { headUuid: tailUuid, anchorUuid: `${uuid}-anchor`, tailUuid } },
+    }),
+    logicalParentUuid,
+  });
+  const summary = { ...user("summary"), isCompactSummary: true };
   const laterSkills = ["review-code", "fix-findings", "publish-pr-review", "review-task", "plan-task"];
-  const notice = (latest: string) => [
+  const header = [
     "Compaction may have cut or dropped the kit skills this session used.",
-    `Most recent kit skill: ${skill(latest)}`,
-    "If you were still running it, read it in full before your next step.",
+    "Kit skills this session invoked, newest first:",
   ];
+  const readRunning = "Before your next step, read in full each one you are still running whose text is cut or missing.";
+  const severalOnly = ["That includes an outer skill that invoked a newer one.", "Read any other in full again before you return to it."];
+  const notice = (...newestFirst: string[]) =>
+    [...header, ...newestFirst.map(skill), readRunning, ...(newestFirst.length > 1 ? severalOnly : []), ""].join("\n");
   let command: string;
   before(async () => {
     await runSetup(scenario.home);
@@ -2351,16 +2363,20 @@ describe("the installed Claude SessionStart command after compaction", { concurr
   });
 
   describe("concurrent", { concurrency: 6 }, () => {
-  test("after commit and five later skills, only the newest gets a conditional read before the next step", async () => {
+  test("after commit and five later skills, one newest-first list names all six, none as most recent, with every request line", async () => {
     const path = transcriptFile(scenario, [...typed("commit"), ...laterSkills.flatMap((name) => invoke(name))]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
+      "Compaction may have cut or dropped the kit skills this session used.",
+      "Kit skills this session invoked, newest first:",
+      skill("plan-task"),
       skill("review-task"),
       skill("publish-pr-review"),
       skill("fix-findings"),
       skill("review-code"),
       skill("commit"),
+      "Before your next step, read in full each one you are still running whose text is cut or missing.",
+      "That includes an outer skill that invoked a newer one.",
+      "Read any other in full again before you return to it.",
       "",
     ].join("\n"));
   });
@@ -2380,14 +2396,18 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       ...typed("personal"),
       { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
     ]);
-    const [, latest, , , ...others] = (await sessionOutput(scenario.home, command, path)).trim().split("\n");
-    assert.strictEqual(latest, `Most recent kit skill: ${skill("commit")}`);
-    assert.deepStrictEqual(others, ["implement-task", "review-task", "plan-task"].map(skill));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "implement-task", "review-task", "plan-task"));
   });
 
-  test("a single invoked skill gets a notice with no other paths", async () => {
+  test("a single invoked skill gets the header, its one path and the running-skill request only", async () => {
     const path = transcriptFile(scenario, typed("maintain"));
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
+      "Compaction may have cut or dropped the kit skills this session used.",
+      "Kit skills this session invoked, newest first:",
+      skill("maintain"),
+      "Before your next step, read in full each one you are still running whose text is cut or missing.",
+      "",
+    ].join("\n"));
   });
 
   test("a repeated new kit skill stays alone after newer non-kit and invalid sightings are filtered", async () => {
@@ -2398,10 +2418,10 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     const path = transcriptFile(scenario, [
       ...typed(name), ...invoke(name), ...typed("personal"), ...invoke("../skills/commit"),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(name).join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(name));
   });
 
-  test("the first kit entry in an attachment can become the most recent skill", async () => {
+  test("the first kit entry in an attachment can move to the head of the list", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
       ...invoke("plan-task"),
@@ -2411,13 +2431,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
         { name: "review-task", path: "userSettings:review-task", content: "short" },
       ] } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("review-task"),
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "review-task", "plan-task"));
   });
 
   test("a skill an attachment credits to another source is left out, with its typed sightings", async () => {
@@ -2428,7 +2442,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
         { name: "commit", path: "policySettings:commit", content: "short" },
       ] } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("a later kit sighting lists a skill an earlier attachment credited to another source", async () => {
@@ -2437,12 +2451,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     ] } });
     await Promise.all([typed("commit"), [credit("userSettings")]].map(async (later) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), credit("projectSettings"), ...later]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-        ...notice("commit"),
-        "Other invoked kit skills (read one in full again before you return to it):",
-        skill("plan-task"),
-        "",
-      ].join("\n"));
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "plan-task"));
     }));
   });
 
@@ -2460,7 +2469,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       node("h", "g", reply),
       { type: "custom-title", uuid: "title", customTitle: "session" },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("a Skill call answered beside another tool call of the same response still counts", async () => {
@@ -2474,7 +2483,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       node("f", "c", result("toolu_bash")),
       node("g", "f", reply),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit"));
   });
 
   test("skills before a compaction boundary stay on the live branch through its logical parent", async () => {
@@ -2485,19 +2494,134 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       node("b", "a", commitExpansion),
       node("c", "b", reply),
       { ...node("d", null, { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } }), logicalParentUuid: "c" },
-      node("e", "d", { ...user("summary"), isCompactSummary: true }),
+      node("e", "d", summary),
       node("f", "e", planCommand),
       node("g", "f", planExpansion),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
   });
 
-  test("two compactions with no skill between them keep the last invoked skill most recent", async () => {
+  test("a boundary whose logical parent was never written links to its written tail and keeps earlier skills", async () => {
+    const [commitCommand, commitExpansion] = typed("commit");
+    const [planCommand, planExpansion] = typed("plan-task");
+    const path = transcriptFile(scenario, [
+      node("a", null, commitCommand),
+      node("b", "a", commitExpansion),
+      node("c", "b", reply),
+      boundary("d", "unwritten", "c"),
+      node("e", "d", summary),
+      node("f", "e", planCommand),
+      node("g", "f", planExpansion),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
+  });
+
+  test("a boundary prefers its written tail to the record read just before it, so a rewound branch stays out", async () => {
+    const [commitCommand, commitExpansion] = typed("commit");
+    const [reviewCommand, reviewExpansion] = typed("review-task");
+    const path = transcriptFile(scenario, [
+      node("a", null, commitCommand),
+      node("b", "a", commitExpansion),
+      node("c", "b", reply),
+      node("d", "c", reviewCommand),
+      node("e", "d", reviewExpansion),
+      boundary("f", "unwritten", "c"),
+      node("g", "f", summary),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit"));
+  });
+
+  test("a boundary whose logical parent and tail are written after it links to the record read just before it", async () => {
+    const [commitCommand, commitExpansion] = typed("commit");
+    const [planCommand, planExpansion] = typed("plan-task");
+    const path = transcriptFile(scenario, [
+      node("a", null, commitCommand),
+      node("b", "a", commitExpansion),
+      node("c", "b", reply),
+      boundary("d", "g", "g"),
+      node("e", "d", { type: "attachment", attachment: { type: "plan_mode" } }),
+      node("f", "e", summary),
+      node("g", "f", reply),
+      node("h", "g", planCommand),
+      node("i", "h", planExpansion),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
+  });
+
+  test("a boundary prefers its written logical parent to its written tail, so a branch the tail left by rewind stays out", async () => {
+    const [commitCommand, commitExpansion] = typed("commit");
+    const [reviewCommand, reviewExpansion] = typed("review-task");
+    const [planCommand, planExpansion] = typed("plan-task");
+    const path = transcriptFile(scenario, [
+      node("a", null, user("start")),
+      node("b", "a", reply),
+      node("c", "b", commitCommand),
+      node("d", "c", commitExpansion),
+      node("e", "d", reply),
+      node("f", "b", reviewCommand),
+      node("g", "f", reviewExpansion),
+      node("h", "g", reply),
+      boundary("i", "h", "e"),
+      node("j", "i", summary),
+      node("k", "j", planCommand),
+      node("l", "k", planExpansion),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "review-task"));
+  });
+
+  test("skills before two boundaries with unwritten logical parents stay listed, the second with an unwritten tail too", async () => {
+    const [commitCommand, commitExpansion] = typed("commit");
+    const [reviewCommand, reviewExpansion] = typed("review-task");
+    const [planCommand, planExpansion] = typed("plan-task");
+    const path = transcriptFile(scenario, [
+      node("a", null, commitCommand),
+      node("b", "a", commitExpansion),
+      node("c", "b", reply),
+      boundary("d", "unwritten-1", "c"),
+      node("e", "d", summary),
+      node("f", "e", reviewCommand),
+      node("g", "f", reviewExpansion),
+      node("h", "g", reply),
+      boundary("i", "unwritten-2", "unwritten-3"),
+      node("j", "i", summary),
+      node("k", "j", planCommand),
+      node("l", "k", planExpansion),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "review-task", "commit"));
+  });
+
+  test("a parentless record that is not a compaction boundary stays a root, so earlier skills drop off", async () => {
+    const [commitCommand, commitExpansion] = typed("commit");
+    const [planCommand, planExpansion] = typed("plan-task");
+    const path = transcriptFile(scenario, [
+      node("a", null, commitCommand),
+      node("b", "a", commitExpansion),
+      node("c", "b", reply),
+      node("d", null, planCommand),
+      node("e", "d", planExpansion),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
+  });
+
+  test("a branch abandoned by a rewind after a boundary does not count, while skills before the boundary stay listed", async () => {
+    const [commitCommand, commitExpansion] = typed("commit");
+    const [planCommand, planExpansion] = typed("plan-task");
+    const path = transcriptFile(scenario, [
+      node("a", null, commitCommand),
+      node("b", "a", commitExpansion),
+      node("c", "b", reply),
+      boundary("d", "unwritten", "c"),
+      node("e", "d", summary),
+      node("f", "e", planCommand),
+      node("g", "f", planExpansion),
+      node("h", "g", reply),
+      node("i", "e", user("a different request")),
+      node("j", "i", reply),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit"));
+  });
+
+  test("two compactions with no skill between them keep the last invoked skill first", async () => {
     const path = transcriptFile(scenario, [
       ...typed("plan-task"),
       ...typed("implement-task"),
@@ -2508,15 +2632,10 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       ] } },
       { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("implement-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("implement-task", "plan-task"));
   });
 
-  test("an attachment alone lists its skills in order, the first as most recent", async () => {
+  test("an attachment alone lists its skills in order, the first at the head", async () => {
     const path = transcriptFile(scenario, [
       { type: "attachment", attachment: { type: "invoked_skills", skills: [
         { name: "commit", path: "userSettings:commit", content: "short" },
@@ -2524,25 +2643,14 @@ describe("the installed Claude SessionStart command after compaction", { concurr
         { name: "plan-task", path: "userSettings:plan-task", content: "short" },
       ] } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("review-task"),
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "review-task", "plan-task"));
   });
 
   test("typed commands and Skill calls count only when the skill expands from ~/.claude/skills", async () => {
     const fromManaged = transcriptFile(scenario, [...typed("commit", managed("commit")), ...invoke("plan-task", managed("plan-task"))]);
     assert.strictEqual(await sessionOutput(scenario.home, command, fromManaged), "");
     const fromPersonal = transcriptFile(scenario, [...typed("commit"), ...invoke("plan-task")]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, fromPersonal), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, fromPersonal), notice("plan-task", "commit"));
   });
 
   test("a failed Skill call is not an invocation", async () => {
@@ -2552,7 +2660,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       result("toolu_failed", true),
       { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("a Skill call counts where its skill expands, not where it was requested", async () => {
@@ -2566,12 +2674,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       result("toolu_early"),
       expansion("plan-task"),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
   });
 
   test("failed, unanswered and unmatched Skill calls leave earlier sightings in place", async () => {
@@ -2583,12 +2686,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       request("review-task", "toolu_unanswered"),
       result("toolu_unmatched", false),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
   });
 
   test("an empty transcript, unrelated records, a command without an expansion and a non-meta expansion line produce no notice", async () => {
@@ -2617,7 +2715,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       const alone = transcriptFile(scenario, records);
       const afterCommit = transcriptFile(scenario, [...typed("commit"), ...records]);
       assert.strictEqual(await sessionOutput(scenario.home, command, alone), "");
-      assert.strictEqual(await sessionOutput(scenario.home, command, afterCommit), notice("commit").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, afterCommit), notice("commit"));
     }
   });
 
@@ -2636,6 +2734,16 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     await Promise.all([undefined, null, join(scenario.root, "missing.jsonl"), scenario.root, malformed].map(async (path) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
     }));
+  });
+
+  test("a compacted sub-agent's input, which carries agent_id, prints nothing even when the transcript lists kit skills", async () => {
+    const path = transcriptFile(scenario, [...typed("commit"), ...invoke("plan-task")]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path, { agent_id: "agent-1", agent_type: "general-purpose" }), "");
+  });
+
+  test("a main session started with an agent, which carries agent_type alone, still gets the notice", async () => {
+    const path = transcriptFile(scenario, [...typed("commit"), ...invoke("plan-task")]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path, { agent_type: "reviewer" }), notice("plan-task", "commit"));
   });
 
   test("malformed hook input exits 0 without output", async () => {
@@ -2669,7 +2777,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     const packageJson = join(scenario.home, "package.json");
     writeFileSync(packageJson, '{"type":"commonjs"}\n');
     try {
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain"));
     } finally {
       rmSync(packageJson);
     }
@@ -2738,11 +2846,14 @@ describe("the installed Codex SessionStart command after compaction", () => {
     `- \`e1\` = \`skill://codex-home-skills${join(scenario.codex, "skills")}\``,
     "</skills_instructions>",
   ].join("\n"), "developer");
-  const notice = (latest: string) => [
+  const noticeLines = (...newestFirst: string[]) => [
     "Compaction dropped the text of the kit skills this session used.",
-    `Most recent kit skill: ${skill(latest)}`,
-    "If you were still running it, read it in full and rebuild your place from the task files before your next step.",
+    "Kit skills this session invoked, newest first:",
+    ...newestFirst.map(skill),
+    "Before your next step, read in full each one you are still running, then rebuild your place from the task files.",
+    ...(newestFirst.length > 1 ? ["That includes an outer skill that invoked a newer one.", "Read any other in full again before you return to it."] : []),
   ];
+  const notice = (...newestFirst: string[]) => [...noticeLines(...newestFirst), ""].join("\n");
   const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
   const skillsDir = join(scenario.codex, "skills");
   const nestedSkill = join(skillsDir, "commit", "nested", "SKILL.md");
@@ -2769,7 +2880,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   describe("concurrent", { concurrency: 6 }, () => {
-  test("each injected kit skill appears once and plan-task stays the most recent kit skill after a personal skill", async () => {
+  test("each injected kit skill appears once in one newest-first list, none named most recent, with plan-task first after a personal skill", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("plan-task"),
       message(injection("refine-idea")),
@@ -2779,21 +2890,31 @@ describe("the installed Codex SessionStart command after compaction", () => {
       { type: "compacted", payload: { message: "", replacement_history: [] } },
     ]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("refine-idea"),
+      "Compaction dropped the text of the kit skills this session used.",
+      "Kit skills this session invoked, newest first:",
+      skill("plan-task"),
       skill("commit"),
+      skill("refine-idea"),
+      "Before your next step, read in full each one you are still running, then rebuild your place from the task files.",
+      "That includes an outer skill that invoked a newer one.",
+      "Read any other in full again before you return to it.",
       "",
     ].join("\n"));
   });
 
-  test("after unrelated messages the notice asks for a full read only if commit was still running", async () => {
+  test("after unrelated messages a single skill gets the header, its one path and the running-skill request only", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
       message("What is a leap year?"),
       message("How many days are in February then?"),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
+      "Compaction dropped the text of the kit skills this session used.",
+      "Kit skills this session invoked, newest first:",
+      skill("commit"),
+      "Before your next step, read in full each one you are still running, then rebuild your place from the task files.",
+      "",
+    ].join("\n"));
   });
 
   test("a rolled-back turn's skill is dropped", async () => {
@@ -2807,7 +2928,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       rollback(1),
       { type: "compacted", payload: { message: "" } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("rolling back more turns than exist prints nothing", async () => {
@@ -2824,74 +2945,49 @@ describe("the installed Codex SessionStart command after compaction", () => {
       message("# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\nrules\n</INSTRUCTIONS>"),
       rollback(1),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("a trimmed, case-insensitive context block in any position makes the message no turn", async () => {
     const record = message("note");
     record.payload.content.push({ type: "input_text", text: "  <ENVIRONMENT_CONTEXT>\n</environment_context>\n" });
     const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), record, rollback(1)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("plain and unclosed-marker messages count as turns", async () => {
     await Promise.all(["thanks", "<environment_context> note"].map(async (text) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), message(text), rollback(1)]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-        ...notice("commit"),
-        "Other invoked kit skills (read one in full again before you return to it):",
-        skill("plan-task"),
-        "",
-      ].join("\n"));
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "plan-task"));
     }));
   });
 
   test("a user message tagged outside Codex's context markers counts as a turn", async () => {
     const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), message("<b>bold</b>"), rollback(1)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "plan-task"));
   });
 
   test("a zero or missing num_turns changes nothing", async () => {
     await Promise.all([rollback(0), { type: "event_msg", payload: { type: "thread_rolled_back" } }].map(async (record) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), record]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-        ...notice("commit"),
-        "Other invoked kit skills (read one in full again before you return to it):",
-        skill("plan-task"),
-        "",
-      ].join("\n"));
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "plan-task"));
     }));
   });
 
   test("rollbacks add up", async () => {
     const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("refine-idea"), ...invoke("commit"), rollback(1), rollback(1)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("rolling back a repeated skill keeps its earlier use", async () => {
     const path = transcriptFile(scenario, [...invoke("commit"), ...invoke("plan-task"), ...invoke("commit"), rollback(1)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
   });
 
   test("a turn after a rollback can be rolled back", async () => {
     const records = [...invoke("plan-task"), ...invoke("commit"), rollback(1), ...invoke("refine-idea")];
-    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), [
-      ...notice("refine-idea"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("plan-task"),
-      "",
-    ].join("\n"));
-    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...records, rollback(1)])), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("refine-idea", "plan-task"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...records, rollback(1)])), notice("plan-task"));
   });
 
   test("a typed name alone never credits an installed skill or changes the latest injection", async () => {
@@ -2902,21 +2998,16 @@ describe("the installed Codex SessionStart command after compaction", () => {
       }),
       (async () => {
         const path = transcriptFile(scenario, [...invoke("commit"), ...invoke("plan-task"), typed]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-          ...notice("plan-task"),
-          "Other invoked kit skills (read one in full again before you return to it):",
-          skill("commit"),
-          "",
-        ].join("\n"));
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
       })(),
     ]);
   });
 
-  test("a typed name in another input block leaves an injected skill the most recent", async () => {
+  test("a typed name in another input block leaves an injected skill first in the list", async () => {
     const record = message(injection("commit"));
     record.payload.content.push({ type: "input_text", text: "$plan-task" });
     const path = transcriptFile(scenario, [record, message("$personal")]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit"));
   });
 
   test("tool outputs, event messages, quoted examples, assistant messages and unmarked skills print nothing", async () => {
@@ -2945,12 +3036,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         message("$commit"),
         message(injection("commit", projectSkill)),
       ]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-        ...notice("commit"),
-        "Other invoked kit skills (read one in full again before you return to it):",
-        skill("plan-task"),
-        "",
-      ].join("\n"));
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "plan-task"));
     }));
   });
 
@@ -2973,23 +3059,23 @@ describe("the installed Codex SessionStart command after compaction", () => {
   test("an injected path naming a kit marker instead of a SKILL.md is not a skill invocation", async () => {
     await Promise.all([join(dirname(skill("commit")), MARKER), join(scenario.codex, "references", MARKER)].map(async (marker) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), message(injection("commit", marker))]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", marker);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"), marker);
     }));
   });
 
   test("a code-mode exec call whose shell read of an installed kit skill completed with exit code 0 names it", async () => {
     const cmd = "cat ~/.codex/skills/commit/SKILL.md";
     const path = transcriptFile(scenario, [codeModeCall(cmd), shellRead(cmd)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit"));
   });
 
   test("a direct shell call whose read of an installed kit skill completed with exit code 0 names it", async () => {
     const cmd = `cat ${skill("commit")}`;
     const path = transcriptFile(scenario, [shellCall(cmd), shellRead(cmd)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit"));
   });
 
-  test("a shell call alone, or a read whose command failed or exited non-zero, names nothing and leaves an injected skill the most recent", async () => {
+  test("a shell call alone, or a read whose command failed or exited non-zero, names nothing and leaves an injected skill first in the list", async () => {
     const cases: readonly (readonly [string, number | undefined, string | undefined])[] = [
       ["cat ~/.codex/skills/commit/SKILL.md", undefined, undefined],
       ["false && cat ~/.codex/skills/commit/SKILL.md", 1, "failed"],
@@ -3000,7 +3086,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     await Promise.all(cases.map(async ([cmd, exitCode, status]) => {
       const records: unknown[] = [...invoke("plan-task"), shellCall(cmd), codeModeCall(cmd)];
       if (exitCode !== undefined) records.push(shellRead(cmd, scenario.root, exitCode, status));
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("plan-task").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("plan-task"));
     }));
   });
 
@@ -3016,7 +3102,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead(`/bin/cat ${skill("commit")}`),
       shellRead(`/usr/bin/sed -n '1,5p' ${skill("commit")}`),
     ].map(async (read) => {
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit"));
     }));
   });
 
@@ -3031,7 +3117,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead("cat SKILL.md", dirname(skill("commit"))),
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, cwd: undefined } } },
     ].map(async (read) => {
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit"));
     }));
   });
 
@@ -3044,7 +3130,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         "cat \\\r\n~/.codex/skills/commit/SKILL.md",
         "bash -lc 'pwd\ncat ~/.codex/skills/commit/SKILL.md'",
       ].map(async (cmd) => {
-        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n");
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit"));
       }),
       ...[
         "echo 'done\ncat ~/.codex/skills/commit/SKILL.md'",
@@ -3052,7 +3138,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         "pwd \\\ncat ~/.codex/skills/commit/SKILL.md",
       ].map(async (cmd) => {
         const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
       }),
     ]);
   });
@@ -3075,7 +3161,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         "cat ~/.codex/skills/commit/SKILL.md >|/dev/null",
         "cat ~/.codex/skills/commit/SKILL.md |& head",
       ].map(async (cmd) => {
-        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit"), cmd);
       }),
       ...[
         "echo 'x;cat ~/.codex/skills/commit/SKILL.md'",
@@ -3084,7 +3170,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         "echo x 2>&1 cat ~/.codex/skills/commit/SKILL.md",
       ].map(async (cmd) => {
         const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"), cmd);
       }),
     ]);
   });
@@ -3096,14 +3182,13 @@ describe("the installed Codex SessionStart command after compaction", () => {
       [`sed -n '40,60p' ${skill("commit")}`, "a later section\n"],
     ].map(async ([cmd, output]) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd, scenario.root, 0, "completed", output)]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"), cmd);
     }));
   });
 
-  test("a skipped || fallback leaves the skill shown last the most recent, while a later reread promotes the first again", async () => {
+  test("a skipped || fallback leaves the skill shown last first in the list, while a later reread moves the first back to the head", async () => {
     const shown = (...names: string[]) => names.map((name) => readFileSync(skill(name), "utf8")).join("\n");
     const read = (cmd: string, output: string) => sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", output)]));
-    const others = "Other invoked kit skills (read one in full again before you return to it):";
     const [plan, commit] = [skill("plan-task"), skill("commit")];
     const local = join(scenario.root, "source", "skills", "plan-task", "SKILL.md");
     const project = "---\nname: plan-task\ndescription: project skill\n---\n# Project-specific planning\n";
@@ -3111,13 +3196,13 @@ describe("the installed Codex SessionStart command after compaction", () => {
     writeFileSync(local, project);
     await Promise.all([
       ...[`cat ${plan} ${commit} || cat ${plan}`, `cat ${plan} && cat ${commit} || cat ${plan}`].map(async (cmd) => {
-        assert.strictEqual(await read(cmd, shown("plan-task", "commit")), [...notice("commit"), others, plan, ""].join("\n"), cmd);
+        assert.strictEqual(await read(cmd, shown("plan-task", "commit")), notice("commit", "plan-task"), cmd);
       }),
       (async () => {
-        assert.strictEqual(await read(`cat ${plan}; cat ${commit}; cat ${plan}`, shown("plan-task", "commit", "plan-task")), [...notice("plan-task"), others, commit, ""].join("\n"));
+        assert.strictEqual(await read(`cat ${plan}; cat ${commit}; cat ${plan}`, shown("plan-task", "commit", "plan-task")), notice("plan-task", "commit"));
       })(),
       (async () => {
-        assert.strictEqual(await read(`cat ${plan} ${commit} ${local}`, `${shown("plan-task", "commit")}\n${project}`), [...notice("commit"), others, plan, ""].join("\n"));
+        assert.strictEqual(await read(`cat ${plan} ${commit} ${local}`, `${shown("plan-task", "commit")}\n${project}`), notice("commit", "plan-task"));
       })(),
     ]);
   });
@@ -3136,7 +3221,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     writeFileSync(local, project);
     assert.strictEqual(await observed(project), "");
     assert.strictEqual(await observed(header), "");
-    assert.strictEqual(await observed(installed), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await observed(installed), notice("plan-task"));
     const heading = installed.split("\n").find((line) => line.startsWith("## "));
     assert.ok(heading);
     writeFileSync(local, `${project}  ${heading}\n`);
@@ -3158,11 +3243,11 @@ describe("the installed Codex SessionStart command after compaction", () => {
       ].map(async ([shown, skipped]) => {
         const cmd = `cat ~/.codex/skills/${shown}/SKILL.md || cat ~/.codex/skills/${skipped}/SKILL.md`;
         const path = transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", installed(shown))]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(shown).join("\n") + "\n", cmd);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(shown), cmd);
       }),
       (async () => {
         const path = transcriptFile(scenario, [shellRead("nl -ba ~/.codex/skills/review-code/SKILL.md", scenario.root, 0, "completed", numbered)]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("review-code").join("\n") + "\n");
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("review-code"));
       })(),
     ]);
   });
@@ -3174,16 +3259,16 @@ describe("the installed Codex SessionStart command after compaction", () => {
         "cat ${HOME}/.codex/skills/commit/SKILL.md",
         'cd "$HOME/.codex/skills/commit" && cat SKILL.md',
       ].map(async (cmd) => {
-        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit"), cmd);
       }),
       (async () => {
         const quoted = transcriptFile(scenario, [...invoke("plan-task"), shellRead("cat '$HOME/.codex/skills/commit/SKILL.md'")]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, quoted), notice("plan-task").join("\n") + "\n");
+        assert.strictEqual(await sessionOutput(scenario.home, command, quoted), notice("plan-task"));
       })(),
     ]);
   });
 
-  test("a command event that is not a completed CommandExecution with exit code 0, or reads no installed kit skill file, leaves an injected skill the most recent", async () => {
+  test("a command event that is not a completed CommandExecution with exit code 0, or reads no installed kit skill file, leaves an injected skill first in the list", async () => {
     const event = shellRead(`cat ${skill("commit")}`);
     const { exit_code: _, ...withoutExitCode } = event.payload.item;
     await Promise.all([
@@ -3199,7 +3284,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead(`cat ${directoryMarkerSkill}`),
     ].map(async (record) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), record]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
     }));
   });
 
@@ -3210,7 +3295,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       [skillRoots(), skillsRead({ package: "e1/commit" }), readOutput("commit")],
       [skillRoots(), skillsRead({ package: "e1/commit", resource: `${skillPackage("commit")}/SKILL.md`, cursor: null }), readOutput("commit")],
     ].map(async (records) => {
-      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("commit").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("commit"));
     }));
   });
 
@@ -3218,16 +3303,11 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const call = skillsRead({ package: skillPackage("commit") });
     await Promise.all([
       (async () => {
-        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...invoke("plan-task"), call])), notice("plan-task").join("\n") + "\n");
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...invoke("plan-task"), call])), notice("plan-task"));
       })(),
       (async () => {
         const answered = transcriptFile(scenario, [...invoke("plan-task"), call, readOutput("commit")]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, answered), [
-          ...notice("commit"),
-          "Other invoked kit skills (read one in full again before you return to it):",
-          skill("plan-task"),
-          "",
-        ].join("\n"));
+        assert.strictEqual(await sessionOutput(scenario.home, command, answered), notice("commit", "plan-task"));
       })(),
     ]);
   });
@@ -3242,7 +3322,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         readOutput("plan-task"),
       ].map(async (output) => {
         const path = transcriptFile(scenario, [...invoke("plan-task"), skillsRead({ package: skillPackage("commit") }), output]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
       }),
       (async () => {
         const path = transcriptFile(scenario, [
@@ -3252,27 +3332,16 @@ describe("the installed Codex SessionStart command after compaction", () => {
           toolOutput("failed to read skill resource"),
           toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md`, contents: "skill text" })),
         ]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
       })(),
     ]);
   });
 
-  test("a later tool read of another kit skill becomes the most recent kit skill", async () => {
+  test("a later tool read of another kit skill moves to the head of the list", async () => {
     const records = [...invoke("commit"), shellRead(`cat ${skill("plan-task")}`)];
-    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("plan-task", "commit"));
     const path = transcriptFile(scenario, [...records, skillRoots(), skillsRead({ package: "e1/refine-idea" }), readOutput("refine-idea")]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("refine-idea"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("refine-idea", "plan-task", "commit"));
   });
 
   test("reads of same-named skill files elsewhere, other commands and other skill packages print nothing", async () => {
@@ -3311,25 +3380,20 @@ describe("the installed Codex SessionStart command after compaction", () => {
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, command: ["/bin/zsh", "-lc", "cat plan-task/SKILL.md"], cwd: "not a url" } } },
       { type: "event_msg", payload: { type: "item_completed" } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit"));
   });
 
   test("a skills.read call whose turn is rolled back before its output arrives names nothing, while one from a kept turn still counts", async () => {
     const call = skillsRead({ package: skillPackage("commit") });
     const dropped = transcriptFile(scenario, [...invoke("plan-task"), message("go on"), call, rollback(1), readOutput("commit")]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, dropped), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, dropped), notice("plan-task"));
     const kept = transcriptFile(scenario, [...invoke("plan-task"), call, message("go on"), rollback(1), readOutput("commit")]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, kept), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, kept), notice("commit", "plan-task"));
   });
 
   test("a tool read in a rolled-back turn is dropped", async () => {
     const path = transcriptFile(scenario, [...invoke("plan-task"), message("go on"), shellRead(`cat ${skill("commit")}`), rollback(1)]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
   test("a skill-root alias redefined in a rolled-back turn resolves to its earlier root", async () => {
@@ -3342,12 +3406,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       skillsRead({ package: "e1/commit" }),
       readOutput("commit"),
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "plan-task"));
   });
 
   test("an instruction from another agent starts a turn a rollback can undo", async () => {
@@ -3358,7 +3417,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(instruction) }] } },
     ].map(async (boundary) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), boundary, shellRead(`cat ${skill("commit")}`), rollback(1)]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
     }));
   });
 
@@ -3389,12 +3448,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const thread = "0199b0f0-0000-7000-8000-000000000001";
     const earlier = earlierRollout("sessions", thread, [sessionMeta(), message(injection("commit")), message("go on"), message(injection("plan-task"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(thread, earlier, 3)), message(injection("refine-idea"))]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("refine-idea"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("refine-idea", "commit"));
   });
 
   test("history_base links chain through a reverted rollout, including an archived one", async () => {
@@ -3403,13 +3457,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const first = earlierRollout("sessions", thread, [sessionMeta(), message(injection("commit")), message(injection("review-task"))]);
     const second = earlierRollout("archived_sessions", `${thread}_${reverted}`, [sessionMeta(historyBase(thread, first, 2)), message(injection("plan-task")), message(injection("maintain"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(reverted, second, 2)), message(injection("refine-idea"))]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("refine-idea"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      skill("plan-task"),
-      "",
-    ].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("refine-idea", "plan-task", "commit"));
   });
 
   test("an earlier rollout that is missing, compressed or shorter than its offset adds a line that its skills may be missing", async () => {
@@ -3424,7 +3472,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
         { ...historyBase(short, shortLines, 2), end_byte_offset: 100000 },
       ].map(async (base) => {
         const path = transcriptFile(scenario, [sessionMeta(base), message(injection("commit"))]);
-        assert.strictEqual(await sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), [...noticeLines("commit"), earlierMissing, ""].join("\n"));
       }),
       (async () => {
         const path = transcriptFile(scenario, [sessionMeta({ thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 })]);
@@ -3437,7 +3485,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const malformed = "0199b0f0-0000-7000-8000-000000000006";
     const lines = earlierRollout("sessions", malformed, [sessionMeta(), message(injection("plan-task")), "{", message(injection("maintain"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(malformed, lines, 4)), message(injection("commit"))]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [...noticeLines("commit"), earlierMissing, ""].join("\n"));
   });
 
   test("a malformed rollout deeper in a history_base chain keeps the skills of the rollouts read after it", async () => {
@@ -3447,9 +3495,13 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const second = earlierRollout("sessions", reverted, [sessionMeta(historyBase(thread, first, 3)), message(injection("plan-task"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(reverted, second, 2)), message(injection("commit"))]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
+      "Compaction dropped the text of the kit skills this session used.",
+      "Kit skills this session invoked, newest first:",
+      skill("commit"),
       skill("plan-task"),
+      "Before your next step, read in full each one you are still running, then rebuild your place from the task files.",
+      "That includes an outer skill that invoked a newer one.",
+      "Read any other in full again before you return to it.",
       earlierMissing,
       "",
     ].join("\n"));

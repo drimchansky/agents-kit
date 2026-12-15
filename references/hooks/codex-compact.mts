@@ -321,18 +321,18 @@ async function main(): Promise<void> {
   for (const [file, name] of [...state.skills].reverse()) {
     if (named.has(name) || !isKitSkill(file)) continue;
     named.add(name);
-    files.unshift(file);
+    files.push(file);
   }
-  const running = files.pop();
-  if (!running && !state.isIncomplete) return;
+  if (!files.length && !state.isIncomplete) return;
   console.log("Compaction dropped the text of the kit skills this session used.");
-  if (running) {
-    console.log(`Most recent kit skill: ${running}`);
-    console.log("If you were still running it, read it in full and rebuild your place from the task files before your next step.");
-  }
   if (files.length) {
-    console.log("Other invoked kit skills (read one in full again before you return to it):");
+    console.log("Kit skills this session invoked, newest first:");
     console.log(files.join("\n"));
+    console.log("Before your next step, read in full each one you are still running, then rebuild your place from the task files.");
+  }
+  if (files.length > 1) {
+    console.log("That includes an outer skill that invoked a newer one.");
+    console.log("Read any other in full again before you return to it.");
   }
   if (state.isIncomplete) console.log("Kit skills used in an earlier rollout this thread continues may be missing; it could not be read.");
 }
