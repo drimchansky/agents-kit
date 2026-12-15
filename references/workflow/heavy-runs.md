@@ -1,6 +1,8 @@
 # Running heavy commands
 
-Wrap e2e suites and multi-project `nx affected` and `nx run-many` commands from their original working directory. Preserve the executable, argument boundaries, environment and standard streams. Label the run with the repository and suite, affected target or run-many target, for example `shop checkout e2e`, `shop nx affected test` or `shop nx run-many test`.
+Queue multi-project `nx affected` and `nx run-many` runs, and e2e runs that cover a whole project or more. A run of named spec files goes direct, whether or not it adds a test-name filter. For example, queue `npx nx e2e checkout-e2e`, which runs the whole e2e project. Run `npx nx e2e checkout-e2e --spec=src/e2e/guest.cy.ts` directly. Outside Nx, also run `npx playwright test e2e/guest.spec.ts --grep "saved card"` or `node --test tests/cart.test.ts` directly.
+
+Wrap each queued command from its original working directory. Preserve the executable, argument boundaries, environment and standard streams. Label the run with the repository and suite, affected target or run-many target, for example `shop checkout e2e`, `shop nx affected test` or `shop nx run-many test`.
 
 Read `kitRoot` from `~/.config/agents-kit/config.json`. Expand a leading `~/` against the user's home. Before launch, confirm that `scripts/heavy-run.ts` exists as a file in the resolved checkout. In the original working directory and environment, run `node -p process.features.typescript` and confirm that it prints `strip` or `transform`. Then create the receipt directory once. With an assigned scratch directory, run `mktemp -d "<scratch>/heavy.XXXXXXXX"` with `<scratch>` set to its absolute path. With `none (<reason>)` as your scratch directory, create no directory under [the agent scratch rules](./agent-scratch.md#agent-rules); this step fails with that reason. Otherwise, run `mktemp -d "<root>/agents-kit-heavy.XXXXXXXX"` with `<root>` set to the absolute path of the shared scratch root under [session-owned scratch](./agent-scratch.md#session-owned-scratch). Retain the returned absolute path and use an unused `receipt.json` inside it. Keep this private directory for this invocation alone.
 
@@ -54,4 +56,4 @@ A direct retry can itself be long-running. Collect its command session as above.
 
 Run `node "$kit_root/scripts/heavy-run.ts" status` in a second terminal. Add `--since` with a timezone-qualified ISO timestamp to filter terminal records. Match the invocation by its label, cwd and ID. Check the history coverage and the reason for an unavailable measurement.
 
-The first reservation can start immediately. Additional reservations use two five-second CPU windows and a startup guard. See the [CLI and status fields](../scripts/heavy-run.md).
+The first reservation can start immediately. An additional reservation needs two consecutive five-second CPU windows under 80% that began at or after the last confirmed start. See the [CLI and status fields](../scripts/heavy-run.md).

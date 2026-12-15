@@ -79,7 +79,8 @@ function killIfAlive(target: number | null | undefined) {
   try {
     process.kill(target, "SIGKILL");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ESRCH" && !(code === "EPERM" && target < 0)) throw error;
   }
 }
 async function holdStateLock(f: ReturnType<typeof fixture>) {
@@ -325,7 +326,12 @@ const namedRefusals: [string, (state: ReturnType<typeof namedState>) => void, st
   ["misordered active records", s => { s.active.reverse(); }, 'invalid heavy-run queue order: active record "run-1" (ordinal 1) follows "run-2" (ordinal 2)'],
   ["terminal record without a result", s => { s.terminal[0].result = null; }, 'invalid terminal outcome in record "run-3": result is null'],
   ["active record with an outcome time", s => { s.active[0].endedAt = 100; }, 'invalid terminal outcome in record "run-1": endedAt is set on an active record'],
-  ["first missing sequence", s => { s.terminal.splice(0, 1); }, "missing heavy-run transitions: 2 absent above discardedThroughSeq 0 up to highestSeq 4, first seq 3"]
+  ["first missing sequence", s => { s.terminal.splice(0, 1); }, "missing heavy-run transitions: 2 absent above discardedThroughSeq 0 up to highestSeq 4, first seq 3"],
+  ...[0, -1, 1.5, "30000", null].map((spacingMs): typeof namedRefusals[number] =>
+    [`stored spacingMs ${JSON.stringify(spacingMs)}`, s => { Object.assign(s.terminal[0].applied, { spacingMs }); }, 'invalid heavy-run record "run-3": applied']),
+  ["applied without spacingMs or intervalMs", s => { delete s.terminal[0].applied.spacingMs; delete s.terminal[0].applied.intervalMs; }, 'invalid heavy-run record "run-3": applied'],
+  ["applied without spacingMs or threshold", s => { delete s.terminal[0].applied.spacingMs; delete s.terminal[0].applied.threshold; }, 'invalid heavy-run record "run-3": applied'],
+  ["applied without spacingMs and a threshold above one", s => { delete s.terminal[0].applied.spacingMs; s.terminal[0].applied.threshold = 1.5; }, 'invalid heavy-run record "run-3": applied']
 ];
 function storeFixture(t: TestContext) {
   const f = fixture(t);
@@ -436,6 +442,55 @@ describe("concurrent", { concurrency: 18 }, () => {
     const { storeId: savedId, ...saved } = read(stateFile);
     assert.equal(savedId, report.storeId);
     assert.deepEqual(saved, ran);
+  });
+
+  test("a state whose records carry spacingMs keeps loading and showing it while the new run and the policy carry none", async t => {
+    const f = fixture(t);
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    mkdirSync(dirname(stateFile), { recursive: true });
+    writeFileSync(stateFile, JSON.stringify(retainedHistory(2)));
+    const status = async () => {
+      const output = await exec(process.execPath, [helper, "status"], f.options);
+      assert.equal(output.status, 0, output.stderr.toString());
+      assert.doesNotMatch(output.stderr.toString(), /invalid heavy-run/);
+      return JSON.parse(output.stdout.toString());
+    };
+    const before = await status();
+    assert.deepEqual(before.settings, { intervalMs: 5000, threshold: 0.8 });
+    assert.deepEqual(before.terminal.map(r => [r.id, r.settings]), [1, 2].map(n => [`run-${n}`, { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 }]));
+    const ran = await f.run(process.execPath, "-e", "");
+    assert.equal(ran.status, 0, ran.stderr.toString());
+    assert.doesNotMatch(ran.stderr.toString(), /invalid heavy-run/);
+    assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).code], [true, "started", 0]);
+    const after = await status();
+    assert.deepEqual(after.settings, { intervalMs: 5000, threshold: 0.8 });
+    assert.deepEqual(after.terminal.map(r => [r.label, r.settings]), [
+      ["suite", { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 }],
+      ["suite", { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 }],
+      ["unit", { intervalMs: 5000, threshold: 0.8 }]
+    ]);
+    assert.deepEqual(read(stateFile).terminal.map(r => r.applied), [
+      { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 }, { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 }, { intervalMs: 5000, threshold: 0.8 }
+    ]);
+  });
+
+  test("run and status refuse a stored spacingMs of zero without launching or rewriting the state", async t => {
+    const f = fixture(t);
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    mkdirSync(dirname(stateFile), { recursive: true });
+    const state = retainedHistory(2);
+    state.terminal[1].applied.spacingMs = 0;
+    const content = JSON.stringify(state);
+    writeFileSync(stateFile, content);
+    const status = await exec(process.execPath, [helper, "status"], f.options);
+    assert.equal(status.status, 2, status.stdout.toString());
+    assert.match(status.stderr.toString(), /^Error: invalid heavy-run record "run-2": applied$/m);
+    const ran = await f.run(process.execPath, "-e", append, f.marker);
+    assert.equal(ran.status, 125, ran.stderr.toString());
+    assert.match(ran.stderr.toString(), /invalid heavy-run record "run-2": applied/);
+    assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch], [true, "not-started"]);
+    assert.equal(existsSync(f.marker), false);
+    assert.equal(readFileSync(stateFile, "utf8"), content);
   });
 
   test("run and status act when the script path passes through a symlinked directory", async t => {
@@ -1155,7 +1210,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.deepEqual([run.label, run.phase, run.launch, run.code], ["unit", "finished", "started", 3]);
     assert.equal(run.cwd, realpathSync(f.home));
     assert.deepEqual(run.transitions.map(e => e.kind), ["started", "finished"]);
-    assert.equal(run.settings.spacingMs, 30000);
+    assert.deepEqual(run.settings, { intervalMs: 5000, threshold: 0.8 });
     assert.ok(run.durationMs >= 0);
     assert.deepEqual((await snap(new Date(run.endedAt + 1).toISOString())).terminal, []);
   });
@@ -1276,18 +1331,18 @@ describe("concurrent", { concurrency: 18 }, () => {
     }
   });
 
-  test("additional admission requires two fresh low windows after the confirmed start and full guard", () => {
+  test("additional admission requires two fresh low windows that began at or after the confirmed start", () => {
     const time = (mono: number) => ({ wall: mono, mono });
     const w = (start: number, utilization = 0.79) => ({ from: time(start), to: time(start + 5000), utilization });
-    const both = [w(20000), w(25000)];
-    assert.equal(qualifies(both, time(0), time(30000)), true);
-    assert.equal(qualifies([w(19000), w(24000)], time(0), time(29999)), false);
-    assert.equal(qualifies(both, time(20001), time(50001)), false);
-    assert.equal(qualifies([w(20000, 0.8), w(25000)], time(0), time(30000)), false);
-    assert.equal(qualifies([w(25000)], time(0), time(30000)), false);
-    assert.equal(qualifies(both, time(0), time(35001)), false);
-    assert.equal(qualifies(both, null, time(30000)), false);
-    assert.equal(qualifies(both, time(0), { wall: 90000, mono: 30000 }), false);
+    const both = [w(0), w(5000)];
+    assert.equal(qualifies(both, time(0), time(10000)), true);
+    assert.equal(qualifies(both, time(0), time(9999)), false);
+    assert.equal(qualifies(both, time(1), time(10001)), false);
+    assert.equal(qualifies([w(0, 0.8), w(5000)], time(0), time(10000)), false);
+    assert.equal(qualifies([w(5000)], time(0), time(10000)), false);
+    assert.equal(qualifies(both, time(0), time(15001)), false);
+    assert.equal(qualifies(both, null, time(10000)), false);
+    assert.equal(qualifies(both, time(0), { wall: 70000, mono: 10000 }), false);
   });
 
   test("failure before atomic replacement preserves the committed queue", t => {
@@ -1332,7 +1387,7 @@ describe("concurrent", { concurrency: 18 }, () => {
           assert.equal(snapshot.active[0].label, "first");
           const second = snapshot.terminal.find(r => r.label === "a");
           const firstStart = snapshot.active[0].startedAt;
-          assert.equal(second.reservedAt - firstStart, 30000);
+          assert.equal(second.reservedAt - firstStart, 20000);
           assert.deepEqual(second.admission.map(w => w.utilization), [0, 0]);
         }
       } finally {
@@ -1383,8 +1438,8 @@ describe("concurrent", { concurrency: 18 }, () => {
     const state = read(statePath);
     const runs = Object.fromEntries([...state.active, ...state.terminal].map(run => [run.label, run]));
     const since = (wall: number) => wall - runs.blocker.startedAt;
-    assert.deepEqual([runs.withdrawn.result.launch, runs.withdrawn.startedAt, since(runs.withdrawn.reservedAt)], ["not-started", null, 30000]);
-    assert.deepEqual(runs.held.admission.map(window => since(window.from.wall)), [30000, 35000]);
+    assert.deepEqual([runs.withdrawn.result.launch, runs.withdrawn.startedAt, since(runs.withdrawn.reservedAt)], ["not-started", null, 10000]);
+    assert.deepEqual(runs.held.admission.map(window => since(window.from.wall)), [10000, 15000]);
     const holding = Object.fromEntries(read(held).active.map(run => [run.label, run]));
     assert.deepEqual([holding.held.reservedAt !== null, holding.held.startedAt], [true, null]);
     assert.deepEqual([holding.waiter.waitingAt !== null, holding.waiter.reservedAt], [true, null]);
@@ -1413,8 +1468,8 @@ describe("concurrent", { concurrency: 18 }, () => {
     counters: () => [{ model: "fixture", times: { user: 0, idle: 100 * tick, nice: 0, sys: 0, irq: 0 } }],
     wait: async () => {
       await delay(25);
-      if (++tick === 6) writeFileSync(armed, "");
-      if (tick > 9) throw new Error("missed the first reservation after the stalled listing");
+      if (++tick === 2) writeFileSync(armed, "");
+      if (tick > 5) throw new Error("missed the first reservation after the stalled listing");
     }
   } });
   `);
@@ -1431,7 +1486,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     const state = read(statePath);
     const runs = Object.fromEntries([...state.active, ...state.terminal].map(run => [run.label, run]));
     const since = (wall: number) => wall - runs.blocker.startedAt;
-    assert.deepEqual([since(runs.waiter.reservedAt), ...runs.waiter.admission.map(window => since(window.from.wall))], [51000, 41000, 46000]);
+    assert.deepEqual([since(runs.waiter.reservedAt), ...runs.waiter.admission.map(window => since(window.from.wall))], [31000, 21000, 26000]);
   });
 
   test("pre-permission cancellation collects the inert runner without launching", async t => {
@@ -3755,6 +3810,16 @@ process.exitCode = await run({ label: "stalled final write", receipt, argv: [pro
 
   test("the named refusal fixture is valid", () => {
     assert.doesNotThrow(() => validateState(namedState()));
+  });
+
+  test("validation accepts a stored applied policy with or without spacingMs", () => {
+    const recorded = namedState();
+    assert.equal(recorded.terminal[0].applied.spacingMs, 30000);
+    assert.doesNotThrow(() => validateState(recorded));
+    const current = namedState();
+    delete current.terminal[0].applied.spacingMs;
+    assert.deepEqual(current.terminal[0].applied, { intervalMs: 5000, threshold: 0.8 });
+    assert.doesNotThrow(() => validateState(current));
   });
 
   test("each new queue state gets its own random storeId, and validation accepts a state written without one", () => {

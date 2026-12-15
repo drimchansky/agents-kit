@@ -25,7 +25,7 @@ exit ${exitCode}
 `);
     chmodSync(join(dir, "codex"), 0o755);
     writeFileSync(join(dir, "listing"), listing);
-    const result = spawnSync("bash", ["-c", LISTING], {
+    const result = spawnSync("bash", ["--norc", "-c", LISTING], {
       encoding: "utf8", env: { PATH: `${dir}${delimiter}${process.env.PATH}`, FIXTURE: dir, WORKING_ROOT: root, NODE_COMPILE_CACHE },
     });
     const cwd = join(dir, "cwd");
