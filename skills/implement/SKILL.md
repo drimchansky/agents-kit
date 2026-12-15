@@ -63,10 +63,10 @@ Apply `./references/workflow/execution-loop.md` and `./references/workflow/execu
 - **Record:** §5's chat report; no task file or status.
 - **Blocked:** stop at the failed item without skipping ahead; report failure, attempts, and what is needed or awaited.
 - **Acceptance:** verify the frame live in chat. For engineering, also apply `./references/engineering/acceptance-gate.md` independently of framed criteria. Report local implementation separately when downstream live verification is pending; gaps in observed behavior trigger Stop-the-Line.
-- **Health boundaries:** end-of-run assertion gate before acceptance, every inspection pause, and after a merged batch before dependent work. A tail batch shares the final boundary. Run the domain's integrated recipe at its resolved scope (`./references/engineering/verification.md` for code). Between boundaries, prove each item's full outcome tier, including domain per-unit checks (`./references/workflow/execution-loop.md` § *Two verification tiers*).
+- **Health boundaries:** after each merged batch before dependent work and at §4's end-of-run gate before acceptance. A tail batch shares the final boundary. Run the domain's integrated recipe at its resolved scope (`./references/engineering/verification.md` for code). Between boundaries, prove each item's full outcome tier, including domain per-unit checks (`./references/workflow/execution-loop.md` § *Two verification tiers*).
 - **Integration assertions:** exercise the whole ask end to end once before acceptance.
 
-Respect dependencies. Pause when the user requested inspection between items; otherwise finish and report once. A passed item criterion does not establish integrated health.
+Respect dependencies. Pause for requested inspections between items under `./references/workflow/execution-loop.md` § *Health boundaries*. Otherwise finish and report once.
 
 #### Execution strategy: delegation by judgment
 

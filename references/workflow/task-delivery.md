@@ -62,7 +62,7 @@ Every permitted degrade announces and records the failure, then continues in the
 
 ## Checkpoint and final commits
 
-First establish that the shared implementation tree is a Git checkout. Without one, skip Git-change capture and implementation commits; assertions and health still run.
+First establish that the shared implementation tree is a Git checkout. Without one, skip Git-change capture and implementation commits. Keep assertions, merge boundaries and final health.
 
 An explicit user request to implement an engineering task, including natural language, authorizes commits after authored `### Checkpoint after Step N` gates and final implementation health. A confirmed proposal grants only the commit gates it named (`./skill-conventions.md` § *The invocation gate*). Propose missing grants before the run's first step or leave those commits off. Authorization does not depend on execution mode or requested step range. Runs without an explicit user implementation request and other domains grant none. An explicit no-commit instruction overrides authorization.
 
@@ -70,7 +70,7 @@ Run the final gate before acceptance once local implementation is complete and a
 
 The coordinator runs both gates from the shared implementation tree: task worktree, or current checkout after skip/degrade. Never commit from executor scratch worktrees or an external task-store repository. Before this run's first step, capture and inspect staged and unstaged changes to distinguish user work. Attribute changes, including work from earlier runs, using each step's plan What and any Touches line. Use this run's capture and the change reports executors returned during this run alongside those plan entries. If these sources leave attribution unresolved, stop before staging. List each path or hunk they cannot attribute, and ask the user to attribute each one to the task or to their own work. Stage by that answer, and apply it again at this run's later gates. Task records remain at their resolved location and outside implementation staging.
 
-Run the gate's assertions, where authored, and integrated health before staging. On failure, preserve unresolved attempts, record failure and take Stop-the-Line.
+At a checkpoint without a commit or merge, run only its assertions. Before staging at either commit gate, require passing assertions where authored and green integrated health under `implement-task` §4. On failure, preserve unresolved attempts, record failure and take Stop-the-Line.
 
 At each gate, check the full permissions of retained serial and merged work, including changes from earlier checkpoints and runs. For regular files, Git tracks only the owner's execute bit. Trigger `local-only` only for permission modes a step's What or Verify requires that Git cannot reproduce. Before the gate's integrated health, restore incidental modes in that work that What or Verify does not require. Match [local-only permissions](./task-result.md#record-keys) against the shared tree before staging and at settlement. Treat earlier steps without permission captures as having no local-only permission change unless their What or Verify names a permission. Note that assumption in the gate's evidence entry. Block settlement when the current run's capture is missing or uncertain. Also block when a step's What or Verify names a required permission whose evidence is missing or uncertain. Mark the boundary's manifest line ineligible for commit reuse when `../engineering/verification.md` § *What a boundary records* requires it.
 

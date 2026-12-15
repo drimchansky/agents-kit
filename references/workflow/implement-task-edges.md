@@ -117,7 +117,7 @@ When a deferred heavy leg fails, correct the merged tree under `./write-mode-pos
 **Finish the batch.** After gate 4, finish the original boundary under implement-task §§4–5 before later work or acceptance. Write each member's keyed section and §5 evidence before checking and linking proven steps. Preserve valid links. Before cleanup, confirm every handoff was saved with its tester assertion details under [Record keys](./task-result.md#record-keys).
 
 - At a natural bound, run health before recording the last merged step. Its evidence entry owns the result, even on a verification-only retry.
-- At a checkpoint, record every member first. Apply implement-task §4's **Integration assertions** across the full phase. Confirm the checkpoint and covered step records before cleanup.
+- At a checkpoint, record every member first. Follow implement-task §4's **Integration assertions** for the full phase, including its merge boundary even without a commit. Confirm the checkpoint and covered step records before cleanup.
 
 Use one fresh health pass per run on the unchanged integrated tree (`./execution-loop.md` § *Health boundaries*). On failure, retain the pending boundary through Stop-the-Line. For corrections, follow `./parallel-batch.md` → **Integrated generation** and **Final sweep** before repeating the boundary.
 

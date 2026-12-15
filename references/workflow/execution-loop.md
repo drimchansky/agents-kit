@@ -50,15 +50,17 @@ Integration assertions exercise the named end-to-end outcomes a consumer declare
 
 ## Health boundaries
 
+Step-by-step and inspection pauses add no boundary. Report integrated health as pending at the pause. Name any checkpoint or merge boundary already passed and what it covered.
+
 A boundary is mandatory when the consumer's cadence reaches it:
 
-1. Run the domain health recipe over the closure of the delta since the reference its `verification.md` defines, or the whole relevant surface where no reference applies or this boundary's reference carries no in-session green result. A command the domain scopes narrower than that surface runs at the domain's scope (for code, `../engineering/boundary-scope.md` § *CI-green start*, § *CI scope*, and § *Infra-bound commands*).
+1. Run the domain recipe at the scope its `verification.md` defines. For code, select affected checks under `../engineering/boundary-scope.md`.
 2. If any required check fails, apply Stop-the-Line.
 3. If every required check passes, record integrated-health evidence per the **Record** binding, to the shape the domain fixes (for code, `../engineering/verification.md` § *What a boundary records*). A command the domain licenses the boundary not to launch (for code, `../engineering/boundary-scope.md` § *Infra-bound commands*) is recorded rather than run and leaves the boundary green.
 
 Never reuse a previous boundary after any work-product change, including a rollback: re-run the recipe on the state that remains. Across runs, reuse would need durable evidence naming the exact work-product identity the boundary evaluated; no consumer's **Record** binding persists one, so a later run reaching a completion claim always runs a fresh boundary. The `commit` gate is the one exception, and only within a session: it reuses a boundary whose manifest proves the index holds exactly the bytes that boundary evaluated (`skills/commit/SKILL.md`, verification gate).
 
-A parallel merge is not a health boundary. Each incorporated unit is proved first, and recorded where the consumer's binding places it (`./executor-coordinator.md` § *Write-mode routing*); once all units and serial fallbacks have settled and every executor worktree is removed, the consumer's binding places the one boundary that covers the accumulated tree.
+Prove each incorporated unit, and record it where the consumer's binding places it (`./executor-coordinator.md` § *Write-mode routing*). Wait for all merges, serial fallbacks and executor worktree removals. Apply the consumer's boundary once to the accumulated tree, never per individual merge.
 
 Evidence reuse across failures, the green control an isolation needs, and mid-run scope changes: `./execution-recovery.md`.
 

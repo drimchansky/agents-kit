@@ -40,7 +40,7 @@ The ticket supplies the upstream ask (`./references/workflow/ticket-format.md`);
 
 Extract the goal, ordered steps, scope, integration points, and implicit assumptions. Capture each step's What, Verify, Depends on, and optional Due, Lead time, and Touches.
 
-Read each `### Checkpoint after Step N` and its assertions. Engineering checkpoint assertions follow `./references/engineering/planning.md` § *Checkpoints*; health commands belong at their adjacent boundary.
+Read each `### Checkpoint after Step N` and its assertions. Engineering checkpoint assertions follow `./references/engineering/planning.md` § *Checkpoints*.
 
 When the plan has `## Phase N — <title>` sections, read each plan phase's header and the description sentence under it. Note which steps and checkpoint each plan phase holds.
 
@@ -113,7 +113,7 @@ Check failure modes and boundaries, actor transitions, required inputs, dependen
 
 For Due/Lead time, confirm each lead time fits its own and dependent deadlines, including early starts for long-lead work. Check declared `Touches:` against actual edits and all generator outputs. Check disjointness across parallel chains apart from declared overlaps in `## Shared files`. See `./references/engineering/planning.md` § *Declaring edit surfaces (`Touches:`)* for engineering traps.
 
-Check cadence against `plan-task` § *8. Add Checkpoints*. Flag missing, misplaced, vague, or health-shaped assertions. Each engineering checkpoint names an end-to-end outcome; integrated health checks belong at the adjacent health boundary (`./references/engineering/planning.md` § *Checkpoints*).
+Check cadence against `plan-task` § *8. Add Checkpoints*. Flag missing, misplaced, vague, or health-shaped assertions. Each engineering checkpoint names an end-to-end outcome (`./references/engineering/planning.md` § *Checkpoints*).
 
 A plan is phased when it has a `## Phase` heading. In a phased plan, flag each step without a plan phase header of its own: a step before the first header, or a step after a checkpoint with no header between them. Flag a plan phase header with no description sentence. Flag a description that restates a bullet of its phase's checkpoint, verbatim or reworded (`plan-task` § *Output*). Identify required chain phases under `plan-task` § *8. Add Checkpoints*. Flag a plan phase before the last that holds fewer than two steps, or more than three unless it is a chain phase. Flag a last phase that ends at a checkpoint and holds more than three steps, unless it is a chain phase or documents, registers, or verifies the whole plan. Exempt a one-step Phase 1 when every other step forms a last phase that documents, registers, or verifies the whole plan. Only in chain phases, including the last, flag fewer than two chains, a chain over three steps or any step lacking `Touches:` paths. Flag there too a step that edits a path another chain edits outside `## Shared files`, or links to or imports a file another chain creates. Flag a phased plan with no checkpoint and point it back to `## Steps` (`plan-task` § *Output*). In a phased plan with a checkpoint, flag a plan phase before the last that does not end with a `### Checkpoint after Step N` heading. A plan under `## Steps` draws no plan phase finding. Report plan phase findings apart from cadence findings.
 

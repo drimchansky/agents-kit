@@ -41,7 +41,7 @@ When unsure, leave `Touches:` off and keep the step out of a chain phase; an und
 
 ## Checkpoints
 
-Cadence and shape are the planning spine's (`plan-task` § *8. Add Checkpoints*). A code checkpoint asserts one thing: a named end-to-end flow still works ("user can log in and see dashboard", not "core flow"). Integrated health checks run at the checkpoint's adjacent health boundary (`./verification.md` § *Two verification tiers*), not as authored assertions.
+Cadence and shape are the planning spine's (`plan-task` § *8. Add Checkpoints*). A code checkpoint asserts one thing: a named end-to-end flow still works ("user can log in and see dashboard", not "core flow"). Keep health commands out of assertions. `implement-task` §4 sets health boundaries.
 
 In a phase or chain theme under `plan-task` § *8. Add Checkpoints*, a code surface is one named module, section, or contract. Neither a shared file alone nor a dependency on an earlier phase gives steps a theme.
 

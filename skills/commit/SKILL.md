@@ -91,7 +91,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     **Boundary reuse.** When another skill invokes `commit`, consider only the manifest path and id it supplied. Without them, run the applicable checks. For both skill and user invocations, exclude boundaries whose manifest line carries `; ineligible for commit reuse: local-only permissions` (`./references/engineering/verification.md` § *What a boundary records*), even if the helper passes. <!-- cold -->
 
-    A passing boundary covers only commands listed in its record. Require both proofs in the check block for either invocation.
+    A passing boundary covers each check class it ran at the scope it recorded. Accept that scope even when discovery names a broader command for the same checks. Require both proofs in the check block for either invocation.
 
     - **Its manifest.** A user-invoked run (either door of `./references/workflow/skill-conventions.md` § *The invocation gate*) takes the `manifest written` line of this session's last recorded code boundary: a path and its id (`./references/engineering/verification.md` § *What a boundary records*). <!-- cold -->
       That boundary must be green, and no code boundary this session may have recorded a command `not run in-session`. A command recorded `narrowed by project declaration` counts as covered. A manifest path in a user-invoked run's argument counts only when it names that same manifest.
@@ -101,11 +101,11 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     On any other outcome, or with the helper unavailable, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `narrowed by project declaration` line.
 
-    A caller's boundary may carry a command `not run in-session`.
+    A caller's boundary may carry a command `not run in-session`. Honor the caller's empty selections and deferrals while the proof holds. Never count them as passing checks.
 
     Choose the command, scope, and mode for every applicable test, lint, formatting, typecheck, build, and other required check that reuse leaves uncovered. Step 4's form runs them, or a call under **Separate checks call** does. Choose non-watch, non-fixing mode. Use the formatter's check mode, never `--write` or `--fix`. Never update snapshots or stage a check's output. Leave the runner's cache on (`./references/engineering/boundary-scope.md` § *Never disable the runner's cache*). A configured applicable command that is missing, cannot run, or exits non-zero blocks both commit and hand-over.
 
-    Select the narrowest scope that is demonstrably sound for the staged paths, including dependent packages and related tests. For an amendment, derive it from the complete prospective replacement. Treat both sides of a rename and the former path of a deletion as affected. Widen to the package or workspace when the runner cannot compute dependents. Widen to the whole configured surface when a manifest, lockfile, tool configuration, or other shared input changes.
+    For uncovered checks and step 4's fallback, use the staged paths or, for amendments, the complete prospective replacement. Include both sides of renames and the former paths of deletions. Apply `./references/engineering/boundary-scope.md` § *Per check class* and § *Widening* to those paths. Keep the caller's boundary timing for suites that cannot be narrowed. At a standalone commit, run any applicable suite that cannot be narrowed.
 
     The checks must evaluate the index contents behind the snapshot digest. Use an isolated copy built from staged bytes and Git modes when local permissions preclude reuse. Do the same when a runner would consume differing unstaged or untracked bytes. Never stage, stash, reset, or overwrite the user's work to make that view. If the staged tree cannot be checked safely, report the mismatch and stop.
 

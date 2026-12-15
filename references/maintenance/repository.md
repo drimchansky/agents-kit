@@ -25,9 +25,9 @@ Paths without `./` are relative to the source checkout. Entry rules and the supp
 
 Unflagged type stripping also works from 22.18. A single supported floor avoids carrying two branches; it is a support choice, not a code limitation. Below either threshold, parsing a type annotation fails without a version message. Under `node --test`, the globbed suites match and then fail to load for the same reason.
 
-Annotations are erased, not validated. The engineering pack's typecheck, lint, and build recipe has no target here (`references/engineering/rules.md` § *Before presenting changes*). Its test command does: `node --test "tests/*.test.ts"` covers the whole verification surface.
+Annotations are erased, not validated. The engineering pack's typecheck, lint, and build recipe has no target here (`references/engineering/rules.md` § *Before presenting changes*). Local health selects affected suites under § *Change routing*. CI runs `node --test "tests/*.test.ts"` on pull requests and pushes to `main`.
 
-No linter, formatter, or graph-aware runner exposes a narrowing class, so every boundary runs that whole-tree command. `references/engineering/boundary-scope.md` § *Reference and delta* still writes each boundary's manifest; here it narrows nothing and serves only the commit gate's reuse. Adding a checker would introduce `package.json`, a lockfile, and `node_modules` into a Markdown-and-TypeScript tree. That dependency cost is why checking was declined; weigh it again if revisiting the decision.
+Boundary manifests track changes between local checks and support commit reuse (`references/engineering/boundary-scope.md` § *Reference and delta*). Adding a checker would introduce `package.json`, a lockfile, and `node_modules` into a Markdown-and-TypeScript tree. That dependency cost is why checking was declined; weigh it again if revisiting the decision.
 
 ## Source contracts
 
@@ -107,7 +107,7 @@ Root `AGENTS.md` § *Change routing* owns the pre-edit inspection, reverse-searc
 
 Git history preserves existing contract reasons. Installation changes include `setup.ts`, native agent definitions, and installed payload behavior. Their checks hardcode markers, payload categories, per-host agent extensions, and always-on delivery shapes, so `tests/setup-install.test.ts` and `scripts/health-check.ts` change together.
 
-Run the suite covering each changed surface:
+At each local boundary, run the union of suites mapped to changed surfaces. Include the root `AGENTS.md` § *Change routing* duplicate check for corpus prose. The CI test glob adds no separate local suite.
 
 - `setup.ts` and `references/hooks/`: `node --test tests/setup-install.test.ts`.
 - Verifier adapters: `node --test tests/setup-install.test.ts tests/health-check.test.ts`. For a skill that launches verifiers, also run the invocation-gate suite. For native behavior, use [the verifier smoke](./tests.md#opt-in-live-verifier-smoke).
