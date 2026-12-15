@@ -1,6 +1,6 @@
 # Delta Reviews
 
-A delta review keeps the object of a full branch review: kind `branch` at the PR's current head and merge-base. Only the reviewer's reading narrows, to the commits after a previous reviewed head (`./reviewer-contract.md` § *Launch packet*). Risk, evidence, capture, and CI stay at whole-PR scope at the current head.
+A delta review keeps the object of a full branch review: kind `branch` at the PR's current head and merge-base. Only the reviewer's reading narrows, to the commits after a previous reviewed head (`./reviewer-contract.md` § *Launch packet*). Risk and CI stay at whole-PR scope at the current head.
 
 ## Reviewed line
 
@@ -70,16 +70,15 @@ A delta review carries forward the authenticated login's earlier Critical/Major 
 - **Send.** On every delta pass, send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line. Send each one whether or not its thread is resolved or its anchored lines changed.
 - **Verify.** The reviewer returns each sent finding as fixed, still present, or not a defect. The session checks each `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`, a single reviewer included. Every other sent finding counts as still present, including one a return omits or marks any other way.
 - **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread.
-- **Approval.** While **Still open** lists an entry or **Findings** holds a finding still present, the review recommends no approval.
+- **Approval.** Both groups count as standing findings under `../engineering/review.md` § *Approval Bar* until withdrawn.
 
 ## Verifier batches
 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
-- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Four kinds are whole-object findings:
+- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Three kinds are whole-object findings:
   - A re-entered finding: an earlier finding that § *Earlier findings* **Place** returns to **Findings**, one still present whose thread is resolved.
   - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
-  - A defect that **Capture evidence** observed (`../../skills/review-code/SKILL.md` § *Review pass*).
   - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
 - A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.
 

@@ -45,7 +45,7 @@ Record deferral reasons/review dates.
 
 Continue other lenses. Permitted source/context reading is analysis; executing code/crafted inputs is active validation, including read-only invocations.
 
-Session-owned user-visible evidence capture follows `./review-evidence.md` § *Capture*. Verifiers handle security findings under `../workflow/verifier-contract.md` § *Posture*.
+Verifiers handle security findings under `../workflow/verifier-contract.md` § *Posture*.
 
 The session and delegated reviewers validate only in authorized local environments, with reproductions isolated in scratch under `review.md` § *Verification Scripts*. Synthetic inputs, preset time/memory/input-size/count bounds; stop after capturing failure evidence. Never use real credentials/private data, destructive actions, production/external targets, persistence, broad discovery, or offensive tooling beyond reproducing the candidate.
 

@@ -51,7 +51,7 @@ A modal flag modifies one phase; scattered conditionals suggest a misclassified 
 - `triage-findings-verify` — batch existing findings, then verify each batch.
 - `maintain` — format sweep, health sweep, active-task listing, session analysis, then a GitHub review-miss report. Its phases run inline without invoking sibling skills. Its Handoff routes task-content drift to `resume-task`. This composite has no base skill.
 - `decompose-task` — propose ordered sibling parts from an approved source; after confirmation, materialize each through `prepare-ticket` and seeded `CONTEXT.md`.
-- `review-pr-loop` — review a PR and publish available findings before waiting for checks, then watch its head. Whole-phase iteration: the cap is 10 passes; a clean pass ends after an evidence-eligible verdict, and a closed PR ends it too. Each pass displays progress, provenance, evidence state, and every submission or its no-submission reason. It pins `publish-pr-review`'s supplied tiers and selection, with publishing consent from its own gate. Engineer confirmation follows `../engineering/review-evidence.md`. PR checks substitute for verification scripts while evidence capture remains active. Its head checks run inside the review phase under § *The rule*'s supervision exception.
+- `review-pr-loop` — review a PR, publish available findings before waiting for checks, then watch its head for up to 10 passes. Stop on PR closure or a clean submission, including a high-risk COMMENT. Each pass displays progress, provenance, risk, and each submission or its absence and reason. The loop's gate authorizes publication and the loop pins `publish-pr-review`'s selection. PR checks replace verification scripts. Head checks supervise the review phase under § *The rule*.
 
 Pass each phase's modal flags through unchanged, except the `review-code-triage-verify` settle override below.
 
@@ -113,7 +113,7 @@ Update this roster in the same change that adds or removes a skill's `**Model in
 
 Skills that gate their own write another way stay off the roster:
 
-- `publish-pr-review` offers counted severity tiers, including comment counts and posting nothing. Its selection gates the PR write, except under `review-pr-loop`, whose own gate carries publishing consent. Approval also follows `../engineering/review-evidence.md`. Its evidence question gates screenshot uploads.
+- `publish-pr-review` offers counted severity tiers, including comment counts and posting nothing. Its selection gates the PR write, except under `review-pr-loop`, whose own gate carries publishing consent. Apply `../engineering/review.md` § *Approval Bar* to both routes.
 - `create-notion-page` drafts and creates a parentless page in the user's Private section, visible only to them and cheap to delete. It shares nothing and changes no permissions.
 - `commit`, `rebase`, and `squash-push` use the explicit-request authorization below.
 - `prepare-daily-status` drafts in chat; an explicit send, update, or Slack-review request authorizes its matching Slack write. Selecting the skill does not authorize delivery.

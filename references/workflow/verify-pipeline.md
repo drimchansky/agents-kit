@@ -32,7 +32,7 @@ Defer adoption, anchor spot-checks, and final verdicts. Apply the Critical/Major
 
 With `-x`, record the `Cross-check:` line. Merge the completed probes' separate pool once with the primary findings under `./agent-fanout.md` § *Merge contract*. Forward novel candidates with that set to triage, one per distinct claim. Each candidate takes one verdict in the verify phase.
 
-The review skill's **Capture evidence** still runs once after intake. Its **Prepare finding wording** still runs before triage, including for inline findings and `-x` candidates (`../engineering/review.md` § *Finding wording*). Forward the prepared findings; retain raw reviewer and probe returns separately.
+Run the review skill's **Assess risk** and **Prepare finding wording** before triage, including for inline findings and `-x` candidates (`../engineering/review.md` § *Finding wording*). Forward the prepared findings; retain raw reviewer and probe returns separately.
 
 **No findings from a usable review pass** makes the triage and verify phases vacuous: skip them and render **Batches** as `none`, its Verified line reading `Verified: no findings to verify`.
 

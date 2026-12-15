@@ -75,7 +75,7 @@ For a folder lacking `plan.md`, next take `./references/workflow/implement-task-
 
 Infer the mode from the request and the plan, and state it before the first step. An explicit request for either mode wins; otherwise apply these defaults:
 
-- **Step-by-step**: one step, record it (§4), pause. Default when the plan has more than three steps. Also default when a step touches a sensitive path in `./references/engineering/review-evidence.md` § *Risk*.
+- **Step-by-step**: one step, record it (§4), pause. Default when the plan has more than three steps. Also default when a step touches a sensitive path in `./references/engineering/review.md` § *Risk*.
 - **Full plan**: every step end-to-end, recording each outcome (§5). Default for every other plan, or an explicit "run the whole thing".
 
 Step-by-step pauses after each step's unit outcome and health boundary (§4). Automatic parallel batches remain full-plan only. Establish authorization for checkpoint and final commits under `./references/workflow/task-delivery.md` § *Checkpoint and final commits*, independently of execution mode or requested step range. Propose any missing commit grant here, before §3's capture, or leave those commits off.
