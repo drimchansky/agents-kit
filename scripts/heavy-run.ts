@@ -11,7 +11,7 @@ type Identity = { pid: number; start: string; group: number };
 type Result = { launch: "started" | "not-started" | "unknown"; code: number | null; signal: NodeJS.Signals | null; reason: string | null };
 type Kind = "waiting" | "started" | "finished" | "cleared";
 type Transition = { seq: number; kind: Kind; at: number };
-type Settings = { intervalMs: number; threshold: number; spacingMs: number };
+type Settings = { intervalMs: number; threshold: number; spacingMs?: number };
 type Run = {
   transitions: Transition[]; applied: Settings | null; startMono: number | null; durationMs: number | null; endedAt: number | null;
   id: string; label: string; cwd: string; arrivedAt: number; caller: Identity; runner: Identity | null;
@@ -26,7 +26,7 @@ type State = {
   storeId: string; highestSeq: number; discardedThroughSeq: number; discardedThroughTime: number | null;
   active: Run[]; terminal: Run[]; nextOrdinal: number; lastReservation: { id: string; at: number } | null; lastStart: Time | null;
 };
-export const policy = { intervalMs: 5000, threshold: 0.8, spacingMs: 30000 } as const;
+export const policy = { intervalMs: 5000, threshold: 0.8 } as const;
 const now = (): Time => ({ wall: Date.now(), mono: Number(process.hrtime.bigint() / 1_000_000n) });
 const clock = { now, counters: cpus as () => Cpu[], wait: (signal?: AbortSignal) => delay(policy.intervalMs, undefined, { signal }) };
 type Clock = typeof clock;
@@ -65,8 +65,7 @@ export function qualifies(windows: Window[], lastStart: Time | null, current: Ti
   if (windows.length !== 2 || !lastStart) return false;
   const [first, last] = windows;
   const age = current.mono - last.to.mono;
-  return current.mono - lastStart.mono >= policy.spacingMs
-    && first.from.mono >= lastStart.mono && first.to.mono === last.from.mono
+  return first.from.mono >= lastStart.mono && first.to.mono === last.from.mono
     && age >= 0 && age <= policy.intervalMs
     && Math.abs(current.wall - last.to.wall - age) <= 100
     && windows.every(window => window.utilization < policy.threshold);
@@ -418,7 +417,7 @@ function validIdentity(value: unknown) {
   return object(value) && positive(value.pid) && positive(value.group) && typeof value.start === "string" && value.start.length > 0;
 }
 function validSettings(value: unknown) {
-  return object(value) && positive(value.intervalMs) && positive(value.spacingMs) && Number.isFinite(value.threshold)
+  return object(value) && positive(value.intervalMs) && (!Object.hasOwn(value, "spacingMs") || positive(value.spacingMs)) && Number.isFinite(value.threshold)
     && Number(value.threshold) > 0 && Number(value.threshold) <= 1;
 }
 function validWindow(value: unknown) {

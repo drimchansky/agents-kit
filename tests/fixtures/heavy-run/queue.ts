@@ -19,7 +19,7 @@ const timing = {
     tick++;
     if (mode === "overlap" && tick > 2) idle += 100;
     else busy += 100;
-    if (mode === "overlap" && tick > 6) throw new Error("missed first eligible reservation");
+    if (mode === "overlap" && tick > 4) throw new Error("missed first eligible reservation");
   }
 };
 process.exitCode = await run({ label, receipt, argv: command }, { timing });

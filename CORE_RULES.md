@@ -26,6 +26,6 @@ Require an explicit request to open a PR or draft, change its state or review re
 
 ## Shell Commands
 
-Queue e2e suites and multi-project `nx affected` or `nx run-many` through `references/workflow/heavy-runs.md`.
+Queue every multi-project Nx command (including `nx affected` and `nx run-many`) through `references/workflow/heavy-runs.md`. Also queue e2e runs covering at least one whole project. Within one project, run named spec files directly, with or without a test-name filter.
 
 Prefer precise, inspectable tools and commands. Inspect discovery results before acting. Combine searches, inline single-use literals, and put multiline programs in scratch. Use variables or loops when clearer. Guard variable `rm` targets with `"${VAR:?}"`.
