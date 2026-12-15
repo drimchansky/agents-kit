@@ -115,9 +115,23 @@ Apply the evidence per failed check; selective isolation requires a green contro
 
 - **Matching baseline failure:** retain outcome-proved survivors as **Health uncertifiable**, naming the check, targets, and final-outcome evidence. State that the tree lacks a certifying boundary; direct the user to the skill's re-review next step.
 - **Inconclusive comparison:** restore the immutable concern-batch baseline within `fix-findings` § *Content baseline and immediate outcomes*' attribution bound. Bucket every still-retained attempted fix of this concern batch Fix failed, naming why comparison could not run. Retain no changed-work-product survivor.
-- **Green baseline control:** use § *Dependency-safe recovery* with the failed checks. Rebuild baseline plus survivors, re-prove their final outcomes, and run a fresh complete health boundary. Take its reference and scope from `fix-findings` § *Integrated health boundary*. Repeat if red. If recovery cannot converge this session, restore the concern-batch baseline within the same attribution bound. Bucket this concern batch's remaining attempts Fix failed with the unresolved-health reason.
+- **Green baseline control:** use § *Dependency-safe recovery* with the failed checks. Rebuild baseline plus survivors, re-prove their final outcomes, and run the checks their change sets affect under `fix-findings` § *Integrated health boundary*. Repeat if red. If recovery cannot converge this session, restore the concern-batch baseline within the same attribution bound. Bucket this concern batch's remaining attempts Fix failed with the unresolved-health reason.
 
-Collection rollback preserves earlier concern batches and the Decided, Awaiting decision, Untouched, and earlier immediate-failure buckets. Only recovery earns another health boundary; the happy path keeps one pass per concern batch, or per coalesced group.
+Collection rollback preserves earlier concern batches and the Decided, Awaiting decision, Untouched, and earlier immediate-failure buckets. Without recovery, run one affected boundary per concern batch or coalesced group.
+
+## Once-per-run suite failure
+
+Hold all remaining commits. Under `-1`, with batch commits off, or before any batch commit has landed, go directly to § *Red boundary: comparison, disposition, recovery*. After a rebuild, rerun the failed suite on the survivors before proceeding.
+
+Otherwise compare the same failing targets in scratch under `./execution-recovery.md` § *Evidence lifecycle*. Trace the failure through this run's landed states. Require a passing control immediately before the implicated commit and the same failure immediately after it. Rule out a pre-existing failure or a later reintroduction. For a failure confined to uncommitted changes or without a proven landed cause, use the same red-boundary recovery and rerun.
+
+For a proven landed cause, the coordinator makes one fix-forward attempt under `fix-findings` § *Batch commits*. Apply § *Approved decisions and changed evidence*. Keep the repair separate from the review findings.
+
+1. Capture the exact pre-repair tree and preserve the last batch's green manifest. Apply only the repair and record its own change set under `fix-findings` § *Content baseline and immediate outcomes*.
+2. Re-prove retained outcomes on the combined tree. Run the checks affected by the repair's change set under `fix-findings` § *Integrated health boundary*. Keep its green manifest separately. Rerun the failed suite on those same bytes.
+3. On any failed re-proof, affected check or suite rerun, remove only the attempt within the skill's attribution bound. Stop before any further commit. Leave the last batch uncommitted. Report the suite, responsible SHA and second failure under **Know**. Mark the implicated findings **Retained, failing**.
+4. If a concern commit remains, save the verified repair delta and restore only the attempt's bytes to their pre-repair state. Commit that batch alone against its original green manifest. Reapply the repair only to the unchanged pre-repair state.
+5. Commit the repair last against the combined tree's manifest. Follow `fix-findings` § *Batch commits* for both commits. Stop on drift or a blocked commit and report any outstanding repair.
 
 ## Delegation mechanics
 

@@ -58,18 +58,26 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
 ## Process
 
-1. **Read the change in one call, then draft the message.** Separate its commands with newlines. Give each required read an explicit failure exit, such as `|| exit "$?"`, so it stops the batch even without `errexit`.
+1. **Account for each staged path and draft the message.**
 
-    - `git rev-parse --show-toplevel`, the digest via `(set -o pipefail && git diff --cached | git hash-object --stdin)`, and the full `git diff --cached`. The digest must match the snapshot.
+    **Caller check before invocation.** After staging, the caller captures the staged-set digest under § *Staged-set snapshot*. Require `git diff --cached --name-only --no-renames --ignore-submodules=none -z` at the root to match exactly the attributed paths. Include deletions and both sides of renames. Read `git --literal-pathspecs diff --cached --no-renames -- "<path>"` only for paths also holding user changes. Verify only attributed hunks are staged.
+
+    Apply step 3's manifest hash and `index` proof. Without that proof, match each staged blob, mode or deletion against the verified change set, excluding user hunks. Stop on any uncertainty or mismatch. Pass the digest, a description of the staged changes and the list of shared paths to this skill. Require the digest to match this skill's snapshot.
+
+    **Initial reads.** Batch these in one call, separated by newlines. Give each required read an explicit failure exit, such as `|| exit "$?"`.
+
+    - `git rev-parse --show-toplevel`, the digest via `(set -o pipefail && git diff --cached | git hash-object --stdin)`, and `git diff --cached --stat`. The digest must match the snapshot.
     - `git status --porcelain`, then the log as `if git rev-parse -q --verify HEAD >/dev/null; then git log --oneline -10 || exit "$?"; fi`. The guard skips the log on an unborn branch.
     - `AGENTS.md` and `CLAUDE.md`, when not in context.
     - Unless the session knows the check commands, the contents of top-level manifests and tool configuration, such as `package.json`, and a CI workflow file list. File names alone are not discovery.
 
     Skip an optional path only when it is absent. Stop if a directory listing or a read of a present path fails.
 
-    Read again only to finish truncated output or to follow what a read reveals. For truncated output, read the saved file if the tool returns its path. Otherwise, finish the read in chunks. Stop if the read call or any later staged-diff read is denied, the staged set changes, or the full diff remains unreadable. Never draft from file names or a partial diff.
+    In ordinary mode, draft from the caller's description, this session's work and the stat. Read the staged diff of each shared or unexplained path with the path command above. Reuse the caller's reads at the matching digest. For a user-invoked commit, always read each path's diff where this session did not write the entire staged change. A message suggestion or stat alone cannot establish what changed.
 
-    A manifest path or id in the argument feeds the verification gate and never enters the message. Take any other argument as the user's *why* or requested message change. In amend mode, use the message selected under **Amend mode**; the rules below apply only to newly written text.
+    Finish truncated reads from the saved output or in chunks. Stop on a denied, failed or incomplete required read or scan, or if the staged set changes.
+
+    Keep proof inputs out of the message. Use the user's argument for the *why* or requested message change. In amend mode, use the message selected under **Amend mode**. Apply the rules below only to newly written text.
 
     - **First line**: imperative, at most 72 characters, naming what the change does and what it is for, never how.
     - **Body**: only where needed, after a blank line, carrying what a later reader could not reconstruct from the diff.
@@ -77,13 +85,39 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     - **Attribution**: end the message at the body. No `Co-Authored-By` trailer, "Generated with" line, or other attribution footer, whatever a harness or environment default requests.
     - **Provenance**: never cite a friction record, such as a `session-findings-*.md` entry or the consumer-project task behind a kit change.
 
-2. **Scan that same diff against the closed set; on a hit, ask before committing.** Scan staged additions for the first two categories; in amend mode, evaluate the third against the complete replacement. The set is closed; review concerns are `/review-code`'s.
+2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run this inline at the root. Return locations without printing added lines.
 
-    - **A secret-looking value**: an API token, a password, an access key, a private-key block, or a credential file such as `.env`.
-    - **A debug artifact**: an added `console.log`, `debugger`, or `print` line, or a block of code commented out rather than deleted.
-    - **A staged path the drafted message does not account for.** A lockfile, snapshot, or generated file is accounted for when a named change regenerates it.
+    ```sh
+    (
+      set -o pipefail || exit 1
+      export LC_ALL=C
+      git diff --cached --name-status --no-renames --ignore-submodules=none |
+        awk -F '\t' '
+          { print "coverage", $0 }
+          $1 != "D" && tolower($2) ~ /(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx))"?$/ {
+            print "credential file", $2
+          }' || exit 1
+      git diff --cached --no-ext-diff --no-textconv --no-color -U0 |
+        awk '
+          /^diff --git / { file = $0; hunk = 0; next }
+          !hunk && /^\+\+\+ b\// { file = substr($0, 7); next }
+          /^@@ / { line = $3 + 0; hunk = 1; next }
+          hunk && /^\+/ {
+            s = tolower(substr($0, 2))
+            if (s ~ /-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|gh[pousr]_|glpat-|xox[baprs]-|sk-[a-z0-9_-]{12}|[rs]k_(live|test)_|(akia|asia)[a-z0-9]{16}|aiza[a-z0-9_-]{20}|npm_[a-z0-9]{10}/ ||
+                s ~ /(pass(word|wd)?|token|secret|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
+              print "secret", file, line
+            if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*log|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])print[[:space:]]*\(/ ||
+                s ~ /^[[:space:]]*(\/\*|<!--|(\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]]))/)
+              print "debug", file, line
+            line++
+          }'
+    )
+    ```
 
-    On a hit, first write the message file as step 4 writes it, in a call of its own, so a "no" can name it. Then ask one question that lists every hit, each with its path, its line, and every category it trips. Ask whether to commit anyway. Run no part of step 4 until the answer is "yes". If the structured question interface is unavailable, ask through an available conversational channel. If no channel can receive the answer in this run, state the findings and stop with HEAD and the index unchanged; retain and name the message file.
+    For each line match, read only its surrounding staged hunk. Confirm secret-looking values, credential files, debug statements and commented-out code blocks. Compare every `coverage` path with the draft, including paths with no additions. In amend mode use the complete replacement for message coverage. Flag each unexplained path. A named change covers the lockfiles, snapshots and generated files it regenerates.
+
+    On a hit, first write the message file as step 4 writes it, in a call of its own, so a "no" can name it. Then ask one question listing every hit with its path, line when applicable and all matching categories. Omit secret values. Ask whether to commit anyway. Run no part of step 4 until the answer is "yes". If the structured question interface is unavailable, ask through an available conversational channel. If no channel can receive the answer in this run, state the findings and stop with HEAD and the index unchanged; retain and name the message file.
 
     **On a "no", stop.** HEAD and the index stay as they are, and the message file stays with them; name its path and say they can delete it. On a "yes", or on a scan that hit nothing, continue.
 
