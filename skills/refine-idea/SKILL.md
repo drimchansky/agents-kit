@@ -1,21 +1,30 @@
 ---
 name: refine-idea
-description: Use when asked to refine, ideate, sharpen, or stress-test a vague idea or rough concept before planning.
-argument-hint: '[idea or concept] [destination path]'
+description: Explain how something works in chat, or help refine, sharpen, or stress-test a rough idea before planning.
+argument-hint: '[question, topic, file path, or idea] [destination path for refinement]'
 ---
 
 ## Core Rules
 
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
-2. Load the domain pack: take the task's `**Domain:**` (default `engineering`; infer from the request when there's no `CONTEXT.md` yet, and record it in the `CONTEXT.md` you write) and apply `./references/<domain>/rules.md` on top of the core, plus the pack file each phase calls for (`exploration.md`, …). If the domain has no pack, run the neutral methodology and say so.
+2. Use the task's `**Domain:**` when its `CONTEXT.md` is available (default `engineering`). Otherwise infer the domain from the request. Apply `./references/<domain>/rules.md` and the pack file each phase calls for. Report a missing pack or phase file and use neutral methodology.
 
-Diverge, evaluate, then write the chosen concept to `<task-folder>/CONTEXT.md`, grounding later planning and execution. Summarize with its path after writing.
+## Choose the route
 
-## When to Refine (and When Not To)
+Route by intent before resolving a destination or running task repairs. A supplied task or path alone does not request refinement.
 
-**Refine when** the idea is vague enough that planning would guess at scope, several framings are plausible and none is chosen, hidden assumptions could kill the idea, or the user wants their thinking stress-tested.
+- **Explain how something works.** Follow the read-only explanation below. For an explanation alone, stop after answering in chat. Skip task writes, refinement questions and the planning handoff.
+- **Shape a change.** Refine when scope is unclear, several framings are plausible, hidden assumptions threaten the idea or the user requests a stress test. If they also ask for an explanation, give it first. Reuse its evidence to identify constraints and compare options during refinement.
+- **Plan a concrete change.** When the user knows what to build and wants a plan, recommend `plan-task` directly and stop.
 
-**Skip when** the user already knows what to build or the problem is concrete → `plan-task`; when they ask how something works → `explore`. Say so and recommend the skill directly.
+## Read-only explanation
+
+For project behavior, trace the relevant sources and cite specific lines or sections. For code, apply `./references/engineering/exploration.md`.
+For changing external claims, check the relevant version and local usage against authoritative documentation or changelogs. Cite those sources.
+
+Lead with purpose, then explain the behavior at the requested depth, from trigger to result. Include relevant side effects and limits. Distinguish verified facts from inference, flag conflicting evidence and say what remains unknown.
+
+The remaining sections apply only to refinement.
 
 ## Output File
 

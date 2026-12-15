@@ -1,6 +1,7 @@
 # Engineering Exploration
 
-How to explore reality when the domain is code: the recipe the neutral spine loads before planning (`plan-task`), comparing implementation approaches (`choose-approach`), grounding a review (`review-task`), grounding idea variations (`refine-idea`, via `../workflow/ideation.md`), re-verifying shipped claims on resume (`resume-task`), or grounding a standalone exploration (`explore`).
+`refine-idea` loads this guide directly for code explanations and through `../workflow/ideation.md` for idea variations.
+`plan-task` and `choose-approach` use it to ground plans and compare approaches. `review-task` checks plans against the code and `resume-task` rechecks shipped claims.
 
 ## Ground before designing
 
