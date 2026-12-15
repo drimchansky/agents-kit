@@ -1,10 +1,11 @@
-import { execFileSync, fork, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, fork, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants, cpus, homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 type Identity = { pid: number; start: string; group: number };
 type Result = { launch: "started" | "not-started" | "unknown"; code: number | null; signal: NodeJS.Signals | null; reason: string | null };
@@ -82,6 +83,7 @@ function sleep(ms: number): void {
 
 const LOCK_CLOCK_SLACK_MS = 5000;
 const LOCK_ABANDONED_MS = 10000;
+const LOCK_BUSY = "heavy-run queue is busy:";
 
 interface LockOwner {
   readonly pid: number;
@@ -131,8 +133,12 @@ function pidReused(pid: number, atMs: number): boolean {
   if (!Number.isFinite(atMs)) return false;
   const checked = Date.now();
   const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8" });
-  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout?.trim() ?? "");
-  if (listed.status !== 0 || elapsed === null) return false;
+  return listed.status === 0 && startedAfter(listed.stdout ?? "", checked, atMs);
+}
+
+function startedAfter(etime: string, checked: number, atMs: number): boolean {
+  const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (elapsed === null) return false;
   const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));
   const earliestStart = checked - (((days * 24 + hours) * 60 + minutes) * 60 + seconds + 1) * 1000;
   return earliestStart > atMs + LOCK_CLOCK_SLACK_MS;
@@ -224,6 +230,12 @@ function releaseLock(dir: string, token: string): void {
   abandonedLockTokens.add(token);
 }
 
+function lockBusy(dir: string): never {
+  const holder = readOwner(dir);
+  const detail = holder === null ? "no readable owner record, which another process may be reclaiming" : `pid ${holder.pid} since ${holder.at}`;
+  invalid(`${LOCK_BUSY} ${dir} is held by ${detail}. Retry shortly; remove the lock only if that process is gone.`);
+}
+
 export function withLock<T>(dir: string, work: () => T): T {
   const owner: LockOwner = { pid: process.pid, at: new Date().toISOString(), token: randomUUID() };
   const staged = `${dir}.new-${process.pid}-${owner.token}`;
@@ -255,13 +267,127 @@ export function withLock<T>(dir: string, work: () => T): T {
       } catch {}
     }
   }
-  if (!held) {
-    const holder = readOwner(dir);
-    const detail = holder === null ? "no readable owner record, which another process may be reclaiming" : `pid ${holder.pid} since ${holder.at}`;
-    invalid(`heavy-run queue is busy: ${dir} is held by ${detail}. Retry shortly; remove the lock only if that process is gone.`);
-  }
+  if (!held) lockBusy(dir);
   try {
     return work();
+  } finally {
+    releaseLock(dir, owner.token);
+  }
+}
+
+const execFileAsync = promisify(execFile);
+
+async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
+  if (!Number.isFinite(atMs) || signal?.aborted) return false;
+  const checked = Date.now();
+  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal }).catch(() => null);
+  return startedAfter(listed?.stdout ?? "", checked, atMs);
+}
+
+async function claimerAliveAsync(entry: string, changedAt: number, signal?: AbortSignal): Promise<boolean> {
+  const claimer = /^claim-(\d+)-/.exec(entry);
+  if (claimer === null) return false;
+  const pid = Number(claimer[1]);
+  return alive(pid) && !(await pidReusedAsync(pid, changedAt, signal));
+}
+
+async function ownerAliveAsync(owner: LockOwner, signal?: AbortSignal): Promise<boolean> {
+  return alive(owner.pid) && !(await pidReusedAsync(owner.pid, Date.parse(owner.at), signal));
+}
+
+async function claimLockAsync(dir: string, entry: string, abandoned: (found: LockOwner | null) => Promise<boolean>): Promise<boolean> {
+  const record = join(dir, entry);
+  const claim = join(dir, `claim-${process.pid}-${randomUUID()}.json`);
+  try {
+    renameSync(record, claim);
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
+    throw err;
+  }
+  const found = readOwnerFile(claim);
+  if (found === null && !existsSync(claim)) return false;
+  if (!(await abandoned(found))) {
+    if (entry !== "owner.json" && restoreOwner(dir, claim)) return false;
+    try {
+      renameSync(claim, record);
+    } catch {
+      return false;
+    }
+    return false;
+  }
+  removeLock(dir);
+  return true;
+}
+
+async function breakAbandonedLockAsync(dir: string, signal?: AbortSignal): Promise<boolean> {
+  let entries: string[];
+  let changedAt: number;
+  try {
+    entries = readdirSync(dir);
+    changedAt = lstatSync(dir).mtimeMs;
+    if (Date.now() - changedAt < LOCK_ABANDONED_MS) return false;
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return false;
+    throw err;
+  }
+  for (const entry of entries) {
+    if (signal?.aborted || await claimerAliveAsync(entry, changedAt, signal)) return false;
+  }
+  if (signal?.aborted) return false;
+  const [entry] = entries;
+  if (entry === undefined) return false;
+  if (entry === "owner.json") return claimLock(dir, entry, found => found === null);
+  return claimLockAsync(dir, entry, async found => found === null || !entry.startsWith("claim-") || !(await ownerAliveAsync(found, signal)));
+}
+
+async function breakStaleLockAsync(dir: string, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
+  const owner = readOwner(dir);
+  if (owner === null) return breakAbandonedLockAsync(dir, signal);
+  const abandonedOwn = owner.pid === process.pid && abandonedLockTokens.has(owner.token);
+  if (!abandonedOwn && await ownerAliveAsync(owner, signal)) return false;
+  if (signal?.aborted) return false;
+  const reclaimed = claimLock(dir, "owner.json", found => found?.token === owner.token);
+  if (reclaimed && abandonedOwn) abandonedLockTokens.delete(owner.token);
+  return reclaimed;
+}
+
+export async function withLockAsync<T>(dir: string, work: () => T, signal?: AbortSignal): Promise<T> {
+  const owner: LockOwner = { pid: process.pid, at: new Date().toISOString(), token: randomUUID() };
+  const staged = `${dir}.new-${process.pid}-${owner.token}`;
+  let held = false;
+  if (!signal?.aborted) {
+    try {
+      mkdirSync(staged, { mode: 0o700 });
+      writeFileSync(join(staged, "owner.json"), JSON.stringify(owner), { flag: "wx", mode: 0o600 });
+    } catch (err) {
+      try {
+        rmSync(staged, { recursive: true, force: true });
+      } catch {}
+      invalid(`cannot prepare lock ${staged}: ${String(err)}`);
+    }
+    try {
+      for (let attempt = 0; attempt < 40 && !held && !signal?.aborted; attempt++) {
+        try {
+          renameSync(staged, dir);
+          held = true;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code !== "EEXIST" && code !== "ENOTEMPTY") invalid(`cannot create lock ${dir}: ${String(err)}`);
+          if (!(await breakStaleLockAsync(dir, signal))) await delay(50, undefined, { signal }).catch(() => {});
+        }
+      }
+    } finally {
+      if (!held) {
+        try {
+          rmSync(staged, { recursive: true, force: true });
+        } catch {}
+      }
+    }
+  }
+  if (!held) lockBusy(dir);
+  try {
+    return await work();
   } finally {
     releaseLock(dir, owner.token);
   }
@@ -464,15 +590,21 @@ function readState(): State {
   return loadState().state;
 }
 
+function applyMutation<T>(work: (state: State) => T, skipUnchanged: boolean): T {
+  const { state, unsaved } = loadState();
+  const before = skipUnchanged ? JSON.stringify(state.active) : null;
+  const result = work(state);
+  if (skipUnchanged && !unsaved && before === JSON.stringify(state.active)) return result;
+  replaceJson(join(dir(), "state.json"), state);
+  return result;
+}
+
 function mutate<T>(work: (state: State) => T, { skipUnchanged = false }: { skipUnchanged?: boolean } = {}): T {
-  return withLock(join(dir(), "lock"), () => {
-    const { state, unsaved } = loadState();
-    const before = skipUnchanged ? JSON.stringify(state.active) : null;
-    const result = work(state);
-    if (skipUnchanged && !unsaved && before === JSON.stringify(state.active)) return result;
-    replaceJson(join(dir(), "state.json"), state);
-    return result;
-  });
+  return withLock(join(dir(), "lock"), () => applyMutation(work, skipUnchanged));
+}
+
+function mutateAsync<T>(work: (state: State) => T, signal?: AbortSignal): Promise<T> {
+  return withLockAsync(join(dir(), "lock"), () => applyMutation(work, false), signal);
 }
 
 function entry(state: State, id: string): Run {
@@ -758,8 +890,13 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   let command: Identity | null = null;
   let cause: unknown = "runner exited before reporting the command outcome";
   const child = fork(script, ["--runner", id], { detached: true, stdio: ["inherit", "inherit", "inherit", "ipc"], execArgv: [] });
+  const disconnected = new AbortController();
+  if (!child.connected) disconnected.abort();
+  const registrationSignal = AbortSignal.any([cancellation, disconnected.signal]);
+  let registering: Promise<void> | undefined;
   function disconnect(error: unknown) {
     cause = error;
+    disconnected.abort();
     if (child.connected) child.disconnect();
   }
   function cancel() {
@@ -767,33 +904,43 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
       child.send({ id, type: "cancel", signal: cancellation.reason }, error => { if (error) disconnect(error); });
     } else disconnect(cancellation.reason);
   }
+  async function register(pid: number) {
+    try {
+      if (pid !== child.pid) invalid("runner PID mismatch");
+      if (barrier) await barrier("ready", pid);
+      cancellation.throwIfAborted();
+      if (!child.connected || disconnected.signal.aborted) return;
+      const who = identity(pid);
+      if (who.group !== who.pid) invalid("runner did not create its group");
+      if (!await writeWhenFree(state => { entry(state, id).runner = who; }, registrationSignal)) return;
+      if (barrier) await barrier("registered", pid);
+      cancellation.throwIfAborted();
+      if (!child.connected || disconnected.signal.aborted) return;
+      permission = true;
+      child.send({ id, type: "start", argv }, error => { if (error) disconnect(error); });
+      if (barrier) await barrier("permitted", pid);
+    } catch (error) { disconnect(error); }
+  }
   cancellation.addEventListener("abort", cancel, { once: true });
   const collected = new Promise<void>(resolve => {
     let exited = false;
-    let disconnected = !child.connected;
-    const done = () => { if (exited && disconnected) resolve(); };
+    let ipcDisconnected = !child.connected;
+    const done = () => { if (exited && ipcDisconnected) resolve(); };
     child.once("error", error => {
       cause = error;
-      if (child.pid === undefined) resolve();
+      if (child.pid === undefined) {
+        disconnected.abort();
+        resolve();
+      }
     });
-    child.once("exit", () => { exited = true; done(); });
-    child.once("disconnect", () => { disconnected = true; done(); });
+    child.once("exit", () => { exited = true; disconnected.abort(); done(); });
+    child.once("disconnect", () => { ipcDisconnected = true; disconnected.abort(); done(); });
   });
-  child.on("message", async (message: { id: string; type: string; pid: number; result: Result; command?: Identity; started?: Time; finish?: Time }) => {
+  child.on("message", (message: { id: string; type: string; pid: number; result: Result; command?: Identity; started?: Time; finish?: Time }) => {
     try {
       if (message.id !== id) invalid("runner token mismatch");
-      if (message.type === "ready" && !permission) {
-        if (message.pid !== child.pid) invalid("runner PID mismatch");
-        if (barrier) await barrier("ready", message.pid);
-        cancellation.throwIfAborted();
-        const who = identity(message.pid);
-        if (who.group !== who.pid) invalid("runner did not create its group");
-        if (!await writeWhenFree(state => { entry(state, id).runner = who; }, cancellation, () => child.connected)) return;
-        if (barrier) await barrier("registered", message.pid);
-        cancellation.throwIfAborted();
-        permission = true;
-        child.send({ id, type: "start", argv }, error => { if (error) disconnect(error); });
-        if (barrier) await barrier("permitted", message.pid);
+      if (message.type === "ready" && !registering) {
+        registering = register(message.pid);
       } else if (message.type === "started") {
         group = message.pid;
         started = message.started ?? null;
@@ -815,7 +962,7 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   const reclaiming = reclaimAbandonedLock(waiting.signal);
   await collected;
   waiting.abort();
-  await reclaiming;
+  await Promise.all([registering, reclaiming]);
   cancellation.removeEventListener("abort", cancel);
   if (permission && !cleaned && !settled) {
     if (group === null || command === null) {
@@ -839,20 +986,33 @@ async function launch(id: string, argv: string[], { cancellation, barrier }: { c
   return { result: observed ?? failure(cause, { uncertain: permission }), cleaned, group, command, started, finish };
 }
 
+const isBusy = (error: unknown) => error instanceof Error && error.message.startsWith(LOCK_BUSY);
+
 function unlessBusy<T>(work: () => T): T | null {
   try {
     return work();
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("heavy-run queue is busy:")) return null;
+    if (isBusy(error)) return null;
     throw error;
   }
 }
 
+async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await work();
+  } catch (error) {
+    if (isBusy(error)) return null;
+    throw error;
+  }
+}
+
+const NOT_STARTED_WRITE_MS = 3000;
+
 const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50 * 2 ** count), undefined, { signal });
 
-async function writeWhenFree(record: (state: State) => void, signal?: AbortSignal, canRetry = () => true) {
-  for (let attempt = 0; !signal?.aborted && canRetry(); attempt++) {
-    if (unlessBusy(() => mutate(state => { record(state); return true; }))) return true;
+async function writeWhenFree(record: (state: State) => void, signal?: AbortSignal) {
+  for (let attempt = 0; !signal?.aborted; attempt++) {
+    if (await unlessBusyAsync(() => mutateAsync(state => { record(state); return true; }, signal))) return true;
     await backoff(attempt, signal).catch(() => {});
   }
   return false;
@@ -864,7 +1024,7 @@ async function reclaimAbandonedLock(stop: AbortSignal) {
     await backoff(attempt, stop).catch(() => {});
     if (stop.aborted || abandonedLockTokens.size === 0) continue;
     try {
-      if (unlessBusy(() => withLock(join(dir(), "lock"), () => true))) failing = false;
+      if (await unlessBusyAsync(() => withLockAsync(join(dir(), "lock"), () => true, stop))) failing = false;
     } catch (error) {
       if (!failing) warn(error);
       failing = true;
@@ -991,7 +1151,7 @@ export async function run({ label, receipt, argv }: { label: string; receipt: st
     retainTerminal(state, run, "finished", finish?.wall ?? Date.now());
   };
   try {
-    if (result.launch === "not-started") mutate(conclude);
+    if (result.launch === "not-started") await mutateAsync(conclude, AbortSignal.timeout(NOT_STARTED_WRITE_MS));
     else await writeWhenFree(conclude);
     for (let failures = 0; unlisted !== null; failures++) {
       if (failures === 0) warn(unlisted);

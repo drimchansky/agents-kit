@@ -1,3 +1,5 @@
+import "./fixtures/compile-cache.ts";
+import { exec, mapLimit } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -239,22 +241,31 @@ interface CheckRun {
   readonly stderr: string;
 }
 
+function checkRun(args: readonly string[], status: number | null, stdout: string, stderr: string): CheckRun {
+  assert.strictEqual(
+    status,
+    0,
+    `health-check.ts exited ${status} (the contract requires exit 0) for: ${args.join(" ")}\n${stderr}`,
+  );
+  const report: Report = JSON.parse(stdout, (_key, value) =>
+    typeof value === "object" && value !== null ? Object.freeze(value) : value,
+  );
+  return Object.freeze({ report, stderr });
+}
+
 function runCheck(args: readonly string[], cwd?: string): CheckRun {
   const run = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd,
     encoding: "utf8",
     maxBuffer: MAX_BUFFER_BYTES,
   });
-  assert.strictEqual(
-    run.status,
-    0,
-    `health-check.ts exited ${run.status} (the contract requires exit 0) for: ${args.join(" ")}\n` +
-      `${run.stderr ?? run.error?.message ?? ""}`,
-  );
-  const report: Report = JSON.parse(run.stdout, (_key, value) =>
-    typeof value === "object" && value !== null ? Object.freeze(value) : value,
-  );
-  return Object.freeze({ report, stderr: run.stderr });
+  return checkRun(args, run.status, run.stdout, run.stderr ?? run.error?.message ?? "");
+}
+
+async function runCheckAsync(args: readonly string[], cwd?: string): Promise<CheckRun> {
+  const run = await exec(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8" });
+  assert.ifError(run.error);
+  return checkRun(args, run.status, run.stdout, run.stderr);
 }
 
 function findingCount(report: Report, check?: string): number {
@@ -1995,8 +2006,10 @@ describe("each single-home --installs fixture, compared once", () => {
     AGY_SKILL_LINK_STALE_HOME, FRESH_ANTIGRAVITY_HOME,
   ];
   const homeRuns = new Map<string, CheckRun>();
-  before(() => {
-    for (const home of [...userFixHomes, ...rerunHomes]) homeRuns.set(home, runCheck(["--installs", KIT, home]));
+  before(async () => {
+    await mapLimit([...userFixHomes, ...rerunHomes], 6, async (home) => {
+      homeRuns.set(home, await runCheckAsync(["--installs", KIT, home]));
+    });
   });
 
   function homeRun(home: string): CheckRun {

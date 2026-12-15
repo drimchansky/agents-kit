@@ -1,3 +1,4 @@
+import "./fixtures/compile-cache.ts";
 import assert from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";

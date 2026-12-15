@@ -1,5 +1,6 @@
+import "./fixtures/compile-cache.ts";
+import { createLimiter, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
-import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   lstatSync,
@@ -19,6 +20,7 @@ import { basename, delimiter, dirname, join, relative, resolve, sep } from "node
 import { after, before, describe, test, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { configDeclaresHooks, mergeHookJson } from "../setup.ts";
 
 const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = resolve(TESTS_DIR, "..");
@@ -26,7 +28,6 @@ const SETUP = join(REPO_DIR, "setup.ts");
 const HEALTH_CHECK = join(REPO_DIR, "scripts", "health-check.ts");
 const AGENTS_DIR = join(REPO_DIR, "agents");
 const ANTIGRAVITY_AGENTS_DIR = join(REPO_DIR, "antigravity", "agents");
-const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --disable-warning=ExperimentalWarning`;
 const MARKER = ".agents-kit";
 const CORE_RULES_MARKER = ".agents-kit-core-rules";
@@ -176,6 +177,15 @@ interface SetupRun {
   readonly status: number | null;
   readonly stderr: string;
   readonly log: string;
+}
+
+interface SpawnOutput {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stdoutBuffer: Buffer;
+  readonly stderr: string;
+  readonly diagnostic: string;
+  readonly error?: Error;
 }
 
 interface CleanInstall {
@@ -571,19 +581,27 @@ function assertIsolatedHome(candidate: string): void {
   assert.strictEqual(pathKind(resolved), "directory", `the isolated HOME must be a real directory: ${candidate}`);
 }
 
-function spawnSetup(isolatedHome: string): SetupRun & { readonly stdout: string } {
-  assertIsolatedHome(isolatedHome);
-  const run = spawnSync(process.execPath, [SETUP], {
-    encoding: "utf8",
-    env: { ...process.env, HOME: isolatedHome },
-    maxBuffer: MAX_BUFFER_BYTES,
-  });
-  const stderr = run.stderr ?? run.error?.message ?? "";
-  return { status: run.status, stdout: run.stdout ?? "", stderr, log: `${run.stdout ?? ""}\n${stderr}` };
+async function spawnCollect(
+  command: string,
+  args: readonly string[],
+  options: { readonly env?: NodeJS.ProcessEnv; readonly input?: string } = {},
+): Promise<SpawnOutput> {
+  const run = await exec(command, args, options);
+  const stderr = run.stderr.toString("utf8");
+  return { status: run.status, stdout: run.stdout.toString("utf8"), stdoutBuffer: run.stdout, stderr, diagnostic: stderr !== "" ? stderr : (run.error?.message ?? ""), error: run.error };
 }
 
-function runSetup(isolatedHome: string): string {
-  const run = spawnSetup(isolatedHome);
+async function spawnSetup(isolatedHome: string): Promise<SetupRun & { readonly stdout: string }> {
+  assertIsolatedHome(isolatedHome);
+  const run = await spawnCollect(process.execPath, [SETUP], {
+    env: { ...process.env, HOME: isolatedHome },
+  });
+  const stderr = run.diagnostic;
+  return { status: run.status, stdout: run.stdout, stderr, log: `${run.stdout}\n${stderr}` };
+}
+
+async function runSetup(isolatedHome: string): Promise<string> {
+  const run = await spawnSetup(isolatedHome);
   assert.strictEqual(run.status, 0, `setup.ts failed for isolated HOME ${isolatedHome}\n${run.log}`);
   return run.stdout;
 }
@@ -605,20 +623,27 @@ function installedKitEntry(settingsPath: string, event = HOOK_EVENT): HookEntry 
   }
 }
 
-function referenceKitEntries(scenario: Scenario): KitEntries {
-  const referenceHome = join(scenario.root, "reference-home");
-  mkdirSync(referenceHome);
-  runSetup(referenceHome);
-  const settings = join(referenceHome, ".claude", "settings.json");
-  const subagent = installedKitEntry(settings);
-  const preCompact = installedKitEntry(settings, PRE_COMPACT_EVENT);
-  assert.ok(subagent !== null, `the reference install wrote no ${HOOK_EVENT} entry`);
-  assert.ok(preCompact !== null, `the reference install wrote no ${PRE_COMPACT_EVENT} entry`);
-  const session = installedKitEntry(settings, SESSION_EVENT);
-  assert.ok(session !== null, "the reference install wrote no SessionStart entry");
-  const codexSession = installedKitEntry(join(referenceHome, ".codex", "hooks.json"), SESSION_EVENT);
-  assert.ok(codexSession !== null, "the Codex reference install wrote no SessionStart entry");
-  return { subagent, preCompact, session, codexSession };
+let cachedKitEntries: Promise<KitEntries> | null = null;
+
+const limitSession = createLimiter(6);
+
+function referenceKitEntries(): Promise<KitEntries> {
+  cachedKitEntries ??= (async () => {
+    const referenceHome = join(TEST_ROOT, "reference-home");
+    mkdirSync(referenceHome);
+    await runSetup(referenceHome);
+    const settings = join(referenceHome, ".claude", "settings.json");
+    const subagent = installedKitEntry(settings);
+    const preCompact = installedKitEntry(settings, PRE_COMPACT_EVENT);
+    assert.ok(subagent !== null, `the reference install wrote no ${HOOK_EVENT} entry`);
+    assert.ok(preCompact !== null, `the reference install wrote no ${PRE_COMPACT_EVENT} entry`);
+    const session = installedKitEntry(settings, SESSION_EVENT);
+    assert.ok(session !== null, "the reference install wrote no SessionStart entry");
+    const codexSession = installedKitEntry(join(referenceHome, ".codex", "hooks.json"), SESSION_EVENT);
+    assert.ok(codexSession !== null, "the Codex reference install wrote no SessionStart entry");
+    return frozen({ subagent, preCompact, session, codexSession });
+  })();
+  return cachedKitEntries;
 }
 
 function oneCommandProblems(event: string, entry: HookEntry, token: string): string[] {
@@ -665,36 +690,35 @@ function sessionEntryProblems(entry: HookEntry | null, host: "claude" | "codex" 
   ];
 }
 
-function sessionOutput(home: string, command: string, transcript: string | null | undefined): string {
+async function sessionOutput(home: string, command: string, transcript: string | null | undefined): Promise<string> {
   assertIsolatedHome(home);
-  const run = spawnSync("sh", ["-c", command], {
-    encoding: "utf8",
+  const run = await limitSession(() => spawnCollect("sh", ["-c", command], {
     env: { ...process.env, NODE_OPTIONS, HOME: home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
     input: JSON.stringify({ hook_event_name: SESSION_EVENT, source: "compact", transcript_path: transcript }),
-  });
-  assert.strictEqual(run.status, 0, run.stderr ?? run.error?.message);
+  }));
+  assert.strictEqual(run.status, 0, run.diagnostic);
   assert.strictEqual(run.stderr, "");
   return run.stdout;
 }
 
+let transcriptSequence = 0;
+
 function transcriptFile(scenario: Scenario, records: readonly unknown[]): string {
-  const path = join(scenario.root, "session.jsonl");
+  const path = join(scenario.root, `session-${++transcriptSequence}.jsonl`);
   writeFileSync(path, records.map((record) => JSON.stringify(record) + "\n").join(""));
   return path;
 }
 
-function hookOutputProblems(isolatedHome: string, entry: HookEntry | null): string[] {
+async function hookOutputProblems(isolatedHome: string, entry: HookEntry | null): Promise<string[]> {
   assertIsolatedHome(isolatedHome);
   const command = entry?.hooks[0]?.command;
   if (command === undefined) return [`no installed ${HOOK_EVENT} command to run`];
-  const run = spawnSync("sh", ["-c", command], {
-    encoding: "utf8",
+  const run = await spawnCollect("sh", ["-c", command], {
     env: { ...process.env, HOME: isolatedHome, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
     input: JSON.stringify({ hook_event_name: HOOK_EVENT, agent_type: "Explore" }),
-    maxBuffer: MAX_BUFFER_BYTES,
   });
-  if (run.status !== 0 || run.stderr !== "") {
-    return [`the hook command exited ${run.status}: ${run.stderr ?? run.error?.message ?? ""}`];
+  if (run.error !== undefined || run.status !== 0 || run.stderr !== "") {
+    return [`the hook command exited ${run.status}: ${run.diagnostic}`];
   }
   let output: unknown;
   try {
@@ -712,51 +736,52 @@ function hookOutputProblems(isolatedHome: string, entry: HookEntry | null): stri
   ];
 }
 
-function preCompactRunProblems(isolatedHome: string, entry: HookEntry | null, expected: Buffer): string[] {
+async function preCompactRunProblems(isolatedHome: string, entry: HookEntry | null, expected: Buffer): Promise<string[]> {
   assertIsolatedHome(isolatedHome);
   const command = entry?.hooks[0]?.command;
   if (command === undefined) return [`no installed ${PRE_COMPACT_EVENT} command to run`];
-  return COMPACTION_TRIGGERS.flatMap((trigger) => {
-    const run = spawnSync("sh", ["-c", command], {
-      env: { ...process.env, HOME: isolatedHome, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
-      input: JSON.stringify({ hook_event_name: PRE_COMPACT_EVENT, trigger, custom_instructions: "" }),
-      maxBuffer: MAX_BUFFER_BYTES,
-    });
-    const stderr = run.stderr?.toString("utf8") ?? run.error?.message ?? "";
-    if (run.status !== 0 || stderr !== "") return [`the ${trigger} ${PRE_COMPACT_EVENT} command exited ${run.status}: ${stderr}`];
-    return run.stdout.equals(expected)
-      ? []
-      : [`the ${trigger} ${PRE_COMPACT_EVENT} command printed ${JSON.stringify(run.stdout.toString("utf8"))}`];
-  });
+  const results = await Promise.all(
+    COMPACTION_TRIGGERS.map(async (trigger) => {
+      const run = await spawnCollect("sh", ["-c", command], {
+        env: { ...process.env, HOME: isolatedHome, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
+        input: JSON.stringify({ hook_event_name: PRE_COMPACT_EVENT, trigger, custom_instructions: "" }),
+      });
+      const stderr = run.diagnostic;
+      if (run.status !== 0 || stderr !== "") return [`the ${trigger} ${PRE_COMPACT_EVENT} command exited ${run.status}: ${stderr}`];
+      return run.stdoutBuffer.equals(expected)
+        ? []
+        : [`the ${trigger} ${PRE_COMPACT_EVENT} command printed ${JSON.stringify(run.stdout)}`];
+    }),
+  );
+  return results.flat();
 }
 
-function preCompactOutputProblems(isolatedHome: string, entry: HookEntry | null): string[] {
+async function preCompactOutputProblems(isolatedHome: string, entry: HookEntry | null): Promise<string[]> {
   const installed = join(isolatedHome, ".claude", SUMMARY_REFERENCE);
   if (pathKind(installed) !== "file") return [`the summary reference is not installed at ${installed}`];
   return preCompactRunProblems(isolatedHome, entry, readFileSync(installed));
 }
 
-function unreadableSummaryProblems(scenario: Scenario, entry: HookEntry | null): string[] {
+async function unreadableSummaryProblems(scenario: Scenario, entry: HookEntry | null): Promise<string[]> {
   const emptyHome = join(scenario.root, "empty-home");
   const directoryHome = join(scenario.root, "summary-directory-home");
   mkdirSync(emptyHome, { recursive: true });
   mkdirSync(join(directoryHome, ".claude", SUMMARY_REFERENCE), { recursive: true });
-  return [emptyHome, directoryHome].flatMap((home) => preCompactRunProblems(home, entry, Buffer.alloc(0)));
+  const results = await Promise.all([emptyHome, directoryHome].map((home) => preCompactRunProblems(home, entry, Buffer.alloc(0))));
+  return results.flat();
 }
 
-function settingsDriftProblems(scenario: Scenario): string[] {
+async function settingsDriftProblems(scenario: Scenario): Promise<string[]> {
   assertIsolatedHome(scenario.home);
-  const run = spawnSync(process.execPath, [HEALTH_CHECK, "--installs", REPO_DIR, scenario.claude, scenario.codex], {
-    encoding: "utf8",
+  const run = await spawnCollect(process.execPath, [HEALTH_CHECK, "--installs", REPO_DIR, scenario.claude, scenario.codex], {
     env: { ...process.env, NODE_OPTIONS, HOME: scenario.home },
-    maxBuffer: MAX_BUFFER_BYTES,
   });
-  if (run.status !== 0 || run.stderr) return [`health-check exited ${run.status}: ${run.stderr ?? run.error?.message}`];
+  if (run.status !== 0 || run.stderr !== "") return [`health-check exited ${run.status}: ${run.diagnostic}`];
   let report: { readonly findings: readonly { readonly path: string; readonly detail: string }[]; readonly unreadable: number };
   try {
     report = JSON.parse(run.stdout);
   } catch {
-    return [`health-check printed no JSON report (exit ${run.status}): ${run.stderr ?? run.error?.message ?? ""}`];
+    return [`health-check printed no JSON report (exit ${run.status}): ${run.diagnostic}`];
   }
   if (report.unreadable !== 0) return [`health-check found ${report.unreadable} unreadable paths`];
   return report.findings.map((finding) => `health-check reports ${finding.path}: ${finding.detail}`);
@@ -766,9 +791,9 @@ function fileSnapshot(paths: readonly string[]): (Buffer | null)[] {
   return paths.map((path) => (pathKind(path) === "absent" ? null : readFileSync(path)));
 }
 
-function rerunProblems(isolatedHome: string, paths: readonly string[]): string[] {
+async function rerunProblems(isolatedHome: string, paths: readonly string[]): Promise<string[]> {
   const first = fileSnapshot(paths);
-  runSetup(isolatedHome);
+  await runSetup(isolatedHome);
   const second = fileSnapshot(paths);
   return paths.flatMap((path, index) =>
     first[index] !== null && isDeepStrictEqual(first[index], second[index]) ? [] : [`a rerun changed or lacked ${path}`],
@@ -781,8 +806,8 @@ function linkProblems(link: string, target: string): string[] {
     : [`expected ${link} to remain a symlink to ${target} (found ${pathKind(link)})`];
 }
 
-function observeCleanInstall(scenario: Scenario): CleanInstall {
-  const stdout = runSetup(scenario.home);
+async function observeCleanInstall(scenario: Scenario): Promise<CleanInstall> {
+  const stdout = await runSetup(scenario.home);
   const settings = join(scenario.claude, "settings.json");
   const hooks = join(scenario.codex, "hooks.json");
   const codexSession = installedKitEntry(hooks, SESSION_EVENT);
@@ -820,14 +845,14 @@ function observeCleanInstall(scenario: Scenario): CleanInstall {
       ...absenceProblems(join(scenario.antigravity, "hooks.json")),
     ],
     antigravitySettings: absenceProblems(join(scenario.antigravity, "settings.json")),
-    hookOutput: hookOutputProblems(scenario.home, kitEntry),
-    preCompactOutput: preCompactOutputProblems(scenario.home, preCompactEntry),
-    unreadableSummary: unreadableSummaryProblems(scenario, preCompactEntry),
-    settingsDrift: settingsDriftProblems(scenario),
+    hookOutput: await hookOutputProblems(scenario.home, kitEntry),
+    preCompactOutput: await preCompactOutputProblems(scenario.home, preCompactEntry),
+    unreadableSummary: await unreadableSummaryProblems(scenario, preCompactEntry),
+    settingsDrift: await settingsDriftProblems(scenario),
   };
   return {
     ...install,
-    rerun: rerunProblems(scenario.home, [
+    rerun: await rerunProblems(scenario.home, [
       join(scenario.claude, "rules", RULE_FILE),
       join(scenario.antigravity, "rules", RULE_FILE),
       settings,
@@ -837,11 +862,11 @@ function observeCleanInstall(scenario: Scenario): CleanInstall {
   };
 }
 
-function observeTomlParse(codexHome: string): TomlProbe {
+async function observeTomlParse(codexHome: string): Promise<TomlProbe> {
   for (const interpreter of TOML_INTERPRETERS) {
-    const available = spawnSync(interpreter, ["-c", "import tomllib"], { encoding: "utf8" });
+    const available = await spawnCollect(interpreter, ["-c", "import tomllib"]);
     if (available.error !== undefined || available.status !== 0) continue;
-    const run = spawnSync(
+    const run = await spawnCollect(
       interpreter,
       [
         "-c",
@@ -856,22 +881,20 @@ function observeTomlParse(codexHome: string): TomlProbe {
         ].join("\n"),
         ...agentSources("toml").map((name) => join(codexHome, "agents", name)),
       ],
-      { encoding: "utf8", maxBuffer: MAX_BUFFER_BYTES },
     );
-    return { interpreter, status: run.status, output: `${run.stdout ?? ""}\n${run.stderr ?? ""}` };
+    return { interpreter, status: run.status, output: `${run.stdout}\n${run.stderr}` };
   }
   return { interpreter: null, status: null, output: "" };
 }
 
-function runDoctor(codexHome: string, args: readonly string[]): SetupRun {
-  const run = spawnSync("codex", ["--strict-config", "doctor", ...args], {
-    encoding: "utf8",
+async function runDoctor(codexHome: string, args: readonly string[]): Promise<SetupRun> {
+  const run = await spawnCollect("codex", ["--strict-config", "doctor", ...args], {
     env: { ...process.env, CODEX_HOME: codexHome },
-    maxBuffer: MAX_BUFFER_BYTES,
   });
   return {
     status: run.error === undefined ? run.status : null,
-    log: run.error === undefined ? `${run.stdout ?? ""}\n${run.stderr ?? ""}` : "",
+    stderr: run.error === undefined ? run.stderr : "",
+    log: run.error === undefined ? `${run.stdout}\n${run.stderr}` : "",
   };
 }
 
@@ -882,16 +905,16 @@ function doctorConfigLine(log: string): string {
   return lines.slice(heading + 1).find((line) => /config\s+loaded/.test(line)) ?? "";
 }
 
-function observeDoctor(codexHome: string): DoctorProbe {
-  const summary = runDoctor(codexHome, ["--summary"]);
+async function observeDoctor(codexHome: string): Promise<DoctorProbe> {
+  const summary = await runDoctor(codexHome, ["--summary"]);
   if (summary.status === null) return { available: false, configLine: "", summary: "", detail: "" };
   const configLine = doctorConfigLine(summary.log);
-  const detail = configLine.includes(WARNED_CONFIG) ? runDoctor(codexHome, ["--no-color", "--ascii"]).log : "";
+  const detail = configLine.includes(WARNED_CONFIG) ? (await runDoctor(codexHome, ["--no-color", "--ascii"])).log : "";
   return { available: true, configLine, summary: summary.log, detail };
 }
 
-function observeManagedReinstall(scenario: Scenario): ManagedReinstall {
-  runSetup(scenario.home);
+async function observeManagedReinstall(scenario: Scenario): Promise<ManagedReinstall> {
+  await runSetup(scenario.home);
   for (const name of agentSources("md")) writeFileSync(join(scenario.claude, "agents", name), "stale managed Claude definition\n");
   for (const name of agentSources("toml")) writeFileSync(join(scenario.codex, "agents", name), "stale managed Codex definition\n");
   for (const name of agentSources("md", ANTIGRAVITY_AGENTS_DIR)) {
@@ -910,7 +933,7 @@ function observeManagedReinstall(scenario: Scenario): ManagedReinstall {
   writeFileSync(join(scenario.antigravity, "CORE_RULES.md"), "legacy managed core rules\n");
   writeFileSync(join(scenario.claude, "rules", RULE_FILE), "stale managed rule file\n");
   writeFileSync(join(scenario.antigravity, "rules", RULE_FILE), "stale managed Antigravity rule file\n");
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return {
     claudeAgent: agentProblems(scenario.claude, "md"),
     codexAgent: agentProblems(scenario.codex, "toml"),
@@ -921,29 +944,29 @@ function observeManagedReinstall(scenario: Scenario): ManagedReinstall {
   };
 }
 
-function observeRetiredSkill(scenario: Scenario): string[] {
-  runSetup(scenario.home);
+async function observeRetiredSkill(scenario: Scenario): Promise<string[]> {
+  await runSetup(scenario.home);
   for (const home of hostHomes(scenario)) {
     const skill = join(home, "skills", RETIRED_SKILL);
     mkdirSync(skill);
     writeFileSync(join(skill, MARKER), "");
     writeFileSync(join(skill, "SKILL.md"), "retired managed skill\n");
   }
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return [
     ...hostHomes(scenario).flatMap((home) => absenceProblems(join(home, "skills", RETIRED_SKILL))),
     ...allSharedPayloadProblems(scenario),
   ];
 }
 
-function observeUserOwnedSkill(scenario: Scenario): PreservedHomes {
-  runSetup(scenario.home);
+async function observeUserOwnedSkill(scenario: Scenario): Promise<PreservedHomes> {
+  await runSetup(scenario.home);
   for (const home of hostHomes(scenario)) {
     const skill = join(home, "skills", RETIRED_SKILL);
     mkdirSync(skill);
     writeFileSync(join(skill, "SKILL.md"), USER_RETIRED_SKILL);
   }
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return {
     claude: preservedSkillProblems(scenario.claude, RETIRED_SKILL, USER_RETIRED_SKILL),
     codex: preservedSkillProblems(scenario.codex, RETIRED_SKILL, USER_RETIRED_SKILL),
@@ -951,15 +974,15 @@ function observeUserOwnedSkill(scenario: Scenario): PreservedHomes {
   };
 }
 
-function observeLiveNameCollision(scenario: Scenario, collidingSkill: string): LiveNameCollision {
-  runSetup(scenario.home);
+async function observeLiveNameCollision(scenario: Scenario, collidingSkill: string): Promise<LiveNameCollision> {
+  await runSetup(scenario.home);
   for (const home of hostHomes(scenario)) {
     const skill = join(home, "skills", collidingSkill);
     rmSync(skill, { recursive: true, force: true });
     mkdirSync(skill);
     writeFileSync(join(skill, "SKILL.md"), USER_LIVE_SKILL);
   }
-  const log = runSetup(scenario.home);
+  const log = await runSetup(scenario.home);
   const collision = {
     skips: countExactLines(log, `  skipped (not kit-managed): ${collidingSkill}`),
     problems: hostHomes(scenario).flatMap((home) => [
@@ -968,7 +991,7 @@ function observeLiveNameCollision(scenario: Scenario, collidingSkill: string): L
     ]),
   };
   for (const home of hostHomes(scenario)) rmSync(join(home, "skills", collidingSkill), { recursive: true, force: true });
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return { collision, recovery: allSharedPayloadProblems(scenario) };
 }
 
@@ -993,8 +1016,8 @@ function preservedAgentProblems(hostHome: string, definition: { extension: strin
   ];
 }
 
-function observeAgentCollision(scenario: Scenario, role: string): ExecutorCollision {
-  runSetup(scenario.home);
+async function observeAgentCollision(scenario: Scenario, role: string): Promise<ExecutorCollision> {
+  await runSetup(scenario.home);
   const marker = `${AGENT_MARKER_PREFIX}${role}`;
   rmSync(join(scenario.claude, "agents", marker));
   rmSync(join(scenario.codex, "agents", marker));
@@ -1003,7 +1026,7 @@ function observeAgentCollision(scenario: Scenario, role: string): ExecutorCollis
   writeFileSync(join(scenario.codex, "agents", `${role}.toml`), USER_CODEX_EXECUTOR);
   writeFileSync(join(scenario.antigravity, "agents", `${role}.md`), USER_ANTIGRAVITY_EXECUTOR);
   writeUnrelatedAgents(scenario);
-  const log = runSetup(scenario.home);
+  const log = await runSetup(scenario.home);
   const collision = {
     skips: countMatchingLines(log, `skipped (not kit-managed): agents/${role}`),
     claude: preservedAgentProblems(scenario.claude, { extension: "md", content: USER_CLAUDE_EXECUTOR, role }),
@@ -1013,7 +1036,7 @@ function observeAgentCollision(scenario: Scenario, role: string): ExecutorCollis
     unrelatedCodex: contentProblems(join(scenario.codex, "agents", "bystander.toml"), UNRELATED_CODEX_AGENT),
     unrelatedAntigravity: contentProblems(join(scenario.antigravity, "agents", "bystander.md"), UNRELATED_ANTIGRAVITY_AGENT),
   };
-  const rerunLog = runSetup(scenario.home);
+  const rerunLog = await runSetup(scenario.home);
   return {
     ...collision,
     reinstall: {
@@ -1035,13 +1058,13 @@ function orphanAgents(hostHome: string, extension: string, dir = AGENTS_DIR): vo
   }
 }
 
-function observeOrphanRecovery(scenario: Scenario): OrphanRecovery {
-  runSetup(scenario.home);
+async function observeOrphanRecovery(scenario: Scenario): Promise<OrphanRecovery> {
+  await runSetup(scenario.home);
   writeUnrelatedAgents(scenario);
   orphanAgents(scenario.claude, "md");
   orphanAgents(scenario.codex, "toml");
   orphanAgents(scenario.antigravity, "md", ANTIGRAVITY_AGENTS_DIR);
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return {
     claudeAgent: agentProblems(scenario.claude, "md"),
     codexAgent: agentProblems(scenario.codex, "toml"),
@@ -1050,7 +1073,7 @@ function observeOrphanRecovery(scenario: Scenario): OrphanRecovery {
   };
 }
 
-function observeWholeHomeConflict(scenario: Scenario): RefusedRun {
+async function observeWholeHomeConflict(scenario: Scenario): Promise<RefusedRun> {
   const reference = join(scenario.claude, "references", "user.txt");
   const coreRules = join(scenario.codex, "CORE_RULES.md");
   const antigravityRules = join(scenario.antigravityShared, "CORE_RULES.md");
@@ -1060,7 +1083,7 @@ function observeWholeHomeConflict(scenario: Scenario): RefusedRun {
   writeFileSync(reference, USER_CLAUDE_REFERENCE);
   writeFileSync(coreRules, USER_CODEX_CORE_RULES);
   writeFileSync(antigravityRules, USER_ANTIGRAVITY_CORE_RULES);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [
@@ -1086,10 +1109,10 @@ function claudeAndCodexInstallProblems(scenario: Scenario): string[] {
   ];
 }
 
-function observeAntigravitySharedFile(scenario: Scenario): RefusedRun {
+async function observeAntigravitySharedFile(scenario: Scenario): Promise<RefusedRun> {
   mkdirSync(dirname(scenario.antigravityShared), { recursive: true });
   writeFileSync(scenario.antigravityShared, USER_ANTIGRAVITY_SHARED_FILE);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [
@@ -1100,14 +1123,14 @@ function observeAntigravitySharedFile(scenario: Scenario): RefusedRun {
   };
 }
 
-function observeAntigravitySharedLink(scenario: Scenario): RefusedRun {
+async function observeAntigravitySharedLink(scenario: Scenario): Promise<RefusedRun> {
   const target = join(scenario.root, "user-shared-dir");
   const targetFile = join(target, "user.txt");
   mkdirSync(target, { recursive: true });
   writeFileSync(targetFile, USER_ANTIGRAVITY_SHARED_TARGET);
   mkdirSync(dirname(scenario.antigravityShared), { recursive: true });
   symlinkSync(target, scenario.antigravityShared);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [
@@ -1120,14 +1143,14 @@ function observeAntigravitySharedLink(scenario: Scenario): RefusedRun {
   };
 }
 
-function observeUnmarkedAntigravityLegacy(scenario: Scenario): UnmarkedAntigravityLegacy {
+async function observeUnmarkedAntigravityLegacy(scenario: Scenario): Promise<UnmarkedAntigravityLegacy> {
   const legacyReferences = join(scenario.antigravity, "references");
   const legacyReferenceFile = join(legacyReferences, "user.md");
   const legacyCoreRules = join(scenario.antigravity, "CORE_RULES.md");
   mkdirSync(legacyReferences, { recursive: true });
   writeFileSync(legacyReferenceFile, USER_ANTIGRAVITY_LEGACY_REFERENCE);
   writeFileSync(legacyCoreRules, USER_ANTIGRAVITY_CORE_RULES);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     legacy: [
@@ -1146,14 +1169,14 @@ function observeUnmarkedAntigravityLegacy(scenario: Scenario): UnmarkedAntigravi
   };
 }
 
-function observeAntigravityLegacyCoreRulesDir(scenario: Scenario): AntigravityLegacyCoreRulesDir {
+async function observeAntigravityLegacyCoreRulesDir(scenario: Scenario): Promise<AntigravityLegacyCoreRulesDir> {
   const legacyCoreRules = join(scenario.antigravity, "CORE_RULES.md");
   const legacyCoreRulesFile = join(legacyCoreRules, "user.md");
   const legacyCoreRulesMarker = join(scenario.antigravity, CORE_RULES_MARKER);
   mkdirSync(legacyCoreRules, { recursive: true });
   writeFileSync(legacyCoreRulesFile, USER_ANTIGRAVITY_LEGACY_CORE_RULES_DIR_FILE);
   writeFileSync(legacyCoreRulesMarker, "");
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     legacy: [
@@ -1173,12 +1196,12 @@ function observeAntigravityLegacyCoreRulesDir(scenario: Scenario): AntigravityLe
   };
 }
 
-function observeLinkedAntigravityConfig(scenario: Scenario): string[] {
+async function observeLinkedAntigravityConfig(scenario: Scenario): Promise<string[]> {
   const configTarget = join(scenario.home, LINKED_CONFIG_DIR);
   mkdirSync(configTarget, { recursive: true });
   mkdirSync(dirname(scenario.antigravity), { recursive: true });
   symlinkSync(configTarget, scenario.antigravity);
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return [
     ...(pathKind(scenario.antigravity) === "symlink" ? [] : [`expected ${scenario.antigravity} to stay a symlink`]),
     ...sharedPayloadProblems(
@@ -1207,30 +1230,30 @@ function preservedTargetProblems(target: string): string[] {
   return pathKind(target) === "directory" ? [] : [`a link target was removed through the symlink: ${target}`];
 }
 
-function observeRepoLink(scenario: Scenario): string[] {
+async function observeRepoLink(scenario: Scenario): Promise<string[]> {
   linkSkills(scenario, join(REPO_DIR, "skills"));
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return [...reclaimedProblems(scenario), ...preservedTargetProblems(join(REPO_DIR, "skills"))];
 }
 
-function observeDanglingLink(scenario: Scenario): string[] {
+async function observeDanglingLink(scenario: Scenario): Promise<string[]> {
   linkSkills(scenario, join(scenario.root, "never-created", "skills"));
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return reclaimedProblems(scenario);
 }
 
-function observeForeignKitLink(scenario: Scenario): string[] {
+async function observeForeignKitLink(scenario: Scenario): Promise<string[]> {
   const foreignKit = join(scenario.root, "foreign-kit");
   mkdirSync(join(foreignKit, "skills"), { recursive: true });
   mkdirSync(join(foreignKit, "references"), { recursive: true });
   writeFileSync(join(foreignKit, "setup.ts"), "// a second kit checkout\n");
   writeFileSync(join(foreignKit, "CORE_RULES.md"), "# a second kit checkout\n");
   linkSkills(scenario, join(foreignKit, "skills"));
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return [...reclaimedProblems(scenario), ...preservedTargetProblems(join(foreignKit, "skills"))];
 }
 
-function observeLinkedEntry(scenario: Scenario): string[] {
+async function observeLinkedEntry(scenario: Scenario): Promise<string[]> {
   const target = join(scenario.root, "user-owned-marked", LINKED_ENTRY_NAME);
   mkdirSync(target, { recursive: true });
   writeFileSync(join(target, MARKER), "");
@@ -1239,7 +1262,7 @@ function observeLinkedEntry(scenario: Scenario): string[] {
     mkdirSync(join(home, "skills"), { recursive: true });
     symlinkSync(target, join(home, "skills", LINKED_ENTRY_NAME));
   }
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return [
     ...hostHomes(scenario).flatMap((home) => {
       const link = join(home, "skills", LINKED_ENTRY_NAME);
@@ -1251,12 +1274,12 @@ function observeLinkedEntry(scenario: Scenario): string[] {
   ];
 }
 
-function observeUserLink(scenario: Scenario): RefusedRun {
+async function observeUserLink(scenario: Scenario): Promise<RefusedRun> {
   const target = join(scenario.root, "user-owned", "skills");
   mkdirSync(target, { recursive: true });
   writeFileSync(join(target, "SKILL.md"), USER_LINK_SKILL);
   linkSkills(scenario, target);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [
@@ -1277,10 +1300,10 @@ function antigravityRuleFile(scenario: Scenario): string {
   return join(scenario.antigravity, "rules", RULE_FILE);
 }
 
-function observeRuleOwner(scenario: Scenario, ruleFile: string, content: string): CollisionRun & SetupRun {
+async function observeRuleOwner(scenario: Scenario, ruleFile: string, content: string): Promise<CollisionRun & SetupRun> {
   mkdirSync(dirname(ruleFile), { recursive: true });
   writeFileSync(ruleFile, content);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     skips: countExactLines(run.log, RULE_FILE_SKIP),
@@ -1291,14 +1314,14 @@ function observeRuleOwner(scenario: Scenario, ruleFile: string, content: string)
   };
 }
 
-function observeLinkedRule(scenario: Scenario): CollisionRun & SetupRun {
+async function observeLinkedRule(scenario: Scenario): Promise<CollisionRun & SetupRun> {
   const ruleFile = claudeRuleFile(scenario);
   const target = join(scenario.root, "user-rule.md");
   mkdirSync(dirname(ruleFile), { recursive: true });
   writeFileSync(join(dirname(ruleFile), CORE_RULES_MARKER), "");
   writeFileSync(target, USER_RULE_FILE);
   symlinkSync(target, ruleFile);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     skips: countExactLines(run.log, RULE_FILE_SKIP),
@@ -1306,12 +1329,12 @@ function observeLinkedRule(scenario: Scenario): CollisionRun & SetupRun {
   };
 }
 
-function observeDanglingRule(scenario: Scenario): CollisionRun & SetupRun {
+async function observeDanglingRule(scenario: Scenario): Promise<CollisionRun & SetupRun> {
   const ruleFile = claudeRuleFile(scenario);
   const target = join(scenario.root, "missing-rule.md");
   mkdirSync(dirname(ruleFile), { recursive: true });
   symlinkSync(target, ruleFile);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     skips: countExactLines(run.log, RULE_FILE_SKIP),
@@ -1388,8 +1411,8 @@ function movedHookProblems(stdout: string, names: readonly string[]): string[] {
   return stdout.includes(named) ? problems : [...problems, `setup did not name the moved Codex hooks as ${named}\n${stdout}`];
 }
 
-function observeHookMerge(scenario: Scenario): SettingsMerge {
-  const { subagent: kitEntry, preCompact, session, codexSession } = referenceKitEntries(scenario);
+async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
+  const { subagent: kitEntry, preCompact, session, codexSession } = await referenceKitEntries();
   const hooks = join(scenario.codex, "hooks.json");
   mkdirSync(scenario.codex, { recursive: true });
   const [orcaStart, last] = ORCA_STARTS;
@@ -1419,7 +1442,7 @@ function observeHookMerge(scenario: Scenario): SettingsMerge {
   });
   mkdirSync(dirname(settings), { recursive: true });
   writeFileSync(settings, settingsText(input));
-  const stdout = runSetup(scenario.home);
+  const stdout = await runSetup(scenario.home);
   const expected = withHookEntries(USER_SETTINGS, {
     [HOOK_EVENT]: [
       USER_SUBAGENT_ENTRY,
@@ -1461,13 +1484,13 @@ function observeHookMerge(scenario: Scenario): SettingsMerge {
       `${SESSION_EVENT} hook from 1:22 to 2:20 (matcher "startup", command "…")`,
       `${SESSION_EVENT} hook from 2:0 to 3:0 (matcher "resume", command "echo …")`,
     ]),
-    drift: settingsDriftProblems(scenario),
-    rerun: rerunProblems(scenario.home, [settings, hooks]),
+    drift: await settingsDriftProblems(scenario),
+    rerun: await rerunProblems(scenario.home, [settings, hooks]),
   };
 }
 
-function observeAppendedHooks(scenario: Scenario): SettingsMerge {
-  const { subagent, preCompact, session, codexSession } = referenceKitEntries(scenario);
+async function observeAppendedHooks(scenario: Scenario): Promise<SettingsMerge> {
+  const { subagent, preCompact, session, codexSession } = await referenceKitEntries();
   const hooks = join(scenario.codex, "hooks.json");
   mkdirSync(scenario.codex, { recursive: true });
   const userStarts = [commandEntry(`${codexSession.hooks[0].command} --user`, "^compact$"), ...ORCA_STARTS];
@@ -1480,7 +1503,7 @@ function observeAppendedHooks(scenario: Scenario): SettingsMerge {
     settings,
     settingsText(withHookEntries(USER_SETTINGS, { [HOOK_EVENT]: userSubagent, [PRE_COMPACT_EVENT]: userPreCompact, [SESSION_EVENT]: [USER_START, USER_RESUME] })),
   );
-  const stdout = runSetup(scenario.home);
+  const stdout = await runSetup(scenario.home);
   const expected = withHookEntries(USER_SETTINGS, {
     [HOOK_EVENT]: [...userSubagent, subagent],
     [PRE_COMPACT_EVENT]: [...userPreCompact, preCompact],
@@ -1489,13 +1512,13 @@ function observeAppendedHooks(scenario: Scenario): SettingsMerge {
   return {
     merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([...userStarts, codexSession]))],
     retrust: movedHookProblems(stdout, []),
-    drift: settingsDriftProblems(scenario),
-    rerun: rerunProblems(scenario.home, [settings, hooks]),
+    drift: await settingsDriftProblems(scenario),
+    rerun: await rerunProblems(scenario.home, [settings, hooks]),
   };
 }
 
-function observeNullHookLists(scenario: Scenario): NullListMerge {
-  const { subagent, preCompact, session, codexSession } = referenceKitEntries(scenario);
+async function observeNullHookLists(scenario: Scenario): Promise<NullListMerge> {
+  const { subagent, preCompact, session, codexSession } = await referenceKitEntries();
   const hooks = join(scenario.codex, "hooks.json");
   mkdirSync(scenario.codex, { recursive: true });
   writeFileSync(hooks, settingsText({ hooks: { SessionStart: null } }));
@@ -1505,7 +1528,7 @@ function observeNullHookLists(scenario: Scenario): NullListMerge {
     settings,
     settingsText({ ...SYNCED_USER_SETTINGS, hooks: { ...SYNCED_USER_SETTINGS.hooks, [HOOK_EVENT]: null, [PRE_COMPACT_EVENT]: null, [SESSION_EVENT]: null } }),
   );
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     merged: [
       ...(run.status === 0 ? [] : [`setup.ts exited ${run.status} over null hook lists:\n${run.log}`]),
@@ -1515,14 +1538,14 @@ function observeNullHookLists(scenario: Scenario): NullListMerge {
         settingsText(withHookEntries(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session] })),
       ),
     ],
-    drift: settingsDriftProblems(scenario),
+    drift: await settingsDriftProblems(scenario),
   };
 }
 
-function observeRefusedFile(scenario: Scenario, path: string, text: string): RefusedRun {
+async function observeRefusedFile(scenario: Scenario, path: string, text: string): Promise<RefusedRun> {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [
@@ -1533,11 +1556,11 @@ function observeRefusedFile(scenario: Scenario, path: string, text: string): Ref
   };
 }
 
-function codexConfigProblems(scenario: Scenario, config: string, expectNotice: boolean): string[] {
+async function codexConfigProblems(scenario: Scenario, config: string, expectNotice: boolean): Promise<string[]> {
   const configPath = join(scenario.codex, "config.toml");
   mkdirSync(scenario.codex, { recursive: true });
   writeFileSync(configPath, config);
-  const stdout = runSetup(scenario.home);
+  const stdout = await runSetup(scenario.home);
   return [
     ...sessionEntryProblems(installedKitEntry(join(scenario.codex, "hooks.json"), SESSION_EVENT), "codex"),
     ...contentProblems(configPath, config),
@@ -1545,12 +1568,12 @@ function codexConfigProblems(scenario: Scenario, config: string, expectNotice: b
   ];
 }
 
-function observeDanglingSettings(scenario: Scenario): RefusedRun {
+async function observeDanglingSettings(scenario: Scenario): Promise<RefusedRun> {
   const settings = join(scenario.claude, "settings.json");
   const target = join(scenario.root, "missing-settings-parent", "settings.json");
   mkdirSync(dirname(settings), { recursive: true });
   symlinkSync(target, settings);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [
@@ -1562,8 +1585,8 @@ function observeDanglingSettings(scenario: Scenario): RefusedRun {
   };
 }
 
-function observeLinkedFiles(scenario: Scenario): LinkedFiles {
-  const { subagent, preCompact, session, codexSession } = referenceKitEntries(scenario);
+async function observeLinkedFiles(scenario: Scenario): Promise<LinkedFiles> {
+  const { subagent, preCompact, session, codexSession } = await referenceKitEntries();
   const synced = join(scenario.root, "synced");
   const syncedSettings = join(synced, "settings.json");
   const syncedHooks = join(synced, "hooks.json");
@@ -1580,7 +1603,7 @@ function observeLinkedFiles(scenario: Scenario): LinkedFiles {
   writeFileSync(syncedCodexAgents, SYNCED_CODEX_LINE);
   symlinkSync(syncedSettings, settings);
   symlinkSync(syncedCodexAgents, codexAgents);
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return {
     settings: [
       ...linkProblems(settings, syncedSettings),
@@ -1600,15 +1623,15 @@ function observeLinkedFiles(scenario: Scenario): LinkedFiles {
   };
 }
 
-function observeCodexBlockEdits(scenario: Scenario): CodexBlockEdits {
+async function observeCodexBlockEdits(scenario: Scenario): Promise<CodexBlockEdits> {
   const codexAgents = join(scenario.codex, "AGENTS.md");
   mkdirSync(dirname(codexAgents), { recursive: true });
   writeFileSync(codexAgents, USER_CODEX_LINE);
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   const appended = contentProblems(codexAgents, `${USER_CODEX_LINE}\n${CODEX_BLOCK}\n`);
-  const rerun = rerunProblems(scenario.home, [codexAgents]);
+  const rerun = await rerunProblems(scenario.home, [codexAgents]);
   writeFileSync(codexAgents, `${USER_CODEX_HEAD}${STALE_CODEX_BLOCK}${USER_CODEX_TAIL}`);
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   return {
     appended,
     rerun,
@@ -1616,7 +1639,7 @@ function observeCodexBlockEdits(scenario: Scenario): CodexBlockEdits {
   };
 }
 
-function observeRenamedWrites(scenario: Scenario): string[] {
+async function observeRenamedWrites(scenario: Scenario): Promise<string[]> {
   const paths = [join(scenario.claude, "settings.json"), join(scenario.codex, "AGENTS.md")];
   for (const path of paths) mkdirSync(dirname(path), { recursive: true });
   writeFileSync(paths[0], settingsText(USER_SETTINGS));
@@ -1624,7 +1647,7 @@ function observeRenamedWrites(scenario: Scenario): string[] {
   const modes = [0o600, 0o640];
   paths.forEach((path, index) => chmodSync(path, modes[index]));
   const inodes = paths.map((path) => statSync(path).ino);
-  runSetup(scenario.home);
+  await runSetup(scenario.home);
   const octal = (mode: number): string => mode.toString(8).padStart(4, "0");
   return paths.flatMap((path, index) => {
     const stats = statSync(path);
@@ -1649,23 +1672,23 @@ function blockedRulesProblems(scenario: Scenario): string[] {
   ];
 }
 
-function observeDanglingRules(scenario: Scenario): RefusedRun {
+async function observeDanglingRules(scenario: Scenario): Promise<RefusedRun> {
   const rules = join(scenario.claude, "rules");
   const target = join(scenario.root, "missing-rules-parent", "rules");
   mkdirSync(dirname(rules), { recursive: true });
   symlinkSync(target, rules);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [...linkProblems(rules, target), ...absenceProblems(target), ...blockedRulesProblems(scenario)],
   };
 }
 
-function observeRulesFile(scenario: Scenario): RefusedRun {
+async function observeRulesFile(scenario: Scenario): Promise<RefusedRun> {
   const rules = join(scenario.claude, "rules");
   mkdirSync(dirname(rules), { recursive: true });
   writeFileSync(rules, RULES_FILE_TEXT);
-  const run = spawnSetup(scenario.home);
+  const run = await spawnSetup(scenario.home);
   return {
     ...run,
     problems: [...contentProblems(rules, RULES_FILE_TEXT), ...blockedRulesProblems(scenario)],
@@ -1688,6 +1711,7 @@ after(() => {
   rmSync(TEST_ROOT, { recursive: true, force: true });
 });
 
+describe("concurrent", { concurrency: 6 }, () => {
 test("the compaction summary reference stays under the hook output limit", () => {
   const text = readFileSync(join(REPO_DIR, SUMMARY_REFERENCE), "utf8");
   assert.ok(
@@ -1695,7 +1719,6 @@ test("the compaction summary reference stays under the hook output limit", () =>
     `${SUMMARY_REFERENCE} holds ${text.length} characters; Claude Code cuts hook output at ${HOOK_CONTEXT_LIMIT}`,
   );
 });
-
 test("the repository agents/ directory holds no subdirectory for the Claude Code plugin scan to register", () => {
   const subdirectories = readdirSync(AGENTS_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -1706,11 +1729,28 @@ test("the repository agents/ directory holds no subdirectory for the Claude Code
   );
 });
 
+describe("an import of setup.ts", () => {
+  const scenario = useScenario("import-only");
+
+  test("importing setup.ts installs nothing", async () => {
+    assertIsolatedHome(scenario.home);
+    const run = await spawnCollect(
+      process.execPath,
+      ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(SETUP).href)});`],
+      { env: { ...process.env, NODE_OPTIONS, HOME: scenario.home } },
+    );
+    assert.deepStrictEqual(
+      { status: run.status, stdout: run.stdout, stderr: run.diagnostic, home: readdirSync(scenario.home) },
+      { status: 0, stdout: "", stderr: "", home: [] },
+    );
+  });
+});
+
 describe("a clean install into an empty home", () => {
   const scenario = useScenario("clean-install");
   let clean: CleanInstall;
-  before(() => {
-    clean = frozen(observeCleanInstall(scenario));
+  before(async () => {
+    clean = frozen(await observeCleanInstall(scenario));
   });
 
   test("clean install agent definitions match their sources in all three homes", () => {
@@ -1810,11 +1850,16 @@ describe("a clean install into an empty home", () => {
       }
       const extension = home === scenario.codex ? "toml" : "md";
       const adapter = readFileSync(join(home, "agents", `secretary.${extension}`), "utf8");
-      assert.match(adapter, /secretary-contract\.md/);
       if (home === scenario.claude) {
-        assert.match(adapter, /^disallowedTools: Write, Edit, NotebookEdit, Agent, SendMessage, Monitor, TaskStop$/m);
+        const [header, body = ""] = adapter.split("\n---\n");
+        assert.match(header, /^name: secretary$/m, "the Claude adapter carries the role name the effective-definition check selects by");
+        assert.match(header, /^disallowedTools: Write, Edit, NotebookEdit, Agent, SendMessage, Monitor, TaskStop$/m);
+        assert.doesNotMatch(header, /^tools:/m, "an allowlist would drop the connectors the secretary reads");
+        assert.match(body, /`references\/workflow\/secretary-contract\.md`/, "the Claude adapter's body carries the citation the effective-definition check reads");
       } else {
-        assert.doesNotMatch(adapter, /^(?:sandbox_mode|approval_policy|approvals_reviewer|default_permissions|permissions|network_access)\s*=/m);
+        assert.match(adapter, /^name = "secretary"$/m, "the Codex adapter carries the role name the effective-definition check selects by");
+        assert.match(adapter, /developer_instructions = """[\s\S]*secretary-contract\.md/);
+        assert.doesNotMatch(adapter, /^(?:sandbox_mode|approval_policy|approvals_reviewer|default_permissions|permissions|network_access|model_provider)\s*=/m);
       }
     }
   });
@@ -1846,8 +1891,8 @@ describe("a clean install into an empty home", () => {
     );
   });
 
-  test("installed Codex agent TOML definitions parse without permission overrides", (t: TestContext) => {
-    const probe = observeTomlParse(scenario.codex);
+  test("installed Codex agent TOML definitions parse without permission overrides", async (t: TestContext) => {
+    const probe = await observeTomlParse(scenario.codex);
     if (probe.interpreter === null) {
       t.skip("no Python carrying tomllib is installed, so the deployed TOML was not parsed");
       return;
@@ -1859,12 +1904,12 @@ describe("a clean install into an empty home", () => {
     );
   });
 
-  test("Codex strict-config doctor reports a valid configuration (its exit status only reflects environmental diagnostics)", (t: TestContext) => {
+  test("Codex strict-config doctor reports a valid configuration (its exit status only reflects environmental diagnostics)", async (t: TestContext) => {
     if (process.env.AGENTS_KIT_LIVE_CODEX_DOCTOR !== "1") {
       t.skip("set AGENTS_KIT_LIVE_CODEX_DOCTOR=1 to run Codex diagnostics with network access");
       return;
     }
-    const probe = observeDoctor(scenario.codex);
+    const probe = await observeDoctor(scenario.codex);
     if (!probe.available) {
       t.skip("codex is not installed, so its strict-config doctor was not run");
       return;
@@ -1879,8 +1924,8 @@ describe("a clean install into an empty home", () => {
 describe("a managed reinstall over edited kit-owned files", () => {
   const scenario = useScenario("managed-reinstall");
   let managed: ManagedReinstall;
-  before(() => {
-    managed = frozen(observeManagedReinstall(scenario));
+  before(async () => {
+    managed = frozen(await observeManagedReinstall(scenario));
   });
 
   test("managed reinstall agent definitions match their sources in all three homes", () => {
@@ -1902,8 +1947,8 @@ describe("a managed reinstall over edited kit-owned files", () => {
 describe("a reinstall after a marked skill leaves the source set", () => {
   const scenario = useScenario("retired-skill");
   let retired: readonly string[];
-  before(() => {
-    retired = frozen(observeRetiredSkill(scenario));
+  before(async () => {
+    retired = frozen(await observeRetiredSkill(scenario));
   });
 
   test("reinstall removes a marker-owned skill dropped from the source set", () => {
@@ -1914,8 +1959,8 @@ describe("a reinstall after a marked skill leaves the source set", () => {
 describe("a reinstall beside an unmarked user skill", () => {
   const scenario = useScenario("user-owned-skill");
   let userSkill: PreservedHomes;
-  before(() => {
-    userSkill = frozen(observeUserOwnedSkill(scenario));
+  before(async () => {
+    userSkill = frozen(await observeUserOwnedSkill(scenario));
   });
 
   test("an unmarked user-owned skill directory is byte-preserved in all three homes", () => {
@@ -1928,10 +1973,10 @@ describe("a reinstall beside an unmarked user skill", () => {
 describe("a user directory at a live skill name, then removed", () => {
   const scenario = useScenario("live-name");
   let liveName: LiveNameCollision;
-  before(() => {
+  before(async () => {
     const collidingSkill = skillNames()[0];
     assert.ok(collidingSkill !== undefined, "no source skill is available for the name-collision case");
-    liveName = frozen(observeLiveNameCollision(scenario, collidingSkill));
+    liveName = frozen(await observeLiveNameCollision(scenario, collidingSkill));
   });
 
   test("an unmarked directory at a live skill name is reported, preserved, and never entered", () => {
@@ -1947,8 +1992,8 @@ describe("a user directory at a live skill name, then removed", () => {
 for (const role of ["executor", "tester", "verifier"]) describe(`unmarked ${role} definitions beside unrelated agents, installed twice`, () => {
   const scenario = useScenario(`${role}-collision`);
   let collision: ExecutorCollision;
-  before(() => {
-    collision = frozen(observeAgentCollision(scenario, role));
+  before(async () => {
+    collision = frozen(await observeAgentCollision(scenario, role));
   });
 
   test(`unmarked ${role} collisions are reported and byte-preserved in all three homes`, () => {
@@ -1973,8 +2018,8 @@ for (const role of ["executor", "tester", "verifier"]) describe(`unmarked ${role
 describe("agent markers whose definitions were removed", () => {
   const scenario = useScenario("orphan-markers");
   let orphan: OrphanRecovery;
-  before(() => {
-    orphan = frozen(observeOrphanRecovery(scenario));
+  before(async () => {
+    orphan = frozen(await observeOrphanRecovery(scenario));
   });
 
   test("orphan-marker recovery agent definitions match their sources in all three homes", () => {
@@ -1991,8 +2036,8 @@ describe("agent markers whose definitions were removed", () => {
 describe("a home holding user-owned shared roots", () => {
   const scenario = useScenario("whole-home-conflict");
   let conflict: RefusedRun;
-  before(() => {
-    conflict = frozen(observeWholeHomeConflict(scenario));
+  before(async () => {
+    conflict = frozen(await observeWholeHomeConflict(scenario));
   });
 
   test("whole-home conflict safeguards preserve both native homes without partial installation", () => {
@@ -2007,8 +2052,8 @@ describe("a home holding user-owned shared roots", () => {
 describe("a regular file where the Antigravity shared root belongs", () => {
   const scenario = useScenario("antigravity-shared-file");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeAntigravitySharedFile(scenario));
+  before(async () => {
+    refused = frozen(await observeAntigravitySharedFile(scenario));
   });
 
   test("a regular file at the Antigravity shared root is refused on stderr, preserved, and spares Claude and Codex", () => {
@@ -2031,8 +2076,8 @@ describe("a regular file where the Antigravity shared root belongs", () => {
 describe("a symlink where the Antigravity shared root belongs", () => {
   const scenario = useScenario("antigravity-shared-link");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeAntigravitySharedLink(scenario));
+  before(async () => {
+    refused = frozen(await observeAntigravitySharedLink(scenario));
   });
 
   test("a symlink at the Antigravity shared root is refused on stderr, preserved, and spares Claude and Codex", () => {
@@ -2055,8 +2100,8 @@ describe("a symlink where the Antigravity shared root belongs", () => {
 describe("unmarked legacy references and CORE_RULES.md in the Antigravity home", () => {
   const scenario = useScenario("antigravity-legacy-unmarked");
   let legacy: UnmarkedAntigravityLegacy;
-  before(() => {
-    legacy = frozen(observeUnmarkedAntigravityLegacy(scenario));
+  before(async () => {
+    legacy = frozen(await observeUnmarkedAntigravityLegacy(scenario));
   });
 
   test("unmarked legacy Antigravity files survive unmarked while the kit installs into the shared root", () => {
@@ -2073,8 +2118,8 @@ describe("unmarked legacy references and CORE_RULES.md in the Antigravity home",
 describe("a legacy CORE_RULES.md directory beside its marker in the Antigravity home", () => {
   const scenario = useScenario("antigravity-legacy-core-rules-dir");
   let legacy: AntigravityLegacyCoreRulesDir;
-  before(() => {
-    legacy = frozen(observeAntigravityLegacyCoreRulesDir(scenario));
+  before(async () => {
+    legacy = frozen(await observeAntigravityLegacyCoreRulesDir(scenario));
   });
 
   test("a directory at legacy CORE_RULES.md beside its marker survives untouched while Antigravity installs cleanly", () => {
@@ -2097,8 +2142,8 @@ describe("a legacy CORE_RULES.md directory beside its marker in the Antigravity 
 describe("an Antigravity config directory linked from a different depth", () => {
   const scenario = useScenario("antigravity-linked-config");
   let problems: readonly string[];
-  before(() => {
-    problems = frozen(observeLinkedAntigravityConfig(scenario));
+  before(async () => {
+    problems = frozen(await observeLinkedAntigravityConfig(scenario));
   });
 
   test("each installed skill's references link resolves to the shared root through a linked ~/.gemini/config", () => {
@@ -2112,8 +2157,8 @@ describe("an Antigravity config directory linked from a different depth", () => 
 describe("a skills symlink into this repo", () => {
   const scenario = useScenario("repo-link");
   let problems: readonly string[];
-  before(() => {
-    problems = frozen(observeRepoLink(scenario));
+  before(async () => {
+    problems = frozen(await observeRepoLink(scenario));
   });
 
   test("a skills symlink into this repo is reclaimed", () => {
@@ -2124,8 +2169,8 @@ describe("a skills symlink into this repo", () => {
 describe("a dangling skills symlink", () => {
   const scenario = useScenario("dangling-link");
   let problems: readonly string[];
-  before(() => {
-    problems = frozen(observeDanglingLink(scenario));
+  before(async () => {
+    problems = frozen(await observeDanglingLink(scenario));
   });
 
   test("a dangling skills symlink is reclaimed", () => {
@@ -2136,8 +2181,8 @@ describe("a dangling skills symlink", () => {
 describe("a skills symlink into another kit checkout", () => {
   const scenario = useScenario("foreign-kit-link");
   let problems: readonly string[];
-  before(() => {
-    problems = frozen(observeForeignKitLink(scenario));
+  before(async () => {
+    problems = frozen(await observeForeignKitLink(scenario));
   });
 
   test("a skills symlink to another kit checkout is reclaimed", () => {
@@ -2148,8 +2193,8 @@ describe("a skills symlink into another kit checkout", () => {
 describe("a linked skill entry whose target holds a marker", () => {
   const scenario = useScenario("linked-entry");
   let problems: readonly string[];
-  before(() => {
-    problems = frozen(observeLinkedEntry(scenario));
+  before(async () => {
+    problems = frozen(await observeLinkedEntry(scenario));
   });
 
   test("the reclaim sweep skips a linked entry even when its target holds a marker", () => {
@@ -2163,8 +2208,8 @@ describe("a linked skill entry whose target holds a marker", () => {
 describe("a skills symlink into a user directory", () => {
   const scenario = useScenario("user-link");
   let userLink: RefusedRun;
-  before(() => {
-    userLink = frozen(observeUserLink(scenario));
+  before(async () => {
+    userLink = frozen(await observeUserLink(scenario));
   });
 
   test("a skills symlink the kit does not own is refused, leaving the home uninstalled", () => {
@@ -2184,8 +2229,8 @@ describe("a skills symlink into a user directory", () => {
 describe("an unmarked Claude rule file", () => {
   const scenario = useScenario("rule-owner");
   let ruleOwner: CollisionRun & SetupRun;
-  before(() => {
-    ruleOwner = frozen(observeRuleOwner(scenario, claudeRuleFile(scenario), USER_RULE_FILE));
+  before(async () => {
+    ruleOwner = frozen(await observeRuleOwner(scenario, claudeRuleFile(scenario), USER_RULE_FILE));
   });
 
   test("an unmarked Claude rule file is reported, preserved, and left unmarked", () => {
@@ -2198,8 +2243,8 @@ describe("an unmarked Claude rule file", () => {
 describe("an unmarked Antigravity rule file", () => {
   const scenario = useScenario("antigravity-rule-owner");
   let ruleOwner: CollisionRun & SetupRun;
-  before(() => {
-    ruleOwner = frozen(observeRuleOwner(scenario, antigravityRuleFile(scenario), USER_ANTIGRAVITY_RULE_FILE));
+  before(async () => {
+    ruleOwner = frozen(await observeRuleOwner(scenario, antigravityRuleFile(scenario), USER_ANTIGRAVITY_RULE_FILE));
   });
 
   test("an unmarked Antigravity rule file is reported, preserved, and left unmarked", () => {
@@ -2212,8 +2257,8 @@ describe("an unmarked Antigravity rule file", () => {
 describe("a marked Claude rule symlink", () => {
   const scenario = useScenario("linked-rule");
   let linkedRule: CollisionRun & SetupRun;
-  before(() => {
-    linkedRule = frozen(observeLinkedRule(scenario));
+  before(async () => {
+    linkedRule = frozen(await observeLinkedRule(scenario));
   });
 
   test("a marked Claude rule symlink is reported and preserves its link and target", () => {
@@ -2226,8 +2271,8 @@ describe("a marked Claude rule symlink", () => {
 describe("an unmarked dangling Claude rule symlink", () => {
   const scenario = useScenario("dangling-rule");
   let danglingRule: CollisionRun & SetupRun;
-  before(() => {
-    danglingRule = frozen(observeDanglingRule(scenario));
+  before(async () => {
+    danglingRule = frozen(await observeDanglingRule(scenario));
   });
 
   test("an unmarked dangling Claude rule symlink is reported, preserved, and left unmarked", () => {
@@ -2240,8 +2285,8 @@ describe("an unmarked dangling Claude rule symlink", () => {
 describe("a dangling Claude rules link", () => {
   const scenario = useScenario("dangling-rules");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeDanglingRules(scenario));
+  before(async () => {
+    refused = frozen(await observeDanglingRules(scenario));
   });
 
   test("a dangling rules link is preserved and exits 1 after the hook merges and the Codex home installs", () => {
@@ -2253,8 +2298,8 @@ describe("a dangling Claude rules link", () => {
 describe("a user file where the Claude rules directory belongs", () => {
   const scenario = useScenario("rules-file");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRulesFile(scenario));
+  before(async () => {
+    refused = frozen(await observeRulesFile(scenario));
   });
 
   test("a file where rules/ belongs is preserved and exits 1 after the hook merges and the Codex home installs", () => {
@@ -2263,7 +2308,7 @@ describe("a user file where the Claude rules directory belongs", () => {
   });
 });
 
-describe("the installed Claude SessionStart command after compaction", () => {
+describe("the installed Claude SessionStart command after compaction", { concurrency: false }, () => {
   const scenario = useScenario("claude-compaction");
   const skillsDir = join(scenario.claude, "skills");
   const skill = (name: string) => join(skillsDir, name, "SKILL.md");
@@ -2293,8 +2338,8 @@ describe("the installed Claude SessionStart command after compaction", () => {
     "If you were still running it, read it in full before your next step.",
   ];
   let command: string;
-  before(() => {
-    runSetup(scenario.home);
+  before(async () => {
+    await runSetup(scenario.home);
     const entry = installedKitEntry(join(scenario.claude, "settings.json"), SESSION_EVENT);
     assert.ok(entry);
     command = entry.hooks[0].command;
@@ -2304,9 +2349,10 @@ describe("the installed Claude SessionStart command after compaction", () => {
     writeFileSync(skill("personal"), "user skill");
   });
 
-  test("after commit and five later skills, only the newest gets a conditional read before the next step", () => {
+  describe("concurrent", { concurrency: 6 }, () => {
+  test("after commit and five later skills, only the newest gets a conditional read before the next step", async () => {
     const path = transcriptFile(scenario, [...typed("commit"), ...laterSkills.flatMap((name) => invoke(name))]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("review-task"),
@@ -2318,7 +2364,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("repeated typed, tool and attachment invocations move each skill forward and retain attachment-only skills", () => {
+  test("repeated typed, tool and attachment invocations move each skill forward and retain attachment-only skills", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
       ...typed("review-task"),
@@ -2333,28 +2379,17 @@ describe("the installed Claude SessionStart command after compaction", () => {
       ...typed("personal"),
       { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
     ]);
-    const [, latest, , , ...others] = sessionOutput(scenario.home, command, path).trim().split("\n");
+    const [, latest, , , ...others] = (await sessionOutput(scenario.home, command, path)).trim().split("\n");
     assert.strictEqual(latest, `Most recent kit skill: ${skill("commit")}`);
     assert.deepStrictEqual(others, ["implement-task", "review-task", "plan-task"].map(skill));
   });
 
-  test("a single invoked skill gets a notice with no other paths", () => {
+  test("a single invoked skill gets a notice with no other paths", async () => {
     const path = transcriptFile(scenario, typed("maintain"));
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
   });
 
-  test("a commonjs package.json in the home still lets the notice print", () => {
-    const path = transcriptFile(scenario, typed("maintain"));
-    const packageJson = join(scenario.home, "package.json");
-    writeFileSync(packageJson, '{"type":"commonjs"}\n');
-    try {
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
-    } finally {
-      rmSync(packageJson);
-    }
-  });
-
-  test("a repeated new kit skill stays alone after newer non-kit and invalid sightings are filtered", () => {
+  test("a repeated new kit skill stays alone after newer non-kit and invalid sightings are filtered", async () => {
     const name = "new_1";
     mkdirSync(dirname(skill(name)));
     writeFileSync(skill(name), "x");
@@ -2362,10 +2397,10 @@ describe("the installed Claude SessionStart command after compaction", () => {
     const path = transcriptFile(scenario, [
       ...typed(name), ...invoke(name), ...invoke("explore"), ...typed("personal"), ...invoke("../skills/commit"),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice(name).join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(name).join("\n") + "\n");
   });
 
-  test("the first kit entry in an attachment can become the most recent skill", () => {
+  test("the first kit entry in an attachment can become the most recent skill", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
       ...invoke("plan-task"),
@@ -2375,7 +2410,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
         { name: "review-task", path: "userSettings:review-task", content: "short" },
       ] } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("commit"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("review-task"),
@@ -2384,7 +2419,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("a skill an attachment credits to another source is left out, with its typed sightings", () => {
+  test("a skill an attachment credits to another source is left out, with its typed sightings", async () => {
     const path = transcriptFile(scenario, [
       ...typed("commit"),
       ...invoke("plan-task"),
@@ -2392,25 +2427,25 @@ describe("the installed Claude SessionStart command after compaction", () => {
         { name: "commit", path: "policySettings:commit", content: "short" },
       ] } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("a later kit sighting lists a skill an earlier attachment credited to another source", () => {
+  test("a later kit sighting lists a skill an earlier attachment credited to another source", async () => {
     const credit = (source: string) => ({ type: "attachment", attachment: { type: "invoked_skills", skills: [
       { name: "commit", path: `${source}:commit`, content: "short" },
     ] } });
-    for (const later of [typed("commit"), [credit("userSettings")]]) {
+    await Promise.all([typed("commit"), [credit("userSettings")]].map(async (later) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), credit("projectSettings"), ...later]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), [
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
         ...notice("commit"),
         "Other invoked kit skills (read one in full again before you return to it):",
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
-  test("a branch abandoned by a rewind does not count", () => {
+  test("a branch abandoned by a rewind does not count", async () => {
     const [planCommand, planExpansion] = typed("plan-task");
     const [commitCommand, commitExpansion] = typed("commit");
     const path = transcriptFile(scenario, [
@@ -2424,10 +2459,10 @@ describe("the installed Claude SessionStart command after compaction", () => {
       node("h", "g", reply),
       { type: "custom-title", uuid: "title", customTitle: "session" },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("a Skill call answered beside another tool call of the same response still counts", () => {
+  test("a Skill call answered beside another tool call of the same response still counts", async () => {
     const toolUse = (id: string, name: string) => ({ type: "assistant", message: { id: "msg_1", content: [{ type: "tool_use", id, name, input: {} }] } });
     const path = transcriptFile(scenario, [
       node("a", null, user("run both")),
@@ -2438,10 +2473,10 @@ describe("the installed Claude SessionStart command after compaction", () => {
       node("f", "c", result("toolu_bash")),
       node("g", "f", reply),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
   });
 
-  test("skills before a compaction boundary stay on the live branch through its logical parent", () => {
+  test("skills before a compaction boundary stay on the live branch through its logical parent", async () => {
     const [commitCommand, commitExpansion] = typed("commit");
     const [planCommand, planExpansion] = typed("plan-task");
     const path = transcriptFile(scenario, [
@@ -2453,7 +2488,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
       node("f", "e", planCommand),
       node("g", "f", planExpansion),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -2461,7 +2496,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("two compactions with no skill between them keep the last invoked skill most recent", () => {
+  test("two compactions with no skill between them keep the last invoked skill most recent", async () => {
     const path = transcriptFile(scenario, [
       ...typed("plan-task"),
       ...typed("implement-task"),
@@ -2472,7 +2507,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
       ] } },
       { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("implement-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("plan-task"),
@@ -2480,7 +2515,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("an attachment alone lists its skills in order, the first as most recent", () => {
+  test("an attachment alone lists its skills in order, the first as most recent", async () => {
     const path = transcriptFile(scenario, [
       { type: "attachment", attachment: { type: "invoked_skills", skills: [
         { name: "commit", path: "userSettings:commit", content: "short" },
@@ -2488,7 +2523,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
         { name: "plan-task", path: "userSettings:plan-task", content: "short" },
       ] } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("commit"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("review-task"),
@@ -2497,11 +2532,11 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("typed commands and Skill calls count only when the skill expands from ~/.claude/skills", () => {
+  test("typed commands and Skill calls count only when the skill expands from ~/.claude/skills", async () => {
     const fromManaged = transcriptFile(scenario, [...typed("commit", managed("commit")), ...invoke("plan-task", managed("plan-task"))]);
-    assert.strictEqual(sessionOutput(scenario.home, command, fromManaged), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, fromManaged), "");
     const fromPersonal = transcriptFile(scenario, [...typed("commit"), ...invoke("plan-task")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, fromPersonal), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, fromPersonal), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -2509,17 +2544,17 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("a failed Skill call is not an invocation", () => {
+  test("a failed Skill call is not an invocation", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("plan-task"),
       request("commit", "toolu_failed"),
       result("toolu_failed", true),
       { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("a Skill call counts where its skill expands, not where it was requested", () => {
+  test("a Skill call counts where its skill expands, not where it was requested", async () => {
     const path = transcriptFile(scenario, [
       request("commit", "toolu_retried"),
       result("toolu_retried", true),
@@ -2530,7 +2565,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
       result("toolu_early"),
       expansion("plan-task"),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -2538,7 +2573,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("failed, unanswered and unmatched Skill calls leave earlier sightings in place", () => {
+  test("failed, unanswered and unmatched Skill calls leave earlier sightings in place", async () => {
     const path = transcriptFile(scenario, [
       ...typed("commit"),
       ...invoke("plan-task"),
@@ -2547,7 +2582,7 @@ describe("the installed Claude SessionStart command after compaction", () => {
       request("review-task", "toolu_unanswered"),
       result("toolu_unmatched", false),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -2555,8 +2590,8 @@ describe("the installed Claude SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("an empty transcript, unrelated records, a command without an expansion and a non-meta expansion line produce no notice", () => {
-    assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [])), "");
+  test("an empty transcript, unrelated records, a command without an expansion and a non-meta expansion line produce no notice", async () => {
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [])), "");
     const path = transcriptFile(scenario, [
       user("please run /commit"),
       user(commandText("commit")),
@@ -2564,49 +2599,47 @@ describe("the installed Claude SessionStart command after compaction", () => {
       { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
       { type: "assistant", message: { content: [{ type: "tool_use", name: "Other", input: { skill: "commit" } }] } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
   });
 
-  test("a directory cannot stand in for a marker or a skill file", () => {
+  test("a directory cannot stand in for a marker or a skill file", async () => {
     mkdirSync(join(dirname(skill("marker-dir")), MARKER), { recursive: true });
     writeFileSync(skill("marker-dir"), "x");
     mkdirSync(skill("skill-dir"), { recursive: true });
     writeFileSync(join(dirname(skill("skill-dir")), MARKER), "");
     const path = transcriptFile(scenario, [...invoke("marker-dir"), ...invoke("skill-dir")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
   });
 
-  test("no skills, unmarked skills, missing skill files and invalid names print nothing", () => {
+  test("no skills, unmarked skills, missing skill files and invalid names print nothing", async () => {
     const invalidAttachment = { type: "attachment", attachment: { type: "invoked_skills", skills: [
       { name: "../skills/commit", path: "userSettings:../skills/commit", content: "short" },
     ] } };
-    for (const records of [[user("hello")], typed("personal"), typed("explore"), invoke("../skills/commit"), [invalidAttachment]]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
-    }
+    await Promise.all([[user("hello")], typed("personal"), typed("explore"), invoke("../skills/commit"), [invalidAttachment]].map(async (records) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
+    }));
   });
 
-  test("missing or malformed transcripts exit 0 without a partial notice", () => {
-    for (const path of [undefined, null, join(scenario.root, "missing.jsonl"), scenario.root]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, path), "");
-    }
-    const path = join(scenario.root, "malformed.jsonl");
-    writeFileSync(path, typed("implement-task").map((record) => JSON.stringify(record) + "\n").join("") + "{");
-    assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+  test("missing or malformed transcripts exit 0 without a partial notice", async () => {
+    const malformed = join(scenario.root, "malformed.jsonl");
+    writeFileSync(malformed, typed("implement-task").map((record) => JSON.stringify(record) + "\n").join("") + "{");
+    await Promise.all([undefined, null, join(scenario.root, "missing.jsonl"), scenario.root, malformed].map(async (path) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
+    }));
   });
 
-  test("malformed hook input exits 0 without output", () => {
+  test("malformed hook input exits 0 without output", async () => {
     assertIsolatedHome(scenario.home);
-    const run = spawnSync("sh", ["-c", command], {
-      encoding: "utf8",
+    const run = await limitSession(() => spawnCollect("sh", ["-c", command], {
       env: { ...process.env, NODE_OPTIONS, HOME: scenario.home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` },
       input: "{",
-    });
-    assert.strictEqual(run.status, 0, run.stderr ?? run.error?.message);
+    }));
+    assert.strictEqual(run.status, 0, run.diagnostic);
     assert.strictEqual(run.stderr, "");
     assert.strictEqual(run.stdout, "");
   });
 
-  test("an unreadable transcript exits 0 without output", (t) => {
+  test("an unreadable transcript exits 0 without output", async (t) => {
     const path = transcriptFile(scenario, typed("commit"));
     chmodSync(path, 0o000);
     t.after(() => chmodSync(path, 0o600));
@@ -2614,10 +2647,22 @@ describe("the installed Claude SessionStart command after compaction", () => {
       readFileSync(path);
     } catch (error) {
       assert.match(String(error), /EACCES|EPERM/);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
       return;
     }
     t.skip("the current user can read files with mode 000");
+  });
+  });
+
+  test("a commonjs package.json in the home still lets the notice print", async () => {
+    const path = transcriptFile(scenario, typed("maintain"));
+    const packageJson = join(scenario.home, "package.json");
+    writeFileSync(packageJson, '{"type":"commonjs"}\n');
+    try {
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("maintain").join("\n") + "\n");
+    } finally {
+      rmSync(packageJson);
+    }
   });
 });
 
@@ -2688,18 +2733,33 @@ describe("the installed Codex SessionStart command after compaction", () => {
     `Most recent kit skill: ${skill(latest)}`,
     "If you were still running it, read it in full and rebuild your place from the task files before your next step.",
   ];
+  const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
+  const skillsDir = join(scenario.codex, "skills");
+  const nestedSkill = join(skillsDir, "commit", "nested", "SKILL.md");
+  const dottedSkill = join(skillsDir, "dotted.name", "SKILL.md");
+  const directoryMarkerSkill = join(skillsDir, "directory-marker", "SKILL.md");
   let command: string;
-  before(() => {
-    runSetup(scenario.home);
+  before(async () => {
+    await runSetup(scenario.home);
     const entry = installedKitEntry(join(scenario.codex, "hooks.json"), SESSION_EVENT);
     assert.ok(entry);
     command = entry.hooks[0].command;
     mkdirSync(dirname(skill("personal")), { recursive: true });
     writeFileSync(skill("personal"), "user skill");
     writeFileSync(skill("commit"), "short kit skill");
+    mkdirSync(dirname(projectSkill), { recursive: true });
+    writeFileSync(projectSkill, "project skill");
+    for (const file of [nestedSkill, dottedSkill, directoryMarkerSkill]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "skill text");
+    }
+    writeFileSync(join(dirname(nestedSkill), MARKER), "");
+    writeFileSync(join(dirname(dottedSkill), MARKER), "");
+    mkdirSync(join(dirname(directoryMarkerSkill), MARKER), { recursive: true });
   });
 
-  test("each injected kit skill appears once and plan-task stays the most recent kit skill after a personal skill", () => {
+  describe("concurrent", { concurrency: 6 }, () => {
+  test("each injected kit skill appears once and plan-task stays the most recent kit skill after a personal skill", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("plan-task"),
       message(injection("refine-idea")),
@@ -2708,7 +2768,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       message(injection("personal")),
       { type: "compacted", payload: { message: "", replacement_history: [] } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("refine-idea"),
@@ -2717,16 +2777,16 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("after unrelated messages the notice asks for a full read only if commit was still running", () => {
+  test("after unrelated messages the notice asks for a full read only if commit was still running", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
       message("What is a leap year?"),
       message("How many days are in February then?"),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
   });
 
-  test("a rolled-back turn's skill is dropped", () => {
+  test("a rolled-back turn's skill is dropped", async () => {
     const path = transcriptFile(scenario, [
       { type: "event_msg", payload: { type: "turn_started" } },
       ...invoke("plan-task"),
@@ -2737,15 +2797,15 @@ describe("the installed Codex SessionStart command after compaction", () => {
       rollback(1),
       { type: "compacted", payload: { message: "" } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("rolling back more turns than exist prints nothing", () => {
+  test("rolling back more turns than exist prints nothing", async () => {
     const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), rollback(3)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
   });
 
-  test("skill injections and context messages do not count as turns", () => {
+  test("skill injections and context messages do not count as turns", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("plan-task"),
       ...invoke("commit"),
@@ -2754,31 +2814,31 @@ describe("the installed Codex SessionStart command after compaction", () => {
       message("# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\nrules\n</INSTRUCTIONS>"),
       rollback(1),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("a trimmed, case-insensitive context block in any position makes the message no turn", () => {
+  test("a trimmed, case-insensitive context block in any position makes the message no turn", async () => {
     const record = message("note");
     record.payload.content.push({ type: "input_text", text: "  <ENVIRONMENT_CONTEXT>\n</environment_context>\n" });
     const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), record, rollback(1)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("plain and unclosed-marker messages count as turns", () => {
-    for (const text of ["thanks", "<environment_context> note"]) {
+  test("plain and unclosed-marker messages count as turns", async () => {
+    await Promise.all(["thanks", "<environment_context> note"].map(async (text) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), message(text), rollback(1)]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), [
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
         ...notice("commit"),
         "Other invoked kit skills (read one in full again before you return to it):",
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
-  test("a user message tagged outside Codex's context markers counts as a turn", () => {
+  test("a user message tagged outside Codex's context markers counts as a turn", async () => {
     const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), message("<b>bold</b>"), rollback(1)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("commit"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("plan-task"),
@@ -2786,26 +2846,26 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("a zero or missing num_turns changes nothing", () => {
-    for (const record of [rollback(0), { type: "event_msg", payload: { type: "thread_rolled_back" } }]) {
+  test("a zero or missing num_turns changes nothing", async () => {
+    await Promise.all([rollback(0), { type: "event_msg", payload: { type: "thread_rolled_back" } }].map(async (record) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("commit"), record]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), [
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
         ...notice("commit"),
         "Other invoked kit skills (read one in full again before you return to it):",
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
-  test("rollbacks add up", () => {
+  test("rollbacks add up", async () => {
     const path = transcriptFile(scenario, [...invoke("plan-task"), ...invoke("refine-idea"), ...invoke("commit"), rollback(1), rollback(1)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("rolling back a repeated skill keeps its earlier use", () => {
+  test("rolling back a repeated skill keeps its earlier use", async () => {
     const path = transcriptFile(scenario, [...invoke("commit"), ...invoke("plan-task"), ...invoke("commit"), rollback(1)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -2813,39 +2873,43 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("a turn after a rollback can be rolled back", () => {
+  test("a turn after a rollback can be rolled back", async () => {
     const records = [...invoke("plan-task"), ...invoke("commit"), rollback(1), ...invoke("refine-idea")];
-    assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, records)), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), [
       ...notice("refine-idea"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("plan-task"),
       "",
     ].join("\n"));
-    assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [...records, rollback(1)])), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...records, rollback(1)])), notice("plan-task").join("\n") + "\n");
   });
 
-  test("a typed name alone never credits an installed skill or changes the latest injection", () => {
+  test("a typed name alone never credits an installed skill or changes the latest injection", async () => {
     const typed = message("$commit please");
-    for (const records of [[typed], [typed, userCompletion, message("Which one?", "assistant")], [typed, message("next turn")]]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
-    }
-    const path = transcriptFile(scenario, [...invoke("commit"), ...invoke("plan-task"), typed]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
-      ...notice("plan-task"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("commit"),
-      "",
-    ].join("\n"));
+    await Promise.all([
+      ...[[typed], [typed, userCompletion, message("Which one?", "assistant")], [typed, message("next turn")]].map(async (records) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [...invoke("commit"), ...invoke("plan-task"), typed]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), [
+          ...notice("plan-task"),
+          "Other invoked kit skills (read one in full again before you return to it):",
+          skill("commit"),
+          "",
+        ].join("\n"));
+      })(),
+    ]);
   });
 
-  test("a typed name in another input block leaves an injected skill the most recent", () => {
+  test("a typed name in another input block leaves an injected skill the most recent", async () => {
     const record = message(injection("commit"));
     record.payload.content.push({ type: "input_text", text: "$plan-task" });
     const path = transcriptFile(scenario, [record, message("$personal")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
   });
 
-  test("tool outputs, event messages, quoted examples, assistant messages and unmarked skills print nothing", () => {
+  test("tool outputs, event messages, quoted examples, assistant messages and unmarked skills print nothing", async () => {
     const text = injection("implement-task");
     const path = transcriptFile(scenario, [
       { type: "response_item", payload: { type: "custom_tool_call_output", output: text } },
@@ -2859,14 +2923,11 @@ describe("the installed Codex SessionStart command after compaction", () => {
       message("$commit/path"),
       message(injection("personal")),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
   });
 
-  test("a later same-named project skill leaves the earlier kit invocation listed", () => {
-    const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
-    mkdirSync(dirname(projectSkill), { recursive: true });
-    writeFileSync(projectSkill, "project skill");
-    for (const kit of [[message("$commit"), message(injection("commit"))], [shellRead(`cat ${skill("commit")}`)]]) {
+  test("a later same-named project skill leaves the earlier kit invocation listed", async () => {
+    await Promise.all([[message("$commit"), message(injection("commit"))], [shellRead(`cat ${skill("commit")}`)]].map(async (kit) => {
       const path = transcriptFile(scenario, [
         message("$plan-task"),
         message(injection("plan-task")),
@@ -2874,70 +2935,68 @@ describe("the installed Codex SessionStart command after compaction", () => {
         message("$commit"),
         message(injection("commit", projectSkill)),
       ]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), [
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), [
         ...notice("commit"),
         "Other invoked kit skills (read one in full again before you return to it):",
         skill("plan-task"),
         "",
       ].join("\n"));
-    }
+    }));
   });
 
-  test("an unmarked project skill sharing a kit name, typed before its injection as Codex writes it, does not invoke the installed kit skill", () => {
-    const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
-    mkdirSync(dirname(projectSkill), { recursive: true });
-    writeFileSync(projectSkill, "project skill");
-    for (const records of [
+  test("an unmarked project skill sharing a kit name, typed before its injection as Codex writes it, does not invoke the installed kit skill", async () => {
+    await Promise.all([
       [message("$commit please"), message(injection("commit", projectSkill))],
       [message("$commit please"), userCompletion, message(injection("commit", projectSkill))],
       [message(injection("commit", projectSkill))],
       [message("$commit please"), { type: "event_msg", payload: { type: "user_message", message: "$commit please" } }, message(injection("commit", projectSkill))],
-    ]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
-    }
+    ].map(async (records) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
+    }));
   });
 
-  test("an incomplete skill header without an injected path is not a skill invocation", () => {
+  test("an incomplete skill header without an injected path is not a skill invocation", async () => {
     const path = transcriptFile(scenario, [message("<skill>\n<name>commit</name>")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
   });
 
-  test("an injected path naming a kit marker instead of a SKILL.md is not a skill invocation", () => {
-    for (const marker of [join(dirname(skill("commit")), MARKER), join(scenario.codex, "references", MARKER)]) {
+  test("an injected path naming a kit marker instead of a SKILL.md is not a skill invocation", async () => {
+    await Promise.all([join(dirname(skill("commit")), MARKER), join(scenario.codex, "references", MARKER)].map(async (marker) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), message(injection("commit", marker))]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", marker);
-    }
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", marker);
+    }));
   });
 
-  test("a code-mode exec call whose shell read of an installed kit skill completed with exit code 0 names it", () => {
+  test("a code-mode exec call whose shell read of an installed kit skill completed with exit code 0 names it", async () => {
     const cmd = "cat ~/.codex/skills/commit/SKILL.md";
     const path = transcriptFile(scenario, [codeModeCall(cmd), shellRead(cmd)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
   });
 
-  test("a direct shell call whose read of an installed kit skill completed with exit code 0 names it", () => {
+  test("a direct shell call whose read of an installed kit skill completed with exit code 0 names it", async () => {
     const cmd = `cat ${skill("commit")}`;
     const path = transcriptFile(scenario, [shellCall(cmd), shellRead(cmd)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
   });
 
-  test("a shell call alone, or a read whose command failed or exited non-zero, names nothing and leaves an injected skill the most recent", () => {
-    for (const [cmd, exitCode, status] of [
+  test("a shell call alone, or a read whose command failed or exited non-zero, names nothing and leaves an injected skill the most recent", async () => {
+    const cases: readonly (readonly [string, number | undefined, string | undefined])[] = [
       ["cat ~/.codex/skills/commit/SKILL.md", undefined, undefined],
       ["false && cat ~/.codex/skills/commit/SKILL.md", 1, "failed"],
       ["test -f optional.txt && cat ~/.codex/skills/commit/SKILL.md", 1, "failed"],
       [`cat ${skill("commit")}`, 1, "completed"],
       [`cat ${skill("commit")}`, 0, "failed"],
-    ] as const) {
+    ];
+    await Promise.all(cases.map(async ([cmd, exitCode, status]) => {
       const records: unknown[] = [...invoke("plan-task"), shellCall(cmd), codeModeCall(cmd)];
       if (exitCode !== undefined) records.push(shellRead(cmd, scenario.root, exitCode, status));
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("plan-task").join("\n") + "\n");
-    }
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("plan-task").join("\n") + "\n");
+    }));
   });
 
-  test("a shell read of an installed kit skill file is enough to name it", () => {
+  test("a shell read of an installed kit skill file is enough to name it", async () => {
     const skills = join(scenario.codex, "skills");
-    for (const read of [
+    await Promise.all([
       shellRead(`cat ${skill("commit")}`),
       shellRead(`sed -n '1,200p' "${skill("commit")}"`),
       shellRead("cat ~/.codex/skills/commit/SKILL.md"),
@@ -2946,14 +3005,14 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead(`bash -lc 'head -n 80 ${skill("commit")}'`),
       shellRead(`/bin/cat ${skill("commit")}`),
       shellRead(`/usr/bin/sed -n '1,5p' ${skill("commit")}`),
-    ]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
-    }
+    ].map(async (read) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
+    }));
   });
 
-  test("a completed shell read through a tilde cd, a pipe, an || fallback, a nested shell after cd, the skill directory as cwd or no cwd names the kit skill", () => {
+  test("a completed shell read through a tilde cd, a pipe, an || fallback, a nested shell after cd, the skill directory as cwd or no cwd names the kit skill", async () => {
     const event = shellRead(`cat ${skill("commit")}`);
-    for (const read of [
+    await Promise.all([
       shellRead("cd ~/.codex/skills/commit && cat SKILL.md"),
       shellRead("cat ~/.codex/skills/commit/SKILL.md | head -145"),
       shellRead("true && cat ~/.codex/skills/commit/SKILL.md"),
@@ -2961,89 +3020,99 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead("cd ~/.codex/skills && bash -lc 'cat commit/SKILL.md'"),
       shellRead("cat SKILL.md", dirname(skill("commit"))),
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, cwd: undefined } } },
-    ]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
-    }
+    ].map(async (read) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [read])), notice("commit").join("\n") + "\n");
+    }));
   });
 
-  test("an unquoted newline ends a shell command like a semicolon, while a line continuation or a quoted newline does not", () => {
-    for (const cmd of [
-      "pwd\ncat ~/.codex/skills/commit/SKILL.md",
-      "pwd\r\ncat ~/.codex/skills/commit/SKILL.md\n",
-      "cat \\\n~/.codex/skills/commit/SKILL.md",
-      "cat \\\r\n~/.codex/skills/commit/SKILL.md",
-      "bash -lc 'pwd\ncat ~/.codex/skills/commit/SKILL.md'",
-    ]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n");
-    }
-    for (const cmd of [
-      "echo 'done\ncat ~/.codex/skills/commit/SKILL.md'",
-      "echo \"done\ncat ~/.codex/skills/commit/SKILL.md\"",
-      "pwd \\\ncat ~/.codex/skills/commit/SKILL.md",
-    ]) {
-      const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
+  test("an unquoted newline ends a shell command like a semicolon, while a line continuation or a quoted newline does not", async () => {
+    await Promise.all([
+      ...[
+        "pwd\ncat ~/.codex/skills/commit/SKILL.md",
+        "pwd\r\ncat ~/.codex/skills/commit/SKILL.md\n",
+        "cat \\\n~/.codex/skills/commit/SKILL.md",
+        "cat \\\r\n~/.codex/skills/commit/SKILL.md",
+        "bash -lc 'pwd\ncat ~/.codex/skills/commit/SKILL.md'",
+      ].map(async (cmd) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n");
+      }),
+      ...[
+        "echo 'done\ncat ~/.codex/skills/commit/SKILL.md'",
+        "echo \"done\ncat ~/.codex/skills/commit/SKILL.md\"",
+        "pwd \\\ncat ~/.codex/skills/commit/SKILL.md",
+      ].map(async (cmd) => {
+        const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      }),
+    ]);
   });
 
-  test("a connector glued to a word or a background & ends a shell command, while a quoted connector or a redirection does not", () => {
-    for (const cmd of [
-      "pwd; cat ~/.codex/skills/commit/SKILL.md",
-      "pwd;cat ~/.codex/skills/commit/SKILL.md",
-      "true&&cat ~/.codex/skills/commit/SKILL.md",
-      "false||cat ~/.codex/skills/commit/SKILL.md",
-      "cat ~/.codex/skills/commit/SKILL.md|head",
-      "cd ~/.codex/skills/commit&&cat SKILL.md",
-      "bash -lc 'pwd;cat ~/.codex/skills/commit/SKILL.md'",
-      "pwd & cat ~/.codex/skills/commit/SKILL.md",
-      "pwd&cat ~/.codex/skills/commit/SKILL.md",
-      "cat ~/.codex/skills/commit/SKILL.md 2>&1 | head",
-      "cat ~/.codex/skills/commit/SKILL.md 2>&1|head",
-      "cat ~/.codex/skills/commit/SKILL.md &>/dev/null",
-      "cat ~/.codex/skills/commit/SKILL.md >|/dev/null",
-      "cat ~/.codex/skills/commit/SKILL.md |& head",
-    ]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
-    }
-    for (const cmd of [
-      "echo 'x;cat ~/.codex/skills/commit/SKILL.md'",
-      "echo \"x&&cat ~/.codex/skills/commit/SKILL.md\"",
-      "echo 'x|cat ~/.codex/skills/commit/SKILL.md'",
-      "echo x 2>&1 cat ~/.codex/skills/commit/SKILL.md",
-    ]) {
-      const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
-    }
+  test("a connector glued to a word or a background & ends a shell command, while a quoted connector or a redirection does not", async () => {
+    await Promise.all([
+      ...[
+        "pwd; cat ~/.codex/skills/commit/SKILL.md",
+        "pwd;cat ~/.codex/skills/commit/SKILL.md",
+        "true&&cat ~/.codex/skills/commit/SKILL.md",
+        "false||cat ~/.codex/skills/commit/SKILL.md",
+        "cat ~/.codex/skills/commit/SKILL.md|head",
+        "cd ~/.codex/skills/commit&&cat SKILL.md",
+        "bash -lc 'pwd;cat ~/.codex/skills/commit/SKILL.md'",
+        "pwd & cat ~/.codex/skills/commit/SKILL.md",
+        "pwd&cat ~/.codex/skills/commit/SKILL.md",
+        "cat ~/.codex/skills/commit/SKILL.md 2>&1 | head",
+        "cat ~/.codex/skills/commit/SKILL.md 2>&1|head",
+        "cat ~/.codex/skills/commit/SKILL.md &>/dev/null",
+        "cat ~/.codex/skills/commit/SKILL.md >|/dev/null",
+        "cat ~/.codex/skills/commit/SKILL.md |& head",
+      ].map(async (cmd) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
+      }),
+      ...[
+        "echo 'x;cat ~/.codex/skills/commit/SKILL.md'",
+        "echo \"x&&cat ~/.codex/skills/commit/SKILL.md\"",
+        "echo 'x|cat ~/.codex/skills/commit/SKILL.md'",
+        "echo x 2>&1 cat ~/.codex/skills/commit/SKILL.md",
+      ].map(async (cmd) => {
+        const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd)]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
+      }),
+    ]);
   });
 
-  test("a completed read whose output does not show the skill file, as in a skipped || branch, names nothing", () => {
-    for (const [cmd, output] of [
+  test("a completed read whose output does not show the skill file, as in a skipped || branch, names nothing", async () => {
+    await Promise.all([
       ["true || cat ~/.codex/skills/commit/SKILL.md", ""],
       ["cat SKILL.md 2>/dev/null || cat ~/.codex/skills/commit/SKILL.md", "local copy\n"],
       [`sed -n '40,60p' ${skill("commit")}`, "a later section\n"],
-    ]) {
+    ].map(async ([cmd, output]) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd, scenario.root, 0, "completed", output)]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
-    }
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n", cmd);
+    }));
   });
 
-  test("a skipped || fallback leaves the skill shown last the most recent, while a later reread promotes the first again", () => {
+  test("a skipped || fallback leaves the skill shown last the most recent, while a later reread promotes the first again", async () => {
     const shown = (...names: string[]) => names.map((name) => readFileSync(skill(name), "utf8")).join("\n");
     const read = (cmd: string, output: string) => sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", output)]));
     const others = "Other invoked kit skills (read one in full again before you return to it):";
     const [plan, commit] = [skill("plan-task"), skill("commit")];
-    for (const cmd of [`cat ${plan} ${commit} || cat ${plan}`, `cat ${plan} && cat ${commit} || cat ${plan}`]) {
-      assert.strictEqual(read(cmd, shown("plan-task", "commit")), [...notice("commit"), others, plan, ""].join("\n"), cmd);
-    }
-    assert.strictEqual(read(`cat ${plan}; cat ${commit}; cat ${plan}`, shown("plan-task", "commit", "plan-task")), [...notice("plan-task"), others, commit, ""].join("\n"));
     const local = join(scenario.root, "source", "skills", "plan-task", "SKILL.md");
     const project = "---\nname: plan-task\ndescription: project skill\n---\n# Project-specific planning\n";
     mkdirSync(dirname(local), { recursive: true });
     writeFileSync(local, project);
-    assert.strictEqual(read(`cat ${plan} ${commit} ${local}`, `${shown("plan-task", "commit")}\n${project}`), [...notice("commit"), others, plan, ""].join("\n"));
+    await Promise.all([
+      ...[`cat ${plan} ${commit} || cat ${plan}`, `cat ${plan} && cat ${commit} || cat ${plan}`].map(async (cmd) => {
+        assert.strictEqual(await read(cmd, shown("plan-task", "commit")), [...notice("commit"), others, plan, ""].join("\n"), cmd);
+      }),
+      (async () => {
+        assert.strictEqual(await read(`cat ${plan}; cat ${commit}; cat ${plan}`, shown("plan-task", "commit", "plan-task")), [...notice("plan-task"), others, commit, ""].join("\n"));
+      })(),
+      (async () => {
+        assert.strictEqual(await read(`cat ${plan} ${commit} ${local}`, `${shown("plan-task", "commit")}\n${project}`), [...notice("commit"), others, plan, ""].join("\n"));
+      })(),
+    ]);
   });
 
-  test("a fallback to an installed skill needs output unique to that copy", () => {
+  test("a fallback to an installed skill needs output unique to that copy", async () => {
     const cwd = join(scenario.root, "checkout", "skills", "plan-task");
     mkdirSync(cwd, { recursive: true });
     const local = join(cwd, "SKILL.md");
@@ -3055,62 +3124,59 @@ describe("the installed Codex SessionStart command after compaction", () => {
       shellRead(cmd, cwd, 0, "completed", output),
     ]));
     writeFileSync(local, project);
-    assert.strictEqual(observed(project), "");
-    assert.strictEqual(observed(header), "");
-    assert.strictEqual(observed(installed), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await observed(project), "");
+    assert.strictEqual(await observed(header), "");
+    assert.strictEqual(await observed(installed), notice("plan-task").join("\n") + "\n");
     const heading = installed.split("\n").find((line) => line.startsWith("## "));
     assert.ok(heading);
     writeFileSync(local, `${project}  ${heading}\n`);
     const numbered = readFileSync(local, "utf8").split("\n").map((line, index) => `${String(index + 1).padStart(6)}\t${line}`).join("\n");
     const nl = "nl -ba SKILL.md 2>/dev/null || cat ~/.codex/skills/plan-task/SKILL.md";
-    assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(nl, cwd, 0, "completed", numbered)])), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(nl, cwd, 0, "completed", numbered)])), "");
     writeFileSync(local, installed);
-    assert.strictEqual(observed(installed), "");
+    assert.strictEqual(await observed(installed), "");
   });
 
-  test("a completed read names a skill only when its output shows that skill file's first line whole, with or without nl numbering", () => {
+  test("a completed read names a skill only when its output shows that skill file's first line whole, with or without nl numbering", async () => {
     const installed = (name: string) => readFileSync(skill(name), "utf8");
-    for (const [shown, skipped] of [
-      ["review-code-triage-verify", "review-code"],
-      ["implement-task", "implement"],
-      ["triage-findings-verify", "triage-findings"],
-    ]) {
-      const cmd = `cat ~/.codex/skills/${shown}/SKILL.md || cat ~/.codex/skills/${skipped}/SKILL.md`;
-      const path = transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", installed(shown))]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice(shown).join("\n") + "\n", cmd);
-    }
     const numbered = installed("review-code").split("\n").map((line, index) => `${String(index + 1).padStart(6)}\t${line}`).join("\n");
-    const path = transcriptFile(scenario, [shellRead("nl -ba ~/.codex/skills/review-code/SKILL.md", scenario.root, 0, "completed", numbered)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("review-code").join("\n") + "\n");
+    await Promise.all([
+      ...[
+        ["review-code-triage-verify", "review-code"],
+        ["implement-task", "implement"],
+        ["triage-findings-verify", "triage-findings"],
+      ].map(async ([shown, skipped]) => {
+        const cmd = `cat ~/.codex/skills/${shown}/SKILL.md || cat ~/.codex/skills/${skipped}/SKILL.md`;
+        const path = transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", installed(shown))]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(shown).join("\n") + "\n", cmd);
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [shellRead("nl -ba ~/.codex/skills/review-code/SKILL.md", scenario.root, 0, "completed", numbered)]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("review-code").join("\n") + "\n");
+      })(),
+    ]);
   });
 
-  test("a read through $HOME or ${HOME} outside single quotes names the kit skill", () => {
-    for (const cmd of [
-      'cat "$HOME/.codex/skills/commit/SKILL.md"',
-      "cat ${HOME}/.codex/skills/commit/SKILL.md",
-      'cd "$HOME/.codex/skills/commit" && cat SKILL.md',
-    ]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
-    }
-    const quoted = transcriptFile(scenario, [...invoke("plan-task"), shellRead("cat '$HOME/.codex/skills/commit/SKILL.md'")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, quoted), notice("plan-task").join("\n") + "\n");
+  test("a read through $HOME or ${HOME} outside single quotes names the kit skill", async () => {
+    await Promise.all([
+      ...[
+        'cat "$HOME/.codex/skills/commit/SKILL.md"',
+        "cat ${HOME}/.codex/skills/commit/SKILL.md",
+        'cd "$HOME/.codex/skills/commit" && cat SKILL.md',
+      ].map(async (cmd) => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd)])), notice("commit").join("\n") + "\n", cmd);
+      }),
+      (async () => {
+        const quoted = transcriptFile(scenario, [...invoke("plan-task"), shellRead("cat '$HOME/.codex/skills/commit/SKILL.md'")]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, quoted), notice("plan-task").join("\n") + "\n");
+      })(),
+    ]);
   });
 
-  test("a command event that is not a completed CommandExecution with exit code 0, or reads no installed kit skill file, leaves an injected skill the most recent", () => {
-    const skills = join(scenario.codex, "skills");
-    const nested = join(skills, "commit", "nested", "SKILL.md");
-    const dotted = join(skills, "dotted.name", "SKILL.md");
-    const directoryMarker = join(skills, "directory-marker", "SKILL.md");
-    for (const file of [nested, dotted, directoryMarker]) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, "skill text");
-    }
-    writeFileSync(join(dirname(nested), MARKER), "");
-    writeFileSync(join(dirname(dotted), MARKER), "");
-    mkdirSync(join(dirname(directoryMarker), MARKER), { recursive: true });
+  test("a command event that is not a completed CommandExecution with exit code 0, or reads no installed kit skill file, leaves an injected skill the most recent", async () => {
     const event = shellRead(`cat ${skill("commit")}`);
     const { exit_code: _, ...withoutExitCode } = event.payload.item;
-    for (const record of [
+    await Promise.all([
       { ...event, payload: { ...event.payload, item: withoutExitCode } },
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, exit_code: null } } },
       { ...event, payload: { ...event.payload, type: "item_started" } },
@@ -3118,69 +3184,79 @@ describe("the installed Codex SessionStart command after compaction", () => {
       { ...event, type: "response_item" },
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, command: ["/bin/zsh", "-lc", "echo done"], parsed_cmd: [{ type: "read", cmd: "cat SKILL.md", name: "SKILL.md", path: skill("commit") }] } } },
       shellRead(`cat ${skill("personal")}`),
-      shellRead(`cat ${nested}`),
-      shellRead(`cat ${dotted}`),
-      shellRead(`cat ${directoryMarker}`),
-    ]) {
+      shellRead(`cat ${nestedSkill}`),
+      shellRead(`cat ${dottedSkill}`),
+      shellRead(`cat ${directoryMarkerSkill}`),
+    ].map(async (record) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), record]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    }));
   });
 
-  test("a skills.read call for an installed kit skill's package is enough to name it", () => {
-    for (const records of [
+  test("a skills.read call for an installed kit skill's package is enough to name it", async () => {
+    await Promise.all([
       [skillsRead({ package: skillPackage("commit") }), readOutput("commit")],
       [skillsRead({ package: skillPackage("commit") }), readOutput("commit", "SKILL.md")],
       [skillRoots(), skillsRead({ package: "e1/commit" }), readOutput("commit")],
       [skillRoots(), skillsRead({ package: "e1/commit", resource: `${skillPackage("commit")}/SKILL.md`, cursor: null }), readOutput("commit")],
-    ]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("commit").join("\n") + "\n");
-    }
+    ].map(async (records) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), notice("commit").join("\n") + "\n");
+    }));
   });
 
-  test("a skills.read call counts only once its output arrives", () => {
+  test("a skills.read call counts only once its output arrives", async () => {
     const call = skillsRead({ package: skillPackage("commit") });
-    assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, [...invoke("plan-task"), call])), notice("plan-task").join("\n") + "\n");
-    const answered = transcriptFile(scenario, [...invoke("plan-task"), call, readOutput("commit")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, answered), [
-      ...notice("commit"),
-      "Other invoked kit skills (read one in full again before you return to it):",
-      skill("plan-task"),
-      "",
-    ].join("\n"));
-  });
-
-  test("a skills.read call answered by an error or by another resource names nothing, even after a successful read", () => {
-    for (const output of [
-      toolOutput("failed to read skill resource"),
-      toolOutput("skill package is not available"),
-      toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md` })),
-      readOutput("commit", `${skillPackage("commit")}/notes.md`),
-      readOutput("plan-task"),
-    ]) {
-      const path = transcriptFile(scenario, [...invoke("plan-task"), skillsRead({ package: skillPackage("commit") }), output]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
-    const path = transcriptFile(scenario, [
-      skillsRead({ package: skillPackage("plan-task") }),
-      readOutput("plan-task"),
-      skillsRead({ package: skillPackage("commit") }),
-      toolOutput("failed to read skill resource"),
-      toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md`, contents: "skill text" })),
+    await Promise.all([
+      (async () => {
+        assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [...invoke("plan-task"), call])), notice("plan-task").join("\n") + "\n");
+      })(),
+      (async () => {
+        const answered = transcriptFile(scenario, [...invoke("plan-task"), call, readOutput("commit")]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, answered), [
+          ...notice("commit"),
+          "Other invoked kit skills (read one in full again before you return to it):",
+          skill("plan-task"),
+          "",
+        ].join("\n"));
+      })(),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("a later tool read of another kit skill becomes the most recent kit skill", () => {
+  test("a skills.read call answered by an error or by another resource names nothing, even after a successful read", async () => {
+    await Promise.all([
+      ...[
+        toolOutput("failed to read skill resource"),
+        toolOutput("skill package is not available"),
+        toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md` })),
+        readOutput("commit", `${skillPackage("commit")}/notes.md`),
+        readOutput("plan-task"),
+      ].map(async (output) => {
+        const path = transcriptFile(scenario, [...invoke("plan-task"), skillsRead({ package: skillPackage("commit") }), output]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [
+          skillsRead({ package: skillPackage("plan-task") }),
+          readOutput("plan-task"),
+          skillsRead({ package: skillPackage("commit") }),
+          toolOutput("failed to read skill resource"),
+          toolOutput(JSON.stringify({ resource: `${skillPackage("commit")}/SKILL.md`, contents: "skill text" })),
+        ]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+      })(),
+    ]);
+  });
+
+  test("a later tool read of another kit skill becomes the most recent kit skill", async () => {
     const records = [...invoke("commit"), shellRead(`cat ${skill("plan-task")}`)];
-    assert.strictEqual(sessionOutput(scenario.home, command, transcriptFile(scenario, records)), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), [
       ...notice("plan-task"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
       "",
     ].join("\n"));
     const path = transcriptFile(scenario, [...records, skillRoots(), skillsRead({ package: "e1/refine-idea" }), readOutput("refine-idea")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("refine-idea"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -3189,7 +3265,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("reads of same-named skill files elsewhere, other commands and other skill packages print nothing", () => {
+  test("reads of same-named skill files elsewhere, other commands and other skill packages print nothing", async () => {
     const repo = join(scenario.root, "repo");
     mkdirSync(join(repo, "skills", "commit"), { recursive: true });
     writeFileSync(join(repo, "skills", "commit", "SKILL.md"), "repository copy");
@@ -3212,10 +3288,10 @@ describe("the installed Codex SessionStart command after compaction", () => {
       message(`- \`e2\` = \`skill://codex-home-skills${join(scenario.codex, "skills")}\``),
       skillsRead({ package: "e2/commit" }),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
   });
 
-  test("a tool call whose arguments are not JSON or a malformed command event reads nothing and leaves other invocations named", () => {
+  test("a tool call whose arguments are not JSON or a malformed command event reads nothing and leaves other invocations named", async () => {
     const event = shellRead(`cat ${skill("plan-task")}`);
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
@@ -3225,15 +3301,15 @@ describe("the installed Codex SessionStart command after compaction", () => {
       { ...event, payload: { ...event.payload, item: { ...event.payload.item, command: ["/bin/zsh", "-lc", "cat plan-task/SKILL.md"], cwd: "not a url" } } },
       { type: "event_msg", payload: { type: "item_completed" } },
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit").join("\n") + "\n");
   });
 
-  test("a skills.read call whose turn is rolled back before its output arrives names nothing, while one from a kept turn still counts", () => {
+  test("a skills.read call whose turn is rolled back before its output arrives names nothing, while one from a kept turn still counts", async () => {
     const call = skillsRead({ package: skillPackage("commit") });
     const dropped = transcriptFile(scenario, [...invoke("plan-task"), message("go on"), call, rollback(1), readOutput("commit")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, dropped), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, dropped), notice("plan-task").join("\n") + "\n");
     const kept = transcriptFile(scenario, [...invoke("plan-task"), call, message("go on"), rollback(1), readOutput("commit")]);
-    assert.strictEqual(sessionOutput(scenario.home, command, kept), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, kept), [
       ...notice("commit"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("plan-task"),
@@ -3241,12 +3317,12 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("a tool read in a rolled-back turn is dropped", () => {
+  test("a tool read in a rolled-back turn is dropped", async () => {
     const path = transcriptFile(scenario, [...invoke("plan-task"), message("go on"), shellRead(`cat ${skill("commit")}`), rollback(1)]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
   });
 
-  test("a skill-root alias redefined in a rolled-back turn resolves to its earlier root", () => {
+  test("a skill-root alias redefined in a rolled-back turn resolves to its earlier root", async () => {
     const path = transcriptFile(scenario, [
       skillRoots(),
       ...invoke("plan-task"),
@@ -3256,7 +3332,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
       skillsRead({ package: "e1/commit" }),
       readOutput("commit"),
     ]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("commit"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("plan-task"),
@@ -3264,24 +3340,24 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("an instruction from another agent starts a turn a rollback can undo", () => {
+  test("an instruction from another agent starts a turn a rollback can undo", async () => {
     const instruction = { author: "/root", recipient: "/root/worker", content: "review the diff", trigger_turn: true };
-    for (const boundary of [
+    await Promise.all([
       { type: "inter_agent_communication", payload: instruction },
       { type: "response_item", payload: { type: "agent_message", ...instruction } },
       { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(instruction) }] } },
-    ]) {
+    ].map(async (boundary) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), boundary, shellRead(`cat ${skill("commit")}`), rollback(1)]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
-    }
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task").join("\n") + "\n");
+    }));
   });
 
-  test("assistant text that is not an inter-agent instruction starts no turn", () => {
-    for (const text of ["plain reply", JSON.stringify({ author: "/root", recipient: "/root/worker", content: "go" })]) {
+  test("assistant text that is not an inter-agent instruction starts no turn", async () => {
+    await Promise.all(["plain reply", JSON.stringify({ author: "/root", recipient: "/root/worker", content: "go" })].map(async (text) => {
       const reply = { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }] } };
       const path = transcriptFile(scenario, [...invoke("plan-task"), reply, shellRead(`cat ${skill("commit")}`), rollback(1)]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), "");
-    }
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
+    }));
   });
 
   const earlierMissing = "Kit skills used in an earlier rollout this thread continues may be missing; it could not be read.";
@@ -3299,11 +3375,11 @@ describe("the installed Codex SessionStart command after compaction", () => {
     end_byte_offset: Buffer.byteLength(lines.slice(0, kept).join("")),
   });
 
-  test("a reverted rollout takes earlier skills from the rollout its history_base names, up to the recorded offset", () => {
+  test("a reverted rollout takes earlier skills from the rollout its history_base names, up to the recorded offset", async () => {
     const thread = "0199b0f0-0000-7000-8000-000000000001";
     const earlier = earlierRollout("sessions", thread, [sessionMeta(), message(injection("commit")), message("go on"), message(injection("plan-task"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(thread, earlier, 3)), message(injection("refine-idea"))]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("refine-idea"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -3311,13 +3387,13 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("history_base links chain through a reverted rollout, including an archived one", () => {
+  test("history_base links chain through a reverted rollout, including an archived one", async () => {
     const thread = "0199b0f0-0000-7000-8000-000000000002";
     const reverted = "0199b0f0-0000-7000-8000-000000000003";
     const first = earlierRollout("sessions", thread, [sessionMeta(), message(injection("commit")), message(injection("review-task"))]);
     const second = earlierRollout("archived_sessions", `${thread}_${reverted}`, [sessionMeta(historyBase(thread, first, 2)), message(injection("plan-task")), message(injection("maintain"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(reverted, second, 2)), message(injection("refine-idea"))]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("refine-idea"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("commit"),
@@ -3326,37 +3402,41 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("an earlier rollout that is missing, compressed or shorter than its offset adds a line that its skills may be missing", () => {
+  test("an earlier rollout that is missing, compressed or shorter than its offset adds a line that its skills may be missing", async () => {
     const compressed = "0199b0f0-0000-7000-8000-000000000004";
     const short = "0199b0f0-0000-7000-8000-000000000005";
     const zstLines = earlierRollout("sessions", compressed, [sessionMeta(), message(injection("plan-task"))], ".jsonl.zst");
     const shortLines = earlierRollout("sessions", short, [sessionMeta(), message(injection("plan-task"))]);
-    for (const base of [
-      { thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 },
-      historyBase(compressed, zstLines, 2),
-      { ...historyBase(short, shortLines, 2), end_byte_offset: 100000 },
-    ]) {
-      const path = transcriptFile(scenario, [sessionMeta(base), message(injection("commit"))]);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
-    }
-    const path = transcriptFile(scenario, [sessionMeta({ thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 })]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), ["Compaction dropped the text of the kit skills this session used.", earlierMissing, ""].join("\n"));
+    await Promise.all([
+      ...[
+        { thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 },
+        historyBase(compressed, zstLines, 2),
+        { ...historyBase(short, shortLines, 2), end_byte_offset: 100000 },
+      ].map(async (base) => {
+        const path = transcriptFile(scenario, [sessionMeta(base), message(injection("commit"))]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
+      }),
+      (async () => {
+        const path = transcriptFile(scenario, [sessionMeta({ thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_ordinal_exclusive: 1, end_byte_offset: 10 })]);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), ["Compaction dropped the text of the kit skills this session used.", earlierMissing, ""].join("\n"));
+      })(),
+    ]);
   });
 
-  test("an earlier rollout with a malformed line before its offset adds a line that its skills may be missing and names none of them", () => {
+  test("an earlier rollout with a malformed line before its offset adds a line that its skills may be missing and names none of them", async () => {
     const malformed = "0199b0f0-0000-7000-8000-000000000006";
     const lines = earlierRollout("sessions", malformed, [sessionMeta(), message(injection("plan-task")), "{", message(injection("maintain"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(malformed, lines, 4)), message(injection("commit"))]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [...notice("commit"), earlierMissing, ""].join("\n"));
   });
 
-  test("a malformed rollout deeper in a history_base chain keeps the skills of the rollouts read after it", () => {
+  test("a malformed rollout deeper in a history_base chain keeps the skills of the rollouts read after it", async () => {
     const thread = "0199b0f0-0000-7000-8000-000000000007";
     const reverted = "0199b0f0-0000-7000-8000-000000000008";
     const first = earlierRollout("sessions", thread, [sessionMeta(), message(injection("review-task")), "{"]);
     const second = earlierRollout("sessions", reverted, [sessionMeta(historyBase(thread, first, 3)), message(injection("plan-task"))]);
     const path = transcriptFile(scenario, [sessionMeta(historyBase(reverted, second, 2)), message(injection("commit"))]);
-    assert.strictEqual(sessionOutput(scenario.home, command, path), [
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), [
       ...notice("commit"),
       "Other invoked kit skills (read one in full again before you return to it):",
       skill("plan-task"),
@@ -3365,16 +3445,15 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("a null, missing or malformed rollout or a directory prints nothing and exits 0", () => {
-    for (const path of [undefined, null, join(scenario.root, "missing.jsonl"), scenario.root]) {
-      assert.strictEqual(sessionOutput(scenario.home, command, path), "");
-    }
+  test("a null, missing or malformed rollout or a directory prints nothing and exits 0", async () => {
     const malformed = join(scenario.root, "malformed.jsonl");
     writeFileSync(malformed, JSON.stringify(message(injection("commit"))) + "\n{");
-    assert.strictEqual(sessionOutput(scenario.home, command, malformed), "");
+    await Promise.all([undefined, null, join(scenario.root, "missing.jsonl"), scenario.root, malformed].map(async (path) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
+    }));
   });
 
-  test("a rollout that can be located but cannot be read prints nothing and exits 0", (t) => {
+  test("a rollout that can be located but cannot be read prints nothing and exits 0", async (t) => {
     const path = transcriptFile(scenario, [message(injection("commit"))]);
     chmodSync(path, 0o000);
     t.after(() => chmodSync(path, 0o600));
@@ -3382,18 +3461,19 @@ describe("the installed Codex SessionStart command after compaction", () => {
       readFileSync(path);
     } catch (error) {
       assert.match(String(error), /EACCES|EPERM/);
-      assert.strictEqual(sessionOutput(scenario.home, command, path), "");
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
       return;
     }
     t.skip("the current user can read files with mode 000");
+  });
   });
 });
 
 describe("user settings holding moved and duplicated kit hook commands", () => {
   const scenario = useScenario("hook-merge");
   let hookMerge: SettingsMerge;
-  before(() => {
-    hookMerge = frozen(observeHookMerge(scenario));
+  before(async () => {
+    hookMerge = frozen(await observeHookMerge(scenario));
   });
 
   test("each kit entry takes its first kit command's place, keeps Orca and Claude commands in order, and leaves other settings unchanged", () => {
@@ -3415,28 +3495,28 @@ describe("user settings holding moved and duplicated kit hook commands", () => {
 
 describe("a disabled Codex handler sharing the kit group", () => {
   const scenario = useScenario("codex-disabled");
-  test("setup shows the move and explains enablement and trust without editing saved state", () => {
-    const { codexSession } = referenceKitEntries(scenario);
+  test("setup shows the move and explains enablement and trust without editing saved state", async () => {
+    const { codexSession } = await referenceKitEntries();
     const hooks = join(scenario.codex, "hooks.json");
     const config = join(scenario.codex, "config.toml");
     const state = `[hooks.state."${hooks}:session_start:0:0"]\nenabled = false\n`;
     mkdirSync(scenario.codex, { recursive: true });
     writeFileSync(config, state);
     writeFileSync(hooks, orcaHooks([{ ...codexSession, hooks: [USER_COMPACT_HOOK, ...codexSession.hooks] }]));
-    const stdout = runSetup(scenario.home);
+    const stdout = await runSetup(scenario.home);
     const line = stdout.split("\n").find((text) => text.includes("Codex /hooks")) ?? "";
     assert.match(line, /SessionStart hook from 0:0 to 1:0/);
     assert.match(line, /check.*kit hook.*moved hook.*enabled.*trust/i);
     assert.strictEqual(readFileSync(config, "utf8"), state);
-    assert.ok(!runSetup(scenario.home).includes(MOVED_HOOKS_NOTICE));
+    assert.ok(!(await runSetup(scenario.home)).includes(MOVED_HOOKS_NOTICE));
   });
 });
 
 describe("user settings holding only their own SubagentStart, PreCompact and SessionStart hooks", () => {
   const scenario = useScenario("hook-append");
   let appended: SettingsMerge;
-  before(() => {
-    appended = frozen(observeAppendedHooks(scenario));
+  before(async () => {
+    appended = frozen(await observeAppendedHooks(scenario));
   });
 
   test("setup appends kit entries after Orca and Claude user hooks, including commands that only name a kit file", () => {
@@ -3459,8 +3539,8 @@ describe("user settings holding only their own SubagentStart, PreCompact and Ses
 describe("settings whose SubagentStart, PreCompact and SessionStart lists are null", () => {
   const scenario = useScenario("null-hook-lists");
   let nullLists: NullListMerge;
-  before(() => {
-    nullLists = frozen(observeNullHookLists(scenario));
+  before(async () => {
+    nullLists = frozen(await observeNullHookLists(scenario));
   });
 
   test("null SubagentStart, PreCompact and SessionStart lists are merged as absent lists and exit 0", () => {
@@ -3476,8 +3556,8 @@ describe("invalid settings JSON", () => {
   const scenario = useScenario("invalid-settings");
   const settings = join(scenario.claude, "settings.json");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRefusedFile(scenario, settings, INVALID_SETTINGS_TEXT));
+  before(async () => {
+    refused = frozen(await observeRefusedFile(scenario, settings, INVALID_SETTINGS_TEXT));
   });
 
   test("invalid settings JSON is left untouched, reported on stderr, and exits 1 after the rest installs", () => {
@@ -3490,8 +3570,8 @@ describe("settings that repeat a key", () => {
   const scenario = useScenario("repeated-key-settings");
   const settings = join(scenario.claude, "settings.json");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRefusedFile(scenario, settings, '{"model": "first", "model": "second", "hooks": {}}'));
+  before(async () => {
+    refused = frozen(await observeRefusedFile(scenario, settings, '{"model": "first", "model": "second", "hooks": {}}'));
   });
 
   test("settings that repeat a key are left untouched and exit 1, since a rewrite keeps only the last value", () => {
@@ -3504,8 +3584,8 @@ describe("settings whose SubagentStart hooks are not a list", () => {
   const scenario = useScenario("misshapen-settings");
   const settings = join(scenario.claude, "settings.json");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRefusedFile(scenario, settings, MISSHAPEN_SETTINGS_TEXT));
+  before(async () => {
+    refused = frozen(await observeRefusedFile(scenario, settings, MISSHAPEN_SETTINGS_TEXT));
   });
 
   test("settings whose SubagentStart hooks are not a list are left untouched and exit 1", () => {
@@ -3514,51 +3594,63 @@ describe("settings whose SubagentStart hooks are not a list", () => {
   });
 });
 
-for (const [name, text, reason] of [
-  ["invalid JSON", '{"hooks":', "is not valid JSON"],
-  ["a numeric root", "1.0", "does not hold an object whose hooks.SessionStart is a list"],
-  ["numeric hooks", '{"hooks":1.0}', "does not hold an object whose hooks.SessionStart is a list"],
-  ["an array root", settingsText([USER_START]), "does not hold an object whose hooks.SessionStart is a list"],
-  ["an array of hooks", settingsText({ hooks: ORCA_STARTS }), "does not hold an object whose hooks.SessionStart is a list"],
-  ["non-list SessionStart", settingsText({ hooks: { SessionStart: {}, Stop: ORCA_STARTS } }), "does not hold an object whose hooks.SessionStart is a list"],
-  ["an integer past 2^53", '{"version": 9007199254740993, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo 12345678901234567890"}]}]}}', "holds the number 9007199254740993, which JavaScript reads as 9007199254740992"],
-  ["an integer past 2^53 in exponent form", '{"version": 9007199254740993e0, "hooks": {}}', "holds the number 9007199254740993e0, which JavaScript reads as 9007199254740992"],
-  ["a fraction past double precision", '{"ratio": 0.10000000000000000001, "hooks": {}}', "holds the number 0.10000000000000000001, which JavaScript reads as 0.1"],
-  ["a number past double range", '{"limit": 1e400, "hooks": {}}', "holds the number 1e400, which JavaScript reads as Infinity"],
-  ["a power of two JavaScript holds exactly but writes with other digits", '{"version": 1152921504606846976, "hooks": {}}', "holds the number 1152921504606846976, which JavaScript reads as 1152921504606847000"],
-  ["a repeated hook event", '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo first"}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "echo second"}]}]}}', 'repeats the key "SessionStart"'],
-  ["a repeated key spelled with an escape", '{"hooks": {"Stop": [], "\\u0053top": []}}', 'repeats the key "Stop"'],
-  ["a repeated key inside a hook", '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo a", "command": "echo b"}]}]}}', 'repeats the key "command"'],
-]) {
-  describe(`Codex hooks.json with ${name}`, () => {
-    const scenario = useScenario(`codex-${name}`);
-    const hooks = join(scenario.codex, "hooks.json");
-    let refused: RefusedRun;
-    before(() => {
-      refused = frozen(observeRefusedFile(scenario, hooks, text));
-    });
+const CODEX_REFUSED_HOOKS_CASES: readonly (readonly [string, string, string, boolean])[] = [
+  ["invalid JSON", '{"hooks":', "is not valid JSON", true],
+  ["a numeric root", "1.0", "does not hold an object whose hooks.SessionStart is a list", false],
+  ["numeric hooks", '{"hooks":1.0}', "does not hold an object whose hooks.SessionStart is a list", false],
+  ["an array root", settingsText([USER_START]), "does not hold an object whose hooks.SessionStart is a list", false],
+  ["an array of hooks", settingsText({ hooks: ORCA_STARTS }), "does not hold an object whose hooks.SessionStart is a list", false],
+  ["non-list SessionStart", settingsText({ hooks: { SessionStart: {}, Stop: ORCA_STARTS } }), "does not hold an object whose hooks.SessionStart is a list", true],
+  ["an integer past 2^53", '{"version": 9007199254740993, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo 12345678901234567890"}]}]}}', "holds the number 9007199254740993, which JavaScript reads as 9007199254740992", true],
+  ["an integer past 2^53 in exponent form", '{"version": 9007199254740993e0, "hooks": {}}', "holds the number 9007199254740993e0, which JavaScript reads as 9007199254740992", false],
+  ["a fraction past double precision", '{"ratio": 0.10000000000000000001, "hooks": {}}', "holds the number 0.10000000000000000001, which JavaScript reads as 0.1", false],
+  ["a number past double range", '{"limit": 1e400, "hooks": {}}', "holds the number 1e400, which JavaScript reads as Infinity", false],
+  ["a power of two JavaScript holds exactly but writes with other digits", '{"version": 1152921504606846976, "hooks": {}}', "holds the number 1152921504606846976, which JavaScript reads as 1152921504606847000", false],
+  ["a repeated hook event", '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo first"}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "echo second"}]}]}}', 'repeats the key "SessionStart"', true],
+  ["a repeated key spelled with an escape", '{"hooks": {"Stop": [], "\\u0053top": []}}', 'repeats the key "Stop"', false],
+  ["a repeated key inside a hook", '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo a", "command": "echo b"}]}]}}', 'repeats the key "command"', false],
+];
 
-    test("setup exits 1 and preserves the original bytes", () => {
-      assertRefusal(refused, `${HOOK_SKIP}${hooks} ${reason}`, name);
-      assertNoProblems(refused.problems, "the refusal leaves hooks.json untouched and the other payloads installed");
+for (const [name, text, reason, runCli] of CODEX_REFUSED_HOOKS_CASES) {
+  if (runCli) {
+    describe(`Codex hooks.json with ${name}`, () => {
+      const scenario = useScenario(`codex-${name}`);
+      const hooks = join(scenario.codex, "hooks.json");
+      let refused: RefusedRun;
+      before(async () => {
+        refused = frozen(await observeRefusedFile(scenario, hooks, text));
+      });
+
+      test("setup exits 1 and preserves the original bytes", () => {
+        assertRefusal(refused, `${HOOK_SKIP}${hooks} ${reason}`, name);
+        assertNoProblems(refused.problems, "the refusal leaves hooks.json untouched and the other payloads installed");
+      });
     });
-  });
+  } else {
+    describe(`Codex hooks.json with ${name}`, () => {
+      test("setup refuses the file with its exact reason", () => {
+        const result = mergeHookJson(text, "codex");
+        assert.strictEqual(result.ok, false, name);
+        assert.ok(result.reason.includes(reason), `${name}: expected ${reason}, got ${result.reason}`);
+      });
+    });
+  }
 }
 
 describe("Codex hooks.json holding numbers a rewrite keeps exactly", () => {
   const scenario = useScenario("codex-exact-numbers");
   let problems: readonly string[];
-  before(() => {
+  before(async () => {
     const hooks = join(scenario.codex, "hooks.json");
     mkdirSync(scenario.codex, { recursive: true });
     const input = '{"threshold":1.0,"nested":[1e0,-0,2.50]}';
     const mcp = `{"type":"mcp_tool","server":"docs","tool":"lookup","input":${input}}`;
     writeFileSync(hooks, `{"version": 9007199254740992, "limit": -9007199254740992, "ratio": 1.50, "hooks":{"PostToolUse":[{"hooks":[${mcp}]}]}}`);
-    runSetup(scenario.home);
+    await runSetup(scenario.home);
     const merged = readFileSync(hooks, "utf8");
     problems = frozen([
       ...sessionEntryProblems(installedKitEntry(hooks, SESSION_EVENT), "codex"),
-      ...rerunProblems(scenario.home, [hooks]),
+      ...(await rerunProblems(scenario.home, [hooks])),
       ...['"threshold": 1.0,', '1e0,', '-0,', '2.50', '"version": 9007199254740992', '"limit": -9007199254740992', '"ratio": 1.50,'].flatMap((text) => (merged.includes(text) ? [] : [`the merged hooks.json lost ${text}:\n${merged}`])),
     ]);
   });
@@ -3568,61 +3660,75 @@ describe("Codex hooks.json holding numbers a rewrite keeps exactly", () => {
   });
 });
 
-for (const [name, config, expectNotice] of [
-  ["a hooks array table", 'model = "gpt-5"\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n', true],
-  ["a top-level hooks list", 'hooks.SessionStart = [{ matcher = "startup" }]\n', true],
-  ["a multiline list in the hooks table", '[hooks]\nSessionStart = [\n  # kit\n  { matcher = "startup" },\n]\n', true],
-  ["a quoted hooks array table", '[["hooks".SessionStart]]\nmatcher = "startup"\n', true],
-  ["a quoted hooks table", '["hooks"]\nSessionStart = [{ matcher = "startup" }]\n', true],
-  ["a quoted top-level hooks list", "'hooks'.SessionStart = [{ matcher = \"startup\" }]\n", true],
-  ["an inline hooks table", 'hooks = { SessionStart = [{ matcher = "startup" }] }\n', true],
-  ["a quoted inline hooks table", '"hooks" = { "SessionStart" = [{ matcher = "startup" }] }\n', true],
-  ["an empty top-level hooks list", "hooks.SessionStart = []\n", false],
-  ["an empty list in an inline hooks table", "hooks = { SessionStart = [] }\n", false],
-  ["an empty inline hooks table", "hooks = {}\n", false],
-  ["a commented hook after an empty table", 'hooks = {} # Example: hooks = { SessionStart = [{ matcher = "startup" }] }\n', false],
-  ["a basic string in a notify array", 'notify = ["/bin/echo", """\n[[hooks.SessionStart]]\n"""]\n', false],
-  ["a literal string in a notify array", "notify = [\n  '''\n[[hooks.SessionStart]]\n'''\n]\n", false],
-  ["a real hook after a quoted hash and a comment", 'notify = ["echo", "#"] # """\n[[hooks.SessionStart]]\n', true],
-  ["a real hook after an array string", 'notify = ["""\n[other]\n"""]\nhooks.SessionStart = [{}]\n', true],
-  ["an inline hooks trust table", 'hooks = { state = { "k:session_start:0:0" = { trusted_hash = "sha256:0123" } } }\n', false],
-  ["a multiline list in an inline hooks table", 'hooks = { SessionStart = [\n  { matcher = "startup" },\n] }\n', true],
-  ["a commented multiline list in an inline hooks table", 'hooks = { SessionStart = [ # kit\n  { matcher = "startup" },\n] }\n', true],
-  ["an empty multiline list in an inline hooks table", "hooks = { SessionStart = [\n] }\n", false],
-  ["an empty commented list in an inline hooks table", "hooks = { SessionStart = [ # none yet\n] }\n", false],
-  ["a list after an empty multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [{ matcher = "startup" }] }\n', true],
-  ["an empty list after an empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [] }\n", false],
-  ["a reopened multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [\n  { matcher = "startup" },\n] }\n', true],
-  ["a reopened empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [\n] }\n", false],
-  ["a list after chained empty multiline lists in an inline hooks table", "hooks = { PreCompact = [\n], Stop = [\n], SessionStart = [{}] }\n", true],
-  ["an empty multiline list in the hooks table", "[hooks]\nSessionStart = [\n]\n", false],
-  ["a hooks trust table", 'model = "gpt-5"\n\n[hooks.state."/home/user/.codex/hooks.json:session_start:0:0"]\ntrusted_hash = "sha256:0123"\n', false],
-  ["a dotted hooks trust key", 'hooks.state."k:session_start:0:0".trusted_hash = "sha256:0123"\n', false],
-  ["no hooks", 'model = "gpt-5"\n\n[features]\ncodex_hooks = true\n\n[profiles.work]\nhooks = "not the hooks table"\n', false],
-  ["a multiline basic string holding a hooks table", 'notes = """\n[[hooks.SessionStart]]\nescaped \\""" quote\nmatcher = "startup"\n"""\n', false],
-  ["a multiline literal string holding a hooks table", "notes = '''\n[[hooks.SessionStart]]\n'''\n", false],
-  ["a hooks list holding a one-line multiline string", '[hooks]\nSessionStart = [{ matcher = "startup", command = """echo""" }]\n', true],
-  ["a top-level hooks list after a multiline string holding a table header", 'notes = """\n[notes]\n"""\nhooks.SessionStart = [{ matcher = "startup" }]\n', true],
-] as const) {
-  describe(`Codex config.toml with ${name}`, () => {
-    const scenario = useScenario(`codex-config-${name}`);
-    let problems: readonly string[];
-    before(() => {
-      problems = frozen(codexConfigProblems(scenario, config, expectNotice));
-    });
+const CODEX_CONFIG_CASES: readonly (readonly [string, string, boolean, boolean])[] = [
+  ["a hooks array table", 'model = "gpt-5"\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n', true, true],
+  ["a top-level hooks list", 'hooks.SessionStart = [{ matcher = "startup" }]\n', true, false],
+  ["a multiline list in the hooks table", '[hooks]\nSessionStart = [\n  # kit\n  { matcher = "startup" },\n]\n', true, false],
+  ["a quoted hooks array table", '[["hooks".SessionStart]]\nmatcher = "startup"\n', true, false],
+  ["a quoted hooks table", '["hooks"]\nSessionStart = [{ matcher = "startup" }]\n', true, false],
+  ["a quoted top-level hooks list", "'hooks'.SessionStart = [{ matcher = \"startup\" }]\n", true, false],
+  ["an inline hooks table", 'hooks = { SessionStart = [{ matcher = "startup" }] }\n', true, false],
+  ["a quoted inline hooks table", '"hooks" = { "SessionStart" = [{ matcher = "startup" }] }\n', true, false],
+  ["an empty top-level hooks list", "hooks.SessionStart = []\n", false, false],
+  ["an empty list in an inline hooks table", "hooks = { SessionStart = [] }\n", false, false],
+  ["an empty inline hooks table", "hooks = {}\n", false, false],
+  ["a commented hook after an empty table", 'hooks = {} # Example: hooks = { SessionStart = [{ matcher = "startup" }] }\n', false, false],
+  ["a basic string in a notify array", 'notify = ["/bin/echo", """\n[[hooks.SessionStart]]\n"""]\n', false, false],
+  ["a literal string in a notify array", "notify = [\n  '''\n[[hooks.SessionStart]]\n'''\n]\n", false, false],
+  ["a real hook after a quoted hash and a comment", 'notify = ["echo", "#"] # """\n[[hooks.SessionStart]]\n', true, false],
+  ["a real hook after an array string", 'notify = ["""\n[other]\n"""]\nhooks.SessionStart = [{}]\n', true, false],
+  ["an inline hooks trust table", 'hooks = { state = { "k:session_start:0:0" = { trusted_hash = "sha256:0123" } } }\n', false, false],
+  ["a multiline list in an inline hooks table", 'hooks = { SessionStart = [\n  { matcher = "startup" },\n] }\n', true, false],
+  ["a commented multiline list in an inline hooks table", 'hooks = { SessionStart = [ # kit\n  { matcher = "startup" },\n] }\n', true, false],
+  ["an empty multiline list in an inline hooks table", "hooks = { SessionStart = [\n] }\n", false, false],
+  ["an empty commented list in an inline hooks table", "hooks = { SessionStart = [ # none yet\n] }\n", false, false],
+  ["a list after an empty multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [{ matcher = "startup" }] }\n', true, false],
+  ["an empty list after an empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [] }\n", false, false],
+  ["a reopened multiline list in an inline hooks table", 'hooks = { PreCompact = [\n], SessionStart = [\n  { matcher = "startup" },\n] }\n', true, false],
+  ["a reopened empty multiline list in an inline hooks table", "hooks = { PreCompact = [\n], SessionStart = [\n] }\n", false, false],
+  ["a list after chained empty multiline lists in an inline hooks table", "hooks = { PreCompact = [\n], Stop = [\n], SessionStart = [{}] }\n", true, false],
+  ["an empty multiline list in the hooks table", "[hooks]\nSessionStart = [\n]\n", false, false],
+  ["a hooks trust table", 'model = "gpt-5"\n\n[hooks.state."/home/user/.codex/hooks.json:session_start:0:0"]\ntrusted_hash = "sha256:0123"\n', false, false],
+  ["a dotted hooks trust key", 'hooks.state."k:session_start:0:0".trusted_hash = "sha256:0123"\n', false, false],
+  ["no hooks", 'model = "gpt-5"\n\n[features]\ncodex_hooks = true\n\n[profiles.work]\nhooks = "not the hooks table"\n', false, true],
+  ["a multiline basic string holding a hooks table", 'notes = """\n[[hooks.SessionStart]]\nescaped \\""" quote\nmatcher = "startup"\n"""\n', false, false],
+  ["a multiline literal string holding a hooks table", "notes = '''\n[[hooks.SessionStart]]\n'''\n", false, false],
+  ["a hooks list holding a one-line multiline string", '[hooks]\nSessionStart = [{ matcher = "startup", command = """echo""" }]\n', true, false],
+  ["a top-level hooks list after a multiline string holding a table header", 'notes = """\n[notes]\n"""\nhooks.SessionStart = [{ matcher = "startup" }]\n', true, false],
+];
 
-    test(`setup exits 0, installs the kit entry, and ${expectNotice ? "prints" : "omits"} the split-hooks notice`, () => {
-      assertNoProblems(problems, "Codex warns only when config.toml and hooks.json both hold a non-empty hook event list");
+for (const [name, config, expectNotice, runCli] of CODEX_CONFIG_CASES) {
+  if (runCli) {
+    describe(`Codex config.toml with ${name}`, () => {
+      const scenario = useScenario(`codex-config-${name}`);
+      let problems: readonly string[];
+      before(async () => {
+        problems = frozen(await codexConfigProblems(scenario, config, expectNotice));
+      });
+
+      test(`setup exits 0, installs the kit entry, and ${expectNotice ? "prints" : "omits"} the split-hooks notice`, () => {
+        assertNoProblems(problems, "Codex warns only when config.toml and hooks.json both hold a non-empty hook event list");
+      });
     });
-  });
+  } else {
+    describe(`Codex config.toml with ${name}`, () => {
+      test(`setup ${expectNotice ? "detects" : "ignores"} hook declarations for the split-hooks notice`, () => {
+        assert.strictEqual(
+          configDeclaresHooks(config),
+          expectNotice,
+          "Codex warns only when config.toml and hooks.json both hold a non-empty hook event list",
+        );
+      });
+    });
+  }
 }
 
 describe("Claude settings with a non-list SessionStart", () => {
   const scenario = useScenario("misshapen-session-start");
   const settings = join(scenario.claude, "settings.json");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRefusedFile(scenario, settings, settingsText({ hooks: { PreCompact: [], SessionStart: {} } })));
+  before(async () => {
+    refused = frozen(await observeRefusedFile(scenario, settings, settingsText({ hooks: { PreCompact: [], SessionStart: {} } })));
   });
 
   test("setup exits 1 and leaves the whole file untouched", () => {
@@ -3635,8 +3741,8 @@ describe("settings whose PreCompact hooks are not a list", () => {
   const scenario = useScenario("misshapen-pre-compact");
   const settings = join(scenario.claude, "settings.json");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRefusedFile(scenario, settings, MISSHAPEN_PRE_COMPACT_TEXT));
+  before(async () => {
+    refused = frozen(await observeRefusedFile(scenario, settings, MISSHAPEN_PRE_COMPACT_TEXT));
   });
 
   test("settings whose PreCompact hooks are not a list are left untouched, SubagentStart included, and exit 1", () => {
@@ -3652,8 +3758,8 @@ describe("settings whose PreCompact hooks are not a list", () => {
 describe("a dangling settings link", () => {
   const scenario = useScenario("dangling-settings");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeDanglingSettings(scenario));
+  before(async () => {
+    refused = frozen(await observeDanglingSettings(scenario));
   });
 
   test("a dangling settings link is preserved and exits 1 after the Codex home installs", () => {
@@ -3666,8 +3772,8 @@ describe("a dangling settings link", () => {
 describe("settings.json, hooks.json and Codex AGENTS.md linked into a synced directory", () => {
   const scenario = useScenario("linked-files");
   let linkedFiles: LinkedFiles;
-  before(() => {
-    linkedFiles = frozen(observeLinkedFiles(scenario));
+  before(async () => {
+    linkedFiles = frozen(await observeLinkedFiles(scenario));
   });
 
   test("a symlinked settings.json is merged through its link", () => {
@@ -3686,8 +3792,8 @@ describe("settings.json, hooks.json and Codex AGENTS.md linked into a synced dir
 describe("a Codex AGENTS.md holding user lines, rerun and then given a stale block", () => {
   const scenario = useScenario("codex-block");
   let edits: CodexBlockEdits;
-  before(() => {
-    edits = frozen(observeCodexBlockEdits(scenario));
+  before(async () => {
+    edits = frozen(await observeCodexBlockEdits(scenario));
   });
 
   test("the core-rules block is appended after the user's Codex line", () => {
@@ -3706,8 +3812,8 @@ describe("a Codex AGENTS.md holding user lines, rerun and then given a stale blo
 describe("user-owned settings.json and Codex AGENTS.md with restrictive modes", () => {
   const scenario = useScenario("renamed-writes");
   let problems: readonly string[];
-  before(() => {
-    problems = frozen(observeRenamedWrites(scenario));
+  before(async () => {
+    problems = frozen(await observeRenamedWrites(scenario));
   });
 
   test("settings.json and Codex AGENTS.md are replaced by rename rather than rewritten in place", () => {
@@ -3719,8 +3825,8 @@ describe("unmatched core-rules markers in Codex AGENTS.md", () => {
   const scenario = useScenario("unmatched-markers");
   const codexAgents = join(scenario.codex, "AGENTS.md");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRefusedFile(scenario, codexAgents, UNMATCHED_MARKER_TEXT));
+  before(async () => {
+    refused = frozen(await observeRefusedFile(scenario, codexAgents, UNMATCHED_MARKER_TEXT));
   });
 
   test("unmatched core-rules markers leave Codex AGENTS.md untouched and exit 1 after the rest installs", () => {
@@ -3733,12 +3839,13 @@ describe("reversed core-rules markers in Codex AGENTS.md", () => {
   const scenario = useScenario("reversed-markers");
   const codexAgents = join(scenario.codex, "AGENTS.md");
   let refused: RefusedRun;
-  before(() => {
-    refused = frozen(observeRefusedFile(scenario, codexAgents, REVERSED_MARKER_TEXT));
+  before(async () => {
+    refused = frozen(await observeRefusedFile(scenario, codexAgents, REVERSED_MARKER_TEXT));
   });
 
   test("reversed core-rules markers leave Codex AGENTS.md untouched and exit 1 after the rest installs", () => {
     assertRefusal(refused, `${BLOCK_SKIP}${codexAgents}`, "it cannot place the block");
     assertNoProblems(refused.problems, "a file with reversed kit markers must survive while every other item installs");
   });
+});
 });

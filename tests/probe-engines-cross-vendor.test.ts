@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
+import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 
 const RECIPE = new URL("../references/workflow/probe-engines-cross-vendor.md", import.meta.url);
 const LISTING = readFileSync(RECIPE, "utf8").match(/```bash\n\s*(set -o pipefail[\s\S]*?)\n\s*```/)?.[1];
@@ -25,7 +26,7 @@ exit ${exitCode}
     chmodSync(join(dir, "codex"), 0o755);
     writeFileSync(join(dir, "listing"), listing);
     const result = spawnSync("bash", ["-c", LISTING], {
-      encoding: "utf8", env: { PATH: `${dir}${delimiter}${process.env.PATH}`, FIXTURE: dir, WORKING_ROOT: root },
+      encoding: "utf8", env: { PATH: `${dir}${delimiter}${process.env.PATH}`, FIXTURE: dir, WORKING_ROOT: root, NODE_COMPILE_CACHE },
     });
     const cwd = join(dir, "cwd");
     assert.ok(existsSync(cwd), result.stderr || "the listing did not run codex");

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -513,6 +514,36 @@ function extractLeadingBacktickList(text: string): string[] {
   return skills;
 }
 
+function extractPackFreeSkillGroups(domainPacksText: string): {
+  readonly packFree?: readonly string[];
+  readonly nonPackStandalone?: readonly string[];
+  readonly utilities: readonly string[];
+} {
+  const whichBody = sectionBody(domainPacksText, "## Which skills resolve a domain vs. load a fixed pack");
+  let packFree: string[] | undefined;
+  let nonPackStandalone: string[] | undefined;
+  if (whichBody !== undefined) {
+    const whichLines = whichBody.split("\n");
+    const packFreeStart = whichLines.findIndex((l) => l.startsWith("- **Pack-free skills**"));
+    if (packFreeStart >= 0) {
+      packFree = [];
+      for (const line of whichLines.slice(packFreeStart + 1)) {
+        if (!line.startsWith("  - ")) break;
+        packFree.push(...extractLeadingBacktickList(line.slice("  - ".length)));
+      }
+    }
+    const nonPackLine = whichLines.find((l) => l.startsWith("The skills "));
+    if (nonPackLine !== undefined) {
+      nonPackStandalone = extractLeadingBacktickList(nonPackLine.slice("The skills ".length));
+    }
+  }
+  return {
+    packFree,
+    nonPackStandalone,
+    utilities: extractDomainPackUtilities(domainPacksText),
+  };
+}
+
 function checkDomainPackRegistrations(snapshot: CorpusSnapshot): string[] {
   const failures: string[] = [];
   const domainPacks = snapshot.docs.get("references/workflow/domain-packs.md");
@@ -573,26 +604,20 @@ function checkDomainPackRegistrations(snapshot: CorpusSnapshot): string[] {
     add("Mixed-domain", extractLeadingBacktickList(mixedLine.slice("- **Mixed-domain findings:** ".length)));
   }
 
-  const packFreeStart = whichLines.findIndex((l) => l.startsWith("- **Pack-free skills**"));
-  if (packFreeStart < 0) {
+  const packFreeGroups = extractPackFreeSkillGroups(domainPacks);
+  if (packFreeGroups.packFree === undefined) {
     failures.push("domain-packs.md missing Pack-free skills list");
   } else {
-    const packFreeNames: string[] = [];
-    for (const line of whichLines.slice(packFreeStart + 1)) {
-      if (!line.startsWith("  - ")) break;
-      packFreeNames.push(...extractLeadingBacktickList(line.slice("  - ".length)));
-    }
-    add("Pack-free", packFreeNames);
+    add("Pack-free", packFreeGroups.packFree);
   }
 
-  const nonPackLine = whichLines.find((l) => l.startsWith("The skills "));
-  if (nonPackLine === undefined) {
+  if (packFreeGroups.nonPackStandalone === undefined) {
     failures.push("domain-packs.md missing non-pack standalone skills list");
   } else {
-    add("Non-pack standalone", extractLeadingBacktickList(nonPackLine.slice("The skills ".length)));
+    add("Non-pack standalone", packFreeGroups.nonPackStandalone);
   }
 
-  add("Utility skills", extractDomainPackUtilities(domainPacks));
+  add("Utility skills", packFreeGroups.utilities);
 
   for (const skill of [...snapshot.skills].sort()) {
     if (!registered.has(skill)) {
@@ -682,6 +707,101 @@ function checkColdMarkers(snapshot: CorpusSnapshot): string[] {
   return failures;
 }
 
+function parseFrontmatterValue(raw: string): string {
+  const quoted = /^(["'])(.*?)\1(?:\s+#.*)?\s*$/.exec(raw);
+  return quoted ? quoted[2] : raw.replace(/(?:^|\s+)#.*$/, "");
+}
+
+function parseSkillFrontmatter(text: string): { readonly fields?: ReadonlyMap<string, string>; readonly error?: string } {
+  const lines = text.split(/\r?\n/);
+  if (lines[0] !== "---") return { error: "does not open with a frontmatter fence" };
+  const end = lines.indexOf("---", 1);
+  if (end <= 0) return { error: "frontmatter is not terminated" };
+  const fields = new Map<string, string>();
+  for (const line of lines.slice(1, end)) {
+    const match = /^([a-z-]+):\s*(.*)$/.exec(line);
+    if (match) fields.set(match[1], parseFrontmatterValue(match[2]));
+  }
+  return { fields };
+}
+
+function checkSkillFrontmatter(snapshot: CorpusSnapshot): string[] {
+  const failures: string[] = [];
+  for (const skill of [...snapshot.skills].sort()) {
+    const rel = `skills/${skill}/SKILL.md`;
+    const text = snapshot.docs.get(rel);
+    if (text === undefined) {
+      failures.push(`${rel} is missing from corpus`);
+      continue;
+    }
+    const parsed = parseSkillFrontmatter(text);
+    if (parsed.error !== undefined || parsed.fields === undefined) {
+      failures.push(`${rel} ${parsed.error}`);
+      continue;
+    }
+    const name = parsed.fields.get("name");
+    if (name !== skill) {
+      failures.push(`${rel} frontmatter name ${JSON.stringify(name ?? "")} does not match directory ${JSON.stringify(skill)}`);
+    }
+    if ((parsed.fields.get("description") ?? "").trim() === "") {
+      failures.push(`${rel} frontmatter description is empty`);
+    }
+  }
+  return failures;
+}
+
+function checkPackFreeSkills(snapshot: CorpusSnapshot): string[] {
+  const domainPacks = snapshot.docs.get("references/workflow/domain-packs.md");
+  if (domainPacks === undefined) return ["missing references/workflow/domain-packs.md"];
+
+  const groups = extractPackFreeSkillGroups(domainPacks);
+  const failures: string[] = [];
+  const packFreeSkills = [...new Set([...(groups.packFree ?? []), ...(groups.nonPackStandalone ?? []), ...groups.utilities])].sort();
+  if (packFreeSkills.length === 0) {
+    failures.push("domain-packs.md lists no pack-free skills");
+    return failures;
+  }
+
+  const packs = new Set(["engineering", "documentation"]);
+  for (const rel of snapshot.docs.keys()) {
+    const match = /^references\/([^/]+)\/rules\.md$/.exec(rel);
+    if (match) packs.add(match[1]);
+  }
+  const packRe = new RegExp(`references/(?:${[...packs].sort().join("|")})/`);
+
+  for (const skill of packFreeSkills) {
+    const rel = `skills/${skill}/SKILL.md`;
+    const text = snapshot.docs.get(rel);
+    if (text === undefined) {
+      failures.push(`pack-free skill ${rel} is missing from corpus`);
+      continue;
+    }
+    const lines = stripFences(text);
+    for (let i = 0; i < lines.length; i++) {
+      const match = packRe.exec(lines[i]);
+      if (match) {
+        failures.push(`${rel}:${i + 1} pack-free skill cites domain pack ${match[0]}`);
+      }
+    }
+  }
+
+  return failures;
+}
+
+function checkSkillAgentsFiles(root: string, skills: Iterable<string>): { readonly checked: readonly string[]; readonly failures: readonly string[] } {
+  const checked: string[] = [];
+  const failures: string[] = [];
+  for (const skill of [...skills].sort()) {
+    checked.push(skill);
+    const agentsPath = join(root, "skills", skill, "AGENTS.md");
+    const stat = lstatSync(agentsPath, { throwIfNoEntry: false });
+    if (stat !== undefined) {
+      failures.push(`skills/${skill}: ships AGENTS.md (${stat.isSymbolicLink() ? "symlink" : "file"})`);
+    }
+  }
+  return { checked, failures };
+}
+
 function checkSkillReferenceLinks(root: string, skills: Iterable<string>): { readonly checked: readonly string[]; readonly failures: readonly string[] } {
   const checked: string[] = [];
   const failures: string[] = [];
@@ -767,6 +887,20 @@ describe("live corpus structural checks", () => {
   test("every skill that cites ./references/ ships a references symlink to ../../references", () => {
     const { checked, failures } = checkSkillReferenceLinks(ROOT, LIVE.snapshot.skills);
     assert.ok(checked.length > 0, "at least one skill cites ./references/");
+    assert.deepEqual(failures, []);
+  });
+
+  test("every skill frontmatter names its directory and carries a non-empty description", () => {
+    assert.deepEqual(checkSkillFrontmatter(LIVE.snapshot), []);
+  });
+
+  test("every pack-free skill cites no domain pack", () => {
+    assert.deepEqual(checkPackFreeSkills(LIVE.snapshot), []);
+  });
+
+  test("no skill ships a skills/<name>/AGENTS.md file or symlink", () => {
+    const { checked, failures } = checkSkillAgentsFiles(ROOT, LIVE.snapshot.skills);
+    assert.ok(checked.length > 0, "at least one skill checked");
     assert.deepEqual(failures, []);
   });
 });
@@ -1021,5 +1155,103 @@ describe("detector fault-based self-tests", () => {
     assert.match(failures[4], /^skills\/marked\/SKILL\.md:2 places <!-- cold --> inside numbered ## Core Rules block$/);
     assert.match(failures[5], /^skills\/wrapped\/SKILL\.md:5 places <!-- cold --> inside numbered ## Core Rules block$/);
     assert.match(failures[6], /^skills\/spaced\/SKILL\.md:5 places <!-- cold --> inside numbered ## Core Rules block$/);
+  });
+
+  test("skill frontmatter detector catches missing fences, mismatched names, and blank, quoted empty, or comment-only descriptions", () => {
+    const snapshot: CorpusSnapshot = {
+      skills: new Set([
+        "valid",
+        "quoted-hash",
+        "no-fence",
+        "unterminated",
+        "wrong-name",
+        "double-empty",
+        "single-empty",
+        "blank-desc",
+        "comment-desc",
+        "quoted-comment",
+      ]),
+      docs: new Map([
+        ["skills/valid/SKILL.md", "---\nname: valid\ndescription: A valid skill.\n---\n# Valid\n"],
+        ["skills/quoted-hash/SKILL.md", '---\nname: quoted-hash\ndescription: "# x"\n---\n'],
+        ["skills/no-fence/SKILL.md", "# No fence\n"],
+        ["skills/unterminated/SKILL.md", "---\nname: unterminated\ndescription: Missing end fence.\n"],
+        ["skills/wrong-name/SKILL.md", "---\nname: other\ndescription: Wrong name.\n---\n"],
+        ["skills/double-empty/SKILL.md", '---\nname: double-empty\ndescription: ""\n---\n'],
+        ["skills/single-empty/SKILL.md", "---\nname: single-empty\ndescription: ''\n---\n"],
+        ["skills/blank-desc/SKILL.md", "---\nname: blank-desc\ndescription:   \n---\n"],
+        ["skills/comment-desc/SKILL.md", "---\nname: comment-desc\ndescription: # x\n---\n"],
+        ["skills/quoted-comment/SKILL.md", '---\nname: quoted-comment\ndescription: "" # placeholder\n---\n'],
+      ]),
+    };
+
+    const failures = checkSkillFrontmatter(snapshot);
+    assert.equal(failures.length, 8, failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/no-fence/SKILL.md does not open with a frontmatter fence")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/unterminated/SKILL.md frontmatter is not terminated")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes('skills/wrong-name/SKILL.md frontmatter name "other" does not match directory "wrong-name"')), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/double-empty/SKILL.md frontmatter description is empty")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/single-empty/SKILL.md frontmatter description is empty")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/blank-desc/SKILL.md frontmatter description is empty")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/comment-desc/SKILL.md frontmatter description is empty")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/quoted-comment/SKILL.md frontmatter description is empty")), failures.join("\n"));
+  });
+
+  test("pack-free detector flags domain-pack citations in pack-free, standalone non-pack, and utility skills while ignoring fenced examples and domain skills", () => {
+    const snapshot: CorpusSnapshot = {
+      skills: new Set(["clean-free", "bad-free", "bad-plain", "bad-util", "eng-skill"]),
+      docs: new Map([
+        [
+          "references/workflow/domain-packs.md",
+          [
+            "## Which skills resolve a domain vs. load a fixed pack",
+            "",
+            "- **Engineering-only skills** load `references/engineering/`: `eng-skill`.",
+            "- **Pack-free skills** apply the neutral core:",
+            "  - `clean-free` and `bad-free` operate on envelopes.",
+            "",
+            "The skills `bad-plain` resolve no domain pack.",
+            "",
+            "## Utility skills",
+            "",
+            "The initial members are `bad-util`.",
+          ].join("\n"),
+        ],
+        ["references/custom/rules.md", "# Custom pack\n"],
+        [
+          "skills/clean-free/SKILL.md",
+          ["# Clean", "Uses `./references/workflow/task-layout.md`.", "```markdown", "references/engineering/rules.md", "```"].join("\n"),
+        ],
+        ["skills/bad-free/SKILL.md", "# Bad free\nRead `./references/engineering/rules.md`.\n"],
+        ["skills/bad-plain/SKILL.md", "# Bad plain\nRead `references/documentation/rules.md`.\n"],
+        ["skills/bad-util/SKILL.md", "# Bad util\nRead `references/custom/rules.md`.\n"],
+        ["skills/eng-skill/SKILL.md", "# Eng\nRead `./references/engineering/rules.md`.\n"],
+      ]),
+    };
+
+    const failures = checkPackFreeSkills(snapshot);
+    assert.equal(failures.length, 3, failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/bad-free/SKILL.md:2 pack-free skill cites domain pack references/engineering/")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/bad-plain/SKILL.md:2 pack-free skill cites domain pack references/documentation/")), failures.join("\n"));
+    assert.ok(failures.some((f) => f.includes("skills/bad-util/SKILL.md:2 pack-free skill cites domain pack references/custom/")), failures.join("\n"));
+  });
+
+  test("skill AGENTS.md detector flags both regular files and symlinks inside skill directories", () => {
+    const dir = mkdtempSync(join(tmpdir(), "corpus-links-agents-"));
+    try {
+      mkdirSync(join(dir, "skills", "clean"), { recursive: true });
+      mkdirSync(join(dir, "skills", "with-file"), { recursive: true });
+      mkdirSync(join(dir, "skills", "with-symlink"), { recursive: true });
+      writeFileSync(join(dir, "skills", "with-file", "AGENTS.md"), "# Local rules\n");
+      symlinkSync("../../AGENTS.md", join(dir, "skills", "with-symlink", "AGENTS.md"));
+      const { checked, failures } = checkSkillAgentsFiles(dir, ["clean", "with-file", "with-symlink"]);
+      assert.deepEqual(checked, ["clean", "with-file", "with-symlink"]);
+      assert.deepEqual(failures, [
+        "skills/with-file: ships AGENTS.md (file)",
+        "skills/with-symlink: ships AGENTS.md (symlink)",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import childProcess, { spawn, spawnSync } from "node:child_process";
+import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -386,7 +387,7 @@ case "$4$6" in
   "query=query Pull"*) echo '${JSON.stringify(dataPull(pull(1)))}' ;;
 esac
 `, { mode: 0o755 });
-  const run = () => spawnSync(process.execPath, [SCRIPT, "--since", "2025-01-01"], { encoding: "utf8", env: { PATH: dir } });
+  const run = () => spawnSync(process.execPath, [SCRIPT, "--since", "2025-01-01"], { encoding: "utf8", env: { PATH: dir, NODE_COMPILE_CACHE } });
   gh([{ path: ["search", "nodes", 1], message: secret }]);
   const partial = run();
   assert.deepEqual([partial.status, partial.stderr], [0, ""]);
@@ -403,7 +404,7 @@ test("CLI usage and fatal failures return one reason, no stdout and no comment t
   const dir = mkdtempSync(join(tmpdir(), "review-misses-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const run = (args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args],
-    { encoding: "utf8", env: { PATH: dir } });
+    { encoding: "utf8", env: { PATH: dir, NODE_COMPILE_CACHE } });
   for (const args of [[], ["--since", "2025-02-29"], ["--since", "2025-01-01T12:00:00"], ["--until", before], ["--since", "9999-12-01"]]) {
     const result = run(args);
     assert.equal(result.status, 2);
@@ -449,7 +450,7 @@ test("CLI SIGTERM during the login read or a search reports only the interruptio
   ]) {
     rmSync(started, { force: true });
     writeFileSync(join(dir, "gh"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-    const child = spawn(process.execPath, [SCRIPT, "--since", "2025-01-01"], { env: { PATH: dir } });
+    const child = spawn(process.execPath, [SCRIPT, "--since", "2025-01-01"], { env: { PATH: dir, NODE_COMPILE_CACHE } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", chunk => stdout += chunk);
