@@ -2344,7 +2344,8 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     assert.ok(entry);
     command = entry.hooks[0].command;
     for (const name of [...laterSkills, "commit", "maintain"]) writeFileSync(skill(name), "x");
-    rmSync(skill("explore"));
+    mkdirSync(join(skillsDir, "missing-file"));
+    writeFileSync(join(skillsDir, "missing-file", MARKER), "");
     mkdirSync(dirname(skill("personal")), { recursive: true });
     writeFileSync(skill("personal"), "user skill");
   });
@@ -2395,7 +2396,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     writeFileSync(skill(name), "x");
     writeFileSync(join(dirname(skill(name)), MARKER), "");
     const path = transcriptFile(scenario, [
-      ...typed(name), ...invoke(name), ...invoke("explore"), ...typed("personal"), ...invoke("../skills/commit"),
+      ...typed(name), ...invoke(name), ...typed("personal"), ...invoke("../skills/commit"),
     ]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(name).join("\n") + "\n");
   });
@@ -2611,11 +2612,20 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
   });
 
-  test("no skills, unmarked skills, missing skill files and invalid names print nothing", async () => {
+  test("a marked directory without SKILL.md produces no notice and cannot displace a valid skill", async () => {
+    for (const records of [typed("missing-file"), invoke("missing-file")]) {
+      const alone = transcriptFile(scenario, records);
+      const afterCommit = transcriptFile(scenario, [...typed("commit"), ...records]);
+      assert.strictEqual(await sessionOutput(scenario.home, command, alone), "");
+      assert.strictEqual(await sessionOutput(scenario.home, command, afterCommit), notice("commit").join("\n") + "\n");
+    }
+  });
+
+  test("no skills, unmarked skills and invalid names print nothing", async () => {
     const invalidAttachment = { type: "attachment", attachment: { type: "invoked_skills", skills: [
       { name: "../skills/commit", path: "userSettings:../skills/commit", content: "short" },
     ] } };
-    await Promise.all([[user("hello")], typed("personal"), typed("explore"), invoke("../skills/commit"), [invalidAttachment]].map(async (records) => {
+    await Promise.all([[user("hello")], typed("personal"), invoke("../skills/commit"), [invalidAttachment]].map(async (records) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records)), "");
     }));
   });

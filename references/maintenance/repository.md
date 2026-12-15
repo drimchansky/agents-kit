@@ -129,7 +129,6 @@ Run the suite covering each changed surface:
 - `scripts/lifecycle-constants.ts`: health-check, task-move, task-state, sweep-scope, and templates suites, which cover its six importers.
 - `references/templates/` and the three scripts its suite drives: `node --test tests/templates.test.ts`.
 - `skills/review-pr-loop/SKILL.md`: `node --test tests/review-pr-loop.test.ts`.
-- `skills/address-pr-loop/SKILL.md`: `node --test tests/address-pr-loop.test.ts`.
 - `references/workflow/probe-engines-cross-vendor.md`: `node --test tests/probe-engines-cross-vendor.test.ts`.
 - `references/workflow/secretary-contract.md`, `references/secretary/runbook-maintenance.md`, `agents/secretary.md`, or `agents/secretary.toml`: `node --test tests/setup-install.test.ts`.
 - `skills/start-secretary/SKILL.md`: `node --test tests/start-secretary.test.ts tests/setup-install.test.ts`.
@@ -170,7 +169,7 @@ Semantic registries remain maintained for these reasons:
 - `references/workflow/domain-packs.md` § *The split*: classifies methodology-only spine skills rather than enumerating citations.
 - `references/engineering/verification.md` gate-runner parenthetical: domain resolution reaches consumers without a direct citation. Fix-findings, implement-task, and implement also cite it directly. Commit cites § *What a boundary records* only to read a boundary's `manifest written` line, not to run the recipe.
 - `references/documentation/verification.md` gate-runner parenthetical: reached by domain resolution and fix-findings' per-fix routing. Review-docs cites it to distinguish its judgment pass from mechanical tiers, not to run those tiers.
-- `references/engineering/exploration.md` loader gloss: refine-idea reaches the recipe through `references/workflow/ideation.md` § *Ground in what exists*, without citing this path.
+- `references/engineering/exploration.md` loader gloss: the direct citation in `refine-idea` covers code explanations. It misses the second route through `references/workflow/ideation.md` § *Ground in what exists* for idea variations.
 - `references/engineering/execution.md` loader sentence: implement and fix-findings resolve the execution recipe through the shared loop.
 
 Sanctioned copies require these mirror updates:
