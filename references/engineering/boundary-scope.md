@@ -23,7 +23,7 @@ A runner's cache hit is a result: the check ran on these exact bytes, replayed a
 
 ## Reference and delta
 
-Immediately before launching a boundary's commands, write the manifest wherever a kit root resolves. Save its `git -C <tree> hash-object <manifest>` id before launch.
+Immediately before launching a boundary's commands, write the manifest wherever a kit root resolves. Save its `git -C <tree> hash-object <manifest>` id before launch. A green boundary's manifest is the next boundary's reference. A unit manifest proves individual results only.
 
 **Permission proof.** Use the version 3 manifest for every regular file it measures (`../scripts/worktree-merge.md`). Supplement only missing work-product permissions across the root, including ignored and pruned paths. Capture `lstat` modes masked with `0o7777` without following links. Save any supplement and its digest alongside the manifest before launch.
 
@@ -42,6 +42,23 @@ Select from paths changed since this run's last green boundary. For each command
 
 For `fix-findings`, always select from the recorded change sets of the concern batch or coalesced group. Use those paths even without a manifest. Skip § *CI-green start* and § *CI scope*.
 
+**Reuse within a run.** After selection and widening, take a passing result from a unit or earlier green boundary only when all of these hold:
+
+- The same command exited 0 on the shared tree and covered every selected path and target. Match the working directory, options and inputs. A unit's diagnostic allowance cannot cover a nonzero exit.
+- For a unit, accepted evidence shows the check ran after the segment's last edit. The tree stayed unchanged through intake. Use the post-unit manifest from `../workflow/executor-coordinator.md` § *Write-mode routing* → **Surface check**. For a boundary, use its recorded green manifest.
+- The source manifest and any supplement still hash to their recorded ids. `check <tree> --baseline <source manifest> --surface .` exits 0 with `delta 0`, and supplemental permissions match under **Permission proof**. Check once per source manifest, without additional prunes.
+
+An intervening work-product edit invalidates that proof. Keep the boundary's own manifest even when every result was reused.
+
+**Reuse across runs.** At an `implement-task` or `implement` boundary, require a clean checkout for cross-run reuse. Capture HEAD and its full tree ID with `git -C <tree> rev-parse HEAD HEAD^{tree}`. Require `git -C <tree> status --porcelain --untracked-files=all` to succeed with empty output. Apply both § *CI-green start* equality proofs to the captured HEAD and current boundary manifest. Reject drift during these checks.
+
+After selection and widening, take each remaining result from the first matching source:
+
+- **Last green** in the task result (`../workflow/task-result.md` § *Record keys*). Require the same tree ID and a recorded pass for the same command, working directory, options and inputs covering all selected targets. An empty selection, deferral or unrun check supplies no pass.
+- **CI** on a commit with that tree ID, under § *CI-green start*. A broader passing invocation can cover selected targets, including mapped suites run together.
+
+A dirty checkout, different tree or missing proof allows no reuse from that source. Run every uncovered check. Never import a previous run's scratch manifest. Record each reused result under `./verification.md` § *What a boundary records*.
+
 **The prune set** is the project's build, coverage, and cache output (`dist/`, `coverage/`, `.nx/`, `.turbo/`, `.eslintcache`, `playwright-report/`, `test-results/`) restricted to paths the project neither tracks nor git-ignores; on a Git checkout the walk already drops ignored untracked paths on both sides, so the set is usually empty. Name what remains, and every output directory on a tree outside a checkout, or it reads as a delta at every later boundary. Never prune a tracked output directory: that drops a real change before § *Widening* can see it (`../scripts/worktree-merge.md` owns both guards).
 
 Without a kit root, record `reference skipped: no kit root`. No manifest is available. A diff against HEAD alone cannot replace the missing reference.
@@ -52,33 +69,34 @@ The manifest and any permission supplement live in session scratch. Only a later
 
 ## CI-green start
 
-**A clean checkout whose HEAD passed CI starts the run with a green reference**, since CI already ran each covered command on those bytes. Before the run's first work-product edit, check `<tree>` for both conditions:
+**Before the first work-product edit**, check HEAD for a green reference. At a boundary, check CI for remaining commands under § *Reference and delta* even on runs without edits. Consider HEAD and known same-tree commits, including the delivered revision. Resolve each candidate's tree locally or through the host (`../workflow/task-delivery-edges.md` § *Verification source after delivery*). Require both conditions:
 
 - `git -C <tree> status --porcelain --untracked-files=all` prints nothing.
-- CI ran on HEAD's commit: `gh run list --commit <sha> --limit 200 --json databaseId,workflowName,event,status,conclusion`, with `<sha>` captured from `git -C <tree> rev-parse HEAD`.
+- CI ran on the candidate commit: `gh run list --commit <sha> --limit 200 --json databaseId,workflowName,event,status,conclusion`. For the pre-edit reference use only `<sha>` from `git -C <tree> rev-parse HEAD`.
 
-When both hold, write `<scratch>/health/start.json` with the `baseline` form of § *Reference and delta*. Before using it as a reference, require both equality proofs to exit 0:
+For the pre-edit reference only, write `<scratch>/health/start.json` with the `baseline` form of § *Reference and delta*. Before editing, require both equality proofs to exit 0:
 
 ```
 git -C <tree> diff --cached --quiet <sha> --
 node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <scratch>/health/start.json --base <sha>
 ```
 
-Use the captured `<sha>` from the CI lookup for both proofs. `../scripts/worktree-merge.md` owns the `index` contract. Complete these proofs before the run's first work-product edit.
+Use the captured HEAD commit for both proofs. `../scripts/worktree-merge.md` owns the `index` contract. For cross-run reuse, substitute the current boundary manifest for `start.json`.
 
-A passing start manifest is the reference of every boundary before the run's first green one, for the commands it covers. Record that reference as `CI-green start: <sha>` (`./verification.md` § *What a boundary records*). Identify the workflow step that ran the command on that source. The command is covered only when all of these hold (`gh run view <databaseId> --json jobs`):
+**Coverage for both uses.** Reject a lookup that fails or reaches the listing limit. Identify the workflow step that ran the command on that source. Require all of the following (`gh run view <databaseId> --json jobs`):
 
 - Its CI step concluded `success` in at least one completed run on that commit, and in every completed run that ran it. Any other conclusion covers nothing. Require `status == completed` for every run of the step's workflow on that commit.
 - Identify each covering run's executed workflow revision and inspect the step's definition there. An unknown revision or unavailable definition leaves the command uncovered. The definition has no `continue-on-error` or `run:` wrapper that can mask the command's exit status, such as `|| true`, `set +e`, or a trailing `exit 0`.
 - Establish the source each covering command checked: `<sha>`'s source, or the permitted `pull_request` merge source. Account for preceding checkouts, ref changes, and source rewrites before the check step. Unknown or mismatched source leaves the command uncovered.
-- The successful CI command covers the affected targets selected from § *CI scope*, including § *Widening*.
-- The command supports narrowing under § *Per check class*. Keep lint and typecheck outside CI-green start coverage.
+- The successful command covers the selected targets after § *Widening*. For a pre-edit reference, establish coverage against § *CI scope*. Check the invoked scripts and their exit propagation before crediting individual commands in a combined step.
 - A base-selecting step selected from the merge base with the target base, as `nx-set-shas` does on `pull_request` events. A base taken from an earlier successful run covers nothing.
 - A `pull_request` run names the base it merged with: its checkout step logs the subject `Merge <sha> into <tested-base>` (`gh run view <databaseId> --job <job-id> --log`), and `git -C <tree> cat-file -e <tested-base>^{commit}` succeeds. A `pull_request` run without both covers nothing.
 
-A covered command runs over the delta against `start.json` under § *Per check class* and § *Widening*. A `pull_request` run tested HEAD merged with `<tested-base>`, so a command it covers also adds to its delta, for each such run, the paths `git -C <tree> diff -z --no-renames --name-only <tested-merge-base> <tested-base>` lists, with `<tested-merge-base>` from `git -C <tree> merge-base HEAD <tested-base>`. Every other command keeps § *CI scope*.
+**Zero delta.** Require the tree actually tested to equal the clean checkout's tree, including the tested merge tree for `pull_request`. A matching head SHA alone cannot prove this for a merge. Take covered results even for lint, typecheck and suites that cannot be narrowed. Record the covering CI invocation and scope, including a whole suite that covers the selected tests.
 
-Write no start manifest where either initial condition fails, `gh` cannot read the runs or lists as many as `--limit` allows, or no kit root resolves. A run that makes no work-product edit writes no start manifest. Discard a captured start manifest if either equality proof fails or is unavailable. The first boundary then takes § *CI scope*. A delta `check` exiting 2 against `start.json` leaves every command at § *CI scope* (§ *Reference and delta*).
+**Pre-edit reference.** Until this run's first green boundary, use `start.json` only for commands that support narrowing, excluding lint and typecheck. Record `CI-green start: <sha>` under `./verification.md` § *What a boundary records*. Run covered commands over the delta against `start.json` under § *Per check class* and § *Widening*. For each covering `pull_request` run, add the paths from `git -C <tree> diff -z --no-renames --name-only <tested-merge-base> <tested-base>`, with `<tested-merge-base>` from `git -C <tree> merge-base <sha> <tested-base>`.
+
+Use § *CI scope* for other commands and whenever the start manifest, equality proofs or delta check are unavailable or fail. When `start.json` shows no changes, select from § *CI scope* and apply **Zero delta** before crediting CI.
 
 ## Widening
 

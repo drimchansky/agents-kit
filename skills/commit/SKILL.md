@@ -91,7 +91,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     **Boundary reuse.** When another skill invokes `commit`, consider only the manifest path and id it supplied. Without them, run the applicable checks. For both skill and user invocations, exclude boundaries whose manifest line carries `; ineligible for commit reuse: local-only permissions` (`./references/engineering/verification.md` § *What a boundary records*), even if the helper passes. <!-- cold -->
 
-    A passing boundary covers each check class it ran at the scope it recorded. Accept that scope even when discovery names a broader command for the same checks. Require both proofs in the check block for either invocation.
+    A passing boundary covers each check class it ran or reused at the scope it recorded. Accept that scope even when discovery names a broader command for the same checks. Require both proofs in the check block for either invocation.
 
     - **Its manifest.** A user-invoked run (either door of `./references/workflow/skill-conventions.md` § *The invocation gate*) takes the `manifest written` line of this session's last recorded code boundary: a path and its id (`./references/engineering/verification.md` § *What a boundary records*). <!-- cold -->
       That boundary must be green, and no code boundary this session may have recorded a command `not run in-session`. A command recorded `narrowed by project declaration` counts as covered. A manifest path in a user-invoked run's argument counts only when it names that same manifest.

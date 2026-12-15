@@ -58,7 +58,9 @@ A boundary is mandatory when the consumer's cadence reaches it:
 2. If any required check fails, apply Stop-the-Line.
 3. If every required check passes, record integrated-health evidence per the **Record** binding, to the shape the domain fixes (for code, `../engineering/verification.md` § *What a boundary records*). A command the domain licenses the boundary not to launch (for code, `../engineering/boundary-scope.md` § *Infra-bound commands*) is recorded rather than run and leaves the boundary green.
 
-Never reuse a previous boundary after any work-product change, including a rollback: re-run the recipe on the state that remains. Across runs, reuse would need durable evidence naming the exact work-product identity the boundary evaluated; no consumer's **Record** binding persists one, so a later run reaching a completion claim always runs a fresh boundary. The `commit` gate is the one exception, and only within a session: it reuses a boundary whose manifest proves the index holds exactly the bytes that boundary evaluated (`skills/commit/SKILL.md`, verification gate).
+After any work-product change, including a rollback, apply the recipe to the remaining tree at the next boundary. For code, reuse individual passing results only under `../engineering/boundary-scope.md` § *Reference and delta*.
+
+A later run still takes its required boundary. Engineering boundaries may reuse Last green or CI results on the same clean tree under that section. Other domains run their recipe anew. The `commit` gate still requires this session's manifest and index proof (`skills/commit/SKILL.md`, verification gate).
 
 Prove each incorporated unit, and record it where the consumer's binding places it (`./executor-coordinator.md` § *Write-mode routing*). Wait for all merges, serial fallbacks and executor worktree removals. Apply the consumer's boundary once to the accumulated tree, never per individual merge.
 

@@ -11,7 +11,7 @@
 _Updated: YYYY-MM-DD_
 - **Status:** executing — <one line: where things stand; for done, distinguish accepted scope from later confirmed delivery>
 - **Pointers:** <branch `…` (base `…`), PR #… (url), SHA …, ticket … — or "none yet">
-- **Last green:** <the latest passing health boundary in one line: where it ran, its outcome, and its coverage (the steps and the tree or commit it covered); `none` until a boundary passes>
+- **Last green:** <latest passing boundary, location, outcome, steps and tree or commit, passing commands and scopes, full tree ID once committed and verified clean, or `none` before the first pass>
 - **Next:** <one current action, or `none`; refresh after confirmed delivery changes even when plan Status is done>
 
 ---
@@ -41,7 +41,7 @@ _Updated: YYYY-MM-DD_
 
 **Verified against:** [./goals.md](./goals.md)
 
-**Health:** <the full record of a finalization boundary that ran on its own; when a step or checkpoint owns the boundary, the summary line that the Final implementation commit Health prompt describes>
+**Health:** <full standalone finalization record naming each reused command and source (Last green boundary and tree ID or CI run and step), or the Final implementation commit Health summary when a step or checkpoint owns it>
 
 - G1 — met (verified by <command / behavior observed>)
 - G2 — met with caveats (<what's caveated and why>)
