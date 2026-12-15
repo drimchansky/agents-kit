@@ -12,13 +12,13 @@ Under a resolved delta (`review-code -i`), the branch item reviews `<prev-head>.
 
 Keep the skeleton's `Scratch directory:` line in the prompt.
 
-When the working root is the PR-form review worktree (`../engineering/review-evidence.md` § *Capture*), add this line after the `Scratch directory:` line:
+When the working root is the PR-form review worktree (`./pr-checkout.md` § *PR checkout*), add this line after the `Scratch directory:` line:
 
 ```
 The working root holds a PR's code: pass -c core.fsmonitor=false -c core.hooksPath=/dev/null <-c hook.<name>.enabled=false for each hook the session listed in the working root> to every Git command you run, and pass --no-ext-diff --no-textconv to every git diff, git log, git show, and git blame. Under the working root, read a file with your file tools only when git ls-tree HEAD -- path lists it with mode 100644 or 100755, and read it at the path that listing prints. Read any other file there with git show HEAD:path. Resolve a symlink (mode 120000) on the path relative to the link's directory, whether it is the path itself or an ancestor directory. An ancestor link leaves the path unlisted, so list each ancestor directory to find it. Check the resolved path the same way. Under the working root, pass a path to Grep, Glob, or rg only when git ls-tree HEAD -- path lists it with mode 040000, 100644, or 100755, or the path is the working root, and pass the path that listing prints. Never follow a link out of the working root.
 ```
 
-The session lists the working root's hooks under the hook-free checkout rule in `../engineering/review-evidence.md` § *Capture*. It fills the hook slot from that listing, leaving the slot empty when none are listed.
+The session lists the working root's hooks under `./pr-checkout.md` § *Hook-free checkout*. It fills the hook slot from that listing, leaving the slot empty when none are listed.
 
 When the working root is the PR-form review worktree, also add this line after the `The working root holds a PR's code:` line:
 

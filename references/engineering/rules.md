@@ -15,7 +15,7 @@ A choice with any of these effects falls in the significant technical impact cla
 - Public API: exports, types, entry points, or documented CLI and file contracts that code or people outside the changed package rely on.
 - Data, file, or config formats that other code or people read.
 - Adding, removing, or upgrading a dependency.
-- The sensitive paths in `./review-evidence.md` § *Risk*.
+- The sensitive paths in `./review.md` § *Risk*.
 - Hard-to-reverse effects, such as published packages, history rewrites, or data loss.
 - New module or package boundaries.
 
@@ -49,7 +49,7 @@ Load the phase recipe:
 - `planning.md`: plan-depth proxies, vertical slices, size caps, checkpoints.
 - `execution.md`: stack/docs, bug reproduction, verification cadence.
 - `verification.md`: outcome/health tiers; scope, acceptance, and batched fixes in `boundary-scope.md`, `acceptance-gate.md`, and `batched-fixes.md`.
-- `review.md`: review lenses, complexity, severity; risk, evidence, and sign-off in `review-evidence.md`.
+- `review.md`: review lenses, complexity, severity, risk, and approval.
 
 Select checklists for the changed surface:
 

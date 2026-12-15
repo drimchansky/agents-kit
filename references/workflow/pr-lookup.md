@@ -49,6 +49,14 @@ A PR whose head repository differs from its base repository reads `isCrossReposi
 
 The endpoint returns only open and merged PRs. A closed unmerged fork PR is therefore a lookup miss. A review takes the miss default in `../engineering/review.md` § *Verification Scripts*.
 
+## Confirmed non-fork heads
+
+Only these cases establish a non-fork head for verifier execution:
+
+- An OPEN PR at the reviewed head reading `isCrossRepository` false.
+- On a branch, its OPEN PR reading `isCrossRepository` false whose head is an ancestor of the reviewed `HEAD`.
+- The reviewed head is the checkout's `HEAD` and the repository has no remote.
+
 ## The PR base
 
 **Match a remote to a PR's repository.** A remote matches when its URL normalizes to the PR's `<host>/<owner>/<repo>`. Normalize HTTPS, `ssh://`, and SCP-style SSH URLs, plus an optional `.git` suffix. For an SSH URL, replace its host with the `hostname` that `ssh -G <host>` reports, as `gh` does, so a config alias matches its real host. Then map a resolved hostname equal to `ssh.github.com`, ignoring case, to `github.com`, as `gh` does. Compare the normalized host, owner, and repo case-insensitively, as `gh` does.
@@ -56,12 +64,12 @@ The endpoint returns only open and merged PRs. A closed unmerged fork PR is ther
 Resolve a PR's declared base this way wherever a consumer compares against it:
 
 1. Select the PR remote: the checkout's remote whose URL normalizes to the PR's `<host>/<owner>/<repo>` as above.
-2. Run `git fetch --refmap= --no-tags <pr-remote> refs/heads/<baseRefName>` under the hook-free checkout rule in `../engineering/review-evidence.md` § *Capture*. Then immediately take `git rev-parse FETCH_HEAD^{commit}` as the base SHA. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review or range's `-d` guard fallback below. With the empty `--refmap=`, the fetch updates neither ref.
+2. Run `git fetch --refmap= --no-tags <pr-remote> refs/heads/<baseRefName>` under `./pr-checkout.md` § *Hook-free checkout*. Then immediately take `git rev-parse FETCH_HEAD^{commit}` as the base SHA. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review or range's `-d` guard fallback below. With the empty `--refmap=`, the fetch updates neither ref.
 3. Compute the merge-base with `git merge-base <base-sha> <head-sha>`.
 
 A missing matching remote or a failed fetch takes the consumer's outcome:
 
 - `publish-pr-review` and `update-pr-description` stop. Name the remotes and their URLs when none matches, or the remote and Git's error when the fetch fails.
-- `review-code` stops the review on the PR form and with supplied `review-pr-loop` context.
+- `review-code` stops during Setup on the PR form and with supplied `review-pr-loop` context. During **Read the PR's checks**, any base resolution failure counts as a failed PR read (`../../skills/review-code/SKILL.md` § *Review pass*).
 - A standalone no-argument review, or a range's `-d` guard without supplied `review-pr-loop` context, first tries `refs/remotes/<pr-remote>/<baseRefName>` when a remote matched, then `refs/heads/<baseRefName>`. Resolve each with `git rev-parse --verify <ref>^{commit}`; use the first resolved SHA as the base, marked possibly stale. Only when neither resolves use the local heuristics in **Determine base branch** (`../../skills/review-code/SKILL.md` § *Setup*).
 - `review-pr-loop`'s **Already reviewed** check matches no candidate, so the pass continues to step 2 (`../../skills/review-pr-loop/SKILL.md` § *The pass*).

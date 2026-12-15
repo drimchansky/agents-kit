@@ -4241,9 +4241,21 @@ describe("serial", { concurrency: false }, () => {
 
   test("cleanup after leader exit still signals the group and waits for it to empty while process listings fail", async t => {
     const f = fixture(t);
-    const { trigger, calls } = fakePs(f, failingListing);
+    const trigger = join(f.home, "trigger");
+    const calls = join(f.home, "calls");
     const member = join(f.home, "member");
     const termed = join(f.home, "termed");
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ]; then
+      count=$(cat '${calls}' 2>/dev/null)
+      if [ "$count" = xx ]; then
+        retries=50
+        while [ ! -e '${termed}' ] && [ "$retries" -gt 0 ]; do
+          sleep 0.02
+          retries=$((retries - 1))
+        done
+      fi
+      if [ "$count" != xxx ]; then printf x >> '${calls}'; ${failingListing}; fi
+    fi`);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const termedMember = `
       const fs = require("node:fs");

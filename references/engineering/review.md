@@ -1,6 +1,6 @@
 # Code Review
 
-Lenses, calibration, and discipline for any code review. Orchestration and the review objects live in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and three branch-and-range rules: the base-tip read of § *Impact on Existing Code*, § *Pre-existing findings*, and the evidence step of § *Approval Bar*.
+Lenses, calibration, and discipline for any code review. Orchestration and the review objects live in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and three branch-and-range rules: the base-tip read of § *Impact on Existing Code*, § *Pre-existing findings*, and § *Approval Bar*.
 
 Per-surface checklists sit beside this file (`accessibility.md`, `backend.md`, `css.md`, `security.md`, `react.md`, …); consult the ones the reviewed set's domains trigger.
 
@@ -111,15 +111,44 @@ One entry per issue, each carrying its severity, `file:line`, the recommendation
 
 The coordinating session, not a delegated reviewer or verifier, keeps the raw report. It prepares each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Restate each finding in plain, direct words without inferring a new cause or fix. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Keep quotations, commands, code, and identifiers verbatim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
 
+## Risk
+
+For a branch or range, the coordinating session classifies the whole change and records the reason.
+Check every changed path from merge-base to reviewed head, including generated files, deletions and both endpoints of each rename.
+Use the change map to trace changed behavior through affected callers, including changes outside named sensitive files.
+`high` covers a change to any sensitive path below, or to the behavior that path owns.
+`low` covers changes confined to documentation, comments, tests, copy, or styling, with no change to logic, data shape, or shared interfaces.
+Every other change is `standard`.
+When the evidence does not settle a tier, use the higher one.
+A `paths` review has risk `not-applicable` because it has no change baseline.
+Report only `Evidence: risk <low|standard|high|not-applicable> (<reason>)` in the Evidence field.
+
+Sensitive paths:
+
+- CI, release, and deployment workflows, plus review-policy files such as `.github/workflows/` and `CODEOWNERS`.
+- Authentication, authorization, sessions, and secrets handling.
+- Payments and billing.
+- Installers and auto-updaters.
+- Database migrations.
+- Paths the reviewed repository's `AGENTS.md` or `CLAUDE.md` declares sensitive at the merge-base or the head, and any change to those declarations.
+
 ## Approval Bar
 
-Approve when the change definitely improves overall code health, even if imperfect. Block merge only when Critical findings remain. Major findings should be fixed before merge and are not rubber-stamped as "fix in follow-up". Minor findings approve-with-comment. § *Pre-existing findings* exempts labeled findings from this bar.
+Assess overall code health before filtering findings for publication. Code and verification are clear when both conditions hold.
 
-For every branch/range review, the coordinating session, not a delegated reviewer, takes these steps: classify risk and applicability under `./review-evidence.md` §§ *Risk* and *Applicability*, then apply `./review-evidence.md` § *Approval eligibility* before recommending or publishing approval.
+- No Critical or Major finding stands, including **Still open** and unsettled findings. Exempt § *Pre-existing findings*.
+- **Review pass** shows one clear result for § *Verification Scripts*. Ignore runner names and reviewer counts. Missing, malformed, conflicting, partial or skipped results leave verification unknown.
+  - Local verification requires `Divergence: None` alongside `scripts: passed` or `scripts: none exposed`.
+  - On the PR form require `scripts: CI` with zero failing and zero pending. In `review-pr-loop`, require the loop's clear CI snapshot instead.
+
+Only Critical blocks merge. Fix Major before merge. Minor permits approval with comments.
+Recommend or publish approval, including equivalent wording, only for a clear change that improves code health and has `low` or `standard` risk.
+At `high`, publish only COMMENT. Say who can approve on GitHub. On the user's own PR, direct them to another eligible reviewer. On someone else's PR, leave approval to the user if eligible. If ownership is unknown, say “an eligible reviewer”.
+Missing or malformed risk never authorizes approval.
 
 ## Reviewing a path set
 
-A path set is the tracked files under the given paths at one commit, the whole reviewed object rather than a change. Two rules read differently: none of it is unchanged code, so every line is in scope; and the verdict states health, not a decision, from the closed set `sound` / `needs work` (a Critical or Major finding should be fixed) / `needs discussion` (turns on a question the review cannot settle), § *Approval Bar* still calibrating which.
+A path set is the tracked files under the given paths at one commit, the whole reviewed object rather than a change. Two rules read differently: none of it is unchanged code, so every line is in scope; and the verdict states health, not a decision, from the closed set `sound` / `needs work` (a Critical or Major finding should be fixed) / `needs discussion` (turns on a question the review cannot settle), § *Calibrate Severity* guiding the assessment.
 
 ## Prioritize Review Effort
 
@@ -139,9 +168,11 @@ For large diffs (20+ files): review types and interfaces first, then group remai
 
 **A PR's checks stand in for the scripts** on `review-code`'s PR form and in `review-pr-loop`. Read them with one `gh pr checks <n> --json name,state,bucket,link,description` call that does not wait for pending checks. Use its valid JSON whatever the exit status. A non-zero exit with no JSON and gh's `no checks reported` error is an empty check list. Any other read without valid JSON is a failed read. Before anything classifies the read, take each check the run's `review.ignoredChecks` names (§ *Stored defaults*) as a skipped check. It reads as bucket `skipping` with `state` `SKIPPED`, whatever bucket and state gh reports. Every later use of the read sees that skipped check. Keep each ignored check's reported bucket and state for the run's closing output. An ignored failing check is one whose reported bucket is `fail` or `cancel` and whose reported `state` is not `ACTION_REQUIRED`. Each check in bucket `fail` or `cancel` whose `state` is not `ACTION_REQUIRED` becomes a Major finding, with its name as locator, its description as text, and its link as evidence. Lacking a `file:line`, it rides in the review body (`../../skills/publish-pr-review/SKILL.md` step 3). Checks in bucket `pending`, checks whose `state` is `ACTION_REQUIRED`, an empty check list, and a failed read leave CI unknown. Unknown CI is not a finding and keeps approval pending.
 
-Beyond these scripts, the reproduction below, and session-owned capture under `./review-evidence.md` § *Capture*, a review executes nothing. `security.md` § *Review Validation Boundaries* draws the line between reading and active validation. The session or its delegated reviewer (`../workflow/reviewer-contract.md`) runs scripts and reproductions for the review. A verifier runs only what `../workflow/verifier-contract.md` § *Posture* permits. A read-only probe runs neither (`../workflow/agent-fanout.md`).
+A review executes only these scripts and the reproduction below. `security.md` § *Review Validation Boundaries* draws the line between reading and active validation. The session or its delegated reviewer (`../workflow/reviewer-contract.md`) runs scripts and reproductions for the review. A verifier runs only what `../workflow/verifier-contract.md` § *Posture* permits. A read-only probe runs neither (`../workflow/agent-fanout.md`).
 
-**Both execute-only actions exercise what is on disk, never the review object.** A script failure or reproduced failure at a reviewed path where the tree diverges from the object (an uncommitted change on either side of the index, or an untracked file in a tracked path's place) is **context, never an adopted finding**: report it as such and settle the candidate by the verify route in `../workflow/agent-fanout.md`. For a review pass, the runner records every such path, the reviewer under its return's `Divergence` heading (`../workflow/reviewer-contract.md` § *The return*) and the session on its inline pass; a matching tree records `None`. The review never requires the tree to match. A verifier settles a finding at a diverging path by reading.
+**Local verification.** Compare disk and index with the reviewed head (a range's resolved `b`). Cover every reviewed path and every repository input to check discovery and execution, including those outside the diff. Compare immediately before each check and when collecting its result. Compare once if no checks are exposed. Under `Divergence` (`../workflow/reviewer-contract.md` § *The return*), retain staged, unstaged and untracked mismatches even after restoration. Include any uncertainty about which inputs matter or whether they matched throughout. Use `None` only for a confirmed match.
+
+Continue the review on divergence. Report affected failures as context and send those candidates through the verify route. A verifier settles them by reading.
 
 **Reproduce before adopting.** A safely reproducible failure mode is reproduced before adoption, as one isolated invocation (a crafted input, a minimal script), and the finding carries the observed output as evidence. The runner reproduces in its scratch directory under `../workflow/agent-scratch.md`: the delegated reviewer's or verifier's assigned directory, or the session's scratch area on the inline pass. The project's build and suite stay out of bounds, and a probe never runs it. On a detected fork PR, as defined above, no reproduction loads or runs a file from the effective root or the reviewed object. Such a candidate settles by the verify route. On `review-code`'s PR form, a candidate whose reproduction would load a file through a committed symlink or a filtered path settles by the verify route too. A file loads through a committed symlink when `git ls-tree <head-sha>` lists its path or an ancestor directory with mode `120000`. A filtered path is one for which `git check-attr --source=<head-sha> filter -- <path>` names a filter driver. A candidate at a diverging path, or one that does not reproduce (infrastructure, unsafe, not executable), settles by the verify route; security candidates also follow `security.md` § *Review Validation Boundaries*.
 

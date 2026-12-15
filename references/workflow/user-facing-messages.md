@@ -25,6 +25,6 @@ Example, closing an implementation run:
     - Commit it: `/commit`.
     - A. Review the branch before pushing (recommended: the change touches the download flow, and the review traces its callers): `/review-code`. Pros: catches a defect before it lands. Cons: about fifteen minutes.
     - B. Push right after the commit: `git push`. Pros: the work lands now. Cons: a defect found later needs a follow-up commit.
-    - Once committed, review `feat/csv-export` against `main` with `review-code`? It saves evidence under `~/.local/state/agents-kit/review-evidence/` and may build and start the app in a disposable checkout. It posts nothing. Say go.
+    - Once committed, review `feat/csv-export` against `main` with `review-code`? It may fetch the PR base into `FETCH_HEAD`, run project checks and reproduce findings in scratch. It posts nothing. Say go.
     - `/review-code`
 ```

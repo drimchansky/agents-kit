@@ -53,7 +53,7 @@ Once every slice has coverage, pool the findings from all standing returns and i
 
 When N exceeds 1, mark each pooled claim `cited by k/N`. N is the number of passes requested per slice, including dropped passes. For k, count the distinct delegated pass numbers that reported the claim across all slices. Several reports from the same pass count once. Inline recovery adds no pass number, so an inline-only claim has k = 0. Omit the marker when N is 1, whether default or explicit.
 
-Join one `Change map` per slice. Use its lowest-numbered standing reviewer's map, or the inline map for a recovered slice. Use the joined map for the whole object's single **Capture evidence** step and for the `-d` draft.
+Join one `Change map` per slice. Use its lowest-numbered standing reviewer's map, or the inline map for a recovered slice. Return the joined map to `./reviewer-fleet.md` § *Pooling*.
 
 ## Review pass output
 

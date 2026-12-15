@@ -4,8 +4,7 @@
 
 - Honor an explicitly requested browser, integration, or context.
 - Use the user's session to act for the user and for regressions that depend on their accounts, integrations, or live data.
-- Use an isolated context, with no stored cookies, logins, or profile data, for review capture (`../engineering/review-evidence.md` § *Capture*) and other untrusted code.
-- Live-session checks do not replace isolated review capture.
+- Use an isolated context, with no stored cookies, logins, or profile data, for untrusted code.
 - Ask when the request leaves the context open and signed-in state or side effects make the choice consequential.
 
 ## Connect
