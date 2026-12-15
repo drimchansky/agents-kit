@@ -653,18 +653,32 @@ describe("concurrent", { concurrency: 8 }, () => {
     assert.deepEqual(readdirSync(join(g.folder, "Archive")), ["meeting.md"]);
     assert.equal(readFileSync(join(g.folder, "incoming.md"), "utf8"), "user prep\nnewer text");
   });
-  test("archiving and removing a meeting leaves unrelated sibling notes untouched", () => {
-    const f = archiveFixture();
+  test("archiving, removing, and creating en-dash meeting notes leaves unrelated sibling notes untouched", () => {
+    const f = fixture();
+    mkdirSync(join(f.folder, "Archive"));
     const siblings = ["2026-11-01 – Planning.md", "2026-11-01 – Planning 1100.md"];
     for (const path of siblings) writeFileSync(join(f.folder, path), "My unresolved prep\n");
-    assert.equal(reconcile(f.home, f.retained, f.request), null);
-    archive(f.home, f.retained, f.request);
-    assert.equal(readFileSync(join(f.folder, f.request.path), "utf8"), f.request.body);
-    remove(f.home, f.retained, { token: f.request.token, operation: f.request.operation, covered: true, now: NOW });
-    finish(f.home, f.retained, { token: f.request.token, outcome: "partial", now: NOW });
+    const incomingPath = "2026-11-01 – Independent.md";
+    const templatePath = "Meeting – Template.md";
+    const createdPath = "2026-11-03 – Independent.md";
+    writeFileSync(join(f.folder, incomingPath), "## Prep / notes\nMy action\n");
+    writeFileSync(join(f.folder, templatePath), "## Prep / notes\n");
+    const token = start(f.home, f.retained, { now: NOW });
+    const operation = { provider: "granola", id: "independent" };
+    assert.equal(reconcile(f.home, f.retained, { token, operation, now: NOW }), null);
+    const incoming = observe(f.home, f.retained, { token, path: incomingPath, now: NOW });
+    const template = observe(f.home, f.retained, { token, path: templatePath, now: NOW });
+    const body = "## Prep / notes\nMy action\n\n## Summary\nAgreed next action.\n";
+    archive(f.home, f.retained, { token, operation, path: `Archive/${incomingPath}`, body, incoming, template, now: NOW });
+    assert.equal(readFileSync(join(f.folder, "Archive", incomingPath), "utf8"), body);
+    remove(f.home, f.retained, { token, operation, covered: true, now: NOW });
+    create(f.home, f.retained, { token, path: createdPath, body: "## Prep / notes\n", now: NOW });
+    finish(f.home, f.retained, { token, outcome: "partial", now: NOW });
     for (const path of siblings) assert.equal(readFileSync(join(f.folder, path), "utf8"), "My unresolved prep\n");
-    assert.equal(existsSync(join(f.folder, "incoming.md")), false);
-    assert.deepEqual(readdirSync(join(f.folder, "Archive")), ["meeting.md"]);
+    assert.equal(existsSync(join(f.folder, incomingPath)), false);
+    assert.equal(readFileSync(join(f.folder, templatePath), "utf8"), "## Prep / notes\n");
+    assert.equal(readFileSync(join(f.folder, createdPath), "utf8"), "## Prep / notes\n");
+    assert.deepEqual(readdirSync(join(f.folder, "Archive")), [incomingPath]);
   });
   test("unrelated collisions preserve bytes and allow the existing filename policy", () => {
     const f = archiveFixture();
