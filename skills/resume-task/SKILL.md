@@ -39,7 +39,7 @@ Open only the task artifacts listed below for the brief. Keep the source ledger 
 
 
 - `goals.md`: the full Goals list by `G<n>`, including unresolved markers.
-- `result.md`: orient from Current state. Read the relevant step and checkpoint records, the final commit record, Acceptance, Live verification, and Open findings under `./references/workflow/task-result.md`. Capture the active Blocked or In review section verbatim. Read each goal's last verdict in Acceptance. Verify the digest against the underlying records.
+- `result.md`: orient from Current state. Read the relevant step and checkpoint records, the final commit record, Acceptance, Live verification, Group evidence and Open findings under `./references/workflow/task-result.md`. Capture the active Blocked or In review section verbatim. Read each goal's last verdict in Acceptance. Verify the digest against the underlying records.
 - `CONTEXT.md`: Domain, current grounding, Open Questions, and Decisions. Read each `## Decisions` line as a settled rule.
 - `plan.md`: Scope, pending steps, Verify, Depends on, Due, Lead time, touched paths, and Open Questions. Take status and goal-file state from the report.
 - `approaches.md`, when present: current decision, unresolved questions, and original dated selection evidence. Surface pending discussion without treating it as an approved approach.

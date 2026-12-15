@@ -56,8 +56,31 @@ Keep one effort's siblings in one parent. Finished parts with a plan move under 
 
 Choose and materialize cuts through `./decomposition.md` and `decompose-task`.
 
+## Writing sibling citations
+
+For each new or changed sibling citation on a `**Depends on:**` line, retain the intended target across retries. When drafting, retain both task identities, containing stores and plan states, including confirmed absence. For a numbered target, retain the step number and its work or confirmed absence. Use the group and store rules above.
+
+For a new plan or revision, take the [group write lock](./task-store.md#group-write-lock) on the shared physical group folder. Include it even without a group file or registered store. Combine it with all revision locks below in one set.
+
+Under all locks, immediately before writing, repeat the lookup from disk and compare both sides with the draft's baseline. Require the same work at an existing cited number. An already absent target must remain absent to keep the pending citation. Apply the existing recorded-done and execution checks separately.
+
+On drift, ambiguity or failed reads, hold the write and release before rebuilding or asking. Never substitute different work without clarification. Repeat the checks on every attempt and keep the locks through verification. Write only the citing task's own authorized edits.
+
 ## Revising a cited plan
 
-Before a revision removes, defers, or renumbers a step, find each sibling citation of it. Such a citation names the revised task's folder, written `<folder> Step <n>`. Search the `**Depends on:**` lines of each sibling task's `plan.md` in the group folder and in its `Backlog/`, not its `Archive/`. Raise each citing step to the user under `../../CORE_RULES.md` § *Ask Before Assuming* before dependent writes. Name `plan-task` to update each citing plan. The revising run never edits another task's plan.
+When drafting a step revision, retain the task identity, selected root, live plan and citation sources. Apply [Writing sibling citations](#writing-sibling-citations) to outgoing dependencies. Check each affected number for both sibling citations and group dependencies.
 
-Keep each cited step's number stable. Insert a new step as `Step 3a` or `Step 3b` instead of shifting a cited step to another number.
+- Search sibling `plan.md` files in the group folder and its `Backlog/`, excluding `Archive/`. Find `<folder> Step <n>` on each `**Depends on:**` line naming the revised task.
+- Apply `./task-store.md` § *Shared group context* → **Group dependencies** to every inherited group and the task's own citations. Check `result.md` Current state, including retained Pointers, and active Blocked or In review waits. Count each reference even when the answer verifies.
+
+Even after an empty scan, apply `./task-store.md` § *Group write lock* through the plan write and verification. Include every directory eligible under **Read root-to-task**, even where `GROUP_CONTEXT.md` is absent. Respect **Lifecycle containers are transparent**. Include the task's group folder and all groups cited by the live or proposed dependencies.
+
+Under the full set, recheck the task, root, plan and citation sources against the draft's baseline. Repeat both searches from disk immediately before writing. On drift or conflict, write nothing and release before rebuilding or asking. Repeat the locked checks on every attempt.
+
+Keep the same work at each cited number. Insert a new step as `Step 3a` or `Step 3b` instead of shifting a cited step to another number.
+
+Before removing, deferring, renumbering or replacing cited work, raise each affected reference under `../../CORE_RULES.md` § *Ask Before Assuming*. Name each citing sibling step and `plan-task` to update its plan. Hold incompatible changes until the owners update the references and a fresh check finds no conflicting citations. This check grants no write access. Never edit another task's plan.
+
+Refer an obsolete result dependency to the result owner for a separate [retained wait change](./task-result.md#changing-a-retained-step-wait). After that write, restart the revision from disk and repeat both locked searches. Never change a wait as part of the plan write.
+
+Hold affected changes for clarification when evidence is missing or ambiguous. Continue independent revisions.

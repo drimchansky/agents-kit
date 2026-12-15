@@ -2,11 +2,13 @@
 
 ## Evidence and consent
 
-Apply the [result format check](./task-layout.md#result-format-before-writing) before any task write, including a same-turn update outside a skill. Use the post-loader task state and [the file authorship rules](./task-authorship.md). Report loader repairs once and retain the same baseline for the run. An explicit read-only request suppresses all task writes. Leave a skipped plan and its files alone unless the user authorizes a revive under [Task lifecycle](./task-lifecycle.md). While a task is already archived under [Archiving Finished Tasks](./task-archiving.md), change no plan Status, step checkbox, or goal verdict. Report each disproved marker instead. The user moves the folder out of Archive before any such change.
+Apply the [result format check](./task-layout.md#result-format-before-writing) before any task write, including a same-turn update outside a skill. Use the post-loader task state and [the file authorship rules](./task-authorship.md). Before editing a task file other than `history.md`, which [Task history](./task-history.md) covers, check its path without following links. A symlink or other non-regular file there gets no edit. Report it and hold the edits that depend on it. Report loader repairs once and retain the same baseline for the run. An explicit read-only request suppresses all task writes. Leave a skipped plan and its files alone unless the user authorizes a revive under [Task lifecycle](./task-lifecycle.md). While a task is already archived under [Archiving Finished Tasks](./task-archiving.md), change no plan Status, step checkbox, or goal verdict. Report each disproved marker instead. The user moves the folder out of Archive before any such change.
 
 Apply obvious fixes, evidence-settled corrections, prior decisions, and routine judgments within the run's authorized scope. Apply [the invocation gate](./skill-conventions.md#the-invocation-gate) for model-invoked runs. Before an unresolved impactful choice, follow [Ask Before Assuming](../../CORE_RULES.md#ask-before-assuming). Hold its dependent edit and continue independent work. Record the unresolved question at its home, with researched options, consequences, any preference already given, and a recommendation. Use context for grounding and the plan for execution.
 
 For a same-turn update outside a skill, use the established task and the user's settled answer or decision as its basis. Record it at its live home and append the decision to task history in this turn. Apply [Task progress](./task-progress.md) to each step checkbox, goal verdict or Status change. A conversational claim supplies no verification. Refresh Current state and Open findings from the evidence as below.
+
+For any task edit adding, changing or relying on a group dependency, question or decision, apply [Ticket and group corrections](#ticket-and-group-corrections) for locking and rechecks.
 
 Base edits on what the run learned. Follow claim citations as needed to prove those claims. Follow an explicit source check's scope for a review of cited external sources.
 
@@ -14,13 +16,40 @@ Base edits on what the run learned. Follow claim citations as needed to prove th
 
 Place each fact under [One home per fact](./one-home.md). Put a new relevant reference in context with its label, URL, and purpose. Append each settled decision in full under [Task history](./task-history.md). Keep approach evidence under [the approach owner](./task-approaches.md) and route a changed selection to that owner.
 
-When a run settles a question under `## Open Questions` in the context or the plan, remove its entry from that section, unless it is a pointer entry below. State the current rule and a one-line reason once. Use the section that already states the rule. Otherwise add a [`## Decisions` line](./context-schema.md#field-notes) to the context, also for a plan question. Put a source URL the answer cites in context References, not on the line. When a run settles part of a question, the entry keeps only its open part, and the settled part's rule stands as above. In the write that removes an answered entry or answered part, rewrite each link left in that file that uses a link definition in the removed text. Make it an inline link to that definition's destination and any title, including in a kept open part. A definition line in a kept open part stays with that part. In `plan.md`, this rewrite may edit text beside the plan content this section lists below.
+Under `## Open Questions` in the context or plan, remove only the parts a run settles, except the pointers below. State the current rule and a one-line reason once. Use the section that already states the rule. Otherwise add a [`## Decisions` line](./context-schema.md#field-notes) to the context, also for a plan question. Put a source URL the answer cites in context References, not on the line. In the write that removes an answered entry or answered part, rewrite each link left in that file that uses a link definition in the removed text. Make it an inline link to that definition's destination and any title, including in a kept open part. A definition line in a kept open part stays with that part. In `plan.md`, this rewrite may edit text beside the plan content this section lists below.
 
-Two pointer entries stay under `## Open Questions` when answered: a group-question citation and an approach-wait entry. Rewrite a group-question citation in the answered form of [the group file contract](./task-store.md#shared-group-context-optional). Answer an approach-wait entry in place: keep its line and source in the form [the approach owner](./task-approaches.md#approach-wait-entries) defines, and add the current rule and a one-line reason.
+Keep these pointers under `## Open Questions` even when answered. Handle independent parts of the same entry as above.
+
+- Rewrite a group-question citation in the answered form only where [the group file contract](./task-store.md#shared-group-context-optional) gives that form to the writer. Otherwise keep its open form.
+- A [waiting edit](#waiting-edits) asks no question. Its expected rules serve only for comparison. Leave them out of Decisions.
+- Answer an approach-wait entry in place: keep its line and source in the form [the approach owner](./task-approaches.md#approach-wait-entries) defines, and add the current rule and a one-line reason.
+- In a plan question citing `approaches.md`, only the part asking for that approach choice is a pointer. Only `plan-task` removes the part the selected decision answers, once `## Approach` cites the dated anchor in `## Current decision`.
 
 For plan content, change a Verify line, scope, goal citation, or restated grounding within the finding that establishes the change. Keep the delivered and deferred goal partition total. Preserve existing step numbers. Use suffixed numbers for an authorized insertion. Route redesign to plan-task.
 
 Keep deliverables and their Published lines byte-for-byte. Refer missing or divergent deliverable content to its implementation owner and a stale Published line to the user. Route evidence about an active pause through the progress gate below. Leave group URLs unannotated.
+
+### Waiting edits
+
+Under `CONTEXT.md` `## Open Questions`, keep one `Waiting edit` note per task edit held for a group record. Attach it to an existing matching group citation or, without one, use a separate entry. Name the target file, location and exact change.
+
+Give every required part its own child, including local parts. Name the group path, id, subject and home or specific record. Nest the original answer verbatim as `Expected rule:` with its date when known, using [Group answers](./task-store.md#shared-group-context-optional) field syntax. Keep unanswered dependencies explicitly open.
+
+Read notes with the task's questions, including after promotion. Compare rediscovered and proposed edits with notes for the same task and target location. For identical changes retain every dependency on the same note, preserving each part's original evidence. Never replace saved evidence with a fresh lookup.
+
+Under the [group write lock](./task-store.md#group-write-lock), recheck the note, intended change, live target and every dependency before merging, updating, applying or clearing a saved edit. Resolve each required part under [Shared group context](./task-store.md#shared-group-context-optional) → **Check each part independently**.
+
+**First answer.** Match each explicitly open child by group path, whole id, subject and home or record to exactly one part. If still open under lock, use the proposed first answer. If already answered, require independent evidence of the first answer and date.
+
+Confirm that answer fits the saved edit and matches any proposed rewrite. Verify the exact rule and date on disk before replacing the child's open marker with the verbatim `Expected rule:` and original date when known. Update the same note under the same locks even while another record is pending.
+
+For an older note missing a rule, require independent evidence of its original rule. Seek independent evidence without reading history. The current answer or matching identifiers alone cannot supply it. Hold stale or ambiguous notes for clarification.
+
+Before applying or clearing, require one settled match per dependency for the saved identity, exact rule and date, including in any proposed group rewrite.
+
+If any dependency is open, unverified or changed, retain the note and hold the dependent edit, however discovered. Report the hold. Replace a stale note only after independent evidence or clarification establishes the revised edit and all its dependencies. Repeat the checks on the replacement.
+
+Within the owning workflow's write permissions, apply each remaining eligible change once. Clear just its note after verifying the live target reflects it, even if an earlier run applied it. Treat this as recording the settled part of the question.
 
 ## Grounding corrections
 
@@ -36,13 +65,15 @@ Record each judged decision with its basis and alternatives. Include the prior a
 
 Require evidence that the request or shared constraint changed. Preserve the ask when the work falls short. Route newly uncovered criteria and changes that require redesign to plan-task.
 
-Name the ticket section or selected-root-relative group path in the decision's Source. For content edits, record the prior and new wording. A broken ticket link takes the annotation rule below. When correcting a group Decisions line, end it with the date the rule was set. Keep the evidence in the task history and leave history and task-record citations off the line under the [group file contract](./task-store.md#shared-group-context-optional).
+Apply the [group write lock](./task-store.md#group-write-lock) to group answers, corrections and dependent task edits, even when only task files change. With all locks held, recheck inheritance, the affected wording, evidence, task status and history eligibility. Verify the resulting live edits and append success before release.
+
+Name the ticket section or selected-root-relative group path in the decision's Source. For content edits, record the prior and new wording. A broken ticket link takes the annotation rule below. When correcting a group rule in Open Questions or Decisions, date it and refresh its verified copies under [Shared group context](./task-store.md#shared-group-context-optional) → **Restatements**. Keep the evidence in task history.
 
 ## Reference changes
 
 On context References or Open Questions, plan steps or Open Questions, and ticket citing lines, replace a known redirect with its target. For a newly observed broken link, append `— _broken as of YYYY-MM-DD (404)_`, substituting the actual date and failure. Refresh the date when the failure changes. Keep a correct existing annotation.
 
-If a result pointer changes or goes away, retain its identifier and add the dated change. A head move updates the pointer, and a new build can invalidate a pending verification source. A PR merge, closure, missing reference, or cleared blocker can change the next action. Prove any progress independently. For a link cited on more than one surface, apply each surface's own write permission.
+If a result pointer changes or goes away, retain its identifier and add the dated change. For [a changed step wait](./task-result.md#changing-a-retained-step-wait), keep that evidence in task history alone. A head move updates the pointer, and a new build can invalidate a pending verification source. A PR merge, closure, missing reference, or cleared blocker can change the next action. Prove any progress independently. For a link cited on more than one surface, apply each surface's own write permission.
 
 If observed requester wording changes an ask, apply the ticket terms. If a source disproves grounding, apply the grounding terms. A page that answers a question takes the answer rule. Carried observations create no new annotation.
 
@@ -52,7 +83,7 @@ Use [Task result](./task-result.md) for each live record. Create a result when t
 
 When a result exists, record each choice the run settled without asking in its Settled choices section. The settling run also appends each choice to task history at that time, under [Task history](./task-history.md). A settled choice alone creates no result. With no result, as on a `to-do` plan, or on a `done` plan, keep the choice at its live home and in task history only.
 
-Refresh Current state at the end of task writes from verified facts and the resulting plan status. Include confirmed delivery changes after completion and keep them distinct from accepted scope. Record the next action that remains or `none`. Follow [Task progress](./task-progress.md) for each checkbox, goal verdict, status, or verification change.
+Apply [Group dependencies in Current state](./task-result.md#record-keys) before changing Status, rewriting a wait or refreshing Current state. Refresh Current state at the end of task writes from verified facts and the resulting plan status. Include confirmed delivery changes after completion and keep them distinct from accepted scope. Record the next action that remains or `none`. Follow [Task progress](./task-progress.md) for each checkbox, goal verdict, status, or verification change.
 
 Record open findings in the result when it exists. Name each finding or goal, its evidence, its owner, and the next action. Keep unresolved choices with their options at their live home. Re-report flag-only findings and unanswered choices while they remain open. Name the missing check or capability if verification cannot run. Remove an entry when the owner resolves it or evidence disproves it.
 
@@ -68,7 +99,7 @@ Repeated heading text takes numbered anchors in document order across every head
 
 ## Answered entries under Open Questions
 
-Report each entry under `## Open Questions` in the context or the plan that records its answer, and each entry with an answered part. Leave out a group-question citation and an approach-wait entry, which § *Write at the owning surface* keeps in place. Count a part as answered only when the entry itself records its answer. A part the entry marks open, awaited, or owed stays open.
+Report each context or plan `## Open Questions` entry that records all or part of its answer. Exclude only the pointers § *Write at the owning surface* keeps in place. A part the entry marks open, awaited, or owed stays open.
 
 On a writable run, move each reported entry under § *Write at the owning surface*. Before removing any text, append one decision entry per moved entry to the task's `history.md` under [Task history](./task-history.md). Its Was holds the entry's prior text, changing only its links and link definition lines as described below, and the brackets that [Task history](./task-history.md) escapes. Its Now holds the Decisions line or names the section that states the rule, plus any open part kept. Make each reference-style link in the Was and the Now inline under [Task history](./task-history.md), using the link definitions anywhere in the entry's file. Neither holds a link definition line, including one inside the entry. Before the append, leave the entry in place and report it with any reference-style link in the Was or the Now that cannot be inlined cleanly. One example is a label the entry's file defines more than once, counting labels that differ only in letter case as one. Also before the append, rewrite each destination in the Was or the Now that targets a heading in the entry's own file, including each destination that inlining wrote. Such a destination is fragment-only, such as `#mvp-scope`, or names that file. Write `./CONTEXT.md#` or `./plan.md#` for the entry's file, followed by that heading's anchor after the move. When that heading does not remain in the file after the move, leave the entry in place and report it with that link. A partly answered entry keeps its open part under `## Open Questions`. When the append is held, leave the entry in place and report it. An explicit read-only request only reports the entry. A model-invoked run asks before the move under [the invocation gate](./skill-conventions.md#the-invocation-gate).
 

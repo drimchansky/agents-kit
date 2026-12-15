@@ -73,14 +73,22 @@ Follow `./parallel-batch.md` § *Coordinator-side parallel batch* for placement,
 
 **Run.** Execute serial steps before launch unless they depend directly/transitively on batch steps. Dependent serial steps wait until the integrated batch health boundary. Keep each group in plan order.
 
-**Merge at the batch bound**, applying ordered gates per step in plan order. Coordinator re-proof covers the full outcome tier after incorporation; worktree proof or criterion alone cannot replace it. Serial fallback takes intake instead. Record, check off, and link a step only after it passes, with its evidence entry's Executed field under implement-task §5. No health command runs between individual merges.
+**Merge at the batch bound** in plan order. At gate 2 before incorporation, take the full lock set from [Group evidence for progress](./task-progress.md#group-evidence-for-progress), even after an empty scan. Under those locks, repeat discovery and compare with the step's original launch inputs, including task identity, root and intended work. On contention, drift or uncertainty, hold the step without applying its delta or taking serial fallback on stale inputs. Discard the held worktree after releasing locks.
+
+Keep the same locks through `apply` and its [verified receipt](../scripts/worktree-merge.md), or equivalent manual verification. Retain the exact pre-unit capture and verified changes for recovery. Follow [Group write lock](./task-store.md#group-write-lock) for release in `finally`, before gate 3, fallback or any wait. Preserve the batch's failed-apply recovery and cleanup.
+
+**After incorporation**, compare launch inputs again before gate 3 and repeat the locked progress check before recording any proof or completion. On changed or unproved inputs, release any locks, hold dependent work and discard affected proofs. Independently re-prove retained work under settled inputs through the full outcome tier, or restore only this step's attributable changes.
+
+For restoration, match live contents and presence against verified changes before reinstating exact pre-unit bytes or absence. Verify the restoration. Preserve earlier work and unrelated edits. Leave ambiguous paths untouched and report the hold. Resume only with fresh inputs under implement-task §4, including its retry and selected tester requirements.
+
+Record, check off and link each passing step under implement-task §5 after any selected tester intake. No health command runs between individual merges.
 
 At a checkpoint, run its assertions after every batch step finishes, then one health pass for all accumulated work. Either failure is integrated Stop-the-Line. Without a checkpoint, merge at the natural bound before dependent serial work or acceptance. Run one boundary there; add no invented checkpoint.
 
 ## Plan revisions
 
 - Take unresolved impactful revisions through `./execution-recovery.md` § *Scope changes mid-execution* in either mode before dependent writes.
-- Before a revision removes, defers, or renumbers a step, apply `./task-siblings.md` § *Revising a cited plan*.
+- For step revisions, apply `./task-siblings.md` § *Revising a cited plan* from drafting through the locked write.
 - Revise affected scope/steps in place, adding needed units or removing obsolete ones. Keep numbers stable where possible; insert `Step 3a`/`Step 3b`.
 - Keep the plan's layout, and its phases aligned with revised steps and checkpoints, under `plan-task` § *8. Add Checkpoints* and § *Output*.
 - When a revision changes a checkpoint's bullets after its outcome was recorded, mark that checkpoint pending. Remove its `**Outcome:**` line and any `**Commit:**` line. Append the removed lines unchanged to a checkpoint evidence entry (`./task-history.md`). If the removed Commit line carried a task-gate SHA, as the Checkpoint key of `./task-result.md` defines, write ``**Commit:** pending — last landed `<sha>` ``. Otherwise leave the Commit line absent. Leave Outcome absent until the merged gate runs. Run the merged gate and any authorized commit under `./task-delivery.md` § *Checkpoint and final commits* before later steps or acceptance.
@@ -100,6 +108,8 @@ When the user accepts an option containing their verification leg, keep it open 
 ## Reaching done from in-review
 
 ### Verification-only continuation
+
+Load the result's [Group evidence](./task-result.md#group-evidence) for retained proofs, including completed legs of unchecked steps. Apply [Group evidence for progress](./task-progress.md#group-evidence-for-progress) to them and new checks through the final Status write.
 
 When local implementation is complete and only named downstream checks or explicitly open verification legs remain, verify them without re-entering or recreating a task branch solely to observe delivery (`./task-delivery-edges.md` § *Verification source after delivery*). Take those checks, legs, and rewritten goals from the result's In review or Open findings. A pending authorized implementation commit still belongs to implementation; settle it under `./task-delivery.md` § *Checkpoint and final commits* before entering this path. Such a leg may leave its step unchecked; verify the leg, then record and check off the step through implement-task §4 when its criterion passes. The step's new evidence entry sets Executed to `verification-only continuation`. Use `./task-progress.md` for the checkbox and implement-task §5 for the section, which keeps its `**Commit:**` line while that commit holds the verified work. If later implementation steps remain, resume them through §4 after verifying the outstanding step. A merged or removed branch does not stop this path. Select the finalization health surface through that section: an affected deployable engineering target needs its intended delivered source, while documentation and supported local-only work use current work-product health. When required source proof or its matching health surface is unavailable, keep `in-review` and record the missing proof, owner, and next action in In review and Current state. Missing source proof is pending, not a failed health boundary. A defect found by an actual source-health or live check takes the existing unmet-work path below. A repair needing implementation uses § *Task worktree* and its branch decision; observation grants no new Git or deployment write permission.
 

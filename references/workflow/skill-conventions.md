@@ -35,6 +35,7 @@ A modal flag modifies one phase; scattered conditionals suggest a misclassified 
 ### Standalone protocols
 
 - `refine-idea` — an explanation can end in chat. When the user also wants to shape a change, the same research informs the options and one final context.
+- `ask-me` — one questionnaire retains each question’s sources so a single answer can update every matching entry.
 - `review-task` — it applies its assessment and researched answers to the same plan and grounding it reviewed.
 - `resume-task` — its corrections apply the brief’s verified findings to the task just read, so the skill keeps that phase.
 

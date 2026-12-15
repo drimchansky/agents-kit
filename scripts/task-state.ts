@@ -27,6 +27,7 @@ const RESULT_SECTION_TITLES = new Set([
   "In review",
   "Blocked",
   "Live verification",
+  "Group evidence",
   "Open findings",
   "Settled choices",
 ]);
@@ -43,6 +44,7 @@ const BLANK = /^[ \t]*$/;
 const OVERFULL_RECORD = "overfull-result-record";
 const GOAL_ID = /\bG\d+\b/g;
 const GOAL_ESCAPE = /^[ \t]*none[ \t]*\(infra\/refactor\)[ \t]*$/i;
+const GROUP_CITATION = /\bGQ\d+:[ \t]+(?:answered,[ \t]+)?see[ \t]+[^;]*?\/GROUP_CONTEXT\.md\b/gi;
 const STEP_REF = /\bStep[ \t]+(\d+[a-z]*)\b/gi;
 const BARE_STEP_REF = /\b(\d+[a-z]*)\b/g;
 const STEPS_RUN = /\bSteps[ \t]+\d+[a-z]*(?:[ \t]*-[ \t]*\d+[a-z]*)?\b/gi;
@@ -262,8 +264,9 @@ function taskCitation(siblingTasks: readonly string[]): RegExp | null {
   return new RegExp(`(?<![\\w-])(?:${names.join("|")})(?![\\w-])(?:\`?[ \\t]+Step[ \\t]+\\d+[a-z]*\\b)?`, "gi");
 }
 
-function stepRefsIn(value: string, citation: RegExp | null): string[] {
-  if (/^\s*none\b/i.test(value)) return [];
+function stepRefsIn(line: string, citation: RegExp | null): string[] {
+  if (/^\s*none\b/i.test(line)) return [];
+  const value = line.replace(GROUP_CITATION, " ");
   const own = citation === null ? value : value.replace(citation, " ");
   const labelled = [...own.matchAll(STEP_REF)].map((match) => match[1].toLowerCase());
   if (labelled.length > 0) {

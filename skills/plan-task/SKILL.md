@@ -36,7 +36,8 @@ The user's request with any constraints or prior discussion; a slug or destinati
 - **One folder, fixed names.** `goals.md` and `plan.md` land beside `CONTEXT.md` in the folder Step 2 resolves, one plan per folder, no slug prefix.
 - **Slug.** The folder name is the user's bare kebab-case token when they give one. Otherwise derive 2–5 lowercase kebab-case words capturing the gist (`add-csv-export`). Do not ask. Pick a more specific one when it collides with a different effort's folder.
 - **Multi-part efforts.** Assess independently useful, verifiable delivery seams before drafting steps (`./references/workflow/task-siblings.md`). Apply `./references/workflow/decomposition.md`'s one-task boundary when deciding whether to propose siblings through `decompose-task`; materialize a confirmed cut only after its proposal.
-- **Existing content.** Keep `approaches.md` byte-for-byte unchanged throughout this run. Preserve existing context apart from the settled questions § *10. Flag Open Questions* records and proven identifier repairs. Preserve hand-authored goal acceptance wording, allowing only the loader's proven identifier repair (`./references/workflow/task-authorship.md`). `ticket.md` is `/prepare-ticket`'s. Refine `plan.md` through conversation and write it once, unless the user asks for revisions in place. A requested in-place revision applies `./references/workflow/task-siblings.md` § *Revising a cited plan* before it removes, defers, or renumbers a step.
+- **Sibling dependencies.** For new plans and revisions, apply `./references/workflow/task-siblings.md` § *Writing sibling citations* from drafting through verification.
+- **Existing content.** Keep `approaches.md` byte-for-byte unchanged throughout this run. Preserve existing context apart from the settled questions § *10. Flag Open Questions* records and proven identifier repairs. Preserve hand-authored goal acceptance wording, allowing only the loader's proven identifier repair (`./references/workflow/task-authorship.md`). `ticket.md` is `/prepare-ticket`'s. Refine `plan.md` through conversation and write it once, unless the user asks for revisions in place. For in-place step revisions, apply `./references/workflow/task-siblings.md` § *Revising a cited plan* from drafting through the locked write.
 - **One home per fact.** Cite what the folder already records; the plan carries only this pass's deltas (`./references/workflow/one-home.md` § *One home per fact*).
 
 `goals.md` is a static acceptance input: a `## Goals` list of `G<n>` criteria, no description prose, no `**Status:**` field (`./references/workflow/task-goals.md`). Its proven identifier repair changes no acceptance wording. Apply `./references/workflow/task-authorship.md` for semantic edits and `./references/workflow/task-progress.md` for their later verification.
@@ -84,7 +85,7 @@ When an approach comparison exists, verify its selected option against current s
 
 ### 5. Evaluate Approaches
 
-With `approaches.md`, apply `./references/workflow/task-approaches.md` § *Other readers and writers*. A selected choice produces a citation to its existing dated decision in `## Approach`, with only plan-time refinements. Do not repeat the comparison or copy its rationale.
+With `approaches.md`, apply `./references/workflow/task-approaches.md` § *Other readers and writers*. A selected choice produces a citation to its existing dated decision in `## Approach`, with only plan-time refinements. Do not repeat the comparison or copy its rationale. Under § *10. Flag Open Questions*, clear only the parts of plan questions that decision answers, even on reuse.
 
 A pending comparison, an open approach-wait entry in `CONTEXT.md` (`./references/workflow/task-approaches.md` § *Approach-wait entries*), or material evidence contradicting a selected choice holds this run under that section; § *Output* gives its ending. Independent clarification may continue. Preserve a contradicted selection and present the evidence; never silently choose a replacement.
 
@@ -131,7 +132,7 @@ Only risks specific to this task: the concrete scenario, its likelihood given ex
 
 ### 10. Flag Open Questions
 
-`## Open Questions` holds only questions that arose during planning and are not in CONTEXT's `## Open Questions`; cite those. When this run settles a context or plan question, or part of one, record it under `./references/workflow/task-writes.md` § *Write at the owning surface* in this run. The settled entry leaves `## Open Questions`, and a plan question's rule goes to the context unless a section already states it. Append the original question, options, choice, basis and source to task history. Cite the live rule from the plan only where needed. Leave an unresolved question, or the open part of one, open.
+`## Open Questions` holds only questions that arose during planning and are not in CONTEXT's `## Open Questions`; cite those. When this run settles a context or plan question, or part of one, record it under `./references/workflow/task-writes.md` § *Write at the owning surface* in this run. A plan question's rule goes to the context unless a section already states it. Append the original question, options, choice, basis and source to task history. Cite the live rule from the plan only where needed. Leave an unresolved question, or the open part of one, open.
 
 ## Scaling Plan Depth
 

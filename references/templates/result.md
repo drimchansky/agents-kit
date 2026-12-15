@@ -74,6 +74,14 @@ _Updated: YYYY-MM-DD_
 
 ---
 
+## Group evidence
+
+```jsonl
+{"key":["<record kind>","<subject>","<check>"],"outcome":"<verified claim and evidence identity>","launch":null,"verification":{"task":"<identity>","root":"<selected root or none>","steps":["<number and intended work>"],"sources":["<scan locations and dependencies>"],"rules":["<path, id or decision, part, rule, date and required records>"]}}
+```
+
+---
+
 ## Open findings
 
 - <finding, follow-up, pending decision, or unfinished work> — <owner>; <evidence and next action>

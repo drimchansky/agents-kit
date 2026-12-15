@@ -44,9 +44,18 @@ An open entry holds planning and execution under § *Other readers and writers*.
 
 ## Other readers and writers
 
-Planning verifies the selected choice against current sources and cites its dated anchor; it records only plan-time refinements. A pending comparison, an open approach-wait entry, or material evidence contradicting a selected choice holds the planner. A held planner writes no `plan.md`. It may write `goals.md`, a recognized pre-plan state (`./task-layout.md` § *Reading a resolved folder*). Its handoff names the deciding questions, the open entry, or the contradicting evidence, and routes to `choose-approach`. Execution starts or continues no step while this record reads `**Decision:** pending` or the task's `CONTEXT.md` holds an open approach-wait entry. It also neither starts nor continues a step that a plan `## Open Questions` entry citing this record gates. Both stops route to `choose-approach`. While this record reads `selected` and no approach-wait entry is open, execution starts or continues no step until the plan's `## Approach` cites the dated decision anchor that `## Current decision` cites. This approach-citation stop covers a plan citing an older anchor and a plan citing none. It routes to `plan-task`.
+A pending comparison or an open approach-wait entry holds planning and all execution, with or without a plan. Route to `/choose-approach` with the deciding questions from `## Current decision` or the open entry.
 
-A `pending` comparison routes a task with or without a plan to `choose-approach`, with the unresolved deciding questions in its `## Current decision`. An open approach-wait entry also routes a task with or without a plan to `choose-approach`. Otherwise a `selected` comparison routes a task without a plan to `plan-task`, which cites the dated decision. A direct `implement` run on an existing task without a plan stops on these routes before framing (`./implement-task-edges.md` § *Existing-task gate*).
+Planning verifies the selection against current sources, cites its dated anchor and records only plan-time refinements. Material evidence contradicting the selection holds planning too. Route to `/choose-approach` with that evidence. A held planner writes no `plan.md`. It may write `goals.md`, a recognized pre-plan state (`./task-layout.md` § *Reading a resolved folder*).
+
+Do not start or continue a step gated by a plan `## Open Questions` entry citing `approaches.md`. Route an unresolved approach choice to `/choose-approach`. Handle independent parts as ordinary questions under [Task writes](./task-writes.md#write-at-the-owning-surface).
+
+With a selection and no open approach-wait entry, route these plan edits to `/plan-task`:
+
+- Create a missing plan or update its `## Approach` to cite the dated decision anchor in `## Current decision`. A missing or stale citation holds all steps (the approach-citation stop).
+- Clear any approach pointer the selection answers, even when the citation is current.
+
+A direct `implement` run on an existing task without a plan stops on these routes before framing (`./implement-task-edges.md` § *Existing-task gate*).
 
 Other task workflows read and cite this record. They may flag evidence requiring revision but cannot change the comparison or selection. Result history indexes original decision, reopen, and decline anchors without copying their contents. General answer placement in `./one-home.md` does not relocate this evidence.
 

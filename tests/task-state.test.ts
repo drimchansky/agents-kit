@@ -232,6 +232,32 @@ test("result shape reports unsupported headings and repeated section keys", asyn
   assert.strictEqual(state.structure.reliable, false);
 });
 
+test("result shape accepts one Group evidence section and checks only its heading", () => {
+  const proof = JSON.stringify({
+    key: ["Step", "1", "it happened"], outcome: "passed at abc1234", launch: null,
+    verification: { task: "fixture", root: "/fixture", steps: ["1 do the first thing"], sources: ["GROUP_CONTEXT.md absent"], rules: [] },
+  });
+  const result = [
+    MIXED_RESULT,
+    "## Checkpoint after Step 2",
+    "**Outcome:** passed",
+    "## Group evidence",
+    FENCE + "jsonl",
+    proof,
+    FENCE,
+  ].join("\n");
+  const state = parse(MIXED_PLAN, result, GOALS);
+  assert.deepStrictEqual(state.structure, { reliable: true, diagnostics: [] });
+  assert.deepStrictEqual(state.checkpoints, [{ afterStep: "2", outcome: "passed" }]);
+  const malformed = result.replace(proof, "invalid");
+  assert.deepStrictEqual(parse(MIXED_PLAN, malformed, GOALS).structure, { reliable: true, diagnostics: [] });
+  const repeated = parse(MIXED_PLAN, `${result}\n## Group evidence\n`, GOALS);
+  assert.deepStrictEqual(repeated.structure, {
+    reliable: false,
+    diagnostics: [{ code: "duplicate-result-record", file: "result.md", line: result.split("\n").length + 1, detail: "Group evidence" }],
+  });
+});
+
 test("result shape recognizes one Settled choices section", async () => {
   const settled = "## Open findings\n\n## Settled choices\n\n- Batching: stream, not pages; pages rescan rows\n";
   const state = parse(MIXED_PLAN, `${MIXED_RESULT}\n${settled}`, GOALS);
@@ -2332,6 +2358,16 @@ ${lines.map((line, index) => `
 `).join("")}`;
 }
 
+test("dependsOn excludes group citations and keeps local steps on either side", () => {
+  const plan = dependsOnPlan([
+    "GQ7: see 01-Design/GROUP_CONTEXT.md",
+    "Step 1; GQ7: see 01-Design/GROUP_CONTEXT.md",
+    "GQ12: answered, see /Work/Step 9/04 Team/GROUP_CONTEXT.md; 1",
+    "Step 1; GQ7: see 01-Design/GROUP_CONTEXT.md; Step 2; GQ8: answered, see Groups 3/GROUP_CONTEXT.md",
+  ]);
+  assert.deepStrictEqual(parse(plan).steps.map((step) => step.dependsOn), [[], ["1"], ["1"], ["1", "2"]]);
+});
+
 test("dependsOn keeps the plan's own steps and drops a cited sibling task and the step after its name", async () => {
   const cases: readonly (readonly [string, readonly string[]])[] = [
     ["02-history-upload-api Step 5", []],
@@ -2340,6 +2376,7 @@ test("dependsOn keeps the plan's own steps and drops a cited sibling task and th
     ["Schema-Migration Step 3", []],
     ["schema Step 3", []],
     ["1, schema Step 3", ["1"]],
+    ["GQ8; 1; GQ7: see 01-schema/03 Team/GROUP_CONTEXT.md; 2; 01-schema Step 4", ["1", "2"]],
     ["after Step 3", ["3"]],
     ["Step 2 and 01-schema Step 3", ["2"]],
     ["01-schema Steps 2-3", ["2", "3"]],
@@ -2386,7 +2423,7 @@ test("dependsOn treats leading none as empty even with a sibling named none", as
   assert.deepStrictEqual(state.steps[0].dependsOn, []);
 });
 
-test("dependsOn strips nothing when no sibling tasks are supplied", async () => {
+test("dependsOn keeps step references beside unknown sibling names", async () => {
   const plan = dependsOnPlan(["Step 2 and 01-schema Step 3"]);
   assert.deepStrictEqual(parse(plan).steps.map((step) => step.dependsOn), [["2", "3"]]);
 });
