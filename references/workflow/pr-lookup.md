@@ -2,7 +2,16 @@
 
 **Scope `gh` to the reviewed repository.** A follow-up whose Reviewed line names `in <host>/<owner>/<repo>#<n>` takes that repository as the reviewed object's repository. Set `GH_HOST=<host>` and `GH_REPO=<host>/<owner>/<repo>` for every `gh` call the follow-up makes, the PR read included.
 
-**Check the PR-form reviewed head.** Apply this rule only in `fix-findings` and `triage-findings-verify` when they act on session findings whose **Reviewed** line names `in <host>/<owner>/<repo>#<n>`. Both require `git merge-base --is-ancestor <head-sha> HEAD` to succeed with that line's head SHA, so `HEAD` is the reviewed head or descends from it. `fix-findings` also requires `git branch --show-current` to equal the PR's head branch. Read that branch with `gh pr view <n> --json headRefName`, taking `<n>` from that Reviewed line; a failed read fails this condition. `fix-findings` also requires a remote whose URL normalizes to that Reviewed line's repository under § *The PR base*. If any condition the skill applies fails, stop before any edit and name each failed condition. Name the reviewed head and current `HEAD`, and say to use a checkout at the reviewed head or a descendant of it. `fix-findings` also names the expected and current branches, expected repository, and remotes with their URLs. It also says to use a matching repository checkout on the PR's head branch.
+**Check the PR-form reviewed head.** Select the inputs by source:
+
+- PR-form reviews in `fix-findings` and `triage-findings-verify`: take the repository, PR number and head SHA from **Reviewed** naming `in <host>/<owner>/<repo>#<n>`.
+- PR comments in `fix-findings`, direct or through triage: take the repository and PR number from the canonical PR URL. Use the original fetch's closing `headRefName` and `headRefOid` (`../../skills/triage-findings/SKILL.md` § *Fetch*).
+
+**`fix-findings` only:** before classification or any write, read each original PR with `gh api --hostname <host> repos/<owner>/<repo>/pulls/<n>`. Require both `.base.repo.full_name` and `.head.repo.full_name` to match that source's `<owner>/<repo>` case-insensitively. Take the nonempty `.head.ref` as the head branch. For comments and triaged reviews, require it to match the recorded `headRefName` exactly. On a failed read, fork, missing field or mismatch, stop the entire run and name the PR and cause.
+
+Require `git merge-base --is-ancestor <head-sha> HEAD` to succeed using the original reviewed or fetched SHA, even if the PR has advanced. For `fix-findings`, also require `git branch --show-current` to equal the PR's head branch and a remote matching the PR's repository under § *The PR base*.
+
+If checkout validation fails or lacks required inputs, stop before classification or edits. Name each failure, the expected head and current `HEAD`. Direct the user to a checkout at that head or a descendant. Only `fix-findings` also specifies the repository and PR head branch to use, the current branch and remotes with their URLs.
 
 **Read the PR a PR-form review names.** When the Reviewed line names `in <host>/<owner>/<repo>#<n>`, take `<n>` as the selected number and skip the commit query below. Read it as below, adding `headRefOid`. The follow-up then applies its own OPEN and reviewed-head checks. A failed read stops the follow-up, naming the cause.
 

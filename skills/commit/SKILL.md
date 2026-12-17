@@ -15,6 +15,20 @@ A user's request to commit, by `/commit` or in natural language, is the explicit
 
 When `implement-task` or `fix-findings` runs this skill, its permission follows `./references/workflow/skill-conventions.md` § *The invocation gate*, and the mode is always ordinary. <!-- cold -->
 
+If the staged set includes retained changes from a stopped PR-bound `fix-findings` batch, refuse a standalone commit. Direct the user to `fix-findings` § *Batch commits* for guarded recovery.
+
+## Caller-approved index
+
+For every `fix-findings` or `implement-task` call, including recovery, require the caller's approved index digest. A PR-bound call also requires the pinned root, expected HEAD SHA and branch hash. Keep these inputs out of the message.
+
+Run all ordinary commands at the checkout root. Before inspecting the staged change, the caller runs step 4's `unmerged=` through `i=` and records `printf '%s\n' "$i"`'s output. Repeat after all staged proofs. Only a match approves that digest. Reject unmerged or intent-to-add entries. Hash every mode, full object ID and Git-quoted path, including binary files. Keep identical quoting on both listings, even for paths containing newlines.
+
+For every ordinary commit, keep the PR target when supplied. Otherwise capture the absolute checkout root, HEAD and branch hash using step 4's target reads. For standalone calls only, take the approved index digest yourself immediately before the snapshot, using the same procedure. Require full hex digests in the repository's object format.
+
+On resuming a PR-bound call, first return to the caller's recovery under `./references/workflow/fix-findings-recovery.md` § *Pending batch commit*. <!-- cold -->
+
+Check the original target and approved index before and after taking the snapshot and after every pre-commit pause. Use step 4's comparisons. On missing, unreadable or mismatched proof, report and stop. Never adopt a new digest, fall back to standalone mode or offer a signing hand-over on failure.
+
 ## Amend mode
 
 Use amend mode only when the user explicitly asks to amend the latest commit, through `--amend` or natural language. A plain commit request keeps ordinary mode. Amend requires an existing HEAD and no active rebase, merge, cherry-pick, or revert. Discard any snapshot preprocessed at skill load. Capture the original HEAD SHA and branch hash using step 4's block from `h=` through `b=`. For an attached HEAD, also record the name from `git symbolic-ref --short -q HEAD` and stop if that lookup fails. Run the snapshot commands yourself, then recheck the SHA and branch hash. A mismatch stops the run.
@@ -27,18 +41,16 @@ With nothing staged, permit amend only for an explicitly requested message chang
 
 ## Staged-set snapshot
 
-Captured at skill load by two read-only commands. The first line is the staged-set digest; every line after it is one staged path.
+Discard any preprocessed snapshot. Run these commands under the applicable ordinary or amend guards. Stop on either failure. The first line is the staged-set digest. Every line after it is one staged path.
 
-```!
-git diff --cached | git hash-object --stdin
+```
+(set -o pipefail && git diff --cached | git hash-object --stdin) || exit 1
 git diff --cached --name-only
 ```
 
-Read the preconditions off this snapshot; amend mode rebuilds it.
+Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). Never treat a missing snapshot as an empty staged set.
 
-**If the first line above is not a bare hex digest** (40 characters in a SHA-1 repo, 64 in a SHA-256 one), there is no snapshot: the block produced nothing, echoed its two commands (Codex does this), or returned a policy sentinel. Run both commands yourself; their output is the snapshot for everything below. Never treat a missing snapshot as an empty staged set, and never read a sentinel or command line as a staged path.
-
-**One digest is well-formed but ambiguous:** `e69de29bb2d1d6434b8b29ae775ad8c2e48c5391`, the hash of empty input, or `473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813` in a SHA-256 repo. Resolve it first with `git diff --cached --quiet`: exit `0` is an empty index; `1` means the index is staged, so rebuild the snapshot yourself; anything else is an error the pipe swallowed, so report it and stop.
+**Check an empty-input digest** (`e69de29bb2d1d6434b8b29ae775ad8c2e48c5391`, or `473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813` in a SHA-256 repo) with `git diff --cached --quiet`. Exit `0` means nothing staged. On exit `1`, rebuild the snapshot under the same guards. Report any other error and stop.
 
 ## Preconditions — stop if unmet
 
@@ -127,22 +139,52 @@ Read the preconditions off this snapshot; amend mode rebuilds it.
     fi
     b=$(printf '%s' "$branch_ref" | git hash-object --stdin) || { echo 'COMMIT-STOP amend target unreadable: branch hash'; exit 1; }
     test "$h" = <captured sha> && test "$b" = <captured branch hash> || { echo "COMMIT-STOP amend target moved: <captured sha> <captured branch hash> -> $h $b (branch $(git symbolic-ref --short -q HEAD))"; exit 1; }
+    unmerged=$(git ls-files --unmerged) && test -z "$unmerged" &&
+    visible=$(set -o pipefail && git diff --cached --raw -z --no-renames --ita-visible-in-index | git hash-object --stdin) &&
+    hidden=$(set -o pipefail && git diff --cached --raw -z --no-renames --ita-invisible-in-index | git hash-object --stdin) &&
+    test "$visible" = "$hidden" &&
+    i=$(set -o pipefail && git -c core.quotePath=true ls-files --format='%(objectmode) %(objectname)%x09%(path)' | git hash-object --stdin) || { echo 'COMMIT-STOP approved index unreadable or ineligible'; exit 1; }
+    test "$i" = <approved index digest> || { echo "COMMIT-STOP approved index moved: <approved index digest> -> $i"; exit 1; }
     git commit -F "<file>" || { echo 'COMMIT-STOP commit failed'; echo "HEAD $(git rev-parse -q --verify HEAD)"; echo "branch $(git symbolic-ref --short -q HEAD)"; echo "digest $(git diff --cached | git hash-object --stdin)"; exit 1; }
-    rm "<file>" && rm -f "<log>" && git show --diff-merges=first-parent --name-status HEAD
+    landed=$(git rev-parse --verify 'HEAD^{commit}') || { echo 'COMMIT-STOP landed: SHA unreadable'; exit 1; }
+    echo "COMMIT-LANDED $landed"
+    parents=$(git show -s --format=%P "$landed") && test "${parents%% *}" = "$h" || { echo 'COMMIT-STOP landed: unexpected or unreadable parent'; exit 1; }
+    if current=$(git symbolic-ref -q HEAD); then current+=$'\n'; else
+        test "$?" -eq 1 || { echo 'COMMIT-STOP landed: branch unreadable'; exit 1; }
+        current=
+    fi
+    test "$current" = "$branch_ref" || { echo 'COMMIT-STOP landed: branch moved'; exit 1; }
+    tree_digest=$(set -o pipefail && git -c core.quotePath=true ls-tree -r --format='%(objectmode) %(objectname)%x09%(path)' "$landed" | git hash-object --stdin) || { echo 'COMMIT-STOP landed: tree unreadable'; exit 1; }
+    test "$tree_digest" = "$i" || { echo "COMMIT-STOP landed: approved index $i differs from tree $tree_digest"; exit 1; }
+    echo "COMMIT-VERIFIED $landed"
+    rm "<file>" && rm -f "<log>" && git show --diff-merges=first-parent --name-status "$landed"
     ```
 
     `<file>` and `<log>` are absolute scratch paths outside the repository. Quote a delimiter that cannot occur in the message.
 
     Run each check in a standalone subshell and save its status immediately. Putting the subshell in an `if` condition or before `||` suppresses `errexit` inside it. Disable `errexit` in the parent while collecting check statuses. Apply its original setting inside each subshell and restore it in the parent after checks pass. Keep the shell's original `pipefail` setting for checks. Redirect the whole subshell to `<log>` and print its tail only on failure. Give each check a fixed `<label>`, such as `check 1` and `check 2`, numbered in form order. Record which command each label names. Never paste command text into a diagnostic. Add no pipe or output filter around a check or the helper proof, so each keeps its own exit status. Without reuse, drop the reuse `if` block. With no checks, omit the entire check block, including the option save and restore.
 
-    Keep the block from `h=` through the target comparison only in amend mode. Fill in the SHA and branch hash from **Amend mode**. A detached HEAD's branch hash is the hash of empty input. Never paste a branch name into shell text. Amend mode runs `git commit --amend -F "<file>"` instead. A message-only amend keeps both re-checks and the commit. Remove the message file and the log only once the commit succeeds.
+    Never paste a branch name into shell text. Adapt the form by mode.
+
+    - **Amend:** fill in the SHA and branch hash from **Amend mode**. A detached HEAD's branch hash is the hash of empty input. Omit `unmerged=` through the index comparison. Run `git commit --amend -F "<file>"` instead. Skip `landed=` through `COMMIT-VERIFIED`, showing `HEAD` on the cleanup line. A message-only amend keeps both re-checks and the commit.
+    - **Ordinary:** use the original target and approved index from § *Caller-approved index*. Precede `h=` with `test "$(pwd -P)" = <shell-quoted physical root> && test "$(git rev-parse --show-toplevel)" = <shell-quoted pinned root> || { echo 'COMMIT-STOP ordinary target unreadable: wrong checkout'; exit 1; }`. Replace `amend target` with `ordinary target` in diagnostics.
+
+    For an unborn ordinary target only, substitute this for the `h=` line at capture and every recheck. Compare against an empty captured SHA and require a root commit.
+
+    ```
+    unborn_ref=$(git symbolic-ref -q HEAD) || { echo 'COMMIT-STOP ordinary target unreadable'; exit 1; }
+    if git show-ref --verify --quiet "$unborn_ref"; then echo 'COMMIT-STOP ordinary target moved'; exit 1; else
+        test "$?" -eq 1 || { echo 'COMMIT-STOP ordinary target unreadable'; exit 1; }
+    fi
+    h=
+    ```
 
     The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
 
     Outside the signing hand-over, whenever the run ends with the message file on disk, name its absolute path and the log's, when a log exists. Say the user can delete them.
 
-    For `COMMIT-STOP amend target unreadable`, report the diagnostic and stop. For any other `COMMIT-STOP` marker, or if the guarded command ends with neither a marker nor `git show` output, classify the stop under `./references/workflow/commit-edges.md` § *Stop classification*. <!-- cold -->
+    For `COMMIT-STOP amend target unreadable`, `COMMIT-STOP ordinary target` or `COMMIT-STOP approved index`, report and stop without hand-over. For other stops, including missing proof or incomplete output, apply `./references/workflow/commit-edges.md` § *Stop classification*. <!-- cold -->
 
     Carry any explicit signing option into the guarded command and hand-over. Never substitute `--no-gpg-sign` in the commit or the hand-over, nor retry with it when a signature fails.
 
-5. **Report** the verification commands, scopes, and results, then what was committed. Give `git show --diff-merges=first-parent --name-status HEAD`'s full message and files, not `--oneline`. In ordinary mode, read that message against the prepared message and the file list against the snapshot's paths. In amend mode, report the original and replacement SHAs and compare against the prospective replacement's full file list, parent list, author, and tree. Report any unexpected difference; what to do about it is the user's call.
+5. **Report** the verification commands, scopes, and results, then what was committed. Give step 4's full message and files. In ordinary mode, require `COMMIT-VERIFIED` for the captured landed SHA. Report that SHA and tree comparison. Compare its message with the draft and its files with the snapshot's paths. In amend mode, report the original and replacement SHAs and compare against the prospective replacement's full file list, parent list, author, and tree. Report any unexpected difference; what to do about it is the user's call.

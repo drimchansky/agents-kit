@@ -133,13 +133,16 @@ Record accepted tester evidence in the [step's evidence entry](./task-history.md
 
 ## Finding-fix binding
 
-For engineering `fix-findings` work, assess each settled Auto or user-picked fix under § *Coordinator selection*.
+For engineering `fix-findings` work, assess each settled Auto or picked fix under § *Coordinator selection*, whether the user or the run picked it.
 Resolve test and fixture paths through that skill's existing Auto/Ask and chosen-option boundaries before launching a tester.
+Its established decisions name the findings the run will not fix, with the anchors from the fix packet (`./executor-coordinator.md` § *Bindings*).
 A selected pass authorizes no excluded finding, new fix option, or outside-surface test edit.
 Run the pass after immediate executor proof. For a parallel batch, wait for incorporation and worktree cleanup first.
 
-Capture the shared state before tester writes and before each production correction.
-Attach each resulting content/presence delta to its owning fix in the ordered change-set record.
+Capture the shared state before each tester pass, recheck and production correction.
+Require § *Coordinator intake* for tester returns and `./executor-coordinator.md` § *Write-mode routing* for executor corrections.
+Apply **Change intake** in `./executor-coordinator.md` § *Bindings* to each delta before attaching it to its owning fix.
+On rejection, restore the affected fix or group under `fix-findings` § *Content baseline and immediate outcomes*.
 When a test or correction depends on several fixes, retain their dependency group; do not assign shared bytes arbitrarily.
 Keep initial cases and red evidence outside recoverable work products so excluding a fix cannot erase its diagnosis.
 

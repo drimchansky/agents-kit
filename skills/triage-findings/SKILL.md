@@ -11,7 +11,7 @@ argument-hint: '[source: PR number/URL, file path, or pasted findings; defaults 
 
 Gather findings from a source, filter to the ones still unaddressed, cluster them by concern, and display the batches.
 
-This skill only reads and displays: no code edits, no `gh pr comment` or `gh pr review`, no thread resolution, no edit to the findings file. `/fix-findings` takes these batches as a source and commits each one.
+This skill only reads and displays: no code edits, no `gh pr comment` or `gh pr review`, no thread resolution, no edit to the findings file. `/fix-findings` takes these batches as a source.
 
 ## Sources
 
@@ -25,16 +25,18 @@ Resolve the source in this order:
 
 **PR mode.** Use the given number or URL, else `gh pr view --json number,url,title,state` for the current branch's open PR. If `gh` is missing or the repo has no GitHub remote, say so and stop.
 
-Read the opening head with `gh pr view <target> --json headRefOid`, then fetch all three comment sources in this order:
+Read the opening head with `gh pr view <target> --json url,headRefOid`. Require the canonical PR URL and use it as the target for all subsequent reads, including the thread helper and retries. Fetch all three comment sources in this order:
 
 - **Review threads:** `node <kit-root>/scripts/pr-comments.ts <pr-number-or-url>`, with `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`* <!-- cold -->. Read its JSON per `./references/scripts/pr-comments.md`. Resolution status has no other source: if the kit root, the script, `node`, or `gh` is unavailable, say so and stop. `paginationComplete: false` means a prefix of the review: report the gap under **Inaccessible context**, never as a clean fetch.
-- **Review summary bodies** and **general PR comments:** `gh pr view <target> --json headRefOid,reviews,comments`. They carry no resolution state; treat a non-empty body as **open** unless a later comment clearly supersedes it. Its `headRefOid` is the closing head.
+- **Review summary bodies** and **general PR comments:** `gh pr view <target> --json headRefName,headRefOid,reviews,comments`. They carry no resolution state; treat a non-empty body as **open** unless a later comment clearly supersedes it. Its `headRefOid` is the closing head.
 
 When the closing head differs from the opening head, discard this fetch and repeat it once, starting from the opening head read. When the repeat's two heads also differ, stop with `PR head moved during fetch (<opening-head> -> <closing-head>)` from the repeat, and classify nothing. A failed head read also stops triage, naming the cause. Keep the matching `headRefOid` for anchor classification below.
 
 **Session findings.** Take each finding as the review emitted it: severity, any `Pre-existing` label, `file:line`, recommendation. Do not re-review or re-rank. A verify composite's findings are its **Batches**, read per `./references/workflow/verify-pipeline.md` § *Reading Batches downstream*.
 
 **File or pasted text.** Parse the findings-shaped list, preserving wording and any severity prefix or marker. With no discernible findings, say so and stop.
+
+**Source identity.** Keep every original source attached to its findings through merges and repeated triage. For PR comments, retain the canonical URL and the matching fetch's closing head SHA and branch. Never create a **Reviewed** line for comments. For a PR-form review, retain **Reviewed** and the `headRefName` from `../review-code/SKILL.md` § *Setup*. Stop on a missing or ambiguous source mapping or PR identity.
 
 ## Classify addressed vs unaddressed
 
@@ -56,7 +58,7 @@ Cluster open findings into named concern zones (error handling, naming, tests, �
 
 Lists, not tables.
 
-- **Overview:** the source(s) triaged, and counts: N open, N to verify, N addressed.
+- **Overview:** list each original source with its identity from § *Fetch* and give counts: N open, N to verify, N addressed.
 - **Batches:** one section per concern zone, ordered by most severe member. Each entry is a finding entry: its canonical severity marker, any `(Pre-existing)` label, its anchor (GitHub permalink, `path:line`, or a short quote), the original text, and who raised it, citing every source that raised it.
 - **Verify** (only if any): likely-handled findings with the reason (author said done, code changed, thread outdated).
 - **Inaccessible context** (only if any): sources or links that could not be fetched, with the reason. Do not fabricate what is behind them.
@@ -65,4 +67,4 @@ Close with the Handoff block (`./references/workflow/user-facing-messages.md` §
 
 - **Done:** the open findings batched by concern, pointing at **Overview** and **Batches**.
 - **Know:** likely-handled findings to confirm, pointing at **Verify**, and a partial or failed fetch, pointing at **Inaccessible context**.
-- **Next:** `/fix-findings` applies the batches and commits each one. It applies eligible Confirmed fixes and low-risk non-functional fixes without asking, and picks among their fixes when the options differ only technically. It asks once whether to include `Pre-existing` findings, and asks you to pick an option for the rest. `/triage-findings-verify <source>` sends each open batch to a verifier that may run the project's checks.
+- **Next:** `/fix-findings` applies the batches and can commit retained fixes once per batch if all commit gates pass. It applies eligible fixes without asking when this session's verification confirmed the finding on the reviewed object. Without that verification, only eligible low-risk non-functional fixes that leave tests unchanged qualify for Auto. It chooses among Auto options that differ only technically. For Ask findings, the default takes a recommended fix only within reviewed files and only with that same verification. Before any fix, it asks whether to include `Pre-existing` findings and about every other choice. `/triage-findings-verify <source>` sends each open batch to a verifier that may run the project's checks.

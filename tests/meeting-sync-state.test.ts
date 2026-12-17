@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe, test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { configure, status, start, finish, create, observe, archive, reconcile, remove, Exit, LEASE_MS } from "../scripts/meeting-sync-state.ts";
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "meeting-sync-")));
@@ -48,6 +48,16 @@ function archiveFixture() {
   const template = observe(f.home, f.retained, { token, path: "template.md", now: NOW });
   const request = { token, operation: { provider: "granola", id: "stable-provider-id" }, path: "Archive/meeting.md", body: "user prep\nsummary", incoming, template, now: NOW };
   return { ...f, request };
+}
+
+function spawnClaimer(t: TestContext) {
+  const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "ignore"] });
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.stdin.end();
+    await once(child, "exit");
+  });
+  return child;
 }
 
 describe("concurrent", { concurrency: 8 }, () => {
@@ -254,8 +264,7 @@ describe("concurrent", { concurrency: 8 }, () => {
     const f = fixture();
     const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
     const lock = join(store, "lock");
-    const claimer = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
-    t.after(() => claimer.kill("SIGKILL"));
+    const claimer = spawnClaimer(t);
     mkdirSync(join(f.home, "bin"));
     writeFileSync(join(f.home, "bin/ps"), "#!/bin/sh\necho 02:00:00\n", { mode: 0o755 });
     const env = { PATH: `${join(f.home, "bin")}:${process.env.PATH}` };
@@ -281,12 +290,8 @@ describe("concurrent", { concurrency: 8 }, () => {
     const f = fixture();
     const store = join(f.home, ".local/state/agents-kit/secretary/meeting-sync", f.retained.store);
     const lock = join(store, "lock");
-    const reused = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
-    const stalled = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" });
-    t.after(() => {
-      reused.kill("SIGKILL");
-      stalled.kill("SIGKILL");
-    });
+    const reused = spawnClaimer(t);
+    const stalled = spawnClaimer(t);
     mkdirSync(join(f.home, "bin"));
     writeFileSync(join(f.home, "bin/ps"), `#!/bin/sh\nif [ "$1" = -p ] && [ "$2" = '${stalled.pid}' ] && [ "$4" = etime= ]; then echo 02:00:00; exit 0; fi\nexec '${realPs}' "$@"\n`, { mode: 0o755 });
     const env = { PATH: `${join(f.home, "bin")}:${process.env.PATH}` };
