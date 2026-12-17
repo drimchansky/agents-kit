@@ -159,7 +159,7 @@ These owners keep no derivable citation list; find their consumers by reverse se
 Semantic registries remain maintained for these reasons:
 
 - `references/workflow/task-lifecycle.md` propagate list: task writers act on status fields through the shared progress gate.
-- `references/workflow/context-schema.md` consumer registry: its members are the task review, implementation, briefing, planning, group, sibling-proof, and source-check readers and the task-write rules in `references/workflow/task-writes.md`. The review, implementation, briefing, sibling-proof, and source-check readers use section names without citing the schema.
+- `references/workflow/context-schema.md` consumer registry: its members are the task review, implementation, briefing, planning, group, question-collecting, sibling-proof, and source-check readers and the task-write rules in `references/workflow/task-writes.md`. The review, implementation, briefing, question-collecting, sibling-proof, and source-check readers use section names without citing the schema.
 - `references/workflow/skill-conventions.md` § *Current members*: entries author classification reasons. Register each new member there.
 - `references/workflow/skill-conventions.md` § *The invocation gate*: confirm-gated skills are searchable by their `**Model invocation:**` line, but the skills gating their own write another way and the placement criteria are authored. Record every confirm gate added or removed.
 - `references/workflow/executor-coordinator.md` § *Bindings*: defines each consumer's unit, packet, fallback, and merge order. `references/workflow/executor-contract.md` § *Consumers* holds each consumer's edit surface.
