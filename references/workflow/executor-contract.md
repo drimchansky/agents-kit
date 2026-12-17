@@ -10,7 +10,7 @@ The coordinator supplies:
 - Exact edit paths, or the unit's stated scope.
 - The area in scope for `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Context unavailable to the executor, with absolute paths. For reachable files, give paths and non-obvious facts; otherwise provide verbatim content.
-- Prior user decisions and agreed boundaries.
+- Prior decisions, who made each one, and agreed boundaries.
 - The `../../CORE_RULES.md` excerpts below, verbatim, only when the coordinator's session did not start with the always-on core rules. Those rules come from the `setup.ts` Claude Code rule file `~/.claude/rules/agents-kit-core-rules.md`, the Antigravity rule file `~/.gemini/config/rules/agents-kit-core-rules.md`, or the marked core-rules block in `~/.codex/AGENTS.md`. Reading `CORE_RULES.md` during the session does not count.
     - Relevant `../../CORE_RULES.md` § *Ask Before Assuming* text.
 - Domain guidance: universal per-unit sections verbatim, including code-style Comments for code and documentation's link sweep for documents; overlays/triggered pack files as absolute paths, or explicit `none`.
@@ -44,7 +44,7 @@ Run only required checks assigned to the executor at the effective root; fix and
 
 Report execution blockers without changing root/scope. The coordinator applies the binding's fallback. A check the packet declared open is not an execution blocker; it takes the open-check pause under `./executor-coordinator.md` § *Write-mode routing* → **Coordinator-owned checks**.
 
-Pending impactful choices require user input under `../../CORE_RULES.md` § *Ask Before Assuming*.
+Pending impactful choices require user input under `../../CORE_RULES.md` § *Ask Before Assuming*; a fix-findings coordinator settles them under the run's choice mode (`./executor-coordinator.md` § *Write-mode routing*).
 Fallback cannot select an option, authorize dependent work, or establish completion while that choice remains pending.
 
 ## Evidence report
@@ -58,7 +58,7 @@ Use the same report for native and external execution. Report each unit in packe
 - `Verification`: retain each required check's packet definition and identify its proof owner. Executed checks give the exact command/procedure, its output or evidence, exit status or pass/fail result, and absolute execution root. All four are required evidence. A command gives its raw output verbatim. Past 50 lines, a whole-line verbatim excerpt may stand in when it keeps the command's result and summary lines and every failure diagnostic. The excerpt marks each elision with its line count. A procedure gives the observable evidence its domain's `verification.md` names. Anything else in place of a command's raw output counts as a missing field, including a summary, paraphrase, or unmarked elision. Label assigned coordinator checks `pending`; checks unavailable to both parties remain `open`, naming the missing capability.
 - `Sources consulted`: external sources, linked where available.
 - `Blockers or attempted scope escapes`: active denials, missing capabilities, host failures, outstanding required-check failures, and outside edits considered or made. A complete-fix need returned under `Pending choices` (§ *Execution boundaries*) does not belong here.
-- `Pending choices`: researched viable options, material trade-offs, any user preference already supplied, a recommendation with its reasons, and the held dependent work.
+- `Pending choices`: researched viable options, material trade-offs, any user preference already supplied, a recommendation with its reasons, or why none is supportable, and the held dependent work.
 - `Settled choices`: for each choice between viable alternatives settled within the unit, name the decision, main alternative, and reason.
 - `Recovered incidents`: failures of a tool or step that no required check names, overcome within the authorized packet, with successful replacement evidence under `Verification`. A required check stays under `Blockers or attempted scope escapes` while the latest run of its unchanged packet definition fails. A failure that rerun cleared needs no entry beyond `Commands run` and the passing run under `Verification`.
 

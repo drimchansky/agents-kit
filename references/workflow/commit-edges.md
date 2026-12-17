@@ -4,31 +4,29 @@ Read the applicable section when its `commit` trigger fires. `commit §N` refers
 
 ## Separate checks call
 
-When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./delegated-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's message write and its full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. The guarded command then holds only the re-checks, the commit, and the form's final line. That final line removes the message file and the log and shows the result.
+When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./delegated-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's message write and its full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. Run the rest of commit §4 from `d=` through the final line, including ordinary landed-tree verification.
 
 ## Stop classification
 
-Use the output marker to classify a stop when one is present. Otherwise classify by the call that stopped.
+Check first for a successful ordinary `git commit`, including `COMMIT-LANDED`, `COMMIT-STOP landed` or `COMMIT-VERIFIED` followed by a cleanup or display failure. Report **already landed**, the captured SHA if known, and the failed or missing proof. Include both digests on mismatch. If target identity failed, identify the SHA only as the observed tip. Stop without retry, amendment, hand-over or rollback. No message, path list or later health result replaces the tree comparison.
+
+Otherwise classify by the marker or, when absent, by the call that stopped.
 
 - **`COMMIT-STOP message write failed`**: report the failure and stop with HEAD and the index unchanged. Name the message file's path, since it may hold a partial message, and say they can delete it.
 - **`COMMIT-STOP check failed`**: map the printed label to its command from your record. Report that command and its printed tail, and stop. Keep the message file and the log, and name the log's path.
 - **`COMMIT-STOP staged set moved`**: report both digests and stop. Do not commit, do not print the hand-over block, and do not re-run the preconditions against the new set.
 - **`COMMIT-STOP staged set unreadable`**: report the failure and stop with HEAD and the index unchanged. Keep the message file, and name its path and any log's.
 - **`COMMIT-STOP amend target moved`**: report both identities and stop. Do not amend and do not print the hand-over block.
-- **`COMMIT-STOP commit failed`, with `Couldn't sign message` or `failed to write commit object` in git's output**: a signing failure. Keep the message file. Hooks may have changed state, so compare the printed lines with the re-check's values: the snapshot digest, plus the captured HEAD and branch name in amend mode. Only when they match, hand over the mode-correct block below and end the run. Otherwise report the drift and stop without offering a command for an unchecked state.
+- **`COMMIT-STOP commit failed`, with `Couldn't sign message` or `failed to write commit object` in git's output**: a signing failure. Keep the message file. Hooks may have changed state, so compare the printed lines with the re-check's values: the snapshot digest, plus the captured HEAD and branch name in amend mode. For every ordinary call, rerun commit §4's checks from `d=` through the index comparison against the original inputs. Only when all checks match and no commit landed, hand over the mode-correct block below and end the run. Otherwise report the drift and stop without offering a command for an unchecked state.
 - **`COMMIT-STOP commit failed` otherwise**, such as a hook rejection: report git's output and stop, keeping the message file.
 - **Unsuccessful separate checks call with no marker**: report that the checks were interrupted before this run attempted a commit.
-- **Guarded command with neither a marker nor `git show` output**: report that the commit outcome is uncertain. Treat a matching message or file list as inconclusive.
+- **Guarded command interrupted without decisive evidence**: report that the commit outcome is uncertain. Treat a matching message or file list as inconclusive.
 
 For either interruption, read HEAD, branch, and the staged digest. Report the observed state and any drift from the recorded state. Keep any remaining message file and log and name their paths. Stop without re-running either call.
 
 ## Signing hand-over
 
-On a signing failure, hand over by printing this block with the snapshot digest and the message file's absolute path filled in:
-
-```
-if ! d=$(set -o pipefail && git diff --cached | git hash-object --stdin); then echo 'staged set unreadable - re-run /commit'; elif test "$d" = <snapshot digest>; then git commit -F "<absolute path to the message file>"; else echo 'staged set moved since the draft - re-run /commit'; fi
-```
+For every ordinary call, including standalone, print commit §4's lines from `d=` through `COMMIT-VERIFIED` inside a subshell. Fill in the absolute message path and original snapshot, target and approved index. Include the landed SHA capture and tree comparison. Warn that a post-commit stop means the commit already landed and must not be retried.
 
 In amend mode, print this block instead, also filling in the captured HEAD SHA and branch hash:
 

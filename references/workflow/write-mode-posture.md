@@ -2,7 +2,7 @@
 
 The one posture for the write-mode consumers registered in `./executor-routing.md` § *The registry and its authorization*. No consumer states a posture, a packet-cost prior, or a cadence of its own.
 
-**Every unit delegates** under `./executor-contract.md`'s packet and `./executor-coordinator.md`'s gates, regardless of size or position. Launch one unit unless `./executor-coordinator.md` § *Segment launches* and the consumer's binding authorize a segment. A `fix-findings` unit includes Auto and approved Ask fixes (`fix-findings` § *Execution strategy: every fix delegates*). Only the exceptions below permit inline work.
+**Every unit delegates** under `./executor-contract.md`'s packet and `./executor-coordinator.md`'s gates, regardless of size or position. Launch one unit unless `./executor-coordinator.md` § *Segment launches* and the consumer's binding authorize a segment. A `fix-findings` unit includes Auto and picked Ask fixes (`fix-findings` § *Execution strategy: every fix delegates*). Only the exceptions below permit inline work.
 
 Before launch, complete every `./executor-contract.md` § *Launch packet* item. Packet cost permits no inline exception. Close gaps by reading, searching, or asking; only execution-dependent gaps qualify for exception 1.
 

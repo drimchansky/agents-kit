@@ -59,6 +59,8 @@ Settle usable returns under `./agent-fanout.md` § *Merge contract*, within the 
 
 ## Output: Batches and the Verified line
 
+In `triage-findings-verify`, cite each entry's original sources from **Overview**, including for merged findings and new candidates.
+
 Every member's Output carries both:
 
 - **Batches:** one section per concern zone, ordered by its most severe member. Each finding renders once as a finding entry: its canonical severity marker, a legacy prefix normalized first, then any `(Pre-existing)` label, then `file:line` (or the locator its own file names), the original text, then its verdict: **Confirmed** (root cause, fix options targeted → thorough), **Withdrawn** (the evidence that settled it), **Inconclusive** (what's missing), or **Unverified** (the reason). A finding outside open shows its bucket in place of a verdict.

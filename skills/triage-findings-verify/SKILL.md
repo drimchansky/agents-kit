@@ -21,7 +21,7 @@ There are no flags. The only argument is the triage source, passed to phase 1.
 
 Phase 1 resolves sources under `../triage-findings/SKILL.md` § *Sources* with no pinning and no source narrowing.
 
-Before triaging session findings, apply **Check the PR-form reviewed head** in `./references/workflow/pr-lookup.md`.
+Resolve earlier triage entries by original source under `../triage-findings/SKILL.md` § *Fetch* throughout both phases. Before triaging session findings, apply **Check the PR-form reviewed head** in `./references/workflow/pr-lookup.md`.
 
 Beyond that PR-form head check, the head comparison in `../triage-findings/SKILL.md` § *Fetch*, and Phase 2's PR-comments head comparison, run no working-tree precondition or drift re-check. If the source yields nothing to triage, phase 1 says so and stops.
 
@@ -41,7 +41,7 @@ Launch verifiers under `./references/workflow/verify-pipeline.md` § *Verify sco
 
 Set each packet's source under `./references/workflow/verifier-session.md` § *Source and execution*, with these inputs:
 
-- **PR comments:** supply the `headRefOid` that Phase 1 kept for that PR as its triage head.
+- **PR comments:** target the retained canonical URL and supply that source's `headRefOid` as its triage head.
 - **This session's review findings:** take the head from **Reviewed**. For branch, range, and PR-form reviews, also take the merge-base from that line.
   For a paths review, recover the pathspecs or their full `git ls-files` output from the original review's Setup in this conversation.
   For pathspecs, run `git ls-files --full-name --error-unmatch -- <paths>` at the effective root to obtain the list.
@@ -52,7 +52,7 @@ Set each packet's source under `./references/workflow/verifier-session.md` § *S
 
 Lists, not tables.
 
-- **Overview:** the source(s) triaged and the counts: N open, N to verify, N addressed.
+- **Overview:** repeat Phase 1's **Overview** with every source identity intact.
 - **Batches** and **Verified:** per `./references/workflow/verify-pipeline.md` § *Output: Batches and the Verified line*, `Batches` taking a short quote as its no-anchor locator.
 - **Inaccessible context** (only if any): sources or links triage could not fetch, with the reason.
 
@@ -60,4 +60,4 @@ Close with the Handoff block (`./references/workflow/user-facing-messages.md` §
 
 - **Done:** the open findings batched and verified, pointing at **Overview**, **Batches**, and the **Verified** line.
 - **Know:** Inconclusive or Unverified entries, batches verified inline, findings in the `verify` bucket that received no verdict, PR-mode anchors whose working-tree lines differ from the PR head, and any source triage could not fetch, pointing at **Inaccessible context**. When a batch receives `execution: none (fork status unknown)`, name the outcome, its cause, and the fork lookup needed to confirm a non-fork head before project checks. When the session or any batch's packet, delegated or inline, applied no project instructions, name `project instructions: none (<reason>)` with its reason from `./references/workflow/verifier-session.md` § *Source and execution* → **Project instructions**.
-- **Next:** the options are `/fix-findings`, which applies the confirmed fixes and commits each batch, and `/implement-task`, which applies them through a task plan, then `/commit`. Either way, `/review-code` reviews the fixes before merge.
+- **Next:** the options are `/fix-findings`, which addresses the batches and can commit retained fixes once per batch if all commit gates pass, and `/implement-task`, which applies them through a task plan, then `/commit`. Either way, `/review-code` reviews the fixes before merge.

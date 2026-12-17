@@ -463,8 +463,13 @@ async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, sign
   t.after(cleanup);
   try {
     await until(() => {
-      try { owned = JSON.parse(readFileSync(join(f.dir, "owned.json"), "utf8")); return true; }
-      catch (error: any) { if (error.code === "ENOENT" || error instanceof SyntaxError) return false; throw error; }
+      try { owned = JSON.parse(readFileSync(join(f.dir, "owned.json"), "utf8")); }
+      catch (error: any) { if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
+      if (child.exitCode !== null || child.signalCode !== null) assert.fail("executor exited before cancellation");
+      return owned !== undefined;
+    }).catch((cause) => {
+      throw new Error(`Waiting for owned.json before ${signal}: ${cause}\n` +
+        `exitCode=${child.exitCode} signal=${child.signalCode}\nstdout: ${stdout}\nstderr: ${stderr}`, { cause });
     });
     child.kill(signal);
     assert.equal(await closed, 1);

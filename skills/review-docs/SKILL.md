@@ -93,7 +93,7 @@ Close the audit with the Handoff block (`./references/workflow/user-facing-messa
 - **Done:** the claim verdicts, gaps, and quality findings, pointing at **Accuracy Assessment**, **Gaps**, and **Quality**.
 - **Know:** claims left unchecked, commands checked only by definition, and a skipped or contradicting Cross-check.
 - **Awaiting you:** point at **Questions** whose answers gate a fix.
-- **Next:** an explicit request naming the findings to apply, which this skill then edits without committing; or `/fix-findings`, which applies them and commits each concern batch. The request form, such as `apply findings 1 and 3`, is the explicit request's paste-ready line.
+- **Next:** an explicit request naming the findings to apply, which this skill then edits without committing; or `/fix-findings`, which applies them and can commit retained fixes once per batch if all commit gates pass. The request form, such as `apply findings 1 and 3`, is the explicit request's paste-ready line.
 
 ## Applying Fixes (only on explicit request)
 

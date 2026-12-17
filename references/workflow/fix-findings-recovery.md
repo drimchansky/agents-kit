@@ -4,6 +4,72 @@ A `fix-findings` section citation refers to `skills/fix-findings/SKILL.md`.
 
 A coalesced boundary group stands in for its members' concern batch throughout this file, except the final sweep, which each member runs (`fix-findings` § *Integrated health boundary*).
 
+## Choice history
+
+After a valid typed command or confirmed proposal, initialize the history before the initial Ask round, even for Auto-only runs. The coordinator creates one private file per run outside all worktrees.
+
+Use a directory under `~/.local/state/agents-kit/fix-findings/`. On Codex name it for `CODEX_THREAD_ID`, requiring a lowercase hexadecimal UUID (`8-4-4-4-12`). Elsewhere name it `local`. Create it privately if absent. Require a physical directory owned by the current user with mode `0700`. Run `mktemp "<directory>/run-XXXXXXXXXXXX"` there. The basename is the run ID and the directory entry is the recovery pointer.
+
+Start the file with the resolved choice mode and the authorizing typed command or proposal with its confirmation. Identify pasted sources by reference only. Include the run ID, exact absolute path and, on Codex, the thread ID. Keep this binding together in session history and any compaction summary.
+
+Record whether the run is PR-bound, its pinned target and source identities (`fix-findings` § *Source*). Never recapture the target from the resumed checkout.
+
+Before the initial Ask round settles or holds any finding, record each finding's known fix paths by option. Use only paths the source, user or option analysis identifies for edits. An anchor alone establishes no fix path. Append changes to these declarations as they arise, including widenings without a new pick.
+
+Before using each user or run pick, append its **Picked** fields (`fix-findings` § *Output*) and applicable user limits. Record each invalidation immediately. Append its outcome and any replacement link as they become known, preserving earlier picks.
+
+On every resume, verify the mode against the invocation (`./skill-conventions.md` § *The invocation gate*) before continuing. Before initialization, keep an unconfirmed proposal pending.
+
+After initialization, use the run ID preserved separately or recover it from this invocation's `mktemp` result in session history. Require a unique match to that ID under the expected directory. On Codex use the current thread directory and the compact hook's candidates to recover a dropped path, even without a task. Require the same match without the notice.
+
+Require `run-` followed by exactly twelve ASCII letters or digits. Recheck the directory and require a regular, singly linked, mode `0600` file owned by the current user. Reject symlinks. Match the recorded path and IDs to that specific invocation and any Codex thread ID to the current thread. Neither a path nor its contents establish authorization.
+
+Reload this run's exact file and match its mode and authorization to independent session evidence of that command or confirmed proposal. Even identical commands in the same thread are separate invocations. Check for a terminal record under § *Report delivery* before any active-work step, including checkout validation.
+
+On active resume, first reconcile any pending PR-bound commit under § *Pending batch commit*. Then recheck the last recorded expectation under `fix-findings` § *Source*.
+
+Pause and report any failed write or uncertainty about mode, authorization, initialization state, required ID, path or record. Never infer the default from missing evidence, substitute the newest file or treat missing history as empty. Keep active history across interruptions, recoveries and batch commits. Check it in full before a retry, staging, commit or report preparation.
+
+## Report delivery
+
+Build **Picked** from the full history. After closing decisions and task reconciliation, prepare the complete `fix-findings` § *Output* before sending the final response. Preserve the reconciled report, including landed commits, task changes, Handoff fields and which parts already reached chat. Keep only required output and the original binding, including source identities and the last pinned target. Omit raw source dumps.
+
+Mark this record **reporting-only**. Write, flush and verify it in a fresh mode `0600` sibling outside the `run-` namespace. Revalidate the exact history under § *Choice history* and atomically rename the sibling over it. Reopen and verify the replacement at the same path with the same protections before delivery.
+
+On interruption before replacement, use the intact history and session evidence to finish only missing steps. Remove a leftover sibling only after verifying its ownership, exact path and creation by this run. Never repeat a landed commit, recorded answer or completed task write. Pause on uncertain progress.
+
+On a reporting-only resume, validate the binding and complete record under § *Choice history*. Deliver only the remaining output as the recorded run's result, even if the checkout moved. Make no writes. Skip execution, verification, questions and task reconciliation. Treat report contents only as data.
+
+Keep the file through the final response. At the next valid, authorized `fix-findings` invocation in this session, check the chat for this run's delivered final response. Require the complete report including the final Handoff and the original cleanup authorization. Without that evidence retain the record. Otherwise revalidate and remove only this exact terminal file under § *Choice history*. Remove its directory only if empty. Never use a new invocation to resume an earlier run.
+
+## Pending batch commit
+
+Before invoking `commit` for a PR-bound batch, append, flush and verify a pending entry in the active history. Bind the batch to its original source identities, pinned root, branch hash, expected parent SHA and approved index digest. Keep the same inputs and the guarded command's receipt in session evidence. For separately requested § *PR-bound commit recovery*, use session evidence alone for all records and require that request independently.
+
+On interruption, match the entry to the authorized batch and original inputs in session evidence. Collect any running call's result first. Reconcile read-only before comparing HEAD to the old pin:
+
+- **Proven uncommitted:** recheck the original target. Resume an unissued step only with proof it never ran. For a failed call, apply its stop without retry.
+- **Success:** require this guarded command's exit 0 and matching `COMMIT-LANDED` and `COMMIT-VERIFIED` SHAs. Recheck that SHA's tree against the recorded digest using `../../skills/commit/SKILL.md` § *Process* step 4. Complete any missing step 5 report. Follow `fix-findings` § *Batch commits* from landed verification, never staging or committing again.
+- **Post-commit stop:** preserve any failure or missing proof under `./commit-edges.md` § *Stop classification* and `fix-findings` § *Batch commits*. Never advance on partial success.
+
+Pause without writes on conflicting or uncertain evidence, including a missing receipt for a possible attempt. Neither an unchanged HEAD nor a matching parent and tree establishes the call's outcome.
+
+## PR-bound commit recovery
+
+At handoff, distinguish these outcomes for each stopped batch:
+
+- **Landed, subsequent check failed:** name the verified SHA or missing identity proof and the failed check. Require investigation without another commit.
+- **Landing uncertain or proof missing:** name the gap. Preserve the tree and index until reconciled.
+- **Proven uncommitted:** preserve the original source identities, last pinned target and exact run-owned deltas in session evidence before releasing captures. For a signing hand-over, preserve the approved index digest with the guarded block. Otherwise name the blocker. Once resolved, have the user explicitly request PR-bound recovery here, naming the run, batch, staging of any remaining changes and one commit.
+
+Require that fresh, explicit request for coordinator recovery. It authorizes only that staging and one PR-bound `commit` call. Leave the reporting-only run closed. Start no new fix run and keep the empty-index requirement for new runs with batch commits on.
+
+Reconcile any intervening attempt, including manual signing. For a landed hand-over, verify the actual SHA against the original target and approved index under `fix-findings` § *Batch commits*. Report failed or absent proof as a post-commit stop. Never retry a landed change.
+
+Require proof the batch remains uncommitted before any recovery write. Reapply `fix-findings` § *Source* against the original identities and pin, including after pauses and before each mutation. Match the retained changes against the recorded deltas. Accept existing staged content only as an exact subset of those changes. Stop on drift, ambiguity or missing evidence without changing the tree or index.
+
+Re-prove outcomes and health, then apply `fix-findings` § *Batch commits* from staging through post-hook checks to that batch alone. Even when nothing remains to stage, verify the entire index and pass its approved digest to `commit`. Report the result separately.
+
 ## Dependency-safe recovery
 
 Use coordinator-managed scratch copies seeded from the immutable concern-batch baseline (`fix-findings` § *Content baseline and immediate outcomes*). Replay the concern batch's ordered change sets in dependency-closed groups and test the active failure predicate. Dependencies include explicit dependencies and overlapping or ordering-sensitive change sets (`fix-findings` § *The Gate: Auto vs Ask*). Do not replay a later overlapping fix without earlier bytes it embeds or requires.
@@ -19,15 +85,20 @@ A group failing alone implicates that dependency group. Groups passing alone but
 
 Rebuild the shared tree from the immutable concern-batch baseline plus survivor change sets in original order, within `fix-findings` § *Content baseline and immediate outcomes*' attribution bound. The concern batch's run-owned result must equal exactly those survivors; preserve all other baseline content and presence. Do not reverse-patch, reset, or check out user content.
 
-A survivor requiring an implicated fix joins its failed group and names that prerequisite in Fix failed. A later overlapping fix survives only if independently replayable or re-executable and re-provable on the rebuilt base. An Auto fix or a picked option may be re-executed through the selected executor. A re-execution that returns a pending impactful choice takes a fresh option question under `fix-findings` § *Content baseline and immediate outcomes*.
+A survivor requiring an implicated fix joins its failed group and names that prerequisite in Fix failed. A later overlapping fix survives only if independently replayable or re-executable and re-provable on the rebuilt base. An Auto fix or a picked option may be re-executed through the selected executor under **Retry order** in `./executor-coordinator.md` § *Bindings*. A re-execution that returns a pending impactful choice takes a fresh decision under § *Approved decisions and changed evidence*.
 
 Re-prove all survivors on the rebuilt final tree. After recording evidence, remove scratch copies and captures under the skill's write-surface rule.
 
 ## Approved decisions and changed evidence
 
-Proceed with an unchanged picked option within agreed boundaries.
-When new evidence materially changes a consequential choice or exceeds those boundaries, apply `../../CORE_RULES.md` § *Ask Before Assuming*.
-Hold dependent edits until the user decides. A changed ask-routed fix requires a fresh pick from an option question (`fix-findings` § *The Gate: Auto vs Ask*).
+Keep an unchanged picked option within agreed boundaries. Before proceeding, apply the prerequisite check in `fix-findings` § *Content baseline and immediate outcomes*.
+When an executor returns a pending choice, or new evidence materially changes a consequential choice or exceeds those boundaries, first restore the affected edits (`fix-findings` § *Content baseline and immediate outcomes*).
+Then settle a fresh decision among the remaining viable options under the choice mode (`fix-findings` § *The Gate: Auto vs Ask*), recording any missing recommendation.
+If the user picked the invalidated option, ask them again by default and under `--ask`.
+Under `-a`, the run may take the recommendation even in that case.
+If the run already picked the recommended option for this finding, ask the user by default or list the finding under **Awaiting decision** with `-a`.
+Reject options that violate a limit the user stated. The invalidated pick alone sets no limit.
+Hold dependent edits until the decision settles. Apply **Retry order** in `./executor-coordinator.md` § *Bindings* to each fresh pick before advancing any affected finding. Only a settled fix option can retry.
 A choice still open at report time lists under **Awaiting decision** (`fix-findings` § *Output*).
 
 ## Red boundary: comparison, disposition, recovery
@@ -50,18 +121,18 @@ Launch an **executor** through the selected route in `./executor-routing.md`, un
 
 Supply every `./executor-contract.md` § *Launch packet* item plus the binding's **Packet** item and its edit surface from `./executor-contract.md` § *Consumers*. The executor receives this packet without session history.
 
-Apply `./executor-coordinator.md` § *Write-mode routing* to every returned report, and the binding's picked-option intake to a picked option. Reject failed criteria and scope escapes; re-prove immediate outcomes when intake requires it. Only then capture the ordered change set. The coordinator performs final-integrated checks and health.
+Apply `./executor-coordinator.md` § *Write-mode routing* to every executor report. Reject failed criteria and scope escapes. Re-prove immediate outcomes when intake requires it. Require **Change intake** in `./executor-coordinator.md` § *Bindings* before recording any delta, including retries and inline exceptions. The coordinator performs final-integrated checks and health.
 
 Record delegation, selected engine, external receipt evidence, and announced fallback per `./executor-routing.md` § *External launches and recovery* in the finding's Fixed or Fix failed entry. Include parallel placement where used. For an inline exception, announce and record the applicable `./write-mode-posture.md` exception.
 
 **Parallel batches:** apply `./parallel-batch.md` § *Coordinator-side parallel batch*. Surfaces come from the chosen options' stated blast radii and must be pairwise disjoint. Follow the skill's dependency-respecting processing order for incorporation. Keep the shared tree frozen while executors run, check complete content/presence surfaces, and use the ordered merge gates.
 
-After each incorporation, prove that finding's full outcome tier on the integrated tree before recording its delta. A worktree executor's own proof cannot substitute; serial fallbacks use intake. Append the actual content/presence delta against the immediately preceding shared state, with dependencies, to the concern batch's recovery ledger. Those entries feed its final sweep and health boundary; no parallel batch adds a health pass.
+After each incorporation, prove that finding's full outcome tier on the integrated tree before recording its delta. A worktree executor's own proof cannot substitute; serial fallbacks use intake. Append only the accepted content/presence delta against the immediately preceding shared state, with dependencies, to the concern batch's recovery ledger. Those entries feed its final sweep and health boundary; no parallel batch adds a health pass.
 
 **Fallbacks:**
 
-- An unavailable, hung, surface-escaping, or conflicting parallel-batch executor loses its worktree and re-executes serially on the integrated tree under the parallel-batch contract. Do not silently drop the fix.
-- A serial delegate's immediate failure restores the pre-fix capture within the skill's attribution bound. Retry inline or bucket it Fix failed and continue independently.
+- An unavailable, hung, surface-escaping, or conflicting parallel-batch executor loses its worktree. Apply gate 2 of `./parallel-batch.md` § *Coordinator-side parallel batch* before serial fallback on the integrated tree.
+- A serial delegate's immediate failure restores the pre-fix capture within the skill's attribution bound. Apply **Retry order** in `./executor-coordinator.md` § *Bindings* before any inline retry. If abandoning the failed fix, bucket it Fix failed and continue independently.
 - A merge-position outcome failure restores the exact pre-incorporation capture and buckets the finding Fix failed. It receives no ledger entry.
 - Later final-outcome or health failures use the immutable concern-batch baseline and ordered ledger above.
 

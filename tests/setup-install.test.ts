@@ -3,6 +3,7 @@ import { createLimiter, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
 import {
   chmodSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -2854,6 +2855,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ...(newestFirst.length > 1 ? ["That includes an outer skill that invoked a newer one.", "Read any other in full again before you return to it."] : []),
   ];
   const notice = (...newestFirst: string[]) => [...noticeLines(...newestFirst), ""].join("\n");
+  const historyPrompt = "If resuming fix-findings, read its Choice history rules even without a task. Verify the exact invocation and authorization before using any candidate.";
   const projectSkill = join(scenario.root, "project", ".agents", "skills", "commit", "SKILL.md");
   const skillsDir = join(scenario.codex, "skills");
   const nestedSkill = join(skillsDir, "commit", "nested", "SKILL.md");
@@ -2880,6 +2882,61 @@ describe("the installed Codex SessionStart command after compaction", () => {
   });
 
   describe("concurrent", { concurrency: 6 }, () => {
+  test("taskless fix-findings compaction lists both private run paths for this thread without printing choices", async () => {
+    const thread = "019a2ea1-9012-7437-b751-548022f6a391";
+    const directory = join(scenario.home, ".local", "state", "agents-kit", "fix-findings", thread);
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const first = join(directory, "run-Z90617yH32iB");
+    const second = join(directory, "run-3R7nC9D3DX80");
+    writeFileSync(first, "private first pick", { mode: 0o600 });
+    writeFileSync(second, "private second pick", { mode: 0o600 });
+    const shared = join(directory, "run-Insecure1234");
+    writeFileSync(shared, "");
+    chmodSync(shared, 0o644);
+    writeFileSync(join(directory, "run-injected\ntext"), "", { mode: 0o600 });
+    for (const suffix of ["12345678901", "1234567890123", "12345678901_"]) {
+      writeFileSync(join(directory, `run-${suffix}`), "", { mode: 0o600 });
+    }
+    const linked = join(directory, "run-123456789012");
+    writeFileSync(linked, "private linked pick", { mode: 0o600 });
+    linkSync(linked, join(scenario.root, "second-link"));
+    symlinkSync(first, join(directory, "run-z0hfeLr2YuoP"));
+    const path = transcriptFile(scenario, [
+      ...invoke("fix-findings"),
+      message("$fix-findings -a"),
+      message(injection("fix-findings")),
+      { type: "compacted", payload: { message: "Resume $fix-findings -a, run-3R7nC9D3DX80", replacement_history: [] } },
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path, { session_id: thread }), [
+      ...noticeLines("fix-findings"),
+      historyPrompt,
+      second,
+      first,
+      "",
+    ].join("\n"));
+    for (const session_id of [undefined, "019a2ea1-9012-7437-b751-548022f6a392", `../fix-findings/${thread}`]) {
+      assert.strictEqual(await sessionOutput(scenario.home, command, path, { session_id }), notice("fix-findings"));
+    }
+    assert.strictEqual(readFileSync(first, "utf8"), "private first pick");
+    assert.strictEqual(readFileSync(second, "utf8"), "private second pick");
+  });
+
+  test("a rolled-back invocation leaves only a conditional candidate in a physical private thread directory", async () => {
+    const thread = "019a2ea1-9012-7437-b751-548022f6a393";
+    const alias = "019a2ea1-9012-7437-b751-548022f6a394";
+    const directory = join(scenario.home, ".local", "state", "agents-kit", "fix-findings", thread);
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const pointer = join(directory, "run-12Ab34Cd56Ef");
+    writeFileSync(pointer, "private choice", { mode: 0o600 });
+    symlinkSync(directory, join(dirname(directory), alias));
+    const path = transcriptFile(scenario, [...invoke("fix-findings"), rollback(1)]);
+    const output = (session_id: string) => sessionOutput(scenario.home, command, path, { session_id });
+    assert.strictEqual(await output(thread), [historyPrompt, pointer, ""].join("\n"));
+    assert.strictEqual(await output(alias), "");
+    chmodSync(directory, 0o750);
+    assert.strictEqual(await output(thread), "");
+  });
+
   test("each injected kit skill appears once in one newest-first list, none named most recent, with plan-task first after a personal skill", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("plan-task"),
@@ -3507,26 +3564,56 @@ describe("the installed Codex SessionStart command after compaction", () => {
     ].join("\n"));
   });
 
-  test("a null, missing or malformed rollout or a directory prints nothing and exits 0", async () => {
+  describe("choice history candidates with incomplete transcripts", () => {
+    const session_id = "019a2ea1-9012-7437-b751-548022f6a395";
+    const directory = join(scenario.home, ".local", "state", "agents-kit", "fix-findings", session_id);
+    const pointer = join(directory, "run-12Ab34Cd56Ef");
+    const output = (path?: string) => sessionOutput(scenario.home, command, path, { session_id });
+    const missingBase = sessionMeta({ thread_id: "0199b0f0-0000-7000-8000-00000000000f", end_byte_offset: 10 });
+    before(() => {
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      writeFileSync(pointer, "private choice", { mode: 0o600 });
+    });
+
+    test("a missing current rollout or a directory still lists the conditional candidate", async () => {
+      assert.strictEqual(await output(join(scenario.root, "missing.jsonl")), [historyPrompt, pointer, ""].join("\n"));
+      assert.strictEqual(await output(), [historyPrompt, pointer, ""].join("\n"));
+      assert.strictEqual(await output(scenario.root), [historyPrompt, pointer, ""].join("\n"));
+    });
+
+    test("an unreadable current rollout leaves only the conditional candidate when available", async (t) => {
+      const path = transcriptFile(scenario, [message(injection("commit"))]);
+      chmodSync(path, 0o000);
+      t.after(() => chmodSync(path, 0o600));
+      try {
+        readFileSync(path);
+      } catch (error) {
+        assert.match(String(error), /EACCES|EPERM/);
+        assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
+        assert.strictEqual(await output(path), [historyPrompt, pointer, ""].join("\n"));
+        return;
+      }
+      t.skip("the current user can read files with mode 000");
+    });
+
+    test("partial JSON in the current rollout leaves only the conditional candidate", async () => {
+      const path = transcriptFile(scenario, [missingBase, ...invoke("commit")]);
+      writeFileSync(path, "{", { flag: "a" });
+      assert.strictEqual(await output(path), [historyPrompt, pointer, ""].join("\n"));
+    });
+
+    test("a missing earlier rollout leaves its warning after the skills and candidate", async () => {
+      const path = transcriptFile(scenario, [missingBase, ...invoke("commit")]);
+      assert.strictEqual(await output(path), [...noticeLines("commit"), historyPrompt, pointer, earlierMissing, ""].join("\n"));
+    });
+  });
+
+  test("without candidates a null, missing or malformed rollout or a directory prints nothing and exits 0", async () => {
     const malformed = join(scenario.root, "malformed.jsonl");
     writeFileSync(malformed, JSON.stringify(message(injection("commit"))) + "\n{");
     await Promise.all([undefined, null, join(scenario.root, "missing.jsonl"), scenario.root, malformed].map(async (path) => {
       assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
     }));
-  });
-
-  test("a rollout that can be located but cannot be read prints nothing and exits 0", async (t) => {
-    const path = transcriptFile(scenario, [message(injection("commit"))]);
-    chmodSync(path, 0o000);
-    t.after(() => chmodSync(path, 0o600));
-    try {
-      readFileSync(path);
-    } catch (error) {
-      assert.match(String(error), /EACCES|EPERM/);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), "");
-      return;
-    }
-    t.skip("the current user can read files with mode 000");
   });
   });
 });

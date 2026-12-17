@@ -1,4 +1,4 @@
-import { accessSync, constants, createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, createReadStream, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -311,11 +311,34 @@ async function readRollout(path: string, end: number | undefined, state: Rollout
   }
 }
 
-async function main(): Promise<void> {
-  const path: unknown = JSON.parse(readFileSync(0, "utf8"))?.transcript_path;
-  if (typeof path !== "string" || !statSync(path).isFile()) return;
+function choiceHistories(thread: unknown): string[] {
+  if (typeof thread !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(thread)) return [];
+  const directory = join(homedir(), ".local", "state", "agents-kit", "fix-findings", thread);
+  try {
+    const root = lstatSync(directory);
+    if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o777) !== 0o700) return [];
+    const paths = [];
+    for (const name of readdirSync(directory)) {
+      if (!/^run-[A-Za-z0-9]{12}$/.test(name)) continue;
+      const path = join(directory, name);
+      const file = lstatSync(path, { throwIfNoEntry: false });
+      if (file?.isFile() && file.uid === root.uid && file.nlink === 1 && (file.mode & 0o777) === 0o600) paths.push(path);
+    }
+    return paths.sort();
+  } catch {
+    return [];
+  }
+}
+
+async function rolloutSkills(path: unknown): Promise<{ files: string[]; isIncomplete: boolean }> {
+  const empty = { files: [], isIncomplete: false };
   const state: RolloutState = { skills: new Map(), turns: [], aliases: new Map(), pending: new Map(), visited: new Set(), isIncomplete: false };
-  await readRollout(path, undefined, state);
+  try {
+    if (typeof path !== "string" || !statSync(path).isFile()) return empty;
+    await readRollout(path, undefined, state);
+  } catch {
+    return empty;
+  }
   const files: string[] = [];
   const named = new Set<string>();
   for (const [file, name] of [...state.skills].reverse()) {
@@ -323,8 +346,14 @@ async function main(): Promise<void> {
     named.add(name);
     files.push(file);
   }
-  if (!files.length && !state.isIncomplete) return;
-  console.log("Compaction dropped the text of the kit skills this session used.");
+  return { files, isIncomplete: state.isIncomplete };
+}
+
+async function main(): Promise<void> {
+  const { transcript_path, session_id } = jsonObject(readFileSync(0, "utf8"));
+  const histories = choiceHistories(session_id);
+  const { files, isIncomplete } = await rolloutSkills(transcript_path);
+  if (files.length || isIncomplete) process.stdout.write("Compaction dropped the text of the kit skills this session used.\n");
   if (files.length) {
     console.log("Kit skills this session invoked, newest first:");
     console.log(files.join("\n"));
@@ -334,7 +363,11 @@ async function main(): Promise<void> {
     console.log("That includes an outer skill that invoked a newer one.");
     console.log("Read any other in full again before you return to it.");
   }
-  if (state.isIncomplete) console.log("Kit skills used in an earlier rollout this thread continues may be missing; it could not be read.");
+  if (histories.length) {
+    process.stdout.write("If resuming fix-findings, read its Choice history rules even without a task. Verify the exact invocation and authorization before using any candidate.\n");
+    process.stdout.write(histories.join("\n") + "\n");
+  }
+  if (isIncomplete) process.stdout.write("Kit skills used in an earlier rollout this thread continues may be missing; it could not be read.\n");
 }
 
 process.stdout.on("error", () => {});
