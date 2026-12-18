@@ -121,14 +121,14 @@ Collection rollback preserves earlier concern batches and the Decided, Awaiting 
 
 ## Once-per-run suite failure
 
-Hold all remaining commits. Under `-1`, with batch commits off, or before any batch commit has landed, go directly to § *Red boundary: comparison, disposition, recovery*. After a rebuild, rerun the failed suite on the survivors before proceeding.
+Hold all remaining commits. Under `-1`, with batch commits off, or before any batch commit has landed, go directly to § *Red boundary: comparison, disposition, recovery*. After a rebuild, rerun every once-per-run suite on the survivors, the failed one included, before proceeding.
 
-Otherwise compare the same failing targets in scratch under `./execution-recovery.md` § *Evidence lifecycle*. Trace the failure through this run's landed states. Require a passing control immediately before the implicated commit and the same failure immediately after it. Rule out a pre-existing failure or a later reintroduction. For a failure confined to uncommitted changes or without a proven landed cause, use the same red-boundary recovery and rerun.
+Otherwise compare the same failing targets in scratch under `./execution-recovery.md` § *Evidence lifecycle*. Trace the failure through this run's landed states. Require a passing control immediately before the implicated commit and the same failure immediately after it. Rule out a pre-existing failure or a later reintroduction. For a failure confined to uncommitted changes or without a proven landed cause, use the same red-boundary recovery and rerun of every once-per-run suite.
 
 For a proven landed cause, the coordinator makes one fix-forward attempt under `fix-findings` § *Batch commits*. Apply § *Approved decisions and changed evidence*. Keep the repair separate from the review findings.
 
 1. Capture the exact pre-repair tree and preserve the last batch's green manifest. Apply only the repair and record its own change set under `fix-findings` § *Content baseline and immediate outcomes*.
-2. Re-prove retained outcomes on the combined tree. Run the checks affected by the repair's change set under `fix-findings` § *Integrated health boundary*. Keep its green manifest separately. Rerun the failed suite on those same bytes.
+2. Re-prove retained outcomes on the combined tree. Run the checks affected by the repair's change set under `fix-findings` § *Integrated health boundary*. Keep its green manifest separately. The repair commit lands last, so rerun every once-per-run suite on those same bytes, the failed one included (`../engineering/boundary-scope.md` § *Per check class* → **Suites that cannot be narrowed**).
 3. On any failed re-proof, affected check or suite rerun, remove only the attempt within the skill's attribution bound. Stop before any further commit. Leave the last batch uncommitted. Report the suite, responsible SHA and second failure under **Know**. Mark the implicated findings **Retained, failing**.
 4. If a concern commit remains, save the verified repair delta and restore only the attempt's bytes to their pre-repair state. Commit that batch alone against its original green manifest. Reapply the repair only to the unchanged pre-repair state.
 5. Commit the repair last against the combined tree's manifest. Follow `fix-findings` § *Batch commits* for both commits. Stop on drift or a blocked commit and report any outstanding repair.
