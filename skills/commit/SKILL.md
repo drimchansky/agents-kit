@@ -60,7 +60,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
 1. **Account for each staged path and draft the message.**
 
-    **Caller check before invocation.** After staging, the caller captures the staged-set digest under § *Staged-set snapshot*. Require `git diff --cached --name-only --no-renames --ignore-submodules=none -z` at the root to match exactly the attributed paths. Include deletions and both sides of renames. Read `git --literal-pathspecs diff --cached --no-renames -- "<path>"` only for paths also holding user changes. Verify only attributed hunks are staged.
+    **Caller check before invocation.** After staging, the caller captures the staged-set digest under § *Staged-set snapshot*. Require `git diff --cached --name-only --no-renames --ignore-submodules=none -z` at the root to match exactly the attributed paths. Include deletions and both sides of renames. Read `git --literal-pathspecs diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color -- <shell-quoted path>` only for paths also holding user changes. Fill in the literal path, decoding a Git-quoted name such as `"code/tab\tname.js"` first, and shell-quote it so `$`, backticks and quotes in a name stay literal. Verify only attributed hunks are staged.
 
     Apply step 3's manifest hash and `index` proof. Without that proof, match each staged blob, mode or deletion against the verified change set, excluding user hunks. Stop on any uncertainty or mismatch. Pass this skill the staged-set digest, a description of the staged changes and the shared paths, those also holding user changes. Require that staged-set digest to match this skill's snapshot.
 
@@ -73,7 +73,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     Skip an optional path only when it is absent. Stop if a directory listing or a read of a present path fails.
 
-    In ordinary mode, draft from the caller's description, this session's work and the stat. Read the staged diff of each shared or unexplained path with the path command above. Reuse the caller's reads at the matching digest. For a user-invoked commit, always read each path's diff where this session did not write the entire staged change. Read the session-written paths' diffs too unless step 3's manifest hash and `index` proof pass before drafting. A user can edit and restage a session-written path, and that proof ties every staged byte to the session's green boundary. A message suggestion or stat alone cannot establish what changed.
+    In ordinary mode, draft from the caller's description, this session's work and the stat. Read the staged diff of each shared or unexplained path with the path command above. Reuse the caller's reads at the matching digest. For a user-invoked commit, always read each path's diff where this session did not write the entire staged change. Read the session-written paths' diffs too unless step 3's manifest hash and `index` proof pass before drafting. That proof ties every staged byte to what the session's last green boundary checked. It cannot tell a user's edit from the session's, so a user edit made before that boundary passes it too. A message suggestion or stat alone cannot establish what changed.
 
     Finish truncated reads from the saved output or in chunks. Stop on a denied, failed or incomplete required read or scan, or if the staged set changes.
 
@@ -97,9 +97,9 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
           $1 != "D" && tolower($2) ~ /(^"?|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx))"?$/ {
             print "credential file", $2
           }' || exit 1
-      git -c core.quotePath=false diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
+      git -c core.quotePath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
         awk '
-          # mawk has no {n} intervals and reads them as literal braces, so build fixed-length runs by repetition.
+          # Some awks, such as older mawk, lack {n} intervals, so build fixed-length runs by repetition.
           function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
           BEGIN {
             tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"
@@ -109,14 +109,15 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
             tok = tok "|eyj[a-z0-9_-]+[.]eyj|hooks[.]slack[.]com/services/"
           }
           /^diff --git / { file = $0; hunk = 0; next }
-          !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); next }
+          !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); sub(/\t$/, "", file); next }
           /^@@ / { line = $3 + 0; hunk = 1; next }
+          hunk && /^ / { line++; next }
           hunk && /^\+/ {
             s = tolower(substr($0, 2))
             if (s ~ tok ||
                 s ~ /(pass(word|wd)?|token|secret|authorization|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
               print "secret", file, line
-            if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*log|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])print[[:space:]]*\(/ ||
+            if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*(log|debug|trace)|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])(print|breakpoint|dbg!)[[:space:]]*\(|pdb[.]set_trace|binding[.]pry/ ||
                 tolower(file) !~ /\.(md|mdx|txt)"?[[:space:]]*$/ &&
                 s ~ /^[[:space:]]*(\/\*|<!--|\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]])/)
               print "debug", file, line

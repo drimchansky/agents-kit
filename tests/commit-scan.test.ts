@@ -53,9 +53,13 @@ const DEBUG_FIXTURES: readonly (readonly [path: string, lines: readonly string[]
   ["code/page.html", ["<!-- cold -->", '<!-- <p class="x"></p> -->'], [2]],
   ["prose/tab\tnotes.md", PROSE_LINES, []],
   ["code/tab\tsample.js", ["// const x = 1;"], [1]],
+  ["code/debug.py", [["break", "point()"].join(""), ["import pdb; pdb.", "set_trace()"].join(""), "set_breakpoint(x)"], [1, 2]],
+  ["code/debug.rb", [["binding", ".pry"].join("")], [1]],
+  ["code/debug.rs", [["dbg", "!(x);"].join("")], [1]],
+  ["code/debug.js", [["console", ".debug(x);"].join(""), ["console", ".trace();"].join("")], [1, 2]],
 ];
 
-const PATH_CASES: readonly string[] = ["code/café.js", "code/tab\tname.js"];
+const PATH_CASES: readonly string[] = ["code/café.js", "code/tab\tname.js", "code/with space.js"];
 
 const CREDENTIAL_FILES: readonly string[] = [".env.café", ".env.tab\tname"];
 
@@ -79,7 +83,14 @@ const FILES: readonly (readonly [string, string])[] = [
 const lineNumbers = (hits: readonly string[], prefix: string) =>
   hits.filter((hit) => hit.startsWith(prefix)).map((hit) => Number(hit.split(/\s/).at(-1)));
 
-function scan(config: readonly (readonly [string, string])[] = []) {
+type Files = readonly (readonly [string, string | null])[];
+
+function runScan({ base = [], files, config = [], extraEnv = {} }: {
+  base?: Files;
+  files: Files;
+  config?: readonly (readonly [string, string])[];
+  extraEnv?: Readonly<Record<string, string>>;
+}) {
   const dir = mkdtempSync(join(tmpdir(), "commit-scan-"));
   try {
     const repo = join(dir, "repo");
@@ -87,15 +98,30 @@ function scan(config: readonly (readonly [string, string])[] = []) {
     mkdirSync(repo);
     mkdirSync(home);
     const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
-    for (const [path, content] of FILES) {
-      mkdirSync(dirname(join(repo, path)), { recursive: true });
-      writeFileSync(join(repo, path), content);
+    const git = (...args: string[]) => {
+      const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
+      assert.equal(run.status, 0, run.stderr);
+    };
+    const write = (entries: Files) => {
+      for (const [path, content] of entries) {
+        if (content === null) {
+          rmSync(join(repo, path));
+        } else {
+          mkdirSync(dirname(join(repo, path)), { recursive: true });
+          writeFileSync(join(repo, path), content);
+        }
+      }
+    };
+    git("init", "-q");
+    for (const [key, value] of config) git("config", key, value);
+    if (base.length > 0) {
+      write(base);
+      git("add", ".");
+      git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "base");
     }
-    for (const args of [["init", "-q"], ...config.map(([key, value]) => ["config", key, value]), ["add", "."]]) {
-      const git = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
-      assert.equal(git.status, 0, git.stderr);
-    }
-    const result = spawnSync("sh", ["-c", SCAN], { cwd: repo, env, encoding: "utf8" });
+    write(files);
+    git("add", "-A");
+    const result = spawnSync("bash", ["--norc", "-c", SCAN], { cwd: repo, env: { ...env, ...extraEnv }, encoding: "utf8" });
     assert.ifError(result.error);
     return { status: result.status, stderr: result.stderr, lines: result.stdout.split("\n").filter(Boolean) };
   } finally {
@@ -103,7 +129,9 @@ function scan(config: readonly (readonly [string, string])[] = []) {
   }
 }
 
-test("the scan uses no regex interval, which mawk reads as literal braces", () => {
+const scan = (config: readonly (readonly [string, string])[] = []) => runScan({ files: FILES, config });
+
+test("the scan uses no regex interval, which some awks lack", () => {
   assert.doesNotMatch(SCAN, /\{[0-9]/);
 });
 
@@ -174,4 +202,62 @@ describe("the step 2 scan over staged fixtures", () => {
       assert.deepEqual(scan([[key, value]]), result);
     });
   }
+});
+
+describe("line numbers when Git adds context to the patch", () => {
+  const original = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
+  const secret = ["npm", "_EXAMPLE0000"].join("");
+  const changed = original.map((line, index) => (index === 1 || index === 5 ? secret : line));
+  const base: Files = [["context/base.txt", `${original.join("\n")}\n`]];
+  const files: Files = [["context/base.txt", `${changed.join("\n")}\n`]];
+  const cases: readonly (readonly [string, Parameters<typeof runScan>[0]])[] = [
+    ["the default patch", { base, files }],
+    ["diff.interHunkContext=5", { base, files, config: [["diff.interHunkContext", "5"]] }],
+    ["GIT_DIFF_OPTS=-u3", { base, files, extraEnv: { GIT_DIFF_OPTS: "-u3" } }],
+  ];
+  for (const [label, options] of cases) {
+    test(`${label} reports both secrets at their own lines`, () => {
+      const result = runScan(options);
+      assert.deepEqual(
+        [result.status, result.lines.filter((line) => line.startsWith("secret "))],
+        [0, ["secret context/base.txt 2", "secret context/base.txt 6"]],
+      );
+    });
+  }
+});
+
+test("a -diff attribute does not hide a staged secret", () => {
+  const result = runScan({
+    files: [
+      [".gitattributes", "*.json -diff\n"],
+      ["config/app.json", `{\n  "${["pass", "word"].join("")}": "fixture-value"\n}\n`],
+    ],
+  });
+  assert.deepEqual(
+    [result.status, result.lines.filter((line) => line.startsWith("secret "))],
+    [0, ["secret config/app.json 2"]],
+  );
+});
+
+test("deletions and renames give coverage lines and no credential or secret hit", () => {
+  const secret = `${["TOKEN", "="].join("")}fixture-value\n`;
+  const result = runScan({
+    base: [
+      [".env", secret],
+      ["keep.txt", "one\n"],
+      ["old/gone.js", "export const gone = 1;\n"],
+      ["old/moved.js", "export const moved = 1;\n"],
+    ],
+    files: [
+      [".env", null],
+      ["keep.txt", "two\n"],
+      ["old/gone.js", null],
+      ["old/moved.js", null],
+      ["new/moved.js", "export const moved = 1;\n"],
+    ],
+  });
+  assert.deepEqual(
+    [result.status, result.lines],
+    [0, ["coverage D\t.env", "coverage M\tkeep.txt", "coverage A\tnew/moved.js", "coverage D\told/gone.js", "coverage D\told/moved.js"]],
+  );
 });
