@@ -287,15 +287,42 @@ Use `skipsTaskMarkdown` for the Markdown walk, goal scan, and health content rea
 
 Contract: `references/scripts/worktree-merge.md`.
 
-**Why filename dictionaries have no prototype.** `__proto__` assignment on an ordinary object changes its prototype instead of storing a file entry. Null-prototype dictionaries preserve literal filenames during walks, manifest reloads, and filtered reconstruction. Own-property checks distinguish missing filenames from inherited names such as `constructor`. JSON fields and version remain unchanged.
+**Why filename dictionaries have no prototype.** `__proto__` assignment on an ordinary object changes its prototype instead of storing a file entry. Null-prototype dictionaries preserve literal filenames during walks, manifest reloads, and filtered reconstruction. Own-property checks distinguish missing filenames from inherited names such as `constructor`.
 
-**Why a path is cleared before it is copied onto.** `copyFileSync` follows a destination symlink into its target. Clear links with `unlinkSync`; `rmSync` rejects directory-targeting links unless recursive. Recursive removal would still remove only the link, but unlinking avoids depending on that behavior for either target shape.
+**Why file modes need separate comparisons.** An executable flag cannot distinguish a concurrent change from `0644` to `0600`. Replacing that file during a rename could restore public read access. Keep the full permission bits for filesystem comparisons and project only the owner's execute bit onto Git's regular-file mode. Receipts record paths and operations independently of the manifest format.
+
+**Why a path is displaced before it is written.** `openSync` with flag `wx` creates the file exclusively and refuses any existing entry, a symlink included. `renameSync` moves a destination link itself, whatever its target's shape, so displacement clears files and links alike.
+
+**Why the mode is set through the creating descriptor.** The creation mode passes through the umask, so `fchmodSync` sets the exact bits afterwards. It acts on the descriptor `openSync` returned, not the path. A leaf swapped for a symlink after creation therefore cannot redirect the mode change outside the tree.
+
+**Why directory replacement checks planned parents.** Deleting every old leaf can still leave a new child to write under the replacement. Compare the directory's on-disk spelling with planned ancestors. The containment check already refuses differently spelled directory ancestors. A missing ancestor can acquire a symlink during incorporation, so check the parent chain afresh before each mutation.
+
+**Why replacement uses `rmdirSync`.** A concurrent writer can add a file after preflight that verification would never inspect. Record subdirectories containing authorized deletions in postorder under their on-disk names. Remove each with `rmdirSync`, then remove the target the same way. Propagate errors as copy failures. Only the later cleanup pass tolerates removal errors.
+
+**Why `--shared` matches exact paths and keeps the surface check.** A directory prefix would leave every file under it uncopied and unrefused, so an undeclared overlap would vanish instead of refusing. The surface check still runs, so a unit cannot reach a shared file its own surface omits.
 
 Reject options unsupported by their subcommand. `discard` takes none, preventing a mistyped `remove` from becoming an ungated deletion. Dispatch also guards commands absent from the parser, so adding a subcommand in only one place reports it instead of throwing `TypeError`.
 
 One `check-ignore` call filters the full walk. Pass paths over `--stdin` to avoid overflowing argv, with NUL delimiters both ways (`-z`) for newline-bearing filenames. Read replies with unbounded `maxBuffer`; a large ignored cache can exceed Node's 1 MiB default. Failing there would break precisely the trees the filter should drop. Exit 1 means no matches, a successful filter. Only "not a git repository" on stderr yields no checkout; other failures refuse instead of reporting an unfiltered tree. Collect leaves first, filter, then hash so ignored caches cost no hashing.
 
-Normalize receipt and removal worktree paths through `realpath`. This makes `/private/tmp` receipts match `/tmp` removal requests on macOS. When physical resolution fails, retain the merely resolved path. Without normalization, equivalent temp paths would wrongly fail the gate.
+Resolve tree arguments with `realpathSync.native` first. Lexical normalization can erase a symlink or missing component before `..` and select the wrong tree. Keep the spelling from `realpathSync` only when it identifies that physical tree. This preserves case in manifests and receipts while matching `/private/tmp` and `/tmp` on macOS. Reuse the worktree path for measurement and copying, and for receipt matching and removal.
+
+**Why disjointness uses directory identity.** Case-preserving paths can hide a shared root or an ancestor under another spelling. Compare device and inode along both ancestor chains. Repeat the check at removal because an existing receipt can point back into the tree about to be deleted.
+
+**Why `mirrorLinkTarget` walks a link target one component at a time.** `remove` deletes the worktree, so an absolute target into it would dangle. Rewrite such a target to the matching shared-tree path. Keep a relative target verbatim; it resolves from the copy's own directory. `apply` runs the function on every changed link before its first write, so a refusal leaves both trees untouched. The copy and the verification call it again, so they expect the same target. The walk resolves components in filesystem order, following each link before the next `..`:
+
+- A directory is inside the worktree when its device and inode chain reaches the worktree root. Aliases and alternate spellings therefore mirror too.
+- Entering the worktree from outside sets the result: the shared root, the entry's suffix, and the remaining text verbatim. Later in-tree steps keep that result, so in-tree links stay indirections in the copy.
+- When the last `..` of that remaining text lands inside the worktree, mirroring restarts there. The copy then no longer depends on the components before it.
+- A `..` from the kept text that leaves the worktree returns the physical outside path. That path outlives the worktree, while the shared tree's neighbours differ. A `..` from a link expanded after the mirror keeps the mirror, because the copied link supplies that `..`.
+- A missing or non-directory component stops the walk, and the remaining text stays verbatim.
+- An absolute link met inside the worktree restarts the walk at `/`. Re-entry along the worktree's own ancestors keeps the earlier mirror, so the copy still passes through the copied link. A link among those ancestors that resolves to another ancestor keeps that state. Any other link, an outside `..`, or the end of that link's expansion clears it.
+- Key each unfinished expansion by its parent directory's identity and the link's own identity. A hard-linked symlink resolves relative text differently from each directory, so the parent belongs in the key. Meeting a key still on the stack is a loop.
+- An in-tree loop returns the mirror recorded when that link was first expanded, so the copy loops inside the shared tree. An external loop returns the result so far, the original text when the walk never entered. A loop with any `..` still pending refuses with exit 1, because the walk cannot tell where that `..` lands.
+- A lookup failing with `EACCES` or `EPERM` returns the result so far only for a parent disjoint from the worktree with no `..` current or pending. Otherwise the error exits 2, because the unread part could reach the worktree.
+- Loop detection sees only unfinished expansions. Distinct links that each name the next twice therefore expand exponentially without repeating a key. `SYMLINK_EXPANSION_LIMIT` caps one target's total expansions at 256 and refuses past it with exit 1.
+
+`tests/worktree-merge.test.ts` pins these cases in the `apply` tests that mirror, keep, redirect, or preserve link targets. The inaccessible-link-target matrix, the unresolved-loop refusal, and the 255- and past-256-expansion fan-out tests pin the refusals and the cap.
 
 **Why `index` hashes live bytes rather than reading blobs.** One read of each file yields both the manifest's SHA-256 and the index's blob id. That proves the index equals the measured bytes without `git cat-file` holding every blob in memory. A file changed since the manifest fails the comparison instead of passing on stale bytes.
 
@@ -303,7 +330,11 @@ Normalize receipt and removal worktree paths through `realpath`. This makes `/pr
 
 **Why the base check reads directory listings.** On a case-insensitive filesystem, `lstat` resolves a base path's old case after a case-only rename. That rename would read as a deletion still on disk. Compare each component against its parent's listing, NFC-normalized for macOS's decomposed names. An unreadable listing counts as present, keeping the refusal.
 
+**Why a displaced regular file's spelling comes from its native real path.** `apply` rechecks each displaced entry's exact spelling in the baseline match and again just before the move. A listing cached across paths would miss renames made between moves, so each recheck needs a fresh view. Reading the parent's full listing for every path would make `apply` quadratic in a large directory. For a regular file, `realpathSync.native` returns every component's on-disk spelling. Equality with the path joined under the physical root therefore proves the exact spelling. Symlinks keep the fresh parent listing, because a link's real path names its target. A regular file whose real path differs or cannot be read also falls back to that listing.
+
 **Why `check --out` drops the paths only its baseline measured.** A check keeps measuring a path its baseline measured, even one now ignored and untracked, so no false deletion appears. A fresh `baseline` drops that path. Keeping it in the written manifest would make `index` report it absent from the index and forfeit reuse.
+
+**Why modified and deleted entries use a holding directory and `<receipt>.pending`.** Checking an entry and then unlinking it by path deletes a save that lands between the two. On a volume that folds case or Unicode normalization, unlinking the old spelling can also clear the wrong alias. Syncing `<receipt>.pending` before moving the entry into a private sibling directory records its displaced path and inode for crash recovery. Moving aside lets `apply` verify the displaced inode against the baseline before disposal, and restore it on drift without overwriting newcomers.
 
 ## `scripts/meeting-sync-state.ts`
 

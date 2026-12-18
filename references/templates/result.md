@@ -25,15 +25,15 @@ _Updated: YYYY-MM-DD_
 ## Checkpoint after Step N
 
 **Outcome:** passed
-**Commit:** <SHA `<sha>`; `none — no task changes`; ``none — no task changes; covered by `<sha>` ``; ``pending — last landed `<sha>` ``; `failed — <reason>`; ``failed — <reason>; last landed `<sha>` ``; `not run — checkpoint failed`; or ``not run — checkpoint failed; last landed `<sha>` ``; omit when checkpoint commits were not authorized>
+**Commit:** <SHA `<sha>`; `none — no task changes`; ``none — no task changes; covered by `<sha>` ``; `local-only` with any ``; last landed `<sha>` ``; `pending — repo <repository>; branch <ref>; tip <sha or unborn>; digest <staged digest>; tree <prospective tree ID>; index <approved index digest>; attempt <absolute directory>` with optional `; observed <sha>; tree mismatch <hook or cause and changed paths>` and any ``; last landed `<sha>` ``; ``pending — last landed `<sha>` ``; `failed — <reason>`; ``failed — <reason>; last landed `<sha>` ``; `not run — checkpoint failed`; or ``not run — checkpoint failed; last landed `<sha>` ``; omit when checkpoint commits were not authorized>
 
 ---
 
 ## Final implementation commit
 
 **Health:** <when a step or checkpoint owns the final implementation boundary, one summary line: its outcome, the tree or commit it covered, any uncovered or infra-bound command, and the owning section by name, optionally linked; otherwise a link to the section that owns the boundary. The owner's history evidence entry keeps the one full record; this line is not a second record>
-**Commit:** <SHA `<sha>`; `none — no task changes`; `failed — <reason>`; or `not run — final health failed`; omit this section when final commits were not authorized>
-**Notes:** <``covered by `<sha>` `` at a no-change gate, naming the most recent landed task-gate SHA when one exists; ``last landed `<sha>` `` across retries after new implementation invalidates a successful record; failure, signing hand-over, or resume settlement; otherwise omit>
+**Commit:** <SHA `<sha>`; `none — no task changes`; `local-only`; pending attempt as at a checkpoint with any last landed SHA in Notes; `failed — <reason>`; or `not run — final health failed`; omit this section when final commits were not authorized>
+**Notes:** <``covered by `<sha>` `` at a no-change gate, naming the most recent landed task-gate SHA when one exists; ``last landed `<sha>` `` for local-only work when available or across retries after new implementation invalidates a successful record; failure, signing hand-over, or resume settlement; otherwise omit>
 
 ---
 
@@ -77,6 +77,7 @@ _Updated: YYYY-MM-DD_
 ## Open findings
 
 - <finding, follow-up, pending decision, or unfinished work> — <owner>; <evidence and next action>
+- local-only permissions — <checkout, affected steps, paths, full modes before and required>; <owner and next action>
 - Step <n> open check: <its definition> — <owner>; missing <capability>
 - G<n> awaits verification of its rewritten wording: <pending check> — <owner>
 

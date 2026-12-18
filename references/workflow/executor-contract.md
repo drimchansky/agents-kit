@@ -15,10 +15,12 @@ The coordinator supplies:
     - Relevant `../../CORE_RULES.md` § *Ask Before Assuming* text.
 - Domain guidance: universal per-unit sections verbatim, including code-style Comments for code and documentation's link sweep for documents; overlays/triggered pack files as absolute paths, or explicit `none`.
 - Required checks: the criterion and every domain per-unit check (`./execution-loop.md` § *Two verification tiers*). Each names its owner (`executor` by default, or `coordinator`), exact command/procedure, assertion, passing condition, absolute execution root, and needed capability. Preserve assertions and passing conditions when assigning ownership or retargeting paths. Every check leaves the runner's cache on (`../engineering/boundary-scope.md` § *Never disable the runner's cache*).
+    - For extra engineering lint and type checks, specify the runner, fixed options and per-tree target procedure from `../engineering/verification.md` § *Two verification tiers*. Assign the edited run to the executor at the effective root. In a batch worktree, keep a heavy run as a coordinator `pending` leg under `./parallel-batch.md` § *Coordinator-side parallel batch* → **Heavy commands wait for the integrated tree**. Name the coordinator and the segment's absolute comparison worktree path for the conditional pre-unit check. Resolve only target arguments after edits.
 - Whether this unit ends at a selected tester boundary; the executor returns after that unit without launching a tester.
 - Silence-watch command `node <kit-root>/scripts/silence-watch.ts` or `none (<reason>)`, which the coordinator supplies under `./delegated-waiting.md` § *Shell commands*. Before awaiting any background shell command, including a required check, arm its watch under `./delegated-waiting.md` § *Shell commands*.
 - One absolute effective root and its placement (§ *Execution boundaries*).
-- One absolute scratch directory assigned under `./agent-scratch.md` § *Assignment*. Keep scratch files there under its § *Agent rules*.
+- One absolute scratch directory under `./agent-scratch.md` § *Assignment*, or `none (<reason>)` if executor scratch is unavailable or unwritable. Follow its § *Agent rules*.
+    - For an engineering unit with `none`, include the absolute path to the coordinator's pre-edit capture.
 - Consumer label naming a § *Consumers* entry and its coordinator binding. Supply all context; interpreting the packet requires no skill/consumer-definition fetch.
 
 A segment packet gives domain guidance, the effective root, the scratch directory, and the consumer label once for all its units, and every other item per unit.
@@ -29,7 +31,7 @@ Report missing/ambiguous items or unregistered packets (§ *Consumers*) without 
 
 Placement is independent of engine. Serial units use the shared tree; eligible parallel units use coordinator-managed worktrees (`./parallel-batch.md`).
 
-- Work within the effective root; creating, switching, or substituting worktrees is coordinator-only. Outside that root, keep any file you create yourself in the assigned scratch directory.
+- Work within the effective root except for scratch files. Only the coordinator creates, switches or substitutes worktrees. Outside that root, keep any file you create yourself in the assigned scratch directory.
 - Edit only the packet's surface. Apart from the complete-fix need below, report a needed outside edit as an attempted scope escape. Writes in the assigned scratch directory are not scope escapes. Neither is output that required checks and their tools write outside the root, such as temp directories and runner or package caches.
 - Change work products only; records, statuses, and completion verdicts remain with the coordinator.
 - Apply the effective root's instruction hierarchy and packet guidance before editing. Make the cleanup `../../CORE_RULES.md` § *Ask Before Assuming* requires inside the packet's surface. Exclude other cleanup and unlisted units; execute segment units in packet order.
@@ -40,7 +42,11 @@ Placement is independent of engine. Serial units use the shared tree; eligible p
 
 ## Verification and fallback
 
-Run only required checks assigned to the executor at the effective root; fix and rerun failures within scope. Report coordinator-owned checks as pending, retaining their packet definitions. Prove each unit's executor-owned checks before its successor; failure ends the segment with completed evidence returned. A serial segment ends at its first unit with a coordinator-owned required check or a selected tester boundary named in the packet. Health remains coordinator-only.
+Run only required checks assigned to you, using the effective root. Use the authorized runner and fixed options with the targets resolved for that tree. Report the actual arguments for each run and identify any empty target list skipped under the procedure.
+
+For engineering diagnostics, use the coordinator's pre-edit capture when supplied. Otherwise, capture each unit separately in assigned scratch before editing under `../engineering/verification.md` § *Two verification tiers* → **Diagnostic procedure**. Report the capture paths under `Verification`. Return remaining diagnostics with the edited run's four evidence fields. Mark the coordinator's comparison `pending` only when that procedure requires it.
+
+Fix and rerun failures within scope. Report required coordinator checks as pending, retaining their packet definitions. Prove each unit's executor-owned checks before its successor. End the segment on failure, at a selected tester boundary or at the first unit requiring a coordinator check. This includes a diagnostic comparison as soon as it becomes required. Return that unit's evidence and mark unreached units `not-started`. Health remains coordinator-only.
 
 Report execution blockers without changing root/scope. The coordinator applies the binding's fallback. A check the packet declared open is not an execution blocker; it takes the open-check pause under `./executor-coordinator.md` § *Write-mode routing* → **Coordinator-owned checks**.
 
@@ -55,7 +61,7 @@ Use the same report for native and external execution. Report each unit in packe
 - `Commands run`: every command/tool action materially reading, changing, or verifying the unit.
 - `Changes`: each changed `file:line` within the effective root, and its change.
 - `Comments added or edited`: each comment and its non-obvious invariant.
-- `Verification`: retain each required check's packet definition and identify its proof owner. Executed checks give the exact command/procedure, its output or evidence, exit status or pass/fail result, and absolute execution root. All four are required evidence. A command gives its raw output verbatim. Past 50 lines, a whole-line verbatim excerpt may stand in when it keeps the command's result and summary lines and every failure diagnostic. The excerpt marks each elision with its line count. A procedure gives the observable evidence its domain's `verification.md` names. Anything else in place of a command's raw output counts as a missing field, including a summary, paraphrase, or unmarked elision. Label assigned coordinator checks `pending`; checks unavailable to both parties remain `open`, naming the missing capability.
+- `Verification`: retain each required check's packet definition and identify its proof owner. Executed checks give the exact command/procedure, its output or evidence, exit status or pass/fail result, and absolute execution root. Report all four fields separately for each run. A command gives its raw output verbatim. Past 50 lines, a whole-line verbatim excerpt may stand in when it keeps the command's result and summary lines and every failure diagnostic. The excerpt marks each elision with its line count. A procedure gives the observable evidence its domain's `verification.md` names. Anything else in place of a command's raw output counts as a missing field, including a summary, paraphrase, or unmarked elision. Label assigned coordinator checks `pending`; checks unavailable to both parties remain `open`, naming the missing capability.
 - `Sources consulted`: external sources, linked where available.
 - `Blockers or attempted scope escapes`: active denials, missing capabilities, host failures, outstanding required-check failures, and outside edits considered or made. A complete-fix need returned under `Pending choices` (§ *Execution boundaries*) does not belong here.
 - `Pending choices`: researched viable options, material trade-offs, any user preference already supplied, a recommendation with its reasons, or why none is supportable, and the held dependent work.
@@ -63,7 +69,7 @@ Use the same report for native and external execution. Report each unit in packe
 - `Recovered incidents`: failures of a tool or step that no required check names, overcome within the authorized packet, with successful replacement evidence under `Verification`. A required check stays under `Blockers or attempted scope escapes` while the latest run of its unchanged packet definition fails. A failure that rerun cleared needs no entry beyond `Commands run` and the passing run under `Verification`.
 
 Keep security denials, scope concerns, pending choices, and outstanding required-check failures in their active fields. A recovered incident cannot conceal them.
-`ready` may include pending checks only when explicitly assigned to the coordinator, and open checks only when the packet declared them open. Every other executor-owned check must pass; failed or unassigned checks cannot be deferred as coordinator work.
+`ready` may include pending checks only when explicitly assigned to the coordinator, and open checks only when the packet declared them open. While an assigned comparison is pending, report the edited run's nonzero exit under `Verification` and leave the diagnostic verdict pending. Every other executor-owned check must pass. Failed or unassigned checks cannot be deferred as coordinator work.
 
 Send the report only as the coordinator reply. Make no completion claims, status updates, or report-file writes.
 

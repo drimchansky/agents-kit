@@ -17,6 +17,8 @@ Otherwise classify by the marker or, when absent, by the call that stopped.
 - **`COMMIT-STOP staged set moved`**: report both digests and stop. Do not commit, do not print the hand-over block, and do not re-run the preconditions against the new set.
 - **`COMMIT-STOP staged set unreadable`**: report the failure and stop with HEAD and the index unchanged. Keep the message file, and name its path and any log's.
 - **`COMMIT-STOP amend target moved`**: report both identities and stop. Do not amend and do not print the hand-over block.
+- **`COMMIT-STOP task target unverified`**: report the failed guard and stop without hand-over.
+- **`COMMIT-STOP task evidence unavailable`**: preserve the attempt directory and report the interruption without hand-over. Reconcile even if Git may already have succeeded.
 - **`COMMIT-STOP commit failed`, with `Couldn't sign message` or `failed to write commit object` in git's output**: a signing failure. Keep the message file. Hooks may have changed state, so compare the printed lines with the re-check's values: the snapshot digest, plus the captured HEAD and branch name in amend mode. For every ordinary call, rerun commit §4's checks from `d=` through the index comparison against the original inputs. Only when all checks match and no commit landed, hand over the mode-correct block below and end the run. Otherwise report the drift and stop without offering a command for an unchecked state.
 - **`COMMIT-STOP commit failed` otherwise**, such as a hook rejection: report git's output and stop, keeping the message file.
 - **Unsuccessful separate checks call with no marker**: report that the checks were interrupted before this run attempted a commit.
@@ -27,6 +29,8 @@ For either interruption, read HEAD, branch, and the staged digest. Report the ob
 ## Signing hand-over
 
 For every ordinary call, including standalone, print commit §4's lines from `d=` through `COMMIT-VERIFIED` inside a subshell. Fill in the absolute message path and original snapshot, target and approved index. Include the landed SHA capture and tree comparison. Warn that a post-commit stop means the commit already landed and must not be retried.
+
+For `implement-task`, first verify the signing failure against the guarded call's saved nonzero Git status and diagnostics, then rerun the task guard. If either check fails, stop without hand-over. Otherwise include the **Task commit** block in those lines with a fresh `<call>` subdirectory inside the attempt directory. Keep its inner subshell and `exec git commit`, so `commit.pid` names the block's own commit process rather than the user's shell.
 
 In amend mode, print this block instead, also filling in the captured HEAD SHA and branch hash:
 

@@ -53,6 +53,10 @@ Report each answered entry, or answered part of one, still under `## Open Questi
 
 Use the report's ordered steps, checkboxes, next pending step/body, checkpoint outcomes, and result-anchor resolution. A null checkpoint outcome means not run. For a checked step with `anchorResolves: false`, report the unresolved link. Determine whether it warrants repair under `./references/workflow/task-layout.md` § *Result format before writing*. Report each section an `overfull-result-record` diagnostic names under `./references/workflow/task-writes.md` § *Overfull step and checkpoint sections*. Prefer checkboxes over conflicting plan prose and note the disagreement.
 
+When Open findings or In review hold a `local handoff`, match its records read-only under `./references/workflow/implement-task-edges.md` § *Resuming local handoffs* → **Match records** before naming the next step. <!-- cold -->
+
+Report each matched step in Status as handed off awaiting its downstream check, not under Up next. Name the next step as `nextPendingStep`, or the earliest unchecked unmatched step after it when it is matched. A missing, ambiguous, or conflicting match skips no step. Report it as a discrepancy naming the step and check.
+
 ### 4. Drift Check Against Current Reality
 
 Observe current artifacts even when the result is recent; history alone cannot verify present behavior. Partition claims:

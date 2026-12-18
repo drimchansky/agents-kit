@@ -4241,28 +4241,28 @@ describe("serial", { concurrency: false }, () => {
 
   test("cleanup after leader exit still signals the group and waits for it to empty while process listings fail", async t => {
     const f = fixture(t);
-    const trigger = join(f.home, "trigger");
-    const calls = join(f.home, "calls");
     const member = join(f.home, "member");
     const termed = join(f.home, "termed");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ]; then
-      count=$(cat '${calls}' 2>/dev/null)
-      if [ "$count" = xx ]; then
-        retries=50
-        while [ ! -e '${termed}' ] && [ "$retries" -gt 0 ]; do
+    const release = join(f.home, "release");
+    const failures = join(f.home, "failures");
+    const { trigger } = fakePs(f, `
+      if [ "$(cat '${failures}' 2>/dev/null)" = xx ]; then
+        tries=100
+        while [ ! -e '${termed}' ] && [ "$tries" -gt 0 ]; do
           sleep 0.02
-          retries=$((retries - 1))
+          tries=$((tries - 1))
         done
+        [ -e '${termed}' ] || printf 'TERM timeout' >> '${failures}'
       fi
-      if [ "$count" != xxx ]; then printf x >> '${calls}'; ${failingListing}; fi
-    fi`);
+      printf x >> '${failures}'
+      ${failingListing}`);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const termedMember = `
       const fs = require("node:fs");
-      const [member, termed, calls] = process.argv.slice(1);
+      const [member, termed, failures, release] = process.argv.slice(1);
       process.on("SIGTERM", () => {
-        fs.writeFileSync(termed, fs.existsSync(calls) ? fs.readFileSync(calls, "utf8") : "");
-        process.exit(0);
+        fs.writeFileSync(termed, fs.existsSync(failures) ? fs.readFileSync(failures, "utf8") : "");
+        setInterval(() => { if (fs.existsSync(release)) process.exit(0); }, 10).unref();
       });
       fs.writeFileSync(member, String(process.pid));
       setTimeout(() => {}, 20000);
@@ -4270,8 +4270,8 @@ describe("serial", { concurrency: false }, () => {
     const leader = `
       const { spawn } = require("node:child_process");
       const fs = require("node:fs");
-      const [code, member, termed, calls, trigger] = process.argv.slice(1);
-      spawn(process.execPath, ["-e", code, member, termed, calls], { stdio: "ignore" }).unref();
+      const [code, member, termed, failures, release, trigger] = process.argv.slice(1);
+      spawn(process.execPath, ["-e", code, member, termed, failures, release], { stdio: "ignore" }).unref();
       const wait = setInterval(() => {
         if (!fs.existsSync(member)) return;
         clearInterval(wait);
@@ -4279,13 +4279,19 @@ describe("serial", { concurrency: false }, () => {
         process.exitCode = 17;
       }, 10);
     `;
-    const result = await start(f, helper, ["run", "--label", "listing", "--receipt", f.receipt, "--", process.execPath, "-e", leader, termedMember, member, termed, calls, trigger]);
-    const memberPid = Number(readFileSync(member, "utf8"));
+    const pending = start(f, helper, ["run", "--label", "listing", "--receipt", f.receipt, "--", process.execPath, "-e", leader, termedMember, member, termed, failures, release, trigger]);
+    let memberPid = 0;
     try {
+      await until(() => (existsSync(failures) && readFileSync(failures, "utf8").length >= 3) || (hasJson(f.receipt) && read(f.receipt).complete));
+      memberPid = Number(readFileSync(member, "utf8"));
+      assert.equal(readFileSync(failures, "utf8"), "xxx");
+      assert.ok(readFileSync(termed, "utf8").length < 3);
+      assert.equal(await live(memberPid), true);
+      assert.equal(read(f.receipt).complete, false);
+      writeFileSync(release, "");
+      const result = await pending;
       assert.equal(result.code, 17, result.stderr);
       assert.equal(await live(memberPid), false);
-      assert.ok(readFileSync(termed, "utf8").length < 3);
-      assert.equal(readFileSync(calls, "utf8"), "xxx");
       assert.equal(result.stderr.match(/cannot inspect process groups/g)?.length, 1, result.stderr);
       assert.doesNotMatch(result.stderr, /^\s+at /m);
       const receipt = read(f.receipt);
@@ -4293,7 +4299,9 @@ describe("serial", { concurrency: false }, () => {
       const state = read(stateFile);
       assert.deepEqual([state.active.length, state.terminal[0].result.code], [0, 17]);
     } finally {
+      writeFileSync(release, "");
       if (memberPid > 0) killIfAlive(memberPid);
+      await pending;
     }
   });
 

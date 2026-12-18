@@ -10,11 +10,17 @@ argument-hint: '[what to implement] [-e native|codex|claude]'
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Load the domain pack: take the task's `**Domain:**` (default `engineering`; infer from the request when there's no `CONTEXT.md`) and apply `./references/<domain>/rules.md` on top of the core, plus the pack file each phase calls for (`execution.md`, `verification.md`, …). If the domain has no pack, run the neutral methodology and say so.
 
-Implement framed changes and report in chat. Write work products only; task records/statuses belong to `plan-task` → `implement-task`. Delegate each item under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
+Implement framed changes and report in chat. Write work products only, plus parallel-batch merge evidence under `~/.local/state/agents-kit/implement/`; task records/statuses belong to `plan-task` → `implement-task`. Run each item inline or delegated under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
+
+Make no Git mutation except these transient coordinator-managed Git worktrees.
+
+- Executor worktrees for parallel batches (`./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*). <!-- cold -->
+- The detached comparison worktree for engineering diagnostics (`./references/workflow/executor-coordinator.md` § *Write-mode routing* → **Engineering diagnostics**).
+- The Prove-It throwaway worktree (`./references/engineering/verification.md` § *Stop-the-Line (when either tier fails)*).
 
 ## Flags
 
-- `-e native|codex|claude`: executor for the framed items; resolve under `./references/workflow/executor-routing.md` § *Selection*.
+- `-e native|codex|claude`: engine for delegated items; resolve under `./references/workflow/executor-routing.md` § *Selection*.
 
 ## References
 
@@ -39,7 +45,7 @@ State each requested item and its verify criterion before implementation. The fr
 - After the gate, read the task's `goals.md`, `ticket.md`, and `CONTEXT.md` when present. In `goals.md`, use only current goals under `## Goals`. Exclude `## Retired` (`./references/workflow/task-goals.md` § *The Goals File: Durable IDs, Cited by Step*). Frame each goal and ticket acceptance criterion the request covers as an item criterion, in its recorded wording. List each other one in the frame as outside this run's scope. <!-- cold -->
   In §5, list under **Follow-ups** each outside goal or ticket acceptance criterion this run does not verify as met under `./references/workflow/execution-acceptance.md` § *Acceptance discipline*. Reading alone never counts as verification.
   In `CONTEXT.md`, treat each `## Decisions` line, `## Not Doing (and Why)` entry, and `## MVP Scope` **Out:** bullet as a settled rule (`./references/workflow/context-schema.md`). <!-- cold -->
-- Optionally declare per-item file/directory surfaces when independent parallel work is plausible. Undeclared items delegate serially.
+- Optionally declare per-item file/directory surfaces when independent parallel work is plausible. Undeclared items run serially.
 - Keep the fix within the agreed area under `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
 
@@ -62,15 +68,17 @@ Apply `./references/workflow/execution-loop.md` and `./references/workflow/execu
 
 Respect dependencies. Pause when the user requested inspection between items; otherwise finish and report once. A passed item criterion does not establish integrated health.
 
-#### Execution strategy: every item delegates
+#### Execution strategy: delegation by judgment
 
 Apply `./references/workflow/write-mode-posture.md` to every item. Before launch, complete the `./references/workflow/executor-contract.md` § *Launch packet* items with the original ask, item/criterion, established grounding, and edit surface. That grounding includes each task-level or inherited fact or rule from §1 that binds the item.
 
-Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree. Announce inline exceptions and record them under Executed.
+Before inline edits, apply `./references/workflow/executor-coordinator.md` § *Inline surface check* to the item's declared paths, otherwise its framed scope. Settle any widening under §1 and `./references/workflow/execution-recovery.md` § *Scope changes mid-execution* before outside edits.
+
+Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree. Record every item's placement under Executed.
 
 **Parallel batches.** Apply `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. Require declared, pairwise-disjoint surfaces and independent items; undeclared items remain serial. Merge in frame order. Bound a tail batch at §4; otherwise finish merges and required re-proofs before one boundary preceding dependent work. Do not run health per merged item. <!-- cold -->
 
-After executor intake, apply `./references/workflow/tester-contract.md` § *Coordinator launch* and § *Coordinator intake* to selected items before advancement.
+After executor intake or an inline item's outcome proof, apply `./references/workflow/tester-contract.md` § *Coordinator launch* and § *Coordinator intake* to selected items before advancement.
 
 **Judgment stays here.** Keep framing, evidence decisions, all health boundaries, and reporting with the coordinator. Capture a pre-launch baseline, then apply `./references/workflow/executor-coordinator.md` § *Write-mode routing* intake to every return. Read every evidence heading; route failures and escapes to failure handling. Re-prove outcomes when intake requires it.
 
@@ -88,7 +96,8 @@ Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before
 - **Verified:** per item and required check, proof owner, coordinator assignment/re-run case where applicable, command/test/observed behavior, status, and evidence. Retain pending/open checks under `./references/workflow/executor-coordinator.md` § *Write-mode routing*.
 - **Asserted:** whole-ask outcome and how exercised, separate from Health.
 - **Health:** every boundary under the domain's format (`./references/engineering/verification.md` § *What a boundary records*).
-- **Executed:** explicit engine selection and launch evidence under `./references/workflow/executor-routing.md` § *External launches and recovery*, frame-ordered parallel merges, or inline exception/reason and any announced fallback; omit only for default-selected native with unchanged default delegation.
+- **Executed:** each item's placement, inline or delegated, with its basis; explicit engine selection and launch evidence under `./references/workflow/executor-routing.md` § *External launches and recovery*; frame-ordered parallel merges; and any announced fallback.
+    - Report any retained batch directory under `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. <!-- cold -->
 - **Sources:** framework URLs and unsourced patterns with reasons; omit when none.
 - **Deviations:** changes from the frame and reasons; omit when none.
 - **Follow-ups:** remaining work; omit when none.

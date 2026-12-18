@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import type { TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 
 export type ExecOptions = {
@@ -49,6 +50,14 @@ export function exec(command: string, args: readonly string[], options: ExecOpti
       child.stdin!.end(options.input);
     }
   });
+}
+
+export function spawnLiveChild(t: TestContext) {
+  const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "ignore"] });
+  t.after(async () => {
+    if (child.kill("SIGKILL")) await once(child, "exit");
+  });
+  return child;
 }
 
 export async function deadPid(): Promise<number> {

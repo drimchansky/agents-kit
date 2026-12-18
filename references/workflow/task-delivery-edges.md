@@ -12,12 +12,47 @@ Keep `<task-dir>` at its resolved location, under the main checkout for project-
 
 Check `./implement-task-edges.md` § *Verification-only continuation* before this branch-re-entry procedure. It does not authorize branch creation for observation.
 
-Read the result's Pointers branch and match `branch refs/heads/<branch>` in `git worktree list --porcelain` from the main checkout. Match branch identity, not a derived path; the user may have moved the worktree. Take the first applicable case:
+Inspect checkpoint and final Commit lines before choosing a checkout. For an outstanding attempt, use only the checkout matching `./task-delivery.md` § *Checkpoint and final commits* → **Reconcile an attempt**. If unavailable, stay blocked without creating a worktree.
+
+**No recorded branch.** Check the current engineering checkout for earlier task changes on plan paths, including staged, unstaged and untracked files. If it holds uncommitted task changes or an outstanding attempt, keep it and skip creation. Otherwise follow implement-task §3's creation procedure subject to the checks below.
+
+Before creating or reusing a worktree, verify the proposed base or existing branch tip respectively. Apply the same check to the actual shared checkout before continuing, including after a skip or degrade.
+
+- For every recorded step SHA and task-gate SHA under [Record keys](./task-result.md#record-keys), require `git merge-base --is-ancestor <sha> <candidate>` to exit 0. Use `HEAD` for a checkout. On exit 1, **Verified rebase** or **Verified squash** below may supply a tentative replacement for the same test. On any other non-zero exit, stop unless `<sha>` is confirmed missing. It is confirmed missing when `git cat-file -e <sha>^{commit}` exits non-zero and `git rev-parse --verify <candidate>^{commit}` exits 0. A confirmed-missing SHA may take only **Verified squash**'s **Merged PR** or **Fallback** route. A last landed SHA identifies earlier work without settling a pending gate.
+- For prior work without commit coverage, confirm the recorded outcomes against the candidate's artifacts.
+
+If the proposed tree lacks earlier work, keep the current checkout only if it passes these checks. Announce its path when keeping it. If proof is missing or uncertain, report the gap and stop before creation or further implementation.
+
+**Recorded branch.** Match the result's Pointers branch against `branch refs/heads/<branch>` in `git worktree list --porcelain` from the main checkout. Use branch identity even if the user moved the worktree. Take the first applicable case:
 
 - **Branch merged under § *Removal*, or gone**: report and create nothing. Ask whether to start a fresh follow-up branch or treat the task as delivered. Check this before adopting a surviving worktree.
 - **Live branch, matched worktree**: re-enter and name the working location.
 - **Live branch, no worktree**: announce and recreate on that existing branch: `git worktree add <main-checkout-path>.worktrees/<slug> <branch>`, without `-b`.
-- **No recorded branch**: apply `./task-delivery.md` § *Branch and worktree creation* as a first run.
+
+**Verified rebase.** Allow this only on the live task branch recorded before re-entry, with no outstanding attempt or hand-over. On drift, uncertainty or failed checks, stop without remapping.
+
+1. **Prove the candidate before re-entry.** Capture the recorded branch's full ref and current tip SHA. Require independent evidence of its completed rebase in this repository, including the branch ref and full SHAs for both tips, old boundary and destination. Require the new tip to be an ancestor of the candidate tip. Run only the Git object checks from [Verify and report](../../skills/rebase/SKILL.md#verify-and-report) on the captured ranges, substituting the new tip for `HEAD`.
+
+   For each displaced SHA, prove a unique one-to-one replay from the old range to the new. Inspect both patches and account for any differences against the original task work. Matching content alone cannot establish attribution. For manual coverage require the user's replacement SHA. Confirm each replacement reproduces the work its step or gate covered, including required Git modes. Require each replacement to pass the ancestry test against the candidate tip.
+
+2. **Enter the worktree.** Once all candidate checks pass, recheck the branch tip. Follow **Recorded branch** above to re-enter or recreate the worktree on that branch only. Keep the mapping tentative.
+3. **Verify the checkout before recording.** Match the shared checkout's branch and tip to the captured candidate before and after checks. Test ancestry against `HEAD` using the tentative replacements and check the actual checkout's artifacts. Finish **Verify and report** there, including rebase metadata, non-fixing repository checks and final worktree status. Repeat each affected step's outcome checks, each affected successful gate's assertions and integrated health. Verify retained local-only permissions there.
+
+   Only after all checks pass, replace the mapped step and gate SHAs across current Commit and Notes lines in one atomic [result update](./task-result.md#record-keys). Preserve attribution, gate states and coverage limits, including `last landed` and `local-only`. Record the old-to-new mapping and proof in [task history](./task-history.md). Confirm the update before continuing.
+
+**Verified squash.** Allow this only with no outstanding attempt or hand-over. On drift, uncertainty, or failed checks, stop without remapping.
+
+1. **Prove one covering commit before re-entry.** Capture the candidate tip SHA and, on a live recorded branch, its full ref. Take the first applicable proof:
+
+   - **Same-branch squash (equal trees):** allowed only on the live task branch recorded before re-entry. Locate the pre-squash old tip in this repository, such as from the branch reflog. Require every displaced recorded step and task-gate SHA to be an ancestor of that old tip. Require `git rev-parse <old-tip>^{tree}` to equal `git rev-parse <covering>^{tree}` for the replacement commit `<covering>`. Require `<covering>` to be an ancestor of the candidate tip.
+   - **Merged PR:** allowed on any eligible candidate, including a follow-up branch base or advanced default branch. Read `gh pr view <branch> --json number,state,mergeCommit,headRefOid` for the recorded branch and require state `MERGED`. Require § *Removal* → **Head check** to pass for every displaced recorded step and task-gate SHA against `<headRefOid>`. On a missing PR head, also report the fetch under § *Removal* → **Missing PR head**. Require `<mergeCommit.oid>` to be an ancestor of the candidate tip, and use it as `<covering>`.
+   - **Fallback without old-tip or PR proof:** at the stop, report the gap and ask the user for the covering commit SHA `<covering>`. Require `<covering>` to be an ancestor of the candidate tip. This route also serves confirmed-missing displaced SHAs. For those, check reproduction against the recorded step outcomes and the candidate's artifacts.
+
+   On every route, confirm `<covering>` reproduces the covered work and required Git modes for every displaced step and gate. Otherwise stop without remapping.
+
+2. **Enter and verify the checkout before recording.** Once candidate proof passes, recheck the candidate tip. Re-enter or recreate the live branch under **Recorded branch**, create the confirmed follow-up branch from that base, or stay on the verified current checkout. Keep the mapping tentative. Match the shared checkout's tip to the captured candidate before and after checks. Keep its branch unchanged across checks, matching the captured ref on a live recorded branch.
+
+   Run **Verified rebase** step 3's checkout checks and atomic recording, skipping rebase-only **Verify and report**. Confirm `<covering>` passes ancestry against `HEAD` and check the checkout's artifacts. Repeat affected step outcome checks, affected successful gate assertions, and integrated health, and verify retained local-only permissions. Once every check passes, atomically map all covered displaced step and gate SHAs to the single `<covering>` SHA across current Commit and Notes lines under [Record keys](./task-result.md#record-keys). Keep attribution, gate states, `last landed`, and `local-only` limits intact. Record the mapping and proof in [task history](./task-history.md), and confirm the update before continuing.
 
 ## Verification source after delivery
 
@@ -36,11 +71,11 @@ At finalization, resolve the actual worktree path by its recorded branch using t
 Require both predicates:
 
 - **merged**: accept the first successful proof in order: merged PR, branch ancestry, or patch equivalence of every branch commit. For the PR proof, read `gh pr view <branch> --json number,state,mergeCommit,headRefOid`. Accept `MERGED` only when the **Head check** below on `<branch>` passes, so `<headRefOid>` holds the branch's tip. A failed read, another state, or a failed head check gives no PR proof. Without PR proof, run `git fetch origin <default-branch>`. Then try **Ancestry** and then **Patch equivalence** below on `<branch>`, with freshly fetched `origin/<default-branch>` as `<target>`. Retain `<sha>` from the successful proof for the removed marker. For the merged-PR proof, use `mergeCommit.oid`. For ancestry, use the branch tip SHA that `git rev-parse <branch>` prints before deletion. For patch equivalence, use the freshly fetched `origin/<default-branch>` commit the proof ran against. Resolve the default branch under `./task-delivery.md` § *Branch and worktree creation*. Neither `git branch --merged` nor the local default branch substitutes. A multi-commit squash without readable merged PR state may remain unproved; refuse it. When the merged predicate fails after the PR proof's head check failed on a missing PR head, give the missing-PR-head refusal under **Missing PR head** below.
-- **clean**: in the resolved worktree, require empty `git status --porcelain` and empty `git log --oneline <branch> --not --remotes`. This excludes staged, unstaged, untracked, and unpushed work.
+- **clean**: in the resolved worktree, require empty `git status --porcelain` and empty `git log --oneline <branch> --not --remotes`. Re-read the task result before removal, even when both commands print nothing. Match [local-only permissions](./task-result.md#record-keys) to the resolved checkout and compare full modes on the recorded paths. Require evidence that no local-only change applies here or that verified work superseded each one. Refuse cleanup if a change remains or the evidence is missing or uncertain, including an unexplained `local-only` gate.
 
 The merge proofs below test a commit `<commit>`, written as a branch or a SHA. Ancestry and patch equivalence test it against a target ref `<target>`.
 
-**Head check.** This check proves that the PR head `<headRefOid>` holds `<commit>`. First test `git cat-file -e <headRefOid>^{commit}`. When that exits 0, require `git merge-base --is-ancestor <commit> <headRefOid>` to exit 0. When it exits non-zero, read `gh api repos/{owner}/{repo}/compare/<tip>...<headRefOid> --jq .status`. Take `<tip>` as `<commit>` for a SHA, or as the SHA `git rev-parse <commit>` prints for a branch. Accept `identical` or `ahead`. Any other exit or status, or a failed read such as a 404, fails the head check.
+**Head check.** This check proves that the PR head `<headRefOid>` holds `<commit>`. First test `git cat-file -e <headRefOid>^{commit}` and `git cat-file -e <commit>^{commit}`. When both exit 0, require `git merge-base --is-ancestor <commit> <headRefOid>` to exit 0. When either exits non-zero, read `gh api repos/{owner}/{repo}/compare/<tip>...<headRefOid> --jq .status`. Take `<tip>` as `<commit>` for a SHA, or as the SHA `git rev-parse <commit>` prints for a branch. Accept `identical` or `ahead`. Any other exit or status, or a failed read such as a 404, fails the head check.
 
 **Ancestry.** Require `git merge-base --is-ancestor <commit> <target>` to exit 0.
 

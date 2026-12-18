@@ -4,9 +4,9 @@ Resolve the write executor, its authorization, and its launch route before writi
 
 ## The registry and its authorization
 
-**The registry.** Three consumers launch write-mode executors: **`implement-task`**, **`implement`**, and **`fix-findings`**. Each one's unit, packet, fallback, and merge order are its binding in `./executor-coordinator.md` § *Bindings*. Its edit surface is its entry in `./executor-contract.md` § *Consumers*. `fix-findings` delegates every fix it applies, Auto or picked (`fix-findings` § *Execution strategy: every fix delegates*). Each consumer's `SKILL.md` authorization provisions name executor delegation among its sanctioned writes. Selected engineering testing follows `./tester-contract.md` § *Coordinator selection*. Name executor delegation and any selected tester delegation in the proposal (`./user-facing-messages.md` § *Blocks* → **The proposal line**).
+**The registry.** Three consumers launch write-mode executors: **`implement-task`**, **`implement`**, and **`fix-findings`**. Each one's unit, packet, fallback, and merge order are its binding in `./executor-coordinator.md` § *Bindings*. Its edit surface is its entry in `./executor-contract.md` § *Consumers*. Each consumer places every unit inline or delegated under `./write-mode-posture.md`. Each consumer's `SKILL.md` authorization provisions name executor delegation among its sanctioned writes. Selected engineering testing follows `./tester-contract.md` § *Coordinator selection*. Name executor delegation and any selected tester delegation in the proposal (`./user-facing-messages.md` § *Blocks* → **The proposal line**).
 
-**Standing authorization.** A user invoking a registered consumer by command requests executor delegation and coordinator-selected tester passes. Consumers that accept a confirmed proposal grant executor delegation when the proposal names it. A confirmed proposal grants tester delegation only when it names those passes. These routes satisfy an instruction permitting agents when the user asks. Without authorization, ask before delegating or keep the unit inline under exception 2 of `./write-mode-posture.md`. Apply exception 2 when a live instruction, sandbox, or permission setting forbids spawning. Announce and record inline execution without weakening the live boundary.
+**Standing authorization.** A user invoking a registered consumer by command authorizes executor delegation and requests coordinator-selected tester passes. Consumers that accept a confirmed proposal grant executor delegation when the proposal names it. A confirmed proposal grants tester delegation only when it names those passes. These routes satisfy an instruction permitting agents when the user asks. Without authorization, ask before delegating or keep the unit inline. A live instruction, sandbox, or permission setting that forbids spawning keeps it inline under `./write-mode-posture.md`.
 
 ## Selection
 
@@ -17,7 +17,7 @@ Reject same-vendor CLI nesting; the registry below admits only cross-vendor exte
 
 Omission retains the prior selection only within the active run; otherwise use `native`.
 Keep the selected engine for subsequent units, batches, and corrective relaunches unless the user explicitly changes it.
-Selection changes neither the consumer's authorization nor its delegation eligibility. Review `-x` remains a read-only cross-check (`./probe-cross-check.md`).
+Selection changes no consumer authorization. An explicit `codex` or `claude` selection is a delegate signal under `./write-mode-posture.md`. Review `-x` remains a read-only cross-check (`./probe-cross-check.md`).
 
 ## Write-mode engine registry
 
@@ -25,7 +25,7 @@ Selection changes neither the consumer's authorization nor its delegation eligib
 
   **Adapter defaults.** Claude's adapter is `agents/executor.md` under the install root (`./reviewer-session.md` § *Adapter defaults*), launched as `agents-kit:executor` from the plugin; Codex installs `~/.codex/agents/executor.toml`; Antigravity installs `~/.gemini/config/agents/executor.md`. The Claude and Codex definitions inherit parent permissions; the Codex definition omits sandbox, approval, and network overrides. The Antigravity definition declares `tools` (`read_file`, `write_file`, `edit_file`, `run_command`, `search_web`), because omitting `tools` withholds file-write and shell tools. It omits `commandExecutionPolicy`, leaving parent command-approval rules in effect. Managed security policy remains authoritative. Each carries its own model pin (plus effort on Claude and Codex). Where a pin does not resolve, or the coordinator is below it, retune a `setup.ts` install's definition and remove its sibling `.agents-kit-executor` marker, or the next `setup.ts` run restores the kit copy. A plugin install cannot be retuned durably (`./reviewer-session.md` § *Adapter defaults*); take **Degradation** below.
 
-  **Degradation.** If the adapter, its model, or native subagent support is unavailable, report the failure and take the coordinator-owned fallback in `./executor-contract.md` § *Verification and fallback*, the same on every host. Adapter availability never changes placement or scope.
+  **Degradation.** If the adapter, its model, or native subagent support is unavailable, report the failure and take the coordinator-owned fallback in `./executor-contract.md` § *Verification and fallback*, the same on every host. Adapter availability never changes the unit's root or scope.
 
 - **`codex`**: a Claude Code coordinator launches Codex CLI under § *External launches and recovery*.
 - **`claude`**: a Codex coordinator launches Claude CLI under that same section.
@@ -50,6 +50,6 @@ An inline fallback for an explicitly selected external engine runs on the host's
 An announced inline fallback requires the existing authorization and live policy to permit it. It cannot bypass a denial's governing restriction.
 Use the selected engine again when delegated recovery relaunches the unit.
 
-In the consumer's execution record, name explicit selections, external launches, and every announced fallback; only native selected by default may remain implicit.
+In the consumer's execution record, name explicit selections, external launches, and every announced fallback.
 Record the receipt's model, effort, and policy with their provenance, its `helperExitCode`, and a short diagnostic summary. Process success does not accept the unit.
 The receipt's model and effort are the requested values, not proof of what the CLI applied.

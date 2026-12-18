@@ -18,6 +18,8 @@ Before the initial Ask round settles or holds any finding, record each finding's
 
 Before using each user or run pick, append its **Picked** fields (`fix-findings` § *Output*) and applicable user limits. Record each invalidation immediately. Append its outcome and any replacement link as they become known, preserving earlier picks.
 
+Keep parallel-batch evidence under `~/.local/state/agents-kit/fix-findings/batches/`. Create that directory privately if absent, with the same ownership and mode checks as the history's directory. For each batch directory (`./parallel-batch.md` § *Coordinator-side parallel batch*), run `mktemp -d "<batches directory>/<run-id>-XXXXXXXX"`. Append its exact absolute path to the history before saving any evidence in it.
+
 On every resume, verify the mode against the invocation (`./skill-conventions.md` § *The invocation gate*) before continuing. Before initialization, keep an unconfirmed proposal pending.
 
 After initialization, use the run ID preserved separately or recover it from this invocation's `mktemp` result in session history. Require a unique match to that ID under the expected directory. On Codex use the current thread directory and the compact hook's candidates to recover a dropped path, even without a task. Require the same match without the notice.
@@ -26,7 +28,7 @@ Require `run-` followed by exactly twelve ASCII letters or digits. Recheck the d
 
 Reload this run's exact file and match its mode and authorization to independent session evidence of that command or confirmed proposal. Even identical commands in the same thread are separate invocations. Check for a terminal record under § *Report delivery* before any active-work step, including checkout validation.
 
-On active resume, first reconcile any pending PR-bound commit under § *Pending batch commit*. Then recheck the last recorded expectation under `fix-findings` § *Source*.
+On active resume, first find every batch directory the history records. Verify each present one's ownership and owner-only mode without following links. Resolve `../scripts/worktree-merge.md` → **Pending displacement** from its evidence before other active work. Hold the run on unresolved evidence. Next, reconcile any pending PR-bound commit under § *Pending batch commit*. Then recheck the last recorded expectation under `fix-findings` § *Source*.
 
 Pause and report any failed write or uncertainty about mode, authorization, initialization state, required ID, path or record. Never infer the default from missing evidence, substitute the newest file or treat missing history as empty. Keep active history across interruptions, recoveries and batch commits. Check it in full before a retry, staging, commit or report preparation.
 
@@ -72,9 +74,11 @@ Re-prove outcomes and health, then apply `fix-findings` § *Batch commits* from 
 
 ## Dependency-safe recovery
 
-Use coordinator-managed scratch copies seeded from the immutable concern-batch baseline (`fix-findings` § *Content baseline and immediate outcomes*). Replay the concern batch's ordered change sets in dependency-closed groups and test the active failure predicate. Dependencies include explicit dependencies and overlapping or ordering-sensitive change sets (`fix-findings` § *The Gate: Auto vs Ask*). Do not replay a later overlapping fix without earlier bytes it embeds or requires.
+Use coordinator-managed scratch copies seeded from the immutable concern-batch baseline (`fix-findings` § *Content baseline and immediate outcomes*). Replay the concern batch's ordered change sets in dependency-closed groups and test the active failure predicate. Dependencies include explicit dependencies and overlapping or ordering-sensitive change sets (`fix-findings` § *The Gate: Auto vs Ask*). Do not replay a later overlapping fix without earlier bytes or permissions it requires.
 
-Include tester tests, fixtures, and subsequent executor corrections in the owning fix or dependency group under `./tester-contract.md` § *Finding-fix binding*.
+For scratch replay and shared-tree rebuilds, start with baseline permissions and apply each retained permission change in order. Restore excluded edits to the last surviving state, including permission-only edits. Verify the resulting permissions without following symlinks before testing.
+
+Include tester tests, fixtures, and subsequent corrections in the owning fix or dependency group under `./tester-contract.md` § *Finding-fix binding*.
 
 Establish a green control before isolating (`./execution-recovery.md` § *Evidence lifecycle*):
 
@@ -83,11 +87,11 @@ Establish a green control before isolating (`./execution-recovery.md` § *Eviden
 
 A group failing alone implicates that dependency group. Groups passing alone but failing together implicate the smallest supported interaction group. Revert the whole ambiguous group when evidence cannot distinguish its members; do not blame recency. Record whether the evidence implicates one fix, a dependency group, or an interaction group.
 
-Rebuild the shared tree from the immutable concern-batch baseline plus survivor change sets in original order, within `fix-findings` § *Content baseline and immediate outcomes*' attribution bound. The concern batch's run-owned result must equal exactly those survivors; preserve all other baseline content and presence. Do not reverse-patch, reset, or check out user content.
+Rebuild the shared tree from the immutable concern-batch baseline plus survivor change sets in original order, within `fix-findings` § *Content baseline and immediate outcomes*' attribution bound. The concern batch's run-owned result must equal exactly those survivors. Preserve all other baseline content, presence, types and permissions. Do not reverse-patch, reset, or check out user content.
 
 A survivor requiring an implicated fix joins its failed group and names that prerequisite in Fix failed. A later overlapping fix survives only if independently replayable or re-executable and re-provable on the rebuilt base. An Auto fix or a picked option may be re-executed through the selected executor under **Retry order** in `./executor-coordinator.md` § *Bindings*. A re-execution that returns a pending impactful choice takes a fresh decision under § *Approved decisions and changed evidence*.
 
-Re-prove all survivors on the rebuilt final tree. After recording evidence, remove scratch copies and captures under the skill's write-surface rule.
+After each rebuild, refresh deferred command ownership under `./parallel-batch.md` § *Coordinator-side parallel batch*. Then re-prove all survivors on the rebuilt final tree. After recording evidence, remove scratch copies and captures under the skill's write-surface rule.
 
 ## Approved decisions and changed evidence
 
@@ -117,17 +121,17 @@ Collection rollback preserves earlier concern batches and the Decided, Awaiting 
 
 ## Delegation mechanics
 
-Launch an **executor** through the selected route in `./executor-routing.md`, under `./executor-coordinator.md` § *Bindings*. Retain that selection for delegated recovery. Delegate the fixes named in `fix-findings` § *Execution strategy: every fix delegates*.
+Launch an **executor** through the selected route in `./executor-routing.md`, under `./executor-coordinator.md` § *Bindings*. Retain that selection for delegated recovery. Delegate each fix that `./write-mode-posture.md` places with an executor.
 
 Supply every `./executor-contract.md` § *Launch packet* item plus the binding's **Packet** item and its edit surface from `./executor-contract.md` § *Consumers*. The executor receives this packet without session history.
 
-Apply `./executor-coordinator.md` § *Write-mode routing* to every executor report. Reject failed criteria and scope escapes. Re-prove immediate outcomes when intake requires it. Require **Change intake** in `./executor-coordinator.md` § *Bindings* before recording any delta, including retries and inline exceptions. The coordinator performs final-integrated checks and health.
+Apply `./executor-coordinator.md` § *Write-mode routing* to every executor report. Reject failed criteria and scope escapes. Re-prove immediate outcomes when intake requires it. Before recording any delta, including retries and inline work, require `fix-findings` § *Content baseline and immediate outcomes* → **Shared-tree intake**. The coordinator performs final-integrated checks and health.
 
-Record delegation, selected engine, external receipt evidence, and announced fallback per `./executor-routing.md` § *External launches and recovery* in the finding's Fixed or Fix failed entry. Include parallel placement where used. For an inline exception, announce and record the applicable `./write-mode-posture.md` exception.
+Record the fix's placement and basis under `./write-mode-posture.md`, and any parallel batch, in the finding's Fixed or Fix failed entry. Add selected engine, external receipt evidence, and announced fallback per `./executor-routing.md` § *External launches and recovery*.
 
-**Parallel batches:** apply `./parallel-batch.md` § *Coordinator-side parallel batch*. Surfaces come from the chosen options' stated blast radii and must be pairwise disjoint. Follow the skill's dependency-respecting processing order for incorporation. Keep the shared tree frozen while executors run, check complete content/presence surfaces, and use the ordered merge gates.
+**Parallel batches:** apply `./parallel-batch.md` § *Coordinator-side parallel batch*. Surfaces come from the chosen options' stated blast radii and must be pairwise disjoint. Follow the skill's dependency-respecting processing order for incorporation. Keep the shared tree frozen while executors run. Capture each worktree's permissions before launch. At gate 1, check permission changes alongside content and presence against the declared surface. Fail gate 2 verification if the incorporated permission changes differ from the worktree's.
 
-After each incorporation, prove that finding's full outcome tier on the integrated tree before recording its delta. A worktree executor's own proof cannot substitute; serial fallbacks use intake. Append only the accepted content/presence delta against the immediately preceding shared state, with dependencies, to the concern batch's recovery ledger. Those entries feed its final sweep and health boundary; no parallel batch adds a health pass.
+After gate 3 or serial fallback intake, append only the accepted delta, from gate 4 or that intake, and its dependencies to the concern batch's recovery ledger. Carry pending heavy checks through cleanup under `./parallel-batch.md`. A deferred failure takes § *Dependency-safe recovery* as a failed final-integrated outcome. No parallel batch adds a health pass.
 
 **Fallbacks:**
 
