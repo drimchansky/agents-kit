@@ -107,7 +107,7 @@ Root `AGENTS.md` § *Change routing* owns the pre-edit inspection, reverse-searc
 
 Git history preserves existing contract reasons. Installation changes include `setup.ts`, native agent definitions, and installed payload behavior. Their checks hardcode markers, payload categories, per-host agent extensions, and always-on delivery shapes, so `tests/setup-install.test.ts` and `scripts/health-check.ts` change together.
 
-At each local boundary, run the union of suites mapped to changed surfaces. Include the root `AGENTS.md` § *Change routing* duplicate check for corpus prose. The CI test glob adds no separate local suite.
+At each local boundary, run the union of suites mapped to changed surfaces. An added or edited suite `tests/<name>.test.ts` also runs itself. A changed path that no entry below covers, such as `tests/fixtures/**` or an agent adapter the list omits, selects `node --test "tests/*.test.ts"`. That glob runs once per run under `references/engineering/boundary-scope.md` § *Per check class* → **Suites that cannot be narrowed**. Otherwise the CI test glob adds no separate local suite. Include the root `AGENTS.md` § *Change routing* duplicate check for corpus prose.
 
 - `setup.ts` and `references/hooks/`: `node --test tests/setup-install.test.ts`.
 - Verifier adapters: `node --test tests/setup-install.test.ts tests/health-check.test.ts`. For a skill that launches verifiers, also run the invocation-gate suite. For native behavior, use [the verifier smoke](./tests.md#opt-in-live-verifier-smoke).
@@ -131,7 +131,7 @@ At each local boundary, run the union of suites mapped to changed surfaces. Incl
 - `scripts/lifecycle-constants.ts`: health-check, task-move, task-state, sweep-scope, and templates suites, which cover its six importers.
 - `references/templates/` and the three scripts its suite drives: `node --test tests/templates.test.ts`.
 - `skills/review-pr-loop/SKILL.md`: `node --test tests/review-pr-loop.test.ts`.
-- `skills/commit/SKILL.md` or `tests/commit-scan.test.ts`: `node --test tests/commit-scan.test.ts`.
+- `skills/commit/SKILL.md`: `node --test tests/commit-scan.test.ts`.
 - `references/workflow/probe-engines-cross-vendor.md`: `node --test tests/probe-engines-cross-vendor.test.ts`.
 - `references/workflow/secretary-contract.md`, `references/secretary/runbook-maintenance.md`, `agents/secretary.md`, or `agents/secretary.toml`: `node --test tests/setup-install.test.ts`.
 - `skills/start-secretary/SKILL.md`: `node --test tests/start-secretary.test.ts tests/setup-install.test.ts`.

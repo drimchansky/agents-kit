@@ -4,7 +4,7 @@ How a code-domain health boundary's scope is computed and recorded (`./verificat
 
 ## Per check class
 
-- **Lint**: pass the changed files still present within the linter's targets, one argument per path. Skip an empty selection. Use `eslint --cache --cache-strategy content` for ESLint.
+- **Lint**: lint packages containing changed paths and all direct and transitive dependents. Type-aware and cross-module rules report errors in unchanged importers. Run each package's own lint command, or pass each package's lint targets, one argument per path. Skip an empty selection. For a single program, lint its configured scope when affected. Use `eslint --cache --cache-strategy content` for ESLint.
 - **Formatting**: check surviving changed files within the formatter's targets. Exclude deleted paths and symlinks (`test -L <path>`). Deduplicate paths and skip an empty selection. Pass one argument per path to `prettier --check --ignore-unknown <paths>` or one comma-joined list to `nx format:check --files=<paths>`. Split lists over 100,000 bytes into smaller invocations. For Nx, check paths against any `.nxignore` with `git -C <nx-root> -c core.excludesFile=<nx-root>/.nxignore check-ignore --no-index -z --stdin`. A match or a comma in a path makes `--files=` unreliable. Use the project's equivalent file check when available, otherwise record the reason and use `nx format:check --all`. Never use bare `nx format:check`.
 - **Typecheck**: check packages containing changed paths and all direct and transitive dependents. Build any declarations they consume first. For a single program, run its typecheck when affected.
 - **Tests and build**: use the project's documented path-to-check map first. Union the matching entries. An aggregate command for mapped checks adds no separate suite. For unmapped suites and builds, feed changed paths to graph-aware selectors (`nx affected --files=<paths>`, `vitest related <paths>`, `jest --findRelatedTests <paths>`). Where unavailable, run the affected packages' own commands, including dependents. For `turbo --filter`, map paths to package directories and use the `...` prefix for dependents. Avoid revision selectors for manifest deltas.
@@ -44,7 +44,7 @@ For `fix-findings`, always select from the recorded change sets of the concern b
 
 **Reuse within a run.** After selection and widening, take a passing result from a unit or earlier green boundary only when all of these hold:
 
-- The same command exited 0 on the shared tree and covered every selected path and target. Match the working directory, options and inputs. A unit's diagnostic allowance cannot cover a nonzero exit.
+- The same command exited 0 on the shared tree and covered every selected path and target. Match the working directory, options and inputs. A unit's lint over touched files does not cover the packages and dependents § *Per check class* selects. A unit's diagnostic allowance cannot cover a nonzero exit.
 - For a unit, accepted evidence shows the check ran after the segment's last edit. The tree stayed unchanged through intake. Use the post-unit manifest from `../workflow/executor-coordinator.md` § *Write-mode routing* → **Surface check**. For a boundary, use its recorded green manifest.
 - The source manifest and any supplement still hash to their recorded ids. `check <tree> --baseline <source manifest> --surface .` exits 0 with `delta 0`, and supplemental permissions match under **Permission proof**. Check once per source manifest, without additional prunes.
 
@@ -94,7 +94,7 @@ Use the captured HEAD commit for both proofs. `../scripts/worktree-merge.md` own
 
 **Zero delta.** Require the tree actually tested to equal the clean checkout's tree, including the tested merge tree for `pull_request`. A matching head SHA alone cannot prove this for a merge. Take covered results even for lint, typecheck and suites that cannot be narrowed. Record the covering CI invocation and scope, including a whole suite that covers the selected tests.
 
-**Pre-edit reference.** Until this run's first green boundary, use `start.json` only for commands that support narrowing, excluding lint and typecheck. Record `CI-green start: <sha>` under `./verification.md` § *What a boundary records*. Run covered commands over the delta against `start.json` under § *Per check class* and § *Widening*. For each covering `pull_request` run, add the paths from `git -C <tree> diff -z --no-renames --name-only <tested-merge-base> <tested-base>`, with `<tested-merge-base>` from `git -C <tree> merge-base <sha> <tested-base>`.
+**Pre-edit reference.** Until this run's first green boundary, use `start.json` only for commands that support narrowing. Record `CI-green start: <sha>` under `./verification.md` § *What a boundary records*. Run covered commands over the delta against `start.json` under § *Per check class* and § *Widening*. For each covering `pull_request` run, add the paths from `git -C <tree> diff -z --no-renames --name-only <tested-merge-base> <tested-base>`, with `<tested-merge-base>` from `git -C <tree> merge-base <sha> <tested-base>`.
 
 Use § *CI scope* for other commands and whenever the start manifest, equality proofs or delta check are unavailable or fail. When `start.json` shows no changes, select from § *CI scope* and apply **Zero delta** before crediting CI.
 
