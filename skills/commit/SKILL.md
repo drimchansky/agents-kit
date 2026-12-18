@@ -89,22 +89,25 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
 3. **Verification gate: choose the checks step 4 runs.** Use the check commands step 1 found or the session knows. A check class the project does not expose is `N/A`; do not install or invent one.
 
-    **Boundary reuse**, only when this session recorded a code boundary or a caller named a manifest. A boundary that passed in this session covers each discovered check whose command its record lists. It does so only when its manifest proves the index holds exactly the bytes that boundary evaluated. Reuse requires both:
+    **Boundary reuse.** When another skill invokes `commit`, consider only the manifest path and id it supplied. Without them, run the applicable checks. For both skill and user invocations, exclude boundaries whose manifest line carries `; ineligible for commit reuse: local-only permissions` (`./references/engineering/verification.md` § *What a boundary records*), even if the helper passes. <!-- cold -->
+
+    A passing boundary covers only commands listed in its record. Require both proofs in the check block for either invocation.
 
     - **Its manifest.** A user-invoked run (either door of `./references/workflow/skill-conventions.md` § *The invocation gate*) takes the `manifest written` line of this session's last recorded code boundary: a path and its id (`./references/engineering/verification.md` § *What a boundary records*). <!-- cold -->
-      That boundary must be green, and no code boundary this session may have recorded a command `not run in-session`. A command recorded `narrowed by project declaration` counts as covered. A manifest path in a user-invoked run's argument counts only when it names that same manifest. `git -C <tree> hash-object <manifest>` must still print the recorded id, since a later boundary may overwrite the path (`./references/engineering/boundary-scope.md` § *Reference and delta*).
-    - **The helper's proof.** `node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <manifest> --base HEAD` exits 0, `<tree>` being the repository's top level. Before the first commit, pass no `--base`. In amend mode, also pass `--base HEAD^1` where HEAD has a parent.
+      That boundary must be green, and no code boundary this session may have recorded a command `not run in-session`. A command recorded `narrowed by project declaration` counts as covered. A manifest path in a user-invoked run's argument counts only when it names that same manifest.
+      For either invocation, require this session's matching record of a successful post-run permission proof. Verify the original manifest and supplement digests and compare any supplemental permissions under `./references/engineering/boundary-scope.md` § *Reference and delta*.
+    - **The helper's proof.** `node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <manifest> --base HEAD` exits 0, `<tree>` being the repository's top level. This compares full live file permissions with the manifest and Git modes with the index. Before the first commit, pass no `--base`. In amend mode, also pass `--base HEAD^1` where HEAD has a parent.
       Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*; CLI contract: `./references/scripts/worktree-merge.md`. <!-- cold -->
 
     On any other outcome, or with the helper unavailable, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `narrowed by project declaration` line.
 
-    A caller passes its manifest's path and id in the argument. A caller's boundary may carry a command `not run in-session`.
+    A caller's boundary may carry a command `not run in-session`.
 
     Choose the command, scope, and mode for every applicable test, lint, formatting, typecheck, build, and other required check that reuse leaves uncovered. Step 4's form runs them, or a call under **Separate checks call** does. Choose non-watch, non-fixing mode. Use the formatter's check mode, never `--write` or `--fix`. Never update snapshots or stage a check's output. Leave the runner's cache on (`./references/engineering/boundary-scope.md` § *Never disable the runner's cache*). A configured applicable command that is missing, cannot run, or exits non-zero blocks both commit and hand-over.
 
     Select the narrowest scope that is demonstrably sound for the staged paths, including dependent packages and related tests. For an amendment, derive it from the complete prospective replacement. Treat both sides of a rename and the former path of a deletion as affected. Widen to the package or workspace when the runner cannot compute dependents. Widen to the whole configured surface when a manifest, lockfile, tool configuration, or other shared input changes.
 
-    The checks must evaluate the index contents behind the snapshot digest. When a runner would consume differing unstaged or untracked bytes, use a safe isolated view of the index if one is available. Never stage, stash, reset, or overwrite the user's work to make that view. If the staged bytes cannot be checked without doing so, report the mismatch and stop.
+    The checks must evaluate the index contents behind the snapshot digest. Use an isolated copy built from staged bytes and Git modes when local permissions preclude reuse. Do the same when a runner would consume differing unstaged or untracked bytes. Never stage, stash, reset, or overwrite the user's work to make that view. If the staged tree cannot be checked safely, report the mismatch and stop.
 
     **Separate checks call.** Use one when running the checks and committing in one call may approach the tool call's timeout cap. Include covered checks that run if reuse fails and uncovered checks. Use the project's documented or previously observed check times when available. Without that timeout risk, the guarded command runs the checks itself. When a separate checks call applies, run it under `./references/workflow/commit-edges.md` § *Separate checks call*. <!-- cold -->
 
@@ -116,7 +119,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     <DELIMITER>
     case $- in *e*) check_errexit=-e ;; *) check_errexit=+e ;; esac
     set +e
-    if <hash-object match> && <helper proof>; then
+    if <hash-object match> && <supplement matches if applicable> && <helper proof>; then
         echo 'reused boundary <manifest>'
     else
         ( set "$check_errexit"; <covered check> ) >| "<log>" 2>&1
@@ -177,6 +180,31 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
         test "$?" -eq 1 || { echo 'COMMIT-STOP ordinary target unreadable'; exit 1; }
     fi
     h=
+    ```
+
+    **Task commit.** For `implement-task` only, replace the entire `git commit` line with this block. Expand the guard under `./references/workflow/task-delivery.md` § *Checkpoint and final commits* → **Task guard**. Safely encode the saved values and the fresh absolute `<call>` subdirectory inside the attempt directory. Keep `exec git commit` as the subshell's last command, so `commit.pid` names the committing process. <!-- cold -->
+
+    ```
+    commit_status=0
+    (
+        sh -c 'printf "%s\n" "$PPID" && LC_ALL=C TZ=UTC0 ps -o lstart= -p "$PPID"' > "<call>/commit.pid.tmp" &&
+            mv "<call>/commit.pid.tmp" "<call>/commit.pid" || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+        test ! -e "<call>/commit.fence" || { echo 'COMMIT-STOP task target unverified'; exit 1; }
+        ( <task guard> ) || { echo 'COMMIT-STOP task target unverified'; exit 1; }
+        : > "<call>/commit.stdout" && : > "<call>/commit.stderr" || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+        exec git commit -F "<file>" >> "<call>/commit.stdout" 2>> "<call>/commit.stderr"
+    ) || commit_status=$?
+    test -e "<call>/commit.stderr" || exit 1
+    printf '%s\n' "$commit_status" > "<call>/commit.tmp" &&
+        mv "<call>/commit.tmp" "<call>/commit.status" || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+    cat "<call>/commit.stdout" && cat "<call>/commit.stderr" >&2 || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+    if test "$commit_status" -ne 0; then
+        echo 'COMMIT-STOP commit failed'
+        echo "HEAD $(git rev-parse -q --verify HEAD)"
+        echo "branch $(git symbolic-ref --short -q HEAD)"
+        echo "digest $(git diff --cached | git hash-object --stdin)"
+        exit "$commit_status"
+    fi
     ```
 
     The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.

@@ -1,5 +1,5 @@
 import "./fixtures/compile-cache.ts";
-import { createLimiter, deadPid, exec, mapLimit, runWorker } from "./fixtures/process.ts";
+import { deadPid, exec, mapLimit, runWorker, spawnLiveChild } from "./fixtures/process.ts";
 import assert from "node:assert";
 
 import { spawn } from "node:child_process";
@@ -101,20 +101,26 @@ function fixture(name: string): Fixture {
 const realPs = (await exec("/bin/sh", ["-c", "command -v ps"], { encoding: "utf8" })).stdout.trim();
 const SCRIPT_URL = pathToFileURL(SCRIPT).href;
 
-const serializeHeavyIo = createLimiter(1);
-
 function buildLargeHistory(home: string): Promise<{ pending: string[]; decisions: number[]; step: number }> {
   const code = `
+    import assert from "node:assert";
+    import { createHash, randomUUID } from "node:crypto";
+    import { mkdirSync, writeFileSync } from "node:fs";
+    import { join } from "node:path";
     import { parentPort, workerData } from "node:worker_threads";
-    const { openStore, append } = await import(workerData.scriptUrl);
+    const { openStore, append, recover } = await import(workerData.scriptUrl);
     const { home, startMs, halfHourMs, evidence, owner } = workerData;
     const store = openStore(home);
     const at = (s) => new Date(startMs + s * halfHourMs);
     const pending = new Set();
     const decisions = [];
     const filler = "Evidence from the platform guide names a different context; ".repeat(10);
+    const firstVictim = () => {
+      for (const id of pending) if (id !== "p2") return id;
+      return undefined;
+    };
     let step = 0;
-    for (let cycle = 0; cycle < 800; cycle++) {
+    const appendCycle = (cycle) => {
       append(store, "attempt-started", { attempt: "review-" + cycle, owner, job: "review" }, at(step++));
       const summary = cycle % 200 === 7 ? "x".repeat(15000) : filler + cycle;
       const created = append(store, "proposal", {
@@ -127,7 +133,7 @@ function buildLargeHistory(home: string): Promise<{ pending: string[]; decisions
       }, at(step++));
       pending.add("p" + created.seq);
       if (cycle % 2 === 1) {
-        const victim = [...pending].find((id) => id !== "p2");
+        const victim = firstVictim();
         const decided = append(store, "decision", { proposal: victim, revision: 1, decision: "rejected", source: "user rejected it" }, at(step++));
         decisions.push(decided.seq);
         pending.delete(victim);
@@ -135,26 +141,103 @@ function buildLargeHistory(home: string): Promise<{ pending: string[]; decisions
         append(store, "correction", { attempt: "review-" + cycle, corrects: step - 1, note: "Clarifies the cited publication date." }, at(step++));
       }
       append(store, "review-completed", { attempt: "review-" + cycle, outcome: "complete", summary: "cycle " + cycle + ": " + filler, unavailable: [] }, at(step++));
+    };
+    appendCycle(0);
+    const historyDir = join(store.dir, "history");
+    const bodiesDir = join(store.dir, "bodies");
+    let lastSeq = step;
+    let lastDay = at(step - 1).toISOString().slice(0, 10);
+    const writeEvent = (type, payload, when) => {
+      const seq = ++lastSeq;
+      const iso = when.toISOString();
+      const day = iso.slice(0, 10);
+      if (day !== lastDay) {
+        mkdirSync(join(historyDir, day), { recursive: true, mode: 0o700 });
+        lastDay = day;
+      }
+      const event = { seq, id: randomUUID(), at: iso, type, payload };
+      writeFileSync(join(historyDir, day, String(seq).padStart(12, "0") + ".json"), JSON.stringify(event) + "\\n", { mode: 0o600 });
+      return event;
+    };
+    for (let cycle = 1; cycle < 799; cycle++) {
+      writeEvent("attempt-started", { attempt: "review-" + cycle, owner, job: "review" }, at(step++));
+      const summary = cycle % 200 === 7 ? "x".repeat(15000) : filler + cycle;
+      const body = "# Entry " + cycle + "\\n";
+      const bodyHash = createHash("sha256").update(body).digest("hex");
+      writeFileSync(join(bodiesDir, bodyHash), body, { mode: 0o600 });
+      const proposalId = "p" + (lastSeq + 1);
+      writeEvent("proposal", {
+        proposal: proposalId,
+        revision: 1,
+        attempt: "review-" + cycle,
+        target: "entries/" + cycle + ".md",
+        summary,
+        evidence,
+        before: null,
+        bodyHash,
+        bodyBytes: Buffer.byteLength(body),
+      }, at(step++));
+      pending.add(proposalId);
+      if (cycle % 2 === 1) {
+        const victim = firstVictim();
+        const decided = writeEvent("decision", { proposal: victim, revision: 1, decision: "rejected", source: "user rejected it" }, at(step++));
+        decisions.push(decided.seq);
+        pending.delete(victim);
+      } else {
+        writeEvent("correction", { corrects: step - 1, note: "Clarifies the cited publication date.", attempt: "review-" + cycle }, at(step++));
+      }
+      writeEvent("review-completed", { attempt: "review-" + cycle, outcome: "complete", summary: "cycle " + cycle + ": " + filler, unavailable: [] }, at(step++));
     }
+    const recovered = recover(store, lastSeq);
+    assert.strictEqual(recovered.complete, true);
+    assert.strictEqual(recovered.ready, true);
+    assert.strictEqual(recovered.processedSeq, lastSeq);
+    appendCycle(799);
     parentPort.postMessage({ pending: [...pending], decisions, step });
   `;
-  return serializeHeavyIo(() => runWorker(code, { scriptUrl: SCRIPT_URL, home, startMs: START, halfHourMs: HALF_HOUR_MS, evidence: EVIDENCE, owner: OWNER }));
+  return runWorker(code, { scriptUrl: SCRIPT_URL, home, startMs: START, halfHourMs: HALF_HOUR_MS, evidence: EVIDENCE, owner: OWNER });
 }
 
 async function richHistoryAsync(name: string, fillers: number): Promise<Rich> {
   const fx = richHistory(name, 0);
+  if (fillers === 0) return fx;
   const code = `
+    import assert from "node:assert";
+    import { randomUUID } from "node:crypto";
+    import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+    import { join } from "node:path";
     import { parentPort, workerData } from "node:worker_threads";
-    const { openStore, append } = await import(workerData.scriptUrl);
+    const { openStore, append, recover } = await import(workerData.scriptUrl);
     const { home, fillers, atMs } = workerData;
     const store = openStore(home);
     const when = new Date(atMs);
-    for (let index = 0; index < fillers; index++) {
-      append(store, "correction", { attempt: "r2", corrects: 1 + (index % 7), note: "filler " + index }, when);
+    const iso = when.toISOString();
+    const day = iso.slice(0, 10);
+    const dayDir = join(store.dir, "history", day);
+    mkdirSync(dayDir, { recursive: true, mode: 0o700 });
+    let lastSeq = JSON.parse(readFileSync(join(store.dir, "state.json"), "utf8")).processed.seq;
+    const bulkCount = fillers - 1;
+    for (let index = 0; index < bulkCount; index++) {
+      const seq = ++lastSeq;
+      const event = {
+        seq,
+        id: randomUUID(),
+        at: iso,
+        type: "correction",
+        payload: { corrects: 1 + (index % 7), note: "filler " + index, attempt: "r2" },
+      };
+      writeFileSync(join(dayDir, String(seq).padStart(12, "0") + ".json"), JSON.stringify(event) + "\\n", { mode: 0o600 });
     }
+    if (bulkCount > 0) {
+      const recovered = recover(store, bulkCount);
+      assert.strictEqual(recovered.complete, true);
+      assert.strictEqual(recovered.ready, true);
+      assert.strictEqual(recovered.processedSeq, lastSeq);
+    }
+    append(store, "correction", { attempt: "r2", corrects: 1 + ((fillers - 1) % 7), note: "filler " + (fillers - 1) }, when);
     parentPort.postMessage(true);
   `;
-  await serializeHeavyIo(() => runWorker(code, { scriptUrl: SCRIPT_URL, home: fx.home, fillers, atMs: at(8).getTime() }));
+  await runWorker(code, { scriptUrl: SCRIPT_URL, home: fx.home, fillers, atMs: at(8).getTime() });
   return fx;
 }
 
@@ -643,8 +726,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     const store = openStore(home);
     start(store, "a1", at(0));
     const lock = join(store.dir, "lock");
-    const claimer = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-    t.after(() => claimer.kill("SIGKILL"));
+    const claimer = spawnLiveChild(t);
     mkdirSync(join(home, "bin"));
     writeFileSync(join(home, "bin", "ps"), "#!/bin/sh\necho 02:00:00\n", { mode: 0o755 });
     const env = { PATH: `${join(home, "bin")}:${process.env.PATH}` };
@@ -671,12 +753,8 @@ describe("concurrent", { concurrency: 6 }, () => {
     const store = openStore(home);
     start(store, "a1", at(0));
     const lock = join(store.dir, "lock");
-    const reused = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-    const stalled = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-    t.after(() => {
-      reused.kill("SIGKILL");
-      stalled.kill("SIGKILL");
-    });
+    const reused = spawnLiveChild(t);
+    const stalled = spawnLiveChild(t);
     mkdirSync(join(home, "bin"));
     writeFileSync(join(home, "bin", "ps"), `#!/bin/sh\nif [ "$1" = -p ] && [ "$2" = '${stalled.pid}' ] && [ "$4" = etime= ]; then echo 02:00:00; exit 0; fi\nexec '${realPs}' "$@"\n`, { mode: 0o755 });
     const env = { PATH: `${join(home, "bin")}:${process.env.PATH}` };
@@ -707,8 +785,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     const store = openStore(home);
     start(store, "a1", at(0));
     const lock = join(store.dir, "lock");
-    const reused = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-    t.after(() => reused.kill("SIGKILL"));
+    const reused = spawnLiveChild(t);
     const dead = await deadPid();
     const hourAgo = new Date(Date.now() - HOUR_MS);
 
@@ -1998,8 +2075,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     const store = openStore(home);
     start(store, "a1", at(0));
     const lock = join(store.dir, "lock");
-    const reused = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-    t.after(() => reused.kill("SIGKILL"));
+    const reused = spawnLiveChild(t);
     mkdirSync(lock);
     writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: reused.pid, at: new Date(Date.now() - 3600000).toISOString(), token: "reused" }));
     assert.strictEqual((await report(home, ["status"])).lastSeq, 1, "status proceeds after reclaiming the lock");

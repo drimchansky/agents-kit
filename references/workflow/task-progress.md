@@ -2,6 +2,8 @@
 
 Apply this gate whenever a task run changes a step checkbox, goal verdict, or plan Status. Use evidence verified in that run. A finding, discussion, prior result entry, or commit record can nominate a check. Each still needs current verification. Apply [Task writes](./task-writes.md) for authorization and [Task result](./task-result.md) for records.
 
+Before changing progress or running acceptance, re-read Next and any Blocked section. If either shows a pending batch, only `/implement-task` may update its steps, checkboxes, checkpoint or plan Status. Route recovery through [Blocked batch verification](./implement-task-edges.md#blocked-batch-verification). Other writers report the evidence and hand off recovery, even when every step is checked. Defer dependent steps outside the batch, goal advances and acceptance until the batch clears.
+
 ## Step checkboxes
 
 Check a step after its authored Verify and the domain's per-unit checks pass under [the execution loop](./execution-loop.md#two-verification-tiers). Write its result section, append its evidence entry, and link the checkbox to that section. A passing step can be checked whether its work is committed or uncommitted. Handle the recorded SHA separately from the checkbox under [Checkpoint and final commits](./task-delivery.md#checkpoint-and-final-commits). A verification-only update can retain or remove the step's Commit line. It cannot assign a new SHA. If a required check remains open, keep the box unchecked and name the gap and owner.
@@ -14,7 +16,7 @@ Re-read the goal and prove its current outcome under [the acceptance discipline]
 
 Enter executing from to-do only on the execution skill's authorized start or current evidence of work, with a result linked from the plan. When evidence clears a blocker, resume through implement-task's blocked continuation. A cleared source citation alone supplies no permission to resume execution.
 
-When verified advances leave no implementation step open, run the acceptance gate before raising Status. When the run cannot perform the full gate, retain Status and put `/implement-task` in Current state's Next. An explicitly open downstream verification leg stays visible until its owner provides proof.
+Once local implementation is verified, run the acceptance gate before raising Status, even with unchecked steps under [Local handoff eligibility](./implement-task-edges.md#local-handoff-eligibility). When the run cannot perform the full gate, retain Status and put `/implement-task` in Current state's Next. An explicitly open downstream verification leg stays visible until its owner provides proof.
 
 Before entering done or in-review, freshly pass integrated health in the resolved domain, even when the work product did not change. For in-review → done, use [the verification source after delivery](./task-delivery-edges.md#verification-source-after-delivery). Check the intended delivered revision for affected deployable engineering work. Check the current work product for documentation and supported local-only engineering work. Missing delivered-source proof stays pending and names the owner and next action. A check that runs and fails requires repair.
 

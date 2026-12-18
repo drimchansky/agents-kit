@@ -114,6 +114,7 @@ function buildMinimal(): void {
     .replace(/- \*\*In scope:\*\*.*/, "- **In scope:** G1 · repair the cache")
     .replace(/- \*\*Out of scope:\*\*.*/, "- **Out of scope:** none")
     .replace(/- \*\*Goal:\*\*.*/, "- **Goal:** G1")
+    .replace(/^## Shared files\n\n.*\n\n/m, "")
     .replace(/^## Phase 1 — .*\n\n.*\n/m, "## Steps\n")
     .replace(/\n### Checkpoint after Step N\n[\s\S]*$/, "")));
 }

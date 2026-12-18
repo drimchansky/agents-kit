@@ -35,13 +35,15 @@ A step's optional `**Touches:**` line declares the files or directories it edits
 - Generated artifacts a change rewrites as a side effect: lockfiles, snapshots, generated types, migration sequence numbers.
 - Global registries new modules hook into: routing tables, DI containers, feature-flag or translation catalogs.
 
-When unsure, leave `Touches:` off; an undeclared step runs serially.
+When steps in different chains (`plan-task` § *8. Add Checkpoints*) must edit such a barrel, registry, or generated artifact, list it under the plan's `## Shared files`. A migration sequence number, or another artifact whose edits cannot be merged or regenerated, keeps its steps in one chain. A chain's link and import ties include a documentation cross-link that a check resolves and an import in a test or story.
+
+When unsure, leave `Touches:` off and keep the step out of a chain phase; an undeclared step runs serially.
 
 ## Checkpoints
 
 Cadence and shape are the planning spine's (`plan-task` § *8. Add Checkpoints*). A code checkpoint asserts one thing: a named end-to-end flow still works ("user can log in and see dashboard", not "core flow"). Integrated health checks run at the checkpoint's adjacent health boundary (`./verification.md` § *Two verification tiers*), not as authored assertions.
 
-In a phase theme under `plan-task` § *8. Add Checkpoints*, a code surface is one named module, section, or contract. Neither a shared file alone nor a dependency on an earlier phase gives steps a theme.
+In a phase or chain theme under `plan-task` § *8. Add Checkpoints*, a code surface is one named module, section, or contract. Neither a shared file alone nor a dependency on an earlier phase gives steps a theme.
 
 ## Scaling plan depth
 

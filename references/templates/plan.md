@@ -15,6 +15,10 @@
 
 - <target / environment> — <preprod or prod disposition>; <expected-release evidence>; <workload and health checks>; <live functional check or browser journey>; verifier <who>; next <action>
 
+## Shared files
+
+- <path> — <regenerating command, that command marked `per key`, or `hand-edited`>
+
 ## Phase 1 — <what this phase's steps share>
 
 <one sentence: what this phase builds and why its steps belong together>
