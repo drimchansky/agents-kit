@@ -25,7 +25,7 @@ Phase 2 runs `../prepare-ticket/SKILL.md`'s full protocol per part with five ove
 
 **Use when** an approved design doc has independently useful, verifiable delivery seams that may deserve several tickets and task folders, or a large effort's cut deserves a proposal.
 
-**Skip when** the work is tightly coupled or the user explicitly requests one task → `prepare-ticket`, then `plan-task` with bounded steps and checkpoints; the source is undecided → `refine-idea`, since decomposing it hardens open questions into tickets; the sibling folders already exist → `plan-task` / `implement-task`.
+**Skip when** the work is tightly coupled or the user explicitly requests one task → `prepare-ticket`, then `plan-task` with bounded steps; the source is undecided → `refine-idea`, since decomposing it hardens open questions into tickets; the sibling folders already exist → `plan-task` / `implement-task`.
 
 ## Process
 

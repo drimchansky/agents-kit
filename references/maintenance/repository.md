@@ -107,12 +107,13 @@ Root `AGENTS.md` § *Change routing* owns the pre-edit inspection, reverse-searc
 
 Git history preserves existing contract reasons. Installation changes include `setup.ts`, native agent definitions, and installed payload behavior. Their checks hardcode markers, payload categories, per-host agent extensions, and always-on delivery shapes, so `tests/setup-install.test.ts` and `scripts/health-check.ts` change together.
 
-At each local boundary, run the union of suites mapped to changed surfaces. An added or edited suite `tests/<name>.test.ts` also runs itself. A changed path that no entry below covers, such as `tests/fixtures/**` or an agent adapter the list omits, selects `node --test "tests/*.test.ts"`. That glob runs once per run under `references/engineering/boundary-scope.md` § *Per check class* → **Suites that cannot be narrowed**. Otherwise the CI test glob adds no separate local suite. Include the root `AGENTS.md` § *Change routing* duplicate check for corpus prose.
+At each local boundary, run the union of suites mapped to changed surfaces. An added or edited suite `tests/<name>.test.ts` also runs itself. A changed path that no entry below covers, such as `tests/fixtures/**` or an agent adapter the list omits, selects `node --test "tests/*.test.ts"`. That glob runs once per run under `references/engineering/boundary-scope.md` § *Per check class* → **Suites that cannot be narrowed**. Otherwise the CI test glob adds no separate local suite. Include the root `AGENTS.md` § *Change routing* duplicate check for corpus prose. An entry's suites are those that import, spawn or read its path, directly or through another script; run such a suite even when its entry omits it.
 
 - `setup.ts` and `references/hooks/`: `node --test tests/setup-install.test.ts`.
+- `CORE_RULES.md` or `references/workflow/compaction-summary.md`: `node --test tests/setup-install.test.ts`, which installs and reads both.
 - Verifier adapters: `node --test tests/setup-install.test.ts tests/health-check.test.ts`. For a skill that launches verifiers, also run the invocation-gate suite. For native behavior, use [the verifier smoke](./tests.md#opt-in-live-verifier-smoke).
-- `scripts/health-check.ts`: `node --test tests/health-check.test.ts`.
-- `scripts/task-move.ts`: `node --test tests/task-move.test.ts tests/task-state.test.ts` covers moves and the group folder shared with sibling lookup.
+- `scripts/health-check.ts`: `node --test tests/health-check.test.ts tests/setup-install.test.ts tests/task-state.test.ts tests/templates.test.ts`; the last three spawn it.
+- `scripts/task-move.ts`: `node --test tests/task-move.test.ts tests/task-state.test.ts` covers moves and the group folder shared with sibling lookup. Health-check, sweep-scope, templates and setup-install suites also reach it through `scripts/health-check.ts` and `scripts/task-state.ts`.
 - `scripts/task-state.ts`: `node --test tests/task-state.test.ts`, plus health-check and sweep-scope suites for its exported helpers.
 - `scripts/goal-structure.ts`: task-state, health-check, sweep-scope, task-move, and templates suites; its reference classification also governs task-repair.
 - `scripts/task-repair.ts`: task-state, health-check, and sweep-scope suites, because task-state imports it for the direct CLI.
