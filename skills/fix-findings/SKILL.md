@@ -192,7 +192,7 @@ When unstaged or untracked user edits remain or local permissions preclude reuse
 
 For a PR-bound run, first record the batch under `./references/workflow/fix-findings-recovery.md` § *Pending batch commit*. Supply the pinned root, expected HEAD SHA and branch hash with the digest.
 
-Then pass the approved index digest to `../commit/SKILL.md` in ordinary mode, never with `--amend`. Pass the batch's concern and the problems its fixes resolve as its argument. Pass the green boundary's manifest path and id only when eligible for reuse. `commit` owns the message, guard scan, verification gate, signing, and report.
+Then invoke `../commit/SKILL.md` in ordinary mode, never with `--amend`. Pass the approved index digest and the inputs its § *Process* step 1's **Caller check before invocation** names: the staged-set digest, a description of the staged changes and the shared paths. Pass the batch's concern and the problems its fixes resolve as its argument, which also serves as that description. Pass the green boundary's manifest path and id only when eligible for reuse. `commit` owns the message, guard scan, verification gate, signing, and report.
 
 Apply the same staging, gate and stop rules to a fix-forward, using its separate change set and green manifest. Pass `commit` the required message details in its argument. Mark the repair `fix-forward`, name the repaired SHA and failed suite, and state that no review raised it.
 

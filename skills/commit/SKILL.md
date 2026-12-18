@@ -62,7 +62,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     **Caller check before invocation.** After staging, the caller captures the staged-set digest under § *Staged-set snapshot*. Require `git diff --cached --name-only --no-renames --ignore-submodules=none -z` at the root to match exactly the attributed paths. Include deletions and both sides of renames. Read `git --literal-pathspecs diff --cached --no-renames -- "<path>"` only for paths also holding user changes. Verify only attributed hunks are staged.
 
-    Apply step 3's manifest hash and `index` proof. Without that proof, match each staged blob, mode or deletion against the verified change set, excluding user hunks. Stop on any uncertainty or mismatch. Pass the digest, a description of the staged changes and the list of shared paths to this skill. Require the digest to match this skill's snapshot.
+    Apply step 3's manifest hash and `index` proof. Without that proof, match each staged blob, mode or deletion against the verified change set, excluding user hunks. Stop on any uncertainty or mismatch. Pass this skill the staged-set digest, a description of the staged changes and the shared paths, those also holding user changes. Require that staged-set digest to match this skill's snapshot.
 
     **Initial reads.** Batch these in one call, separated by newlines. Give each required read an explicit failure exit, such as `|| exit "$?"`.
 
@@ -73,7 +73,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     Skip an optional path only when it is absent. Stop if a directory listing or a read of a present path fails.
 
-    In ordinary mode, draft from the caller's description, this session's work and the stat. Read the staged diff of each shared or unexplained path with the path command above. Reuse the caller's reads at the matching digest. For a user-invoked commit, always read each path's diff where this session did not write the entire staged change. A message suggestion or stat alone cannot establish what changed.
+    In ordinary mode, draft from the caller's description, this session's work and the stat. Read the staged diff of each shared or unexplained path with the path command above. Reuse the caller's reads at the matching digest. For a user-invoked commit, always read each path's diff where this session did not write the entire staged change. Read the session-written paths' diffs too unless step 3's manifest hash and `index` proof pass before drafting. A user can edit and restage a session-written path, and that proof ties every staged byte to the session's green boundary. A message suggestion or stat alone cannot establish what changed.
 
     Finish truncated reads from the saved output or in chunks. Stop on a denied, failed or incomplete required read or scan, or if the staged set changes.
 
@@ -91,24 +91,34 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     (
       set -o pipefail || exit 1
       export LC_ALL=C
-      git diff --cached --name-status --no-renames --ignore-submodules=none |
+      git -c core.quotePath=false diff --cached --name-status --no-renames --ignore-submodules=none |
         awk -F '\t' '
           { print "coverage", $0 }
-          $1 != "D" && tolower($2) ~ /(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx))"?$/ {
+          $1 != "D" && tolower($2) ~ /(^"?|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx))"?$/ {
             print "credential file", $2
           }' || exit 1
-      git diff --cached --no-ext-diff --no-textconv --no-color -U0 |
+      git -c core.quotePath=false diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
         awk '
+          # mawk has no {n} intervals and reads them as literal braces, so build fixed-length runs by repetition.
+          function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
+          BEGIN {
+            tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"
+            tok = tok "|(^|[^a-z0-9])(gh[pousr]_|[rs]k_(live|test)_|sk-" rep("[a-z0-9_-]", 12) "|(akia|asia)" rep("[a-z0-9]", 16)
+            tok = tok "|aiza" rep("[a-z0-9_-]", 20) "|npm_" rep("[a-z0-9]", 10) ")"
+            tok = tok "|://[^/[:space:]:@]+:[^/[:space:]@]+@|bearer[[:space:]]+" rep("[a-z0-9._~+/=-]", 16)
+            tok = tok "|eyj[a-z0-9_-]+[.]eyj|hooks[.]slack[.]com/services/"
+          }
           /^diff --git / { file = $0; hunk = 0; next }
-          !hunk && /^\+\+\+ b\// { file = substr($0, 7); next }
+          !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); next }
           /^@@ / { line = $3 + 0; hunk = 1; next }
           hunk && /^\+/ {
             s = tolower(substr($0, 2))
-            if (s ~ /-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|gh[pousr]_|glpat-|xox[baprs]-|sk-[a-z0-9_-]{12}|[rs]k_(live|test)_|(akia|asia)[a-z0-9]{16}|aiza[a-z0-9_-]{20}|npm_[a-z0-9]{10}/ ||
-                s ~ /(pass(word|wd)?|token|secret|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
+            if (s ~ tok ||
+                s ~ /(pass(word|wd)?|token|secret|authorization|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
               print "secret", file, line
             if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*log|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])print[[:space:]]*\(/ ||
-                s ~ /^[[:space:]]*(\/\*|<!--|(\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]]))/)
+                tolower(file) !~ /\.(md|mdx|txt)"?[[:space:]]*$/ &&
+                s ~ /^[[:space:]]*(\/\*|<!--|\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]])/)
               print "debug", file, line
             line++
           }'
@@ -116,6 +126,8 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     ```
 
     For each line match, read only its surrounding staged hunk. Confirm secret-looking values, credential files, debug statements and commented-out code blocks. Compare every `coverage` path with the draft, including paths with no additions. In amend mode use the complete replacement for message coverage. Flag each unexplained path. A named change covers the lockfiles, snapshots and generated files it regenerates.
+
+    The scan cannot match every credential form. Read the added lines of each path whose diff step 1 did not read when it is a configuration or environment file, such as `.env*`, `*.json`, `*.yaml`, `*.yml`, `*.toml`, `*.ini`, `*.conf` or `*.properties`. Do the same for content an executor or other agent wrote. Use step 1's path command. Count each credential found as a `secret` hit at its path and line.
 
     On a hit, first write the message file as step 4 writes it, in a call of its own, so a "no" can name it. Then ask one question listing every hit with its path, line when applicable and all matching categories. Omit secret values. Ask whether to commit anyway. Run no part of step 4 until the answer is "yes". If the structured question interface is unavailable, ask through an available conversational channel. If no channel can receive the answer in this run, state the findings and stop with HEAD and the index unchanged; retain and name the message file.
 
@@ -241,7 +253,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     fi
     ```
 
-    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
+    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the step 2 scan, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
 
     Outside the signing hand-over, whenever the run ends with the message file on disk, name its absolute path and the log's, when a log exists. Say the user can delete them.
 

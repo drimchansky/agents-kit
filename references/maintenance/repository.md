@@ -131,6 +131,7 @@ At each local boundary, run the union of suites mapped to changed surfaces. Incl
 - `scripts/lifecycle-constants.ts`: health-check, task-move, task-state, sweep-scope, and templates suites, which cover its six importers.
 - `references/templates/` and the three scripts its suite drives: `node --test tests/templates.test.ts`.
 - `skills/review-pr-loop/SKILL.md`: `node --test tests/review-pr-loop.test.ts`.
+- `skills/commit/SKILL.md` or `tests/commit-scan.test.ts`: `node --test tests/commit-scan.test.ts`.
 - `references/workflow/probe-engines-cross-vendor.md`: `node --test tests/probe-engines-cross-vendor.test.ts`.
 - `references/workflow/secretary-contract.md`, `references/secretary/runbook-maintenance.md`, `agents/secretary.md`, or `agents/secretary.toml`: `node --test tests/setup-install.test.ts`.
 - `skills/start-secretary/SKILL.md`: `node --test tests/start-secretary.test.ts tests/setup-install.test.ts`.
