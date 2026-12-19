@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { CLAUDE_EVENTS, CLAUDE_START, CODEX_EVENTS, legacyWatchdog } from "./fixtures/watchdog/hooks.ts";
 import { exec, mapLimit } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
@@ -137,6 +138,10 @@ const PRE_COMPACT_NONLIST_HOME = join(DELIVERY, "pre-compact-nonlist", ".claude"
 const PRE_COMPACT_NULL_HOME = join(DELIVERY, "pre-compact-null", ".claude");
 const SESSION_MISSING_HOME = join(DELIVERY, "session-missing", ".claude");
 const SESSION_DIFFERS_HOME = join(DELIVERY, "session-differs", ".claude");
+const SESSION_NONLIST_HOME = join(DELIVERY, "session-nonlist", ".claude");
+const CLAUDE_WATCHDOG_HOME = join(DELIVERY, "watchdog", ".claude");
+const CODEX_WATCHDOG_HOME = join(DELIVERY, "watchdog", ".codex");
+const WATCH_LIST_HOME = join(DELIVERY, "watch-list", ".claude");
 const SETTINGS_INVALID_HOME = join(DELIVERY, "settings-invalid", ".claude");
 const SETTINGS_REPEATED_KEY_HOME = join(DELIVERY, "settings-repeated-key", ".claude");
 const SETTINGS_NONLIST_HOME = join(DELIVERY, "settings-nonlist", ".claude");
@@ -375,7 +380,8 @@ function writeSettings(home: string, events: Record<string, unknown> = {}): void
       Stop: [hookEntry("echo user-stop", "")],
       [HOOK_EVENT]: CLEAN_SUBAGENT_START,
       [PRE_COMPACT_EVENT]: CLEAN_PRE_COMPACT,
-      [SESSION_EVENT]: [hookEntry(CLAUDE_SESSION_COMMAND, "compact")],
+      [SESSION_EVENT]: [hookEntry(CLAUDE_SESSION_COMMAND, "compact"), CLAUDE_START],
+      ...CLAUDE_EVENTS,
       ...events,
     },
   };
@@ -383,7 +389,7 @@ function writeSettings(home: string, events: Record<string, unknown> = {}): void
 }
 
 function writeCodexHooks(home: string, sessionStart: unknown): void {
-  writeFileSync(join(home, "hooks.json"), JSON.stringify({ hooks: { SessionStart: sessionStart } }));
+  writeFileSync(join(home, "hooks.json"), JSON.stringify({ hooks: { SessionStart: sessionStart, ...CODEX_EVENTS } }));
 }
 
 function kitBlock(): string {
@@ -478,6 +484,10 @@ function writeDeliveryFixtures(): void {
     PRE_COMPACT_NULL_HOME,
     SESSION_MISSING_HOME,
     SESSION_DIFFERS_HOME,
+    SESSION_NONLIST_HOME,
+    CLAUDE_WATCHDOG_HOME,
+    CODEX_WATCHDOG_HOME,
+    WATCH_LIST_HOME,
     SETTINGS_INVALID_HOME,
     SETTINGS_REPEATED_KEY_HOME,
     SETTINGS_NONLIST_HOME,
@@ -536,8 +546,18 @@ function writeDeliveryFixtures(): void {
   writeSettings(PRE_COMPACT_DIFFERS_HOME, { [PRE_COMPACT_EVENT]: [hookEntry(KIT_PRE_COMPACT_COMMAND, "manual")] });
   writeSettings(PRE_COMPACT_NONLIST_HOME, { [PRE_COMPACT_EVENT]: { matcher: "auto" } });
   writeSettings(PRE_COMPACT_NULL_HOME, { [PRE_COMPACT_EVENT]: null });
-  writeSettings(SESSION_MISSING_HOME, { [SESSION_EVENT]: [hookEntry("echo user-start", "compact")] });
-  writeSettings(SESSION_DIFFERS_HOME, { [SESSION_EVENT]: [hookEntry(CLAUDE_SESSION_COMMAND, "startup")] });
+  writeSettings(SESSION_MISSING_HOME, { [SESSION_EVENT]: [hookEntry("echo user-start", "compact"), CLAUDE_START] });
+  writeSettings(SESSION_DIFFERS_HOME, { [SESSION_EVENT]: [hookEntry(CLAUDE_SESSION_COMMAND, "startup"), CLAUDE_START] });
+  writeSettings(SESSION_NONLIST_HOME, { SessionStart: {} });
+  writeSettings(CLAUDE_WATCHDOG_HOME, {
+    SessionStart: [hookEntry(CLAUDE_SESSION_COMMAND, "compact")],
+    FileChanged: [CLAUDE_START],
+    SessionEnd: [CLAUDE_START, hookEntry(legacyWatchdog(CLAUDE_START.hooks[0].command))],
+  });
+  writeSettings(WATCH_LIST_HOME, {
+    CwdChanged: [{ hooks: [{ type: "command", command: "direnv export json" }] }],
+    FileChanged: [...CLAUDE_EVENTS.FileChanged, hookEntry("echo user-env", ".envrc")],
+  });
   writeFileSync(join(SETTINGS_INVALID_HOME, "settings.json"), '{\n  "hooks": {\n');
   writeFileSync(join(SETTINGS_REPEATED_KEY_HOME, "settings.json"), '{"model": "first", "model": "second", "hooks": {}}');
   writeFileSync(join(SETTINGS_NONLIST_HOME, "settings.json"), JSON.stringify({ hooks: { [HOOK_EVENT]: {} } }));
@@ -556,6 +576,12 @@ function writeDeliveryFixtures(): void {
 
   const orca = hookEntry("orca start", "^compact$");
   const codexEntry = { hooks: [{ command: CODEX_SESSION_COMMAND, type: "command" }], matcher: "^compact$" };
+  const [handler] = CODEX_EVENTS.UserPromptSubmit[0].hooks;
+  writeFileSync(join(CODEX_WATCHDOG_HOME, "hooks.json"), JSON.stringify({ hooks: {
+    SessionStart: [codexEntry],
+    UserPromptSubmit: [{ hooks: [{ ...handler, timeout: 10 }] }],
+    SessionEnd: [hookEntry(`${handler.command} --user`)],
+  } }));
   writeCodexHooks(CLEAN_CODEX_HOME, [orca, codexEntry]);
   writeCodexHooks(CODEX_SESSION_MISSING, [orca, hookEntry(`${CODEX_SESSION_COMMAND} --user`, "^compact$")]);
   writeCodexHooks(CODEX_SESSION_DIFFERS, [hookEntry(CODEX_SESSION_COMMAND, "resume")]);
@@ -1825,21 +1851,26 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
     const { report, stderr } = installsRun;
     assert.strictEqual(stderr, "", "readable install fixtures must produce no warnings");
     assert.strictEqual(report.scanned, 5, "scanned count of marker-owned items");
-    assert.strictEqual(findingCount(report, "install-drift"), 27, "install-drift finding count");
+    assert.strictEqual(findingCount(report, "install-drift"), 32, "install-drift finding count");
     assert.deepStrictEqual(
       [
         findingDetail(report, "install-drift", ".claude/rules/agents-kit-core-rules.md"),
         ...findingDetails(report, "install-drift", ".claude/settings.json"),
         findingDetail(report, "install-drift", ".codex/AGENTS.md"),
-        findingDetail(report, "install-drift", ".codex/hooks.json"),
+        ...findingDetails(report, "install-drift", ".codex/hooks.json"),
       ],
       [
         "missing in install",
         `${HOOK_EVENT} hook entry missing in install`,
         `${PRE_COMPACT_EVENT} hook entry missing in install`,
         `${SESSION_EVENT} hook entry missing in install`,
+        "SessionStart watchdog hook entry missing in install",
+        "FileChanged hook entry missing in install",
+        "SessionEnd hook entry missing in install",
         "core-rules block missing in install",
         `${SESSION_EVENT} hook entry missing in install`,
+        "UserPromptSubmit hook entry missing in install",
+        "SessionEnd hook entry missing in install",
       ],
       "a home installed before always-on delivery reports each delivery item it lacks",
     );
@@ -1983,7 +2014,7 @@ describe("each single-home --installs fixture, compared once", () => {
     CONFLICT_HOME, BLOCKED_FRESH_HOME, RULE_UNMARKED_HOME, RULE_SYMLINK_HOME,
     RULE_DIRECTORY_HOME, RULE_DIRECTORY_LINK_HOME, SETTINGS_INVALID_HOME, SETTINGS_REPEATED_KEY_HOME,
     SETTINGS_NONLIST_HOME, SETTINGS_HOOKS_ARRAY_HOME, SETTINGS_DANGLING_HOME, RULES_DANGLING_HOME,
-    RULES_FILE_HOME, RULES_FILE_LINK_HOME, SETTINGS_DIRECTORY_HOME, PRE_COMPACT_NONLIST_HOME,
+    RULES_FILE_HOME, RULES_FILE_LINK_HOME, SETTINGS_DIRECTORY_HOME, PRE_COMPACT_NONLIST_HOME, SESSION_NONLIST_HOME,
     BLOCK_UNMATCHED_HOME, BLOCK_REVERSED_HOME, AGENTS_DANGLING_HOME,
     CODEX_HOOKS_INVALID, CODEX_ROOT_ARRAY, CODEX_HOOKS_ARRAY, CODEX_HOOKS_NONLIST, CODEX_HOOKS_UNSAFE_INTEGER, CODEX_HOOKS_LOSSY_EXPONENT,
     CODEX_HOOKS_REPEATED_KEY,
@@ -1992,13 +2023,14 @@ describe("each single-home --installs fixture, compared once", () => {
     AGY_RULES_DANGLING_HOME, AGY_RULES_FILE_HOME, AGY_SHARED_CONFLICT_HOME,
     AGY_SHARED_FILE_HOME, AGY_SHARED_LINK_HOME, AGY_SHARED_DANGLING_HOME,
     BLOCKED_FRESH_ANTIGRAVITY_HOME, AGY_FRESH_SHARED_FILE_HOME, AGY_FRESH_SHARED_LINK_HOME,
+    WATCH_LIST_HOME,
   ];
   const rerunHomes = [
     CLAUDE_HOME, CODEX_HOME, STAGING_HOME, MATERIALIZED_HOME, PARTIAL_HOME,
     FRESH_HOME, ABSENT_HOME, RULE_MISSING_HOME, RULE_DIFFERS_HOME,
     HOOK_MISSING_HOME, SETTINGS_MISSING_HOME, HOOK_DIFFERS_HOME,
     HOOK_DOUBLED_HOME, PRE_COMPACT_MISSING_HOME, PRE_COMPACT_DIFFERS_HOME, PRE_COMPACT_NULL_HOME,
-    SESSION_MISSING_HOME, SESSION_DIFFERS_HOME,
+    SESSION_MISSING_HOME, SESSION_DIFFERS_HOME, CLAUDE_WATCHDOG_HOME, CODEX_WATCHDOG_HOME,
     CODEX_SESSION_MISSING, CODEX_SESSION_DIFFERS, CODEX_SESSION_DOUBLED, CODEX_SESSION_NULL, CODEX_HOOKS_EXACT_NUMBER,
     BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME,
     AGY_RULE_MISSING_HOME, AGY_RULE_DIFFERS_HOME, AGY_AGENT_DIFFERS_HOME,
@@ -2142,7 +2174,7 @@ describe("each single-home --installs fixture, compared once", () => {
   });
 
   test("install drift names a user action exactly when setup.ts cannot clear it", () => {
-    const userAction = /(?:move (?:it )?aside|fix the file|repair or remove (?:the link|the markers)) and rerun setup\.ts|empty or remove it/;
+    const userAction = /(?:move (?:it )?aside|fix the file|repair or remove (?:the link|the markers)) and rerun setup\.ts|empty or remove it|remove it or use the manual watch/;
     for (const [homes, needsUserAction] of [[userFixHomes, true], [rerunHomes, false]] as const) {
       for (const home of homes) {
         const { report } = homeRun(home);
@@ -2183,12 +2215,13 @@ describe("each single-home --installs fixture, compared once", () => {
     );
   });
 
-  function assertSettingsDrift(home: string, details: readonly string[], message: string): void {
+  function assertHookDrift(home: string, details: readonly string[], message: string): void {
     const { report, stderr } = homeRun(home);
+    const path = home.endsWith(".codex") ? ".codex/hooks.json" : ".claude/settings.json";
     assert.strictEqual(stderr, "", `${message}: the run must produce no warnings`);
     assert.deepStrictEqual(
       report.findings,
-      details.map((detail) => ({ check: "install-drift", path: ".claude/settings.json", detail })),
+      details.map((detail) => ({ check: "install-drift", path, detail })),
       message,
     );
   }
@@ -2198,16 +2231,39 @@ describe("each single-home --installs fixture, compared once", () => {
   });
 
   test("a missing settings.json reports each kit hook entry missing", () => {
-    assertSettingsDrift(
+    assertHookDrift(
       SETTINGS_MISSING_HOME,
-      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT].map((event) => `${event} hook entry missing in install`),
+      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT, "SessionStart watchdog", "FileChanged", "SessionEnd"].map((event) => `${event} hook entry missing in install`),
       "no settings.json holds no kit entry",
     );
   });
 
   test("a missing or changed Claude SessionStart entry reports one finding for that event", () => {
-    assertOnlyDrift(SESSION_MISSING_HOME, ".claude/settings.json", "SessionStart hook entry missing in install", "only a user hook remains");
+    assertOnlyDrift(SESSION_MISSING_HOME, ".claude/settings.json", "SessionStart hook entry missing in install", "watchdog cannot replace compaction");
     assertOnlyDrift(SESSION_DIFFERS_HOME, ".claude/settings.json", "SessionStart hook entry differs from the entry setup.ts writes", "wrong matcher");
+  });
+
+  test("a malformed shared event reports one repair even when it would hold two kit entries", () => {
+    assertOnlyDrift(SESSION_NONLIST_HOME, ".claude/settings.json",
+      "holds no hooks.SessionStart list — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts", "one list needs repair");
+  });
+
+  test("watchdog drift distinguishes shared events, wake settings, timeouts, duplicates and user commands", () => {
+    assertHookDrift(CLAUDE_WATCHDOG_HOME, [
+      "SessionStart watchdog hook entry missing in install",
+      "FileChanged hook entry differs from the entry setup.ts writes",
+      "SessionEnd hook entry differs from the entry setup.ts writes",
+    ], "Claude watchdog drift");
+    assertHookDrift(CODEX_WATCHDOG_HOME, [
+      "UserPromptSubmit hook entry differs from the entry setup.ts writes",
+      "SessionEnd hook entry missing in install",
+    ], "Codex watchdog drift");
+  });
+
+  test("each user CwdChanged or FileChanged entry is drift, while the kit FileChanged entry is not", () => {
+    const detail = (entry: string) =>
+      `hooks.${entry} is not a kit entry — it can return watchPaths, which replace the watchdog's watch list and silently stop managed-check wakes; remove it or use the manual watch`;
+    assertHookDrift(WATCH_LIST_HOME, [detail("CwdChanged[0]"), detail("FileChanged[1]")], "user watch-list hooks");
   });
 
   test("settings without the kit PreCompact entry report it missing while user PreCompact hooks stay", () => {
@@ -2316,8 +2372,10 @@ describe("each single-home --installs fixture, compared once", () => {
     assertOnlyDrift(CODEX_HOOKS_REPEATED_KEY, ".codex/hooks.json", `repeats the key "SessionStart" — ${repair}`, "a repeated hook event");
   });
 
-  test("a hook file holding only numbers JSON keeps exactly reports just the missing kit entry", () => {
-    assertOnlyDrift(CODEX_HOOKS_EXACT_NUMBER, ".codex/hooks.json", `${SESSION_EVENT} hook entry missing in install`, "2^53 is exact, so setup.ts merges the file");
+  test("a hook file holding only numbers JSON keeps exactly reports just the missing kit entries", () => {
+    assertHookDrift(CODEX_HOOKS_EXACT_NUMBER,
+      [SESSION_EVENT, "UserPromptSubmit", "SessionEnd"].map((event) => `${event} hook entry missing in install`),
+      "2^53 is exact, so setup.ts merges the file");
   });
 
   test("a Codex AGENTS.md without the core-rules block is drift", () => {

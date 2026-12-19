@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { CLAUDE_EVENTS, CLAUDE_START, CODEX_EVENTS, legacyWatchdog } from "./fixtures/watchdog/hooks.ts";
 import { createLimiter, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
 import {
@@ -834,13 +835,13 @@ async function observeCleanInstall(scenario: Scenario): Promise<CleanInstall> {
       ...kitEntryProblems(kitEntry),
       ...preCompactEntryProblems(preCompactEntry),
       ...sessionEntryProblems(session),
-      ...contentProblems(settings, settingsText({ hooks: { [HOOK_EVENT]: [kitEntry], [PRE_COMPACT_EVENT]: [preCompactEntry], [SESSION_EVENT]: [session] } })),
+      ...contentProblems(settings, settingsText({ hooks: { [HOOK_EVENT]: [kitEntry], [PRE_COMPACT_EVENT]: [preCompactEntry], [SESSION_EVENT]: [session, CLAUDE_START], ...CLAUDE_EVENTS } })),
     ],
     codexSettings: absenceProblems(join(scenario.codex, "settings.json")),
     codexHooks: [
       ...sessionEntryProblems(codexSession, "codex"),
-      ...contentProblems(hooks, settingsText({ hooks: { [SESSION_EVENT]: [codexSession] } })),
-      ...(/trust .*SessionStart.*\/hooks/i.test(stdout) ? [] : ["setup did not tell the user to trust SessionStart in /hooks"]),
+      ...contentProblems(hooks, settingsText({ hooks: { [SESSION_EVENT]: [codexSession], ...CODEX_EVENTS } })),
+      ...(/trust .*SessionStart.*UserPromptSubmit.*SessionEnd.*\/hooks/i.test(stdout) ? [] : ["setup did not name all kit hooks to trust in /hooks"]),
       ...(stdout.includes(SPLIT_HOOKS_NOTICE) ? ["setup printed the split-hooks notice without a config.toml"] : []),
       ...absenceProblems(join(scenario.claude, "hooks.json")),
       ...absenceProblems(join(scenario.antigravity, "hooks.json")),
@@ -1347,8 +1348,8 @@ async function observeDanglingRule(scenario: Scenario): Promise<CollisionRun & S
   };
 }
 
-function orcaHooks(entries: readonly unknown[]): string {
-  return settingsText({ version: 1, hooks: { SessionStart: entries, Stop: [commandEntry("orca stop")] } });
+function orcaHooks(entries: readonly unknown[], events = {}): string {
+  return settingsText({ version: 1, hooks: { SessionStart: entries, Stop: [commandEntry("orca stop")], ...events } });
 }
 
 const ORCA_STARTS = ["orca start", "orca report"].map((command) => ({
@@ -1423,7 +1424,11 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
     ...shared,
     hooks: [USER_COMPACT_HOOK, ...codexSession.hooks, USER_MCP_HOOK, ...last.hooks, USER_PROMPT_HOOK, ...codexSession.hooks, USER_ENV_HOOK, ...USER_EXTRA_ENV_HOOKS],
   };
-  writeFileSync(hooks, orcaHooks([first, mixed, USER_RESUME, codexSession]));
+  const [prompt] = CODEX_EVENTS.UserPromptSubmit;
+  const userPrompt = commandEntry(`${legacyWatchdog(prompt.hooks[0].command)} --user`);
+  writeFileSync(hooks, orcaHooks([first, mixed, USER_RESUME, codexSession], {
+    UserPromptSubmit: [{ hooks: [...userPrompt.hooks, ...prompt.hooks] }, commandEntry(legacyWatchdog(prompt.hooks[0].command))],
+  }));
   const settings = join(scenario.claude, "settings.json");
   const input = withHookEntries(USER_SETTINGS, {
     [HOOK_EVENT]: [
@@ -1439,7 +1444,12 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
       USER_AUTO_COMPACT_ENTRY,
       preCompact,
     ],
-    [SESSION_EVENT]: [USER_START, { ...session, matcher: "clear" }, USER_RESUME, session],
+    [SESSION_EVENT]: [
+      USER_START,
+      { matcher: "clear", hooks: [...session.hooks, ...CLAUDE_START.hooks, ...USER_RESUME.hooks] },
+      session,
+      commandEntry(legacyWatchdog(CLAUDE_START.hooks[0].command)),
+    ],
   });
   mkdirSync(dirname(settings), { recursive: true });
   writeFileSync(settings, settingsText(input));
@@ -1458,10 +1468,14 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
       { matcher: "auto", hooks: [USER_COMPACT_HOOK] },
       USER_AUTO_COMPACT_ENTRY,
     ],
-    [SESSION_EVENT]: [USER_START, session, USER_RESUME],
+    [SESSION_EVENT]: [USER_START, session, CLAUDE_START, { ...USER_RESUME, matcher: "clear" }],
+    ...CLAUDE_EVENTS,
+  });
+  const expectedCodex = orcaHooks([first, codexSession, shared, USER_RESUME], {
+    ...CODEX_EVENTS, UserPromptSubmit: [prompt, userPrompt],
   });
   return {
-    merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([first, codexSession, shared, USER_RESUME]))],
+    merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, expectedCodex)],
     retrust: movedHookProblems(stdout, [
       `${SESSION_EVENT} hook from 1:0 to 2:0 (matcher "startup", command "echo …")`,
       `${SESSION_EVENT} hook from 1:2 to 2:1 (matcher "startup", MCP tool "docs/lookup")`,
@@ -1484,6 +1498,7 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
       `${SESSION_EVENT} hook from 1:21 to 2:19 (matcher "startup", command "…")`,
       `${SESSION_EVENT} hook from 1:22 to 2:20 (matcher "startup", command "…")`,
       `${SESSION_EVENT} hook from 2:0 to 3:0 (matcher "resume", command "echo …")`,
+      'UserPromptSubmit hook from 0:0 to 1:0 (command "node …")',
     ]),
     drift: await settingsDriftProblems(scenario),
     rerun: await rerunProblems(scenario.home, [settings, hooks]),
@@ -1508,10 +1523,11 @@ async function observeAppendedHooks(scenario: Scenario): Promise<SettingsMerge> 
   const expected = withHookEntries(USER_SETTINGS, {
     [HOOK_EVENT]: [...userSubagent, subagent],
     [PRE_COMPACT_EVENT]: [...userPreCompact, preCompact],
-    [SESSION_EVENT]: [USER_START, USER_RESUME, session],
+    [SESSION_EVENT]: [USER_START, USER_RESUME, session, CLAUDE_START],
+    ...CLAUDE_EVENTS,
   });
   return {
-    merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([...userStarts, codexSession]))],
+    merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([...userStarts, codexSession], CODEX_EVENTS))],
     retrust: movedHookProblems(stdout, []),
     drift: await settingsDriftProblems(scenario),
     rerun: await rerunProblems(scenario.home, [settings, hooks]),
@@ -1533,10 +1549,10 @@ async function observeNullHookLists(scenario: Scenario): Promise<NullListMerge> 
   return {
     merged: [
       ...(run.status === 0 ? [] : [`setup.ts exited ${run.status} over null hook lists:\n${run.log}`]),
-      ...contentProblems(hooks, settingsText({ hooks: { SessionStart: [codexSession] } })),
+      ...contentProblems(hooks, settingsText({ hooks: { SessionStart: [codexSession], ...CODEX_EVENTS } })),
       ...contentProblems(
         settings,
-        settingsText(withHookEntries(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session] })),
+        settingsText(withHookEntries(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session, CLAUDE_START], ...CLAUDE_EVENTS })),
       ),
     ],
     drift: await settingsDriftProblems(scenario),
@@ -1610,12 +1626,12 @@ async function observeLinkedFiles(scenario: Scenario): Promise<LinkedFiles> {
       ...linkProblems(settings, syncedSettings),
       ...contentProblems(
         syncedSettings,
-        settingsText(withHookEntries(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session] })),
+        settingsText(withHookEntries(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session, CLAUDE_START], ...CLAUDE_EVENTS })),
       ),
     ],
     codexHooks: [
       ...linkProblems(codexHooks, syncedHooks),
-      ...contentProblems(syncedHooks, settingsText({ hooks: { SessionStart: [codexSession] } })),
+      ...contentProblems(syncedHooks, settingsText({ hooks: { SessionStart: [codexSession], ...CODEX_EVENTS } })),
     ],
     codexAgents: [
       ...linkProblems(codexAgents, syncedCodexAgents),
@@ -1789,8 +1805,8 @@ describe("a clean install into an empty home", () => {
     assertNoProblems(clean.rerun, "a rerun with no source change must reproduce every always-on file");
   });
 
-  test("a missing Claude settings.json is created holding only the kit SubagentStart, PreCompact and SessionStart entries", () => {
-    assertNoProblems(clean.settingsCreated, "a clean install must create settings.json with all three kit hooks");
+  test("a missing Claude settings.json receives all kit hooks, including both SessionStart entries", () => {
+    assertNoProblems(clean.settingsCreated, "a clean install must create settings.json with every kit hook");
   });
 
   test("Codex and Antigravity clean installs receive no settings.json hook", () => {
@@ -1810,7 +1826,7 @@ describe("a clean install into an empty home", () => {
     assertNoProblems(clean.unreadableSummary, "a missing reference must never stop a compaction");
   });
 
-  test("a clean Codex install creates only SessionStart in hooks.json and prints the /hooks trust instruction", () => {
+  test("a clean Codex install creates hooks.json and names all three hooks to trust in /hooks", () => {
     assertNoProblems(clean.codexHooks, "only Codex receives hooks.json and needs trust");
   });
 
@@ -3929,7 +3945,7 @@ describe("settings.json, hooks.json and Codex AGENTS.md linked into a synced dir
     assertNoProblems(linkedFiles.settings, "the merge must write the link target and keep the link");
   });
 
-  test("a symlinked Codex hooks.json with null hooks receives the kit entry through its link", () => {
+  test("a symlinked Codex hooks.json with null hooks receives all kit entries through its link", () => {
     assertNoProblems(linkedFiles.codexHooks, "the merge must treat null hooks as absent and keep the link");
   });
 

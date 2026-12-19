@@ -56,19 +56,27 @@ function notice(silenceMs: number, since: number): string {
   return `silent ${Math.floor(silenceMs / 1000)}s since ${new Date(since).toISOString()}`;
 }
 
+export function silenceIntervals(intervalMs: number) {
+  let previous: { since: number; multiple: number } | undefined;
+  return (now: number, since: number) => {
+    const silence = now - since;
+    const multiple = Math.floor(silence / intervalMs);
+    const due = previous !== undefined && multiple >= 1 && (since !== previous.since || multiple > previous.multiple);
+    previous = { since, multiple };
+    const elapsed = ((silence % intervalMs) + intervalMs) % intervalMs;
+    return { silence, multiple, due, wait: Math.min(Math.ceil(intervalMs - elapsed), MAX_TIMER_MS) };
+  };
+}
+
 export async function watch(options: Options, clock: Clock, write: (line: string) => void): Promise<never> {
   const started = clock.now();
   const lastRead = new Map<string, number>();
-  let previous: { readonly since: number; readonly multiple: number } | null = null;
+  const check = silenceIntervals(options.intervalMs);
   for (;;) {
     const since = newestChange(options.files, lastRead) ?? started;
-    const silence = clock.now() - since;
-    const multiple = Math.floor(silence / options.intervalMs);
-    const isNewMultiple = previous !== null && multiple >= 1 && (since !== previous.since || multiple > previous.multiple);
-    if (isNewMultiple) write(notice(silence, since));
-    previous = { since, multiple };
-    const elapsed = ((silence % options.intervalMs) + options.intervalMs) % options.intervalMs;
-    await clock.sleep(Math.min(Math.ceil(options.intervalMs - elapsed), MAX_TIMER_MS));
+    const { due, silence, wait } = check(clock.now(), since);
+    if (due) write(notice(silence, since));
+    await clock.sleep(wait);
   }
 }
 

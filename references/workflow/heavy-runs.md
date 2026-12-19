@@ -4,27 +4,79 @@ Queue every Nx command that targets multiple projects, even when `nx affected` o
 
 Queue e2e runs that cover a whole project or more, such as `npx nx e2e checkout-e2e`. Run named spec files in one project directly, with or without a test-name filter. Examples include `npx nx e2e checkout-e2e --spec=src/e2e/guest.cy.ts` and, outside Nx, `npx playwright test e2e/guest.spec.ts --grep "saved card"` and `node --test tests/cart.test.ts`.
 
+For background checks where [managed checks](./delegated-waiting.md#managed-background-checks) apply, follow their launch and collection. Direct means outside the queue. Keep each queued invocation inside a script on the heavy runner. Redirect the runner itself when the phase writes to a log.
+
 Wrap each queued command from its original working directory. Preserve the executable, argument boundaries, environment and standard streams. Label the run with the repository and suite, affected target or run-many target, for example `shop checkout e2e`, `shop nx affected test` or `shop nx run-many test`.
 
-Read `kitRoot` from `~/.config/agents-kit/config.json`. Expand a leading `~/` against the user's home. Before launch, confirm that `scripts/heavy-run.ts` exists as a file in the resolved checkout. In the original working directory and environment, run `node -p process.features.typescript` and confirm that it prints `strip` or `transform`. Then create the receipt directory once. With an assigned scratch directory, run `mktemp -d "<scratch>/heavy.XXXXXXXX"` with `<scratch>` set to its absolute path. With `none (<reason>)` as your scratch directory, create no directory under [the agent scratch rules](./agent-scratch.md#agent-rules); this step fails with that reason. Otherwise, run `mktemp -d "<root>/agents-kit-heavy.XXXXXXXX"` with `<root>` set to the absolute path of the shared scratch root under [session-owned scratch](./agent-scratch.md#session-owned-scratch). Retain the returned absolute path and use an unused `receipt.json` inside it. Keep this private directory for this invocation alone.
+## Launcher preflight
 
-If any of these steps fails, launch the original command directly once. Your reply to the user includes this exact line, unchanged except for the filled-in `<reason>`, beside its account of that direct run: `heavy-run queue unavailable: <reason>`. Submit and collect that launch with the host steps in [Launch and collect](#launch-and-collect). Use `no kitRoot configured` when the config file or key is absent. Use `config unreadable: <error>` when the file exists but cannot be read. Use `config malformed` when the file does not parse as a JSON object or `kitRoot` is not a nonempty string. Use `helper missing at <path>` with the helper's absolute path when it does not exist as a file. Use `node cannot strip TypeScript types` when the probe fails or prints anything else. Use the `mktemp` error when `mktemp` cannot create the receipt directory.
+For either launcher, read `kitRoot` from `~/.config/agents-kit/config.json` and expand a leading `~/` against the user's home. Verify the launcher file and each kit module it loads, resolved against `kitRoot`. Both launchers load `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. `scripts/direct-run.ts` also loads `scripts/heavy-run.ts` and `scripts/watchdog-recovery.ts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
+
+Where [managed checks](./delegated-waiting.md#managed-background-checks) apply, also confirm before launch that the launcher can write its notice store. Run this probe in the same environment.
+
+```sh
+mkdir -p -m 700 "$HOME/.local/state/agents-kit/watchdog" && rm "$(mktemp "$HOME/.local/state/agents-kit/watchdog/probe.XXXXXXXX")"
+```
+
+If the probe fails, managed checks don't apply to that command. Launch it under the [manual watch](./delegated-waiting.md#manual-watch) instead. Queued commands still use the queue.
+
+## Queue preparation
+
+For `scripts/heavy-run.ts`, create one private receipt directory per invocation after preflight. Use absolute paths.
+
+- [Assigned scratch](./agent-scratch.md#agent-rules) — `mktemp -d "<scratch>/heavy.XXXXXXXX"`. With `none (<reason>)` skip creation and treat the reason as failure.
+- [Session-owned scratch](./agent-scratch.md#session-owned-scratch) — `mktemp -d "<root>/agents-kit-heavy.XXXXXXXX"` under the shared scratch root.
+
+Keep the returned path and use a fresh `receipt.json` inside it.
+
+If queue preflight or preparation fails, [launch and collect](#launch-and-collect) the original command directly once. Beside that run in your reply include exactly `heavy-run queue unavailable: <reason>`. Fill in the applicable reason.
+
+- Missing config or key — `no kitRoot configured`
+- Unreadable file — `config unreadable: <error>`
+- Invalid JSON object or `kitRoot` other than a nonempty string — `config malformed`
+- Missing launcher or module file — `helper missing at <path>` with its absolute path
+- Failed or unexpected Node probe — `node cannot strip TypeScript types`
+- Directory failure — the `mktemp` error or assigned scratch refusal reason
 
 ## Launch and collect
 
-From the original working directory, launch the following command with the resolved checkout, chosen label and fresh receipt path. Replace the final arguments with the original command's exact argument list.
+Run from the original directory with the exact command arguments. Keep the subshell inside scripts so receipt handling and later phases run. Omit the parentheses for a standalone launch.
 
 ```sh
-exec node "$kit_root/scripts/heavy-run.ts" run --label "$run_label" --receipt "$receipt" -- "$@"
+(
+exec /bin/sh -c 'exec env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$@" 3<<OPTIONS 4<<COVERAGE
+${NODE_OPTIONS+=$NODE_OPTIONS}
+OPTIONS
+${NODE_V8_COVERAGE+=$NODE_V8_COVERAGE}
+COVERAGE
+' sh "$kit_root/scripts/heavy-run.ts" run --worker-node-env --label "$run_label" --receipt "$receipt" -- "$@"
+)
 ```
 
-On Claude Code, submit the command with Bash background execution. Retain the task ID, collect the completion status, and read its output file. On Codex, use a persistent command session. Retain the session ID, collect all output and wait for its exit status. On every host, apply [the shell collection and silence-watch procedure](./delegated-waiting.md#shell-commands). A waiting diagnostic means the invocation still owns its place. Continue collecting that same invocation.
+Follow [shell collection](./delegated-waiting.md#shell-commands) through exit. A waiting diagnostic means the invocation still owns its place. The [watchdog](../scripts/heavy-run.md) starts at command spawn, even inside a quiet script. Match a `queued` notice to the receipt ID. It concerns a running command. Queued commands and their workers are observation-only. Never replay a worker, parent or script on the strength of a notice.
 
-Keep `exec` in the helper command above, although that procedure launches without `exec`. On Claude Code and Antigravity, launch the procedure's pid-file prefix followed by the helper command. On Codex, and wherever the procedure omits that prefix, launch the helper command alone.
+Keep both `exec` calls. Add the pid-file prefix only where [manual watching](./delegated-waiting.md#manual-watch) requires one. For a direct fallback before launch, apply [the direct check procedure](./delegated-waiting.md#managed-background-checks) where available.
+
+### Claude Code subagents
+
+Add `-u CLAUDE_CODE_SESSION_ID` after `-u NODE_V8_COVERAGE` in the recipe's inner `env` call. The runner then sends no notices to the main session, which cannot match them. The queued command also runs without that variable. Watch the launch under the [manual watch](./delegated-waiting.md#manual-watch). The managed fallback in [Decide whether to retry](#decide-whether-to-retry) does not apply. Use `heavy_result "$collected_status" "$receipt" "$@"` there.
 
 ## Decide whether to retry
 
-Use the collected numeric status, the original private receipt path, and the exact command arguments from launch. Run the following function **once** in the original working directory and environment. Invoke it as `heavy_result "$collected_status" "$receipt" "$@"`. Preserve its return status. A missing completion status needs further collection.
+Collect the numeric exit status first. Run the function below **once** in the original directory and environment. Use the original private receipt path and exact command arguments. Preserve the function's return status.
+
+For a [managed fallback](./delegated-waiting.md#managed-background-checks) with the direct launcher available, use a fresh ID path beside the receipt. Include `--log` for each known progress file. Apply [direct cancellation](../scripts/direct-run.md#cancellation) during the fallback.
+
+```sh
+heavy_result "$collected_status" "$receipt" /bin/sh -c 'exec env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$@" 3<<OPTIONS 4<<COVERAGE
+${NODE_OPTIONS+=$NODE_OPTIONS}
+OPTIONS
+${NODE_V8_COVERAGE+=$NODE_V8_COVERAGE}
+COVERAGE
+' sh "$kit_root/scripts/direct-run.ts" --worker-node-env --run-id-file "${receipt%/*}/run-ids" -- "$@"
+```
+
+Otherwise use `heavy_result "$collected_status" "$receipt" "$@"`.
 
 ```sh
 heavy_result() {
@@ -32,7 +84,7 @@ heavy_result() {
   heavy_receipt=$2
   shift 2
   if [ "$heavy_status" != 125 ]; then return "$heavy_status"; fi
-  if node - "$heavy_receipt" <<'RECEIPT'
+  if env -u NODE_OPTIONS -u NODE_V8_COVERAGE node - "$heavy_receipt" <<'RECEIPT'
 const fs = require("node:fs");
 try {
   const fd = fs.openSync(process.argv[2], fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);

@@ -38,23 +38,37 @@ const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
 const SUBAGENT_HOOK_SCRIPT = `const p=require("path").join(require("os").homedir(),".claude","rules","${RULE_FILE}");process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:require("fs").readFileSync(p,"utf8")}}))`;
 const PRE_COMPACT_HOOK_SCRIPT = `try{process.stdout.write(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","references","workflow","compaction-summary.md")))}catch{}`;
+interface HookCommand {
+  readonly type: string;
+  readonly command: string;
+  readonly asyncRewake?: boolean;
+  readonly timeout?: number;
+}
 interface KitHook {
   readonly event: string;
-  readonly entry: { readonly matcher?: string; readonly hooks: readonly { readonly type: string; readonly command: string }[] };
+  readonly entry: { readonly matcher?: string; readonly hooks: readonly HookCommand[] };
 }
 interface HookFile {
   readonly file: string;
   readonly entries: readonly KitHook[];
 }
 
+const WATCHDOG_ENV = "env -u NODE_OPTIONS -u NODE_V8_COVERAGE ";
+
+function moduleHook(host: "claude" | "codex", name: "compact" | "watchdog"): HookCommand {
+  const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-${name}.mts"))}catch{}'`;
+  return { type: "command", command: name === "watchdog" ? WATCHDOG_ENV + command : command };
+}
+
 function sessionStartHook(host: "claude" | "codex"): KitHook {
-  const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-compact.mts"))}catch{}'`;
   return {
     event: "SessionStart",
-    entry: { matcher: host === "claude" ? "compact" : "^compact$", hooks: [{ type: "command", command }] },
+    entry: { matcher: host === "claude" ? "compact" : "^compact$", hooks: [moduleHook(host, "compact")] },
   };
 }
 
+const CLAUDE_WATCHDOG = moduleHook("claude", "watchdog");
+const CODEX_WATCHDOG = { ...moduleHook("codex", "watchdog"), timeout: 3 };
 const KIT_HOOKS = {
   claude: {
     file: "settings.json",
@@ -65,10 +79,25 @@ const KIT_HOOKS = {
       },
       { event: "PreCompact", entry: { hooks: [{ type: "command", command: `node -e '${PRE_COMPACT_HOOK_SCRIPT}'` }] } },
       sessionStartHook("claude"),
+      { event: "SessionStart", entry: { hooks: [CLAUDE_WATCHDOG] } },
+      { event: "FileChanged", entry: { hooks: [{ ...CLAUDE_WATCHDOG, asyncRewake: true }] } },
+      { event: "SessionEnd", entry: { hooks: [CLAUDE_WATCHDOG] } },
     ],
   },
-  codex: { file: "hooks.json", entries: [sessionStartHook("codex")] },
+  codex: {
+    file: "hooks.json",
+    entries: [
+      sessionStartHook("codex"),
+      { event: "UserPromptSubmit", entry: { hooks: [CODEX_WATCHDOG] } },
+      { event: "SessionEnd", entry: { hooks: [CODEX_WATCHDOG] } },
+    ],
+  },
 } satisfies Record<"claude" | "codex", HookFile>;
+
+function hookName({ event, entry }: KitHook): string {
+  return event === "SessionStart" && entry.hooks[0].command === CLAUDE_WATCHDOG.command ? "SessionStart watchdog" : event;
+}
+
 const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
 const BLOCK_END = "<!-- agents-kit:core-rules:end -->";
 const AGENT_MARKER_PREFIX = ".agents-kit-";
@@ -285,7 +314,10 @@ function installRuleFile(homeDir: string, frontmatter = ""): void {
   console.log(`  rules/${RULE_FILE}`);
 }
 
-const isKitHook = (hook: unknown, command: string): boolean => isJsonObject(hook) && hook.command === command;
+function isKitHook(hook: unknown, command: string): boolean {
+  return isJsonObject(hook) && (hook.command === command ||
+    (command.startsWith(WATCHDOG_ENV) && hook.command === command.slice(WATCHDOG_ENV.length)));
+}
 
 function isKitHookEntry(entry: unknown, command: string): entry is JsonObject & { hooks: unknown[] } {
   return isJsonObject(entry) && Array.isArray(entry.hooks) && entry.hooks.some((hook) => isKitHook(hook, command));
@@ -421,7 +453,7 @@ export function mergeHookJson(current: string, host: keyof typeof KIT_HOOKS): Ho
   }
   const merged = { ...hooks };
   for (const kitHook of entries) {
-    const list = hooks[kitHook.event] ?? [];
+    const list = merged[kitHook.event] ?? [];
     if (!Array.isArray(list)) return refuse(`does not hold an object whose hooks.${kitHook.event} is a list`);
     merged[kitHook.event] = withKitEntry(list, kitHook);
   }
@@ -451,7 +483,7 @@ function installHookFile(homeDir: string, host: keyof typeof KIT_HOOKS): HookMer
     reportSkipped(`Skipping the kit hooks: ${hookPath} could not be written (${String(error)}). Fix the file and rerun.`);
     return null;
   }
-  for (const { event } of entries) console.log(`  ${file} ${event} hook`);
+  for (const kitHook of entries) console.log(`  ${file} ${hookName(kitHook)} hook`);
   return result;
 }
 
@@ -459,8 +491,8 @@ function printCodexHookNotices(homeDir: string, { before, after }: HookMerge): v
   const moved = movedUserHooks(before, after, KIT_HOOKS.codex.entries);
   const retrust = moved.length === 0
     ? ""
-    : ` Setup moved ${moved.join(", ")}. Codex keys enable settings by position, so each now applies to whichever hook sits in that slot. In /hooks, check that the kit hook and each moved hook are enabled only as intended before renewing trust.`;
-  console.log(`  Trust the kit SessionStart hook in Codex /hooks.${retrust} Codex skips untrusted hooks.`);
+    : ` Setup moved ${moved.join(", ")}. Codex keys enable settings by position, so each now applies to whichever hook sits in that slot. In /hooks, check that the kit hooks and each moved hook are enabled only as intended before renewing trust.`;
+  console.log(`  Trust the kit SessionStart, UserPromptSubmit and SessionEnd hooks in Codex /hooks.${retrust} Codex skips untrusted hooks.`);
   if (declaresHooks(join(homeDir, "config.toml"))) {
     console.log("  config.toml also declares hooks, so Codex warns at startup. Keep hooks in one file.");
   }

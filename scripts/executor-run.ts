@@ -463,7 +463,9 @@ async function execute(path: string): Promise<Receipt> {
     const reportFd = openSync(artifact("report.txt"), "wx", 0o600);
     const { undelivered, ...child } = await runProcess({ command: request.engine, args, root: request.root, prefix: artifact("run"),
       input, control, record: receipt.artifacts.child, stdout: (chunk) => events.consume(chunk),
-      env: request.engine === "claude" ? { ...process.env, CLAUDE_CODE_EFFORT_LEVEL: undefined } : undefined });
+      env: request.engine === "claude" ? {
+        ...process.env, CLAUDE_CODE_EFFORT_LEVEL: undefined, CODEX_THREAD_ID: undefined, CODEX_SESSION_ID: undefined,
+      } : { ...process.env, CLAUDE_CODE_SESSION_ID: undefined } });
     receipt.child = child;
     if (undelivered) receipt.diagnostics.push(undelivered);
     events.finish();

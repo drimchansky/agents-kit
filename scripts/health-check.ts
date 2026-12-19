@@ -73,23 +73,37 @@ const RULE_FILE = join("rules", `${RULE_NAME}.md`);
 const RULE_MARKER = join("rules", CORE_RULES_MARKER);
 const SUBAGENT_HOOK_SCRIPT = `const p=require("path").join(require("os").homedir(),".claude","rules","${RULE_NAME}.md");process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:require("fs").readFileSync(p,"utf8")}}))`;
 const PRE_COMPACT_HOOK_SCRIPT = `try{process.stdout.write(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","references","workflow","compaction-summary.md")))}catch{}`;
+interface HookCommand {
+  readonly type: string;
+  readonly command: string;
+  readonly asyncRewake?: boolean;
+  readonly timeout?: number;
+}
 interface KitHook {
   readonly event: string;
-  readonly entry: { readonly matcher?: string; readonly hooks: readonly { readonly type: string; readonly command: string }[] };
+  readonly entry: { readonly matcher?: string; readonly hooks: readonly HookCommand[] };
 }
 interface HookFile {
   readonly file: string;
   readonly entries: readonly KitHook[];
 }
 
+const WATCHDOG_ENV = "env -u NODE_OPTIONS -u NODE_V8_COVERAGE ";
+
+function moduleHook(host: "claude" | "codex", name: "compact" | "watchdog"): HookCommand {
+  const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-${name}.mts"))}catch{}'`;
+  return { type: "command", command: name === "watchdog" ? WATCHDOG_ENV + command : command };
+}
+
 function sessionStartHook(host: "claude" | "codex"): KitHook {
-  const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-compact.mts"))}catch{}'`;
   return {
     event: "SessionStart",
-    entry: { matcher: host === "claude" ? "compact" : "^compact$", hooks: [{ type: "command", command }] },
+    entry: { matcher: host === "claude" ? "compact" : "^compact$", hooks: [moduleHook(host, "compact")] },
   };
 }
 
+const CLAUDE_WATCHDOG = moduleHook("claude", "watchdog");
+const CODEX_WATCHDOG = { ...moduleHook("codex", "watchdog"), timeout: 3 };
 const KIT_HOOKS = {
   claude: {
     file: "settings.json",
@@ -100,10 +114,26 @@ const KIT_HOOKS = {
       },
       { event: "PreCompact", entry: { hooks: [{ type: "command", command: `node -e '${PRE_COMPACT_HOOK_SCRIPT}'` }] } },
       sessionStartHook("claude"),
+      { event: "SessionStart", entry: { hooks: [CLAUDE_WATCHDOG] } },
+      { event: "FileChanged", entry: { hooks: [{ ...CLAUDE_WATCHDOG, asyncRewake: true }] } },
+      { event: "SessionEnd", entry: { hooks: [CLAUDE_WATCHDOG] } },
     ],
   },
-  codex: { file: "hooks.json", entries: [sessionStartHook("codex")] },
+  codex: {
+    file: "hooks.json",
+    entries: [
+      sessionStartHook("codex"),
+      { event: "UserPromptSubmit", entry: { hooks: [CODEX_WATCHDOG] } },
+      { event: "SessionEnd", entry: { hooks: [CODEX_WATCHDOG] } },
+    ],
+  },
 } satisfies Record<"claude" | "codex", HookFile>;
+const CLAUDE_WATCH_LIST_EVENTS = ["CwdChanged", "FileChanged"];
+
+function hookName({ event, entry }: KitHook): string {
+  return event === "SessionStart" && entry.hooks[0].command === CLAUDE_WATCHDOG.command ? "SessionStart watchdog" : event;
+}
+
 const CODEX_AGENTS_FILE = "AGENTS.md";
 const CODEX_OVERRIDE_FILE = "AGENTS.override.md";
 const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
@@ -1221,11 +1251,16 @@ function ruleFileFindings(
   return [installDrift(shown, "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts")];
 }
 
+function isKitHook(hook: unknown, command: string): boolean {
+  return isJsonObject(hook) && (hook.command === command ||
+    (command.startsWith(WATCHDOG_ENV) && hook.command === command.slice(WATCHDOG_ENV.length)));
+}
+
 function isKitHookEntry(entry: unknown, command: string): boolean {
   return (
     isJsonObject(entry) &&
     Array.isArray(entry.hooks) &&
-    entry.hooks.some((hook) => isJsonObject(hook) && hook.command === command)
+    entry.hooks.some((hook) => isKitHook(hook, command))
   );
 }
 
@@ -1265,13 +1300,18 @@ function repeatedKey(json: string): string | undefined {
   return undefined;
 }
 
-function hookFindings(home: string, display: string, { file, entries }: HookFile): InstallFinding[] {
+function hookFindings(
+  home: string,
+  display: string,
+  { file, entries }: HookFile,
+  watchListEvents: readonly string[] = [],
+): InstallFinding[] {
   const shown = join(display, file);
-  const missing = (event: string): InstallFinding => installDrift(shown, `${event} hook entry missing in install`);
+  const missing = (hook: KitHook): InstallFinding => installDrift(shown, `${hookName(hook)} hook entry missing in install`);
   const hookText = homeText(join(home, file), shown);
   if (hookText.dangling) return [installDrift(shown, DANGLING_LINK)];
   if (hookText.directory) return [installDrift(shown, DIRECTORY_FILE)];
-  if (hookText.missing) return entries.map(({ event }) => missing(event));
+  if (hookText.missing) return entries.map(missing);
   if (hookText.text === null) return [];
   let parsed: unknown;
   try {
@@ -1287,21 +1327,32 @@ function hookFindings(home: string, display: string, { file, entries }: HookFile
     installDrift(shown, `holds no hooks.${event} list — setup.ts cannot merge the kit hook entries; fix the file and rerun setup.ts`);
   const hooks = isJsonObject(parsed) ? (parsed.hooks ?? {}) : undefined;
   if (!isJsonObject(hooks)) return [misshapenList(entries[0].event)];
-  const misshapen: InstallFinding[] = [];
+  const misshapen = new Set<string>();
   const findings: InstallFinding[] = [];
-  for (const { event, entry } of entries) {
+  for (const hook of entries) {
+    const { event, entry } = hook;
     const list = hooks[event] ?? [];
     if (!Array.isArray(list)) {
-      misshapen.push(misshapenList(event));
+      misshapen.add(event);
       continue;
     }
     const kitEntries = list.filter((candidate) => isKitHookEntry(candidate, entry.hooks[0].command));
-    if (kitEntries.length === 0) findings.push(missing(event));
+    if (kitEntries.length === 0) findings.push(missing(hook));
     else if (kitEntries.length > 1 || !isDeepStrictEqual(kitEntries[0], entry)) {
-      findings.push(installDrift(shown, `${event} hook entry differs from the entry setup.ts writes`));
+      findings.push(installDrift(shown, `${hookName(hook)} hook entry differs from the entry setup.ts writes`));
     }
   }
-  return misshapen.length ? misshapen : findings;
+  if (misshapen.size) return [...misshapen].map(misshapenList);
+  for (const event of watchListEvents) {
+    const list = hooks[event];
+    if (!Array.isArray(list)) continue;
+    const kitCommands = entries.filter((hook) => hook.event === event).map((hook) => hook.entry.hooks[0].command);
+    list.forEach((candidate, index) => {
+      if (kitCommands.some((command) => isKitHookEntry(candidate, command))) return;
+      findings.push(installDrift(shown, `hooks.${event}[${index}] is not a kit entry — it can return watchPaths, which replace the watchdog's watch list and silently stop managed-check wakes; remove it or use the manual watch`));
+    });
+  }
+  return findings;
 }
 
 function codexBlockFindings(kitRoot: string, home: string, display: string): InstallFinding[] {
@@ -1350,7 +1401,7 @@ function coreRulesDeliveryFindings(
   ruleMarker: MarkerState,
 ): InstallFinding[] {
   if (kind === "claude") {
-    return [...ruleFileFindings(kitRoot, home, display, ruleMarker), ...hookFindings(home, display, KIT_HOOKS.claude)];
+    return [...ruleFileFindings(kitRoot, home, display, ruleMarker), ...hookFindings(home, display, KIT_HOOKS.claude, CLAUDE_WATCH_LIST_EVENTS)];
   }
   if (kind === "codex") {
     return [

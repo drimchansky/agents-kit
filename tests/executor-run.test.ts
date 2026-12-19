@@ -10,6 +10,7 @@ import { exitStatus, readRequest, type Request } from "../scripts/executor-run.t
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(REPO, "scripts/executor-run.ts");
+const CODEX_IDS = { CODEX_THREAD_ID: "outer-thread", CODEX_SESSION_ID: "outer-session" };
 const TEMP = realpathSync(mkdtempSync(join(tmpdir(), "executor-run-tests-")));
 after(() => rmSync(TEMP, { recursive: true, force: true }));
 
@@ -178,6 +179,8 @@ if (args.includes("--help")) {
   process.stdin.on("data", x => input += x);
   process.stdin.on("end", () => {
     fs.writeFileSync(dir + "/observed.json", JSON.stringify({ args, cwd: process.cwd(), input,
+      claudeId: process.env.CLAUDE_CODE_SESSION_ID,
+      codexIds: { CODEX_THREAD_ID: process.env.CODEX_THREAD_ID, CODEX_SESSION_ID: process.env.CODEX_SESSION_ID },
       effortVariable: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null }));
     if (scenario.edit) fs.writeFileSync("partial.txt", "partial fixture edit");
     if (scenario.linger) {
@@ -267,9 +270,11 @@ function run(f: ReturnType<typeof fixture>, script = SCRIPT, env: NodeJS.Process
 test("Codex receives literal stdin, exact cwd and contract bootstrap with explicit policy", async () => {
   const f = fixture();
   fake(f, { itemError: true });
-  const { status, receipt } = await run(f);
+  const { status, receipt } = await run(f, SCRIPT, { ...CODEX_IDS, CLAUDE_CODE_SESSION_ID: "outer-claude" });
   assert.equal(status, 0);
   const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
+  assert.deepEqual(observed.codexIds, CODEX_IDS);
+  assert.equal(observed.claudeId, undefined);
   assert.equal(observed.cwd, f.root);
   assert.equal(observed.args[observed.args.indexOf("-C") + 1], f.root);
   assert(observed.args.includes('approval_policy="never"'));
@@ -616,9 +621,11 @@ test("a failed turn remains distinct from zero OS exit and malformed streams rem
 test("Claude receives a local executor definition referencing an independent contract root and literal packet", async () => {
   const f = fixture("claude");
   fake(f, { denied: true, report: "Outcome: needs-decision\nPending choices: fixture unresolved\n" });
-  const { status, receipt } = await run(f, SCRIPT, { CLAUDE_CODE_EFFORT_LEVEL: "low" });
+  const { status, receipt } = await run(f, SCRIPT, { ...CODEX_IDS, CLAUDE_CODE_SESSION_ID: "outer-claude", CLAUDE_CODE_EFFORT_LEVEL: "low" });
   assert.equal(status, 0);
   const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
+  assert.deepEqual(observed.codexIds, {});
+  assert.equal(observed.claudeId, "outer-claude");
   assert.equal(observed.effortVariable, null);
   const args: string[] = observed.args;
   const name = args[args.indexOf("--agent") + 1];
