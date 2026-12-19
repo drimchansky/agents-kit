@@ -92,7 +92,7 @@ Infer the mode from the request and the plan, and state it before the first step
 - **Step-by-step**: one step, record it (§4), pause. Default when the plan has more than three steps. Also default when a step touches a sensitive path in `./references/engineering/review.md` § *Risk*.
 - **Full plan**: every step end-to-end, recording each outcome (§5). Default for every other plan, or an explicit "run the whole thing".
 
-Step-by-step pauses after each step's unit outcome and health boundary (§4). Automatic parallel batches remain full-plan only. Establish authorization for checkpoint and final commits under `./references/workflow/task-delivery.md` § *Checkpoint and final commits*, independently of execution mode or requested step range. Propose any missing commit grant here, before §3's capture, or leave those commits off.
+Step-by-step follows §4's **Pause or continue** after each unit outcome. Automatic parallel batches remain full-plan only. Establish authorization for checkpoint and final commits under `./references/workflow/task-delivery.md` § *Checkpoint and final commits*, independently of execution mode or requested step range. Propose any missing commit grant here, before §3's capture, or leave those commits off.
 
 ### 3. Initialize Execution State
 
@@ -134,14 +134,14 @@ Run the loop in `./references/workflow/execution-loop.md`: the five beats, the t
     - [x] **What:** <unchanged> ([result](./result.md#step-1--add-csv-writer))
     ```
 
-- **Pause or continue**: step-by-step stops after each step and reports. Full-plan continues subject to **Open checks**. Before pausing, finish any ready checkpoint and any final commit gate due under §7.
+- **Pause or continue**: finish any ready checkpoint first. Once local implementation is complete, proceed through §7 in either mode. Otherwise continue in full-plan mode, subject to **Open checks**, or pause and report in step-by-step mode.
 - **Blocked**: a Stop-the-Line that can't clear this session. Set the plan's `**Status:**` to `blocked`; write a `## Blocked` section in the result file naming what failed, what was tried, what's needed or awaited, and the last health boundary that passed with what it covered; rewrite `## Current state` naming the blocker; stop. Never skip ahead. Copy that boundary from Current state's `**Last green:**` line, never from `history.md`. When that line is absent or reads `none`, write `none`.
-- **Health boundaries**: every step-by-step pause, after the step's outcome proof and before recording the result; every authored checkpoint after its assertions; each natural batch bound before dependent work; the final implementation boundary before acceptance in either mode; and every later-run `in-review → done` finalization, as a fresh boundary recorded in Acceptance's `**Health:**` field. A final-step pause, checkpoint, or batch bound shares the final health pass when it covers the unchanged final implementation tree. Each boundary that passes rewrites Current state's `**Last green:**` line under `./references/workflow/task-result.md` § *Record keys*. Between boundaries a step proves only its own outcome tier (`./references/workflow/execution-loop.md` § *Two verification tiers*); the integrated recipe (`./references/engineering/verification.md` for code) runs only at the places above, and health is current only when its last boundary ran on the final unchanged tree. A failed finalization boundary takes the registered `in-review → executing` edge, then **Blocked**.
+- **Health boundaries**: run health before checkpoint commits, at parallel batch bounds before dependent work, and at §7's final implementation gate. A checkpoint that joins a parallel batch runs health even with commits off. Coincident gates share one boundary on the unchanged tree. Treat a tail batch or committing checkpoint that finishes implementation as the final boundary. At each later `in-review → done` finalization, apply `./references/workflow/execution-loop.md` § *Health boundaries* and record the boundary in Acceptance's `**Health:**` field. A failed finalization boundary takes the registered `in-review → executing` edge, then **Blocked**. Each passing boundary updates `**Last green:**` under `./references/workflow/task-result.md` § *Record keys*.
 - **Integration assertions**: each `### Checkpoint after Step N` covers all steps through N in plan order. A checkpoint carries no checkbox. It becomes ready only after recording every covered step under §5. Each must be checked and linked or have a valid local handoff under **Open checks**.
 
     After recording steps and on resume, compare authored checkpoints with their §5 records, even when no steps remain. Recover pending batches through §1 at their original bounds. Until a checkpoint is ready, continue only covered work. Settle each ready checkpoint in plan order before later steps or §7. Never repeat a settled success.
 
-    Run its assertions, then its health boundary. When §2 granted checkpoint commits, the coordinator then applies `./references/workflow/task-delivery.md` § *Checkpoint and final commits* from the shared tree, never an executor worktree, running `commit` as that section directs. Finalize the checkpoint (§5) after any authorized attempt settles. Then take **Pause or continue** above.
+    Run the checkpoint assertions. Run a boundary after them only if this checkpoint commits work or joins a parallel batch. For authorized commits the coordinator then follows `./references/workflow/task-delivery.md` § *Checkpoint and final commits* on the shared tree. Finalize the checkpoint (§5) after any authorized attempt settles. Then take **Pause or continue** above.
 
 For engineering steps, apply `./references/workflow/tester-contract.md` § *Coordinator selection* and § *Task implementation binding* before forming launches. Apply its coordinator intake before a selected step's completion record or dependent successor.
 
@@ -171,7 +171,7 @@ Each time the run records a step or checkpoint, append one evidence entry to `hi
 
 The step entry summarizes the accepted evidence: required checks and statuses, material deviation or failure, and a stable evidence path, anchor, or short diagnostic. Its Verified field names `tester` / `executor` / `coordinator` per check, distinguishing assigned coordinator checks from re-proofs and retaining pending/open checks. Keep command results, not output tails or request/response transcripts; check definitions and proof follow `./references/workflow/executor-contract.md` § *Evidence report* and `./references/workflow/executor-coordinator.md` § *Write-mode routing*.
 
-The entry's Health field records the boundary to the domain's shape (`./references/engineering/verification.md` § *What a boundary records* for code); omit it when a checkpoint owns the boundary.
+Record boundary outcomes in Health using the domain's format (`./references/engineering/verification.md` § *What a boundary records* for code). Use `pending` between boundaries. Omit step Health when a checkpoint owns the boundary.
 
 The entry's Executed field is always written, in the shape of `./references/templates/history.md`. It also records external launch evidence and announced fallback under `./references/workflow/executor-routing.md` § *External launches and recovery*. For a relaunched segment, name its step range and engine in each affected step's entry.
 
@@ -191,7 +191,7 @@ When implementation reveals the plan is wrong (a step infeasible, scope wrong, a
 
 ### 7. Acceptance Gate
 
-In both modes, enter §7 once local implementation is complete and all authored checkpoints have settled (§4). Require a green final implementation health boundary (§4). When §2 authorized it, run the final commit gate under `./references/workflow/task-delivery.md` § *Checkpoint and final commits*. Before acceptance, settle any pending final commit even when all implementation steps are checked. A verification-only continuation takes §1's observation path instead.
+In either mode, enter §7 once local implementation is complete and all authored checkpoints have settled (§4). Run the final implementation boundary, sharing it as §4 directs. Require green health before any final commit and before acceptance. When §2 authorized it, run the final commit gate under `./references/workflow/task-delivery.md` § *Checkpoint and final commits*. Before acceptance, settle any pending final commit even when all implementation steps are checked. A verification-only continuation takes §1's observation path instead.
 
 Proceed with open verification legs only if they hold no checkpoint under `./references/workflow/implement-task-edges.md` § *An open criterion leg*. <!-- cold -->
 

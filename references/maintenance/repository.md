@@ -25,9 +25,9 @@ Paths without `./` are relative to the source checkout. Entry rules and the supp
 
 Unflagged type stripping also works from 22.18. A single supported floor avoids carrying two branches; it is a support choice, not a code limitation. Below either threshold, parsing a type annotation fails without a version message. Under `node --test`, the globbed suites match and then fail to load for the same reason.
 
-Annotations are erased, not validated. The engineering pack's typecheck, lint, and build recipe has no target here (`references/engineering/rules.md` § *Before presenting changes*). Its test command does: `node --test "tests/*.test.ts"` covers the whole verification surface.
+Annotations are erased, not validated. The engineering pack's typecheck, lint, and build recipe has no target here (`references/engineering/rules.md` § *Before presenting changes*). Local health selects affected suites under § *Change routing*. CI runs `node --test "tests/*.test.ts"` on pull requests and pushes to `main`.
 
-No linter, formatter, or graph-aware runner exposes a narrowing class, so every boundary runs that whole-tree command. `references/engineering/boundary-scope.md` § *Reference and delta* still writes each boundary's manifest; here it narrows nothing and serves only the commit gate's reuse. Adding a checker would introduce `package.json`, a lockfile, and `node_modules` into a Markdown-and-TypeScript tree. That dependency cost is why checking was declined; weigh it again if revisiting the decision.
+Boundary manifests track changes between local checks and support commit reuse (`references/engineering/boundary-scope.md` § *Reference and delta*). Adding a checker would introduce `package.json`, a lockfile, and `node_modules` into a Markdown-and-TypeScript tree. That dependency cost is why checking was declined; weigh it again if revisiting the decision.
 
 ## Source contracts
 
@@ -107,12 +107,13 @@ Root `AGENTS.md` § *Change routing* owns the pre-edit inspection, reverse-searc
 
 Git history preserves existing contract reasons. Installation changes include `setup.ts`, native agent definitions, and installed payload behavior. Their checks hardcode markers, payload categories, per-host agent extensions, and always-on delivery shapes, so `tests/setup-install.test.ts` and `scripts/health-check.ts` change together.
 
-Run the suite covering each changed surface:
+At each local boundary, run the union of suites mapped to changed surfaces. An added or edited suite `tests/<name>.test.ts` also runs itself. A changed path that no entry below covers, such as `tests/fixtures/**` or an agent adapter the list omits, selects `node --test "tests/*.test.ts"`. That glob runs once per run under `references/engineering/boundary-scope.md` § *Per check class* → **Suites that cannot be narrowed**. Otherwise the CI test glob adds no separate local suite. Include the root `AGENTS.md` § *Change routing* duplicate check for corpus prose. An entry's suites are those that import, spawn or read its path, directly or through another script; run such a suite even when its entry omits it.
 
 - `setup.ts` and `references/hooks/`: `node --test tests/setup-install.test.ts`.
+- `CORE_RULES.md` or `references/workflow/compaction-summary.md`: `node --test tests/setup-install.test.ts`, which installs and reads both.
 - Verifier adapters: `node --test tests/setup-install.test.ts tests/health-check.test.ts`. For a skill that launches verifiers, also run the invocation-gate suite. For native behavior, use [the verifier smoke](./tests.md#opt-in-live-verifier-smoke).
-- `scripts/health-check.ts`: `node --test tests/health-check.test.ts`.
-- `scripts/task-move.ts`: `node --test tests/task-move.test.ts tests/task-state.test.ts` covers moves and the group folder shared with sibling lookup.
+- `scripts/health-check.ts`: `node --test tests/health-check.test.ts tests/setup-install.test.ts tests/task-state.test.ts tests/templates.test.ts`; the last three spawn it.
+- `scripts/task-move.ts`: `node --test tests/task-move.test.ts tests/task-state.test.ts` covers moves and the group folder shared with sibling lookup. Health-check, sweep-scope, templates and setup-install suites also reach it through `scripts/health-check.ts` and `scripts/task-state.ts`.
 - `scripts/task-state.ts`: `node --test tests/task-state.test.ts`, plus health-check and sweep-scope suites for its exported helpers.
 - `scripts/goal-structure.ts`: task-state, health-check, sweep-scope, task-move, and templates suites; its reference classification also governs task-repair.
 - `scripts/task-repair.ts`: task-state, health-check, and sweep-scope suites, because task-state imports it for the direct CLI.
@@ -131,6 +132,7 @@ Run the suite covering each changed surface:
 - `scripts/lifecycle-constants.ts`: health-check, task-move, task-state, sweep-scope, and templates suites, which cover its six importers.
 - `references/templates/` and the three scripts its suite drives: `node --test tests/templates.test.ts`.
 - `skills/review-pr-loop/SKILL.md`: `node --test tests/review-pr-loop.test.ts`.
+- `skills/commit/SKILL.md`: `node --test tests/commit-scan.test.ts`.
 - `references/workflow/probe-engines-cross-vendor.md`: `node --test tests/probe-engines-cross-vendor.test.ts`.
 - `references/workflow/secretary-contract.md`, `references/secretary/runbook-maintenance.md`, `agents/secretary.md`, or `agents/secretary.toml`: `node --test tests/setup-install.test.ts`.
 - `skills/start-secretary/SKILL.md`: `node --test tests/start-secretary.test.ts tests/setup-install.test.ts`.

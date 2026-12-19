@@ -87,4 +87,4 @@ Then run each remaining deferred heavy command once on the integrated tree under
 
 Use the consumer's single health boundary on the accumulated tree. A held unit's later relaunch uses the consumer's serial cadence, retaining any applicable deferrals above. Individual merges owe no health pass. Executor worktrees are transient, without branches or commits; merge by diff-apply and remove them. Seed and merge against the run's task worktree where one exists, otherwise its checkout (`./task-delivery-edges.md` § *The task worktree is the run's shared tree*).
 
-The consumer sets merge placement and health cadence. Implement-task checkpoint batches share that checkpoint's health pass.
+For `implement-task` and `implement`, run the batch boundary before dependent work. Share it with any coincident checkpoint or final boundary. `fix-findings` keeps its concern-batch cadence.

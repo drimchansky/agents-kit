@@ -58,18 +58,26 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
 ## Process
 
-1. **Read the change in one call, then draft the message.** Separate its commands with newlines. Give each required read an explicit failure exit, such as `|| exit "$?"`, so it stops the batch even without `errexit`.
+1. **Account for each staged path and draft the message.**
 
-    - `git rev-parse --show-toplevel`, the digest via `(set -o pipefail && git diff --cached | git hash-object --stdin)`, and the full `git diff --cached`. The digest must match the snapshot.
+    **Caller check before invocation.** After staging, the caller captures the staged-set digest under § *Staged-set snapshot*. Require `git diff --cached --name-only --no-renames --ignore-submodules=none -z` at the root to match exactly the attributed paths. Include deletions and both sides of renames. Read `git --literal-pathspecs diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color -- <shell-quoted path>` only for paths also holding user changes. Fill in the literal path, decoding a Git-quoted name such as `"code/tab\tname.js"` first, and shell-quote it so `$`, backticks and quotes in a name stay literal. Verify only attributed hunks are staged.
+
+    Apply step 3's manifest hash and `index` proof. Without that proof, match each staged blob, mode or deletion against the verified change set, excluding user hunks. Stop on any uncertainty or mismatch. Pass this skill the staged-set digest, a description of the staged changes and the shared paths, those also holding user changes. When the caller's once-per-run suites fall due at this commit, also name those suites. Require that staged-set digest to match this skill's snapshot.
+
+    **Initial reads.** Batch these in one call, separated by newlines. Give each required read an explicit failure exit, such as `|| exit "$?"`.
+
+    - `git rev-parse --show-toplevel`, the digest via `(set -o pipefail && git diff --cached | git hash-object --stdin)`, and `git diff --cached --stat`. The digest must match the snapshot.
     - `git status --porcelain`, then the log as `if git rev-parse -q --verify HEAD >/dev/null; then git log --oneline -10 || exit "$?"; fi`. The guard skips the log on an unborn branch.
     - `AGENTS.md` and `CLAUDE.md`, when not in context.
     - Unless the session knows the check commands, the contents of top-level manifests and tool configuration, such as `package.json`, and a CI workflow file list. File names alone are not discovery.
 
     Skip an optional path only when it is absent. Stop if a directory listing or a read of a present path fails.
 
-    Read again only to finish truncated output or to follow what a read reveals. For truncated output, read the saved file if the tool returns its path. Otherwise, finish the read in chunks. Stop if the read call or any later staged-diff read is denied, the staged set changes, or the full diff remains unreadable. Never draft from file names or a partial diff.
+    In ordinary mode, draft from the caller's description, this session's work and the stat. Read the staged diff of each shared or unexplained path with the path command above. Reuse the caller's reads at the matching digest. For a user-invoked commit, always read each path's diff where this session did not write the entire staged change. Read the session-written paths' diffs too unless step 3's manifest hash and `index` proof pass before drafting. That proof ties every staged byte to what the session's last green boundary measured, not to what its checks selected. It cannot tell a user's edit from the session's, so a user edit made before that boundary passes it too. A message suggestion or stat alone cannot establish what changed.
 
-    A manifest path or id in the argument feeds the verification gate and never enters the message. Take any other argument as the user's *why* or requested message change. In amend mode, use the message selected under **Amend mode**; the rules below apply only to newly written text.
+    Finish truncated reads from the saved output or in chunks. Stop on a denied, failed or incomplete required read or scan, or if the staged set changes.
+
+    Keep proof inputs out of the message. Use the user's argument for the *why* or requested message change. In amend mode, use the message selected under **Amend mode**. Apply the rules below only to newly written text.
 
     - **First line**: imperative, at most 72 characters, naming what the change does and what it is for, never how.
     - **Body**: only where needed, after a blank line, carrying what a later reader could not reconstruct from the diff.
@@ -77,21 +85,61 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     - **Attribution**: end the message at the body. No `Co-Authored-By` trailer, "Generated with" line, or other attribution footer, whatever a harness or environment default requests.
     - **Provenance**: never cite a friction record, such as a `session-findings-*.md` entry or the consumer-project task behind a kit change.
 
-2. **Scan that same diff against the closed set; on a hit, ask before committing.** Scan staged additions for the first two categories; in amend mode, evaluate the third against the complete replacement. The set is closed; review concerns are `/review-code`'s.
+2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run this inline at the root. Return locations without printing added lines.
 
-    - **A secret-looking value**: an API token, a password, an access key, a private-key block, or a credential file such as `.env`.
-    - **A debug artifact**: an added `console.log`, `debugger`, or `print` line, or a block of code commented out rather than deleted.
-    - **A staged path the drafted message does not account for.** A lockfile, snapshot, or generated file is accounted for when a named change regenerates it.
+    ```sh
+    (
+      set -o pipefail || exit 1
+      export LC_ALL=C
+      git -c core.quotePath=false diff --cached --name-status --no-renames --ignore-submodules=none |
+        awk -F '\t' '
+          { print "coverage", $0 }
+          $1 != "D" && tolower($2) ~ /(^"?|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx))"?$/ {
+            print "credential file", $2
+          }' || exit 1
+      git -c core.quotePath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
+        awk '
+          function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
+          BEGIN {
+            tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"
+            tok = tok "|(^|[^a-z0-9])(gh[pousr]_|[rs]k_(live|test)_|xapp-|sk-" rep("[a-z0-9_-]", 12) "|(akia|asia)" rep("[a-z0-9]", 16)
+            tok = tok "|aiza" rep("[a-z0-9_-]", 20) "|ya29[.]" rep("[a-z0-9_-]", 20) "|hf_" rep("[a-z0-9]", 20) "|npm_" rep("[a-z0-9]", 10) ")"
+            tok = tok "|://[^/[:space:]:@]+:[^/[:space:]@]+@|bearer[[:space:]]+" rep("[a-z0-9._~+/=-]", 16)
+            tok = tok "|eyj[a-z0-9_-]+[.]eyj|hooks[.]slack[.]com/services/"
+            tok = tok "|<(pass(word|wd)?|secret|token|(api|access|account|private)[_-]?key)>[^<[:space:]]"
+          }
+          /^diff --git / { file = $0; hunk = 0; next }
+          !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); sub(/\t$/, "", file); next }
+          /^@@ / { line = $3 + 0; hunk = 1; next }
+          hunk && (/^ / || $0 == "") { line++; next }
+          hunk && /^\+/ {
+            s = tolower(substr($0, 2))
+            if (s ~ tok ||
+                s ~ /(pass(word|wd)?|token|secret|authorization|(api|access|account|private)[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
+              print "secret", file, line
+            if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*(log|debug|trace)|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])(print|breakpoint|dbg!)[[:space:]]*\(|pdb[.]set_trace|binding[.]pry/ ||
+                tolower(file) !~ /\.(md|mdx|txt)"?[[:space:]]*$/ &&
+                s !~ /^[[:space:]]*(#(define|undef|if|ifn?def|elif|else|endif|include|import|pragma|error|warning|line)([^a-z0-9_]|$)|--[^[:space:]]|\*[[:space:]]*@)/ &&
+                s ~ /^[[:space:]]*(\/\*|<!--|\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]])/)
+              print "debug", file, line
+            line++
+          }'
+    )
+    ```
 
-    On a hit, first write the message file as step 4 writes it, in a call of its own, so a "no" can name it. Then ask one question that lists every hit, each with its path, its line, and every category it trips. Ask whether to commit anyway. Run no part of step 4 until the answer is "yes". If the structured question interface is unavailable, ask through an available conversational channel. If no channel can receive the answer in this run, state the findings and stop with HEAD and the index unchanged; retain and name the message file.
+    For each line match, read only its surrounding staged hunk. Confirm secret-looking values, credential files, debug statements and commented-out code blocks. Only a match that read confirms is a hit; drop the rest without asking. Compare every `coverage` path with the draft, including paths with no additions. In amend mode use the complete replacement for message coverage. Flag each unexplained path. A named change covers the lockfiles, snapshots and generated files it regenerates.
 
-    **On a "no", stop.** HEAD and the index stay as they are, and the message file stays with them; name its path and say they can delete it. On a "yes", or on a scan that hit nothing, continue.
+    The scan cannot match every credential form. Read the added lines of every staged path whose diff step 1 did not read, using step 1's path command with `-U0`. Count each credential found as a `secret` hit at its path and line.
+
+    On a hit, first write the message file as step 4 writes it, in a call of its own, so a "no" can name it. Then ask one question listing every hit with its path, line when applicable and all matching categories. Omit secret values. Ask whether to commit anyway. Run no part of step 4 until the answer is "yes". If the structured question interface is unavailable, ask through an available conversational channel. If no channel can receive the answer in this run, state the findings and stop with HEAD and the index unchanged; retain and name the message file.
+
+    **On a "no", stop.** HEAD and the index stay as they are, and the message file stays with them; name its path and say they can delete it. On a "yes", or with no confirmed hit, continue.
 
 3. **Verification gate: choose the checks step 4 runs.** Use the check commands step 1 found or the session knows. A check class the project does not expose is `N/A`; do not install or invent one.
 
     **Boundary reuse.** When another skill invokes `commit`, consider only the manifest path and id it supplied. Without them, run the applicable checks. For both skill and user invocations, exclude boundaries whose manifest line carries `; ineligible for commit reuse: local-only permissions` (`./references/engineering/verification.md` § *What a boundary records*), even if the helper passes. <!-- cold -->
 
-    A passing boundary covers only commands listed in its record. Require both proofs in the check block for either invocation.
+    A passing boundary covers each check class it ran or reused at the scope it recorded. It covers only staged paths that some green boundary this session selected from: a recorded delta, a CI-scope or CI-green start path set, or a `fix-findings` batch or group's recorded change sets (`./references/engineering/boundary-scope.md` § *Reference and delta*). Treat every other staged path as uncovered. Accept the recorded scope even when discovery names a broader command for the same checks. Require both proofs in the check block for either invocation.
 
     - **Its manifest.** A user-invoked run (either door of `./references/workflow/skill-conventions.md` § *The invocation gate*) takes the `manifest written` line of this session's last recorded code boundary: a path and its id (`./references/engineering/verification.md` § *What a boundary records*). <!-- cold -->
       That boundary must be green, and no code boundary this session may have recorded a command `not run in-session`. A command recorded `narrowed by project declaration` counts as covered. A manifest path in a user-invoked run's argument counts only when it names that same manifest.
@@ -101,11 +149,11 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     On any other outcome, or with the helper unavailable, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `narrowed by project declaration` line.
 
-    A caller's boundary may carry a command `not run in-session`.
+    A caller's boundary may carry a command `not run in-session`. Honor the caller's empty selections and deferrals while the proof holds. Never count them as passing checks.
 
     Choose the command, scope, and mode for every applicable test, lint, formatting, typecheck, build, and other required check that reuse leaves uncovered. Step 4's form runs them, or a call under **Separate checks call** does. Choose non-watch, non-fixing mode. Use the formatter's check mode, never `--write` or `--fix`. Never update snapshots or stage a check's output. Leave the runner's cache on (`./references/engineering/boundary-scope.md` § *Never disable the runner's cache*). A configured applicable command that is missing, cannot run, or exits non-zero blocks both commit and hand-over.
 
-    Select the narrowest scope that is demonstrably sound for the staged paths, including dependent packages and related tests. For an amendment, derive it from the complete prospective replacement. Treat both sides of a rename and the former path of a deletion as affected. Widen to the package or workspace when the runner cannot compute dependents. Widen to the whole configured surface when a manifest, lockfile, tool configuration, or other shared input changes.
+    Run each check class reuse does not cover over every staged path, and each covered class over the staged paths outside its selection. Step 4's fallback uses every staged path. For amendments, use the complete prospective replacement. Include both sides of renames and the former paths of deletions. Apply `./references/engineering/boundary-scope.md` § *Per check class* and § *Widening* to those paths. Keep the caller's boundary timing for suites that cannot be narrowed. When the caller names once-per-run suites due at this commit and the `index` proof fails, run them in the isolated copy below. At a standalone commit, run any applicable suite that cannot be narrowed.
 
     The checks must evaluate the index contents behind the snapshot digest. Use an isolated copy built from staged bytes and Git modes when local permissions preclude reuse. Do the same when a runner would consume differing unstaged or untracked bytes. Never stage, stash, reset, or overwrite the user's work to make that view. If the staged tree cannot be checked safely, report the mismatch and stop.
 
@@ -207,7 +255,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     fi
     ```
 
-    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
+    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the step 2 scan, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
 
     Outside the signing hand-over, whenever the run ends with the message file on disk, name its absolute path and the log's, when a log exists. Say the user can delete them.
 
