@@ -114,11 +114,11 @@ git for-each-ref --format='%(refname:short)' refs/remotes/origin
 
 Strip `origin/`; use `refs/heads` instead when no remote exists. Ignore names without a slash, `task/`, and automation prefixes such as dependabot/renovate/.
 
-Propose a prefix only when at least three branches carry it and it leads the runner-up by more than one. Otherwise use `task/<slug>` silently. Infer only the prefix, never the full layout, name-token position, or ticket placement. Propose `<observed>/<slug>`.
+Propose a prefix only when at least three branches carry it and it leads the runner-up by more than one. Otherwise use `task/<name>` silently. Infer only the prefix, never the full layout, name-token position, or ticket placement. Propose `<observed>/<name>`.
 
 Offer two choices, naming the observed convention and the exact branches each choice produces: adopt and record it, or use the kit default. Do not offer unrecorded one-time use.
 
-On explicit confirmation, write `Task branches follow <observed>/<slug>.` with the pattern in backticks. Put it in the branching or delivery section of the repository's `AGENTS.md`, or of its `CLAUDE.md` when only that file holds such a section. Otherwise append a short section to `AGENTS.md` when it exists, else to `CLAUDE.md`. State which file received the line and what was written. This confirmation authorizes the rule-file edit; branch creation alone does not.
+On explicit confirmation, write `Task branches follow <observed>/<name>.` with the pattern in backticks. Put it in the branching or delivery section of the repository's `AGENTS.md`, or of its `CLAUDE.md` when only that file holds such a section. Otherwise append a short section to `AGENTS.md` when it exists, else to `CLAUDE.md`. State which file received the line and what was written. This confirmation authorizes the rule-file edit; branch creation alone does not.
 
 ## The live-verification gate
 

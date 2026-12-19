@@ -59,7 +59,7 @@ Batch independent questions about the cut, numbering, parent directory, missing 
 Per confirmed part, in order:
 
 1. **Folder**: `<parent>/NN-<slug>/` (plain `<slug>/` when unordered), after the cross-root collision check `task-layout.md` § *Discovery rules for skills* binds to every **resolve-or-create** member. A folder already present at the confirmed path is a stop-and-ask: never write into an existing task folder, never silently overwrite a file.
-2. **`ticket.md`**: the acceptance sketch sharpened to the full bar in `ticket-format.md`, self-contained, its References citing the source doc.
+2. **`ticket.md`**: the acceptance sketch sharpened to the full bar in `ticket-format.md`, self-contained, its References citing the source doc by URL or title, not by its task-folder path.
 3. **`CONTEXT.md` seed**: use `context-schema.md`'s minimal shape, adding optional headings only when populated:
     - `**Domain:**` inferred per part; a clearly non-code part with no clear domain is asked in the confirmation round.
     - `## Problem Statement` cites `./ticket.md`.

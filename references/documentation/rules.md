@@ -6,6 +6,7 @@ Apply on top of the core rules for documentation tasks and pack skills, includin
 
 - Send, share, publish, move under a shared parent, lock/unlock, or change live/shared pages only on explicit request. This includes Slack, Jira, and email.
 - Produce outbound content as paste-ready task-folder drafts. Record what went out using the dated line in `../workflow/doc-task-files.md`.
+- Word outbound drafts and documents meant for publication under `../../CORE_RULES.md` § *Outside text*.
 - Run `proofread` before handing an outbound draft to the user.
 
 ## Before presenting a doc
