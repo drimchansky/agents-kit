@@ -102,10 +102,11 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
           function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
           BEGIN {
             tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"
-            tok = tok "|(^|[^a-z0-9])(gh[pousr]_|[rs]k_(live|test)_|sk-" rep("[a-z0-9_-]", 12) "|(akia|asia)" rep("[a-z0-9]", 16)
-            tok = tok "|aiza" rep("[a-z0-9_-]", 20) "|npm_" rep("[a-z0-9]", 10) ")"
+            tok = tok "|(^|[^a-z0-9])(gh[pousr]_|[rs]k_(live|test)_|xapp-|sk-" rep("[a-z0-9_-]", 12) "|(akia|asia)" rep("[a-z0-9]", 16)
+            tok = tok "|aiza" rep("[a-z0-9_-]", 20) "|ya29[.]" rep("[a-z0-9_-]", 20) "|hf_" rep("[a-z0-9]", 20) "|npm_" rep("[a-z0-9]", 10) ")"
             tok = tok "|://[^/[:space:]:@]+:[^/[:space:]@]+@|bearer[[:space:]]+" rep("[a-z0-9._~+/=-]", 16)
             tok = tok "|eyj[a-z0-9_-]+[.]eyj|hooks[.]slack[.]com/services/"
+            tok = tok "|<(pass(word|wd)?|secret|token|(api|access|account|private)[_-]?key)>[^<[:space:]]"
           }
           /^diff --git / { file = $0; hunk = 0; next }
           !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); sub(/\t$/, "", file); next }
@@ -114,7 +115,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
           hunk && /^\+/ {
             s = tolower(substr($0, 2))
             if (s ~ tok ||
-                s ~ /(pass(word|wd)?|token|secret|authorization|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
+                s ~ /(pass(word|wd)?|token|secret|authorization|(api|access|account|private)[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
               print "secret", file, line
             if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*(log|debug|trace)|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])(print|breakpoint|dbg!)[[:space:]]*\(|pdb[.]set_trace|binding[.]pry/ ||
                 tolower(file) !~ /\.(md|mdx|txt)"?[[:space:]]*$/ &&
@@ -126,13 +127,13 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     )
     ```
 
-    For each line match, read only its surrounding staged hunk. Confirm secret-looking values, credential files, debug statements and commented-out code blocks. Compare every `coverage` path with the draft, including paths with no additions. In amend mode use the complete replacement for message coverage. Flag each unexplained path. A named change covers the lockfiles, snapshots and generated files it regenerates.
+    For each line match, read only its surrounding staged hunk. Confirm secret-looking values, credential files, debug statements and commented-out code blocks. Only a match that read confirms is a hit; drop the rest without asking. Compare every `coverage` path with the draft, including paths with no additions. In amend mode use the complete replacement for message coverage. Flag each unexplained path. A named change covers the lockfiles, snapshots and generated files it regenerates.
 
-    The scan cannot match every credential form. Read the added lines of each path whose diff step 1 did not read when it is a configuration or environment file, such as `.env*`, `*.json`, `*.yaml`, `*.yml`, `*.toml`, `*.ini`, `*.conf` or `*.properties`. Do the same for content an executor or other agent wrote. Use step 1's path command. Count each credential found as a `secret` hit at its path and line.
+    The scan cannot match every credential form. Read the added lines of every staged path whose diff step 1 did not read, using step 1's path command with `-U0`. Count each credential found as a `secret` hit at its path and line.
 
     On a hit, first write the message file as step 4 writes it, in a call of its own, so a "no" can name it. Then ask one question listing every hit with its path, line when applicable and all matching categories. Omit secret values. Ask whether to commit anyway. Run no part of step 4 until the answer is "yes". If the structured question interface is unavailable, ask through an available conversational channel. If no channel can receive the answer in this run, state the findings and stop with HEAD and the index unchanged; retain and name the message file.
 
-    **On a "no", stop.** HEAD and the index stay as they are, and the message file stays with them; name its path and say they can delete it. On a "yes", or on a scan that hit nothing, continue.
+    **On a "no", stop.** HEAD and the index stay as they are, and the message file stays with them; name its path and say they can delete it. On a "yes", or with no confirmed hit, continue.
 
 3. **Verification gate: choose the checks step 4 runs.** Use the check commands step 1 found or the session knows. A check class the project does not expose is `N/A`; do not install or invent one.
 

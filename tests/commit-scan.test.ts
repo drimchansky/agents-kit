@@ -25,6 +25,11 @@ const POSITIVES: readonly (readonly [string, readonly string[]])[] = [
   ["jwt", ["eyJhbGciOiJub25lIn0", ".eyJzdWIiOiJleGFtcGxlIn0.ZXhhbXBsZQ"]],
   ["slack-webhook", ["https://hooks.slack", ".com/services/EXAMPLE"]],
   ["authorization-header", ["Authorization", ": Basic ZXhhbXBsZQ=="]],
+  ["slack-app", ["xa", "pp-1-EXAMPLE"]],
+  ["google-oauth", ["ya29", ".EXAMPLEEXAMPLEEXAMPLE0"]],
+  ["hugging-face", ["hf", "_EXAMPLEEXAMPLEEXAMPLE0"]],
+  ["azure-account-key", ["DefaultEndpointsProtocol=https;Account", "Key=ZXhhbXBsZQ=="]],
+  ["xml-password-element", ["<pass", "word>example</password>"]],
 ];
 
 const NEGATIVES: readonly (readonly [string, string])[] = [
@@ -36,6 +41,8 @@ const NEGATIVES: readonly (readonly [string, string])[] = [
   ["bearer in prose", "Send a bearer token in the header."],
   ["sk- inside a word", "See task-delivery-edges for the gate."],
   ["a test-key prefix inside an identifier", "Run disk_test_fixture and network_test_helper."],
+  ["a password input element", '<input type="password">'],
+  ["a short hf_ value", "hf_short"],
 ];
 
 const PROSE_LINES: readonly string[] = [
@@ -62,11 +69,33 @@ const DEBUG_FIXTURES: readonly (readonly [path: string, lines: readonly string[]
   ["code/run.sh", ["docker run \\", "  --env=FOO \\", "  image"], []],
   ["code/query.sql", ["-- select a from t;"], [1]],
   ["code/greet.ts", ["/**", " * @param {string} name - the name", " * @returns {string} the greeting", " */"], []],
+  [
+    "code/log.js",
+    [["console", ".log(x);"].join(""), ["debug", "ger;"].join(""), "obj.print(x);", "const debuggerEnabled = true;"],
+    [1, 2],
+  ],
+  ["code/show.py", [["pri", "nt(x)"].join("")], [1]],
 ];
 
 const PATH_CASES: readonly string[] = ["code/café.js", "code/tab\tname.js", "code/with space.js"];
 
-const CREDENTIAL_FILES: readonly string[] = [".env.café", ".env.tab\tname"];
+const CREDENTIAL_FILES: readonly string[] = [
+  ".env.café",
+  ".env.tab\tname",
+  "config/.env.local",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  "credentials.json",
+  "secrets.yaml",
+  "id_ed25519",
+  "keys/x.pem",
+  "keys/x.key",
+  "keys/x.p12",
+  "keys/x.pfx",
+];
+
+const NON_CREDENTIAL_FILES: readonly string[] = ["id_rsa.pub", ".envrc", "keys/readme.md"];
 
 const DIFF_CONFIGS: readonly (readonly [string, string])[] = [
   ["diff.noprefix", "true"],
@@ -83,6 +112,7 @@ const FILES: readonly (readonly [string, string])[] = [
   ...DEBUG_FIXTURES.map(([path, lines]) => [path, `${lines.join("\n")}\n`] as const),
   ...PATH_CASES.map((path) => [path, `${["sk", "-EXAMPLEEXAMPLE"].join("")}\n`] as const),
   ...CREDENTIAL_FILES.map((path) => [path, "Fixture line.\n"] as const),
+  ...NON_CREDENTIAL_FILES.map((path) => [path, "Fixture line.\n"] as const),
 ];
 
 const lineNumbers = (hits: readonly string[], prefix: string) =>
