@@ -1,6 +1,6 @@
 # `scripts/silence-watch.ts`
 
-Watches files for the silence watch in `../workflow/delegated-waiting.md` § *How to wait*. Stopping the watch and judging a silent command remain with the caller.
+Use only for a [manual watch](../workflow/delegated-waiting.md#manual-watch). The caller judges activity and stops the watch.
 
 ```
 node <kit-root>/scripts/silence-watch.ts --interval <seconds> <file>...

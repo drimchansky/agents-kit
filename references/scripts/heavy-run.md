@@ -1,16 +1,24 @@
 # `scripts/heavy-run.ts`
 
 ```
-node <kit-root>/scripts/heavy-run.ts run --label <text> --receipt <absolute-path> -- <command> [args...]
+node <kit-root>/scripts/heavy-run.ts run [--worker-node-env] --label <text> --receipt <absolute-path> -- <command> [args...]
 ```
 
 Give each invocation a fresh private temporary directory and an unused receipt path inside it. Keep that directory until the helper exits and the caller has read its receipt. A path that already exists refuses launch.
 
-The helper preserves the command's current directory, environment, arguments, standard streams and numeric exit status. A signal returns 128 plus its signal number. Diagnostics use stderr.
+Use the [queue recipe](../workflow/heavy-runs.md#launch-and-collect) to start both queue processes without `NODE_OPTIONS` or `NODE_V8_COVERAGE`. `--worker-node-env` uses the [direct launcher's descriptors](./direct-run.md). Private IPC carries the values to the worker.
+
+The helper preserves the command's current directory, environment, arguments, standard streams and numeric exit status. A signal returns 128 plus its signal number. Diagnostics use stderr. A missing helper module stops Node before the helper starts. It returns 1 with `ERR_MODULE_NOT_FOUND` for a path under the kit root on stderr and writes no receipt. Report that as missing tooling, not as the command's result.
+
+The runner watches inherited regular-file stdout and stderr from confirmed spawn. Each observed change restarts the five-minute interval. Queue waits and existing file ages don't count. Pipes, terminals and redirection inside the child can hide writes.
+
+Each quiet interval produces a notice with run ID, phase, observation time, last observed progress (initially launch), interval number and activity. A stream or existing log that is not a regular file, such as a pipe or terminal, marks the notice output not observable instead of silent. [Delivery](../workflow/delegated-waiting.md#managed-background-checks) can lag or skip intervals. Notices never change receipts or authorize retries.
+
+Activity compares samples since the latest progress. Neither CPU growth (`working-cpu`) nor a new descendant (`working-child`) resets silence. `inactive` requires two comparable samples with neither change. Opaque output, missing or incomparable samples and timing gaps can yield `insufficient`.
 
 The receipt begins with a unique `id` and `complete: false`. A final receipt sets `complete: true` and includes `launch`, `code`, `signal`, `cancellation`, and the helper failure `reason`. `cancellation` names the first SIGINT, SIGTERM or SIGHUP the helper received, or holds null when none arrived. Unavailable fields contain null. A `started` receipt records the observed command result, including code 125. A definite pre-launch failure returns 125 with `not-started`. An uncertain launch returns 1 with `unknown`.
 
-Only status 125 together with a complete `not-started` receipt from this invocation licenses a direct retry. An unavailable receipt, incomplete receipt, or an observed command exit never supplies that proof.
+[Retry directly](../workflow/heavy-runs.md#decide-whether-to-retry) only after status 125 and a complete, uncancelled `not-started` receipt from this invocation.
 
 Queue order follows the arrival committed under the shared state lock, including ties in wall time. A run arriving at an empty queue is admitted at its first check, without waiting. A waiting run waits one five-second interval between checks. When no run holds a reservation, the oldest waiter takes the first available place at its next check. It can therefore be admitted up to about one interval after the last reservation ends. While a run is active, the helper samples CPU counters in consecutive five-second windows. Candidate admission requires every run holding a reservation to have a confirmed command start. It also requires two consecutive windows strictly below 80% utilization. Both windows must begin at or after the last confirmed command start, and the later one must end no more than one interval before the check. No other time since that start is required, so admission comes at least 10 seconds after it. When another run takes a reservation, the waiter discards its earlier windows and restarts measurement at its next check. Unavailable counters leave the waiter queued. After the arrival commits, a busy state lock or a failed process inspection also leaves the waiter queued. The helper prints one waiting diagnostic to stderr. Each streak of failed inspections prints its first reason to stderr. A successful inspection ends the streak. After admission, a busy state lock delays the runner's registration. The run keeps its reservation and retries until the lock frees. Its command starts only after that registration commits.
 

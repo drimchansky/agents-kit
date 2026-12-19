@@ -103,7 +103,7 @@ Above 3,000 raw additions plus deletions, apply `./references/workflow/review-sl
 - the absolute effective working root
 - one scratch directory per reviewer under `./references/workflow/agent-scratch.md` § *Assignment*: an absolute path, or `none (<reason>)` when creation fails
 - the silence-watch command `node <kit-root>/scripts/silence-watch.ts` with an absolute kit root, or `none (<reason>)` when none resolves.
-  Supply it under `./references/workflow/delegated-waiting.md` § *Shell commands*.
+  Supply it under `./references/workflow/delegated-waiting.md` § *Manual watch*.
 - the kind, `pr` or `paths`
 - the line `base tip: <sha>` in every reviewer's packet on a `pr` object, naming the base SHA Setup resolved, or on a range the SHA `a` resolved to (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - under a resolved delta, the lines `delta: <prev-head>..<head-sha>` and `earlier findings: <list | none>` in every reviewer's packet (`./references/workflow/reviewer-contract.md` § *Launch packet*)

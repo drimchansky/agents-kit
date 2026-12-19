@@ -69,7 +69,7 @@ A rule is a tool name with an optional parenthesized specifier, or a whole-serve
 Names start with a letter and contain only letters, digits, `_`, and `-`, as in `mcp__figma-dev-mode__get_code`.
 Entries holding more than one rule, specifiers containing `)` or a comma, and blanket Bash, PowerShell, and Monitor rules are refused.
 A refusal names the rejected entry.
-The check refuses only literal blanket rules. An interpreter rule such as `Bash(sh *)` or a path rule such as `Edit(//**)` is just as broad. Keep every allowance scoped to a required check, to the executor's scratch directory `<assigned directory>/work`, or to its silence-watch command `node <kit-root>/scripts/silence-watch.ts`, as [Claude preparation](../workflow/executor-engines-cross-vendor.md#claude) defines.
+The check refuses only literal blanket rules. An interpreter rule such as `Bash(sh *)` or a path rule such as `Edit(//**)` is just as broad. Scope each allowance to a required check's exact command line and arguments, the executor's scratch directory `<assigned directory>/work`, or its manual watch command. Follow [Claude preparation](../workflow/executor-engines-cross-vendor.md#claude).
 The helper appends read-only `Read(//<path>/references/**)` and `Read(//<path>/CORE_RULES.md)` rules for `contractRoot` and its resolved path, so the executor can read its contract and the core rules outside `root`.
 A Claude `contractRoot` containing `*`, `?`, `[`, `]`, `!`, `\`, `(`, or `)` is refused.
 `network: "inherit"` records existing Claude and host network controls; it adds no network restriction.
@@ -84,6 +84,7 @@ Codex stdin contains the generated bootstrap followed by the packet bytes. Claud
 The Codex bootstrap names the selected role and supplied contract, preserves live restrictions, and requests the evidence report as the final reply.
 Claude receives the selected retargeted role through `--agents` and selects it by its per-run name with `--agent` under `-p`. Its final-reply rule comes from the contract.
 Normal configuration discovery stays enabled, including repository instructions and saved authentication.
+The helper removes `CODEX_THREAD_ID` and `CODEX_SESSION_ID` from Claude's environment and `CLAUDE_CODE_SESSION_ID` from Codex's, so watchdog notices from the executor's launches never route by the parent host's session.
 The helper removes `CLAUDE_CODE_EFFORT_LEVEL` from Claude's environment and sets it to the requested effort through `--settings`.
 User, project, and local `env` values then cannot change the effort; a managed `env` value still can.
 A lower `maxEffortLevel` from any settings scope still caps the applied effort. The receipt records the requested effort and cannot see that cap.
