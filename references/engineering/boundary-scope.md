@@ -17,7 +17,7 @@ Apply § *Widening* to each selection. Include both sides of renames and deleted
 
 ## Never disable the runner's cache
 
-A runner's cache hit is a result: the check ran on these exact bytes, replayed against a hash of the task's declared inputs. It satisfies a boundary the way a fresh run does, unlike evidence reuse, which skips a check (`../workflow/execution-loop.md` § *Health boundaries*).
+A runner's cache hit is a result: the check ran on these exact bytes, replayed against a hash of the task's declared inputs. It satisfies a boundary the way a fresh run does and needs no reuse proof (`../workflow/execution-loop.md` § *Health boundaries*). Evidence reuse skips the check and qualifies only under § *Reference and delta*.
 
 `--skip-nx-cache`, `turbo --force`, `eslint --no-cache` and their equivalents never appear on a project verification command a kit skill launches, at a boundary or anywhere else, except the diagnosis run below. Disable a cache only to diagnose one suspected stale; that run is a diagnosis, records no scope or result, and is never a later boundary's reference. A confirmed stale cache is a bug in the task's declared inputs; fix the inputs.
 
