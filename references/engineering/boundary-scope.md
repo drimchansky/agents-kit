@@ -54,7 +54,7 @@ An intervening work-product edit invalidates that proof. Keep the boundary's own
 
 After selection and widening, take each remaining result from the first matching source:
 
-- **Last green** in the task result (`../workflow/task-result.md` § *Record keys*). Require the same tree ID and a recorded pass for the same command, working directory, options and inputs covering all selected targets. An empty selection, deferral or unrun check supplies no pass.
+- **Last green** in the task result (`../workflow/task-result.md` § *Record keys*). Require the same tree ID and a recorded pass for the same command, working directory and options covering all selected targets. The tree ID covers tracked inputs only. Skip this source for a command whose documented inputs include git-ignored files or environment values. Toolchain drift between runs stays an accepted exposure. An empty selection, deferral or unrun check supplies no pass.
 - **CI** on a commit with that tree ID, under § *CI-green start*. A broader passing invocation can cover selected targets, including mapped suites run together.
 
 A dirty checkout, different tree or missing proof allows no reuse from that source. Run every uncovered check. Never import a previous run's scratch manifest. Record each reused result under `./verification.md` § *What a boundary records*.
