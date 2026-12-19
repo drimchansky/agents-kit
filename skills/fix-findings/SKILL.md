@@ -17,7 +17,7 @@ Each authorized run writes private choice history and any parallel-batch merge e
 
 Apply selected code and documentation findings and report the rest untouched. Consume a verify composite's root cause and ordered fix options without repeating its investigation.
 
-Edit selected working-tree work products, and stage and commit fixes under § *Batch commits*. Each applied fix, Auto or picked, runs inline or through a delegated write-mode executor (§ *Execution strategy: delegation by judgment*).
+Edit selected working-tree work products and the one conditional fix-forward repair under `./references/workflow/fix-findings-recovery.md` § *Once-per-run suite failure*. Stage and commit fixes under § *Batch commits*. Each applied fix, Auto or picked, runs inline or through a delegated write-mode executor (§ *Execution strategy: delegation by judgment*).
 
 Selected engineering fixes also authorize independent tester passes under `./references/workflow/tester-contract.md` § *Finding-fix binding*.
 
