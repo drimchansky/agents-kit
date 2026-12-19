@@ -53,7 +53,7 @@ Fill this shape in the request's language:
 - **Outcome sentence:** one sentence in the present tense, without "this epic".
 - **Why it matters:** name the customer or team when a source names one. Use three to five sentences about them, not about the team's own architecture or backlog.
 - **What this delivers:** what the user can do afterwards that they cannot do now, and on which surfaces. Keep it observable, so a reader can open the product and check each claim.
-- **Context:** a short link list, the PRD or ADR first with its title. Include only links a tracker reader can open. Carry a local-only source's substance, such as a repo path, local file, or task folder, in the paragraphs instead.
+- **Context:** a short link list, the PRD or ADR first with its title. Include only links a tracker reader can open. Carry a non-openable source's substance, such as a repo path or local file, in the paragraphs instead, worded under `../../CORE_RULES.md` § *Outside text*.
 
 Keep these out of the body even when a source contains them: status, owner, and dates; a list of children; a definition of done; non-goals; blockers and dependencies; sequencing. They live in the tracker's fields, child tickets, issue links, or the linked PRD, and a prose copy goes stale.
 

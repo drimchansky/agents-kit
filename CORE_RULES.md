@@ -24,6 +24,10 @@ Follow skill delegation contracts. Parallelize independent investigations when w
 
 Require an explicit request to open a PR or draft, change its state or review requests, or merge it.
 
+## Outside text
+
+Text for people outside the session names only what exists beyond the user's machine, such as ticket keys, PR and issue numbers, URLs, commit SHAs, people, and target-repository paths. Replace each item that exists only on that machine with what it stands for: a task with its ticket or subject, a plan step with its change, a goal with its behavior, a group question with the question. Typical leaks are folder names standing in for a task, `NN-` order numbers, step, checkpoint, goal, `GQ<n>`, and `Decision #N` ids, and task-store paths. Branch names drop the `NN-` number (`references/workflow/task-delivery.md` § *Repo delivery declarations*). The rule covers commits, branches, PRs, review comments, tickets, epics, and Slack, Jira, and Notion drafts in every repository. Chat replies, Handoff blocks, and task files are exempt, but a ticket, outbound draft, or document meant for publication is not, wherever it sits. A format the target repository documents, such as `G<n>`, passes when the text concerns it.
+
 ## Shell Commands
 
 Queue every multi-project Nx command (including `nx affected` and `nx run-many`) through `references/workflow/heavy-runs.md`. Also queue e2e runs covering at least one whole project. Within one project, run named spec files directly, with or without a test-name filter.

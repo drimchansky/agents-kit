@@ -26,7 +26,7 @@ For private creation, omit parent even when the schema marks it required. Attemp
 
 ### 2. Draft
 
-Use the request's language and supplied material; fetch or ask for missing facts. Preserve a supplied title, otherwise choose a clear one. Add an obvious icon when useful. Use Notion headings/lists/to-dos/callouts/toggles where helpful, otherwise paragraphs. Tables are allowed inside the page.
+Use the request's language and supplied material; fetch or ask for missing facts. Preserve a supplied title, otherwise choose a clear one. Add an obvious icon when useful. Use Notion headings/lists/to-dos/callouts/toggles where helpful, otherwise paragraphs. Tables are allowed inside the page. Word the page under `../../CORE_RULES.md` § *Outside text*.
 
 Default to drafting and creating together. Ask for content when the request is too thin, or preview when requested; do not pad an empty ask with invented structure.
 
