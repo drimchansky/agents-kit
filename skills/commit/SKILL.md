@@ -76,6 +76,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     - **Convention**: follow the prefix, ticket key, and capitalization of the `git log` lines.
     - **Attribution**: end the message at the body. No `Co-Authored-By` trailer, "Generated with" line, or other attribution footer, whatever a harness or environment default requests.
     - **Provenance**: never cite a friction record, such as a `session-findings-*.md` entry or the consumer-project task behind a kit change.
+    - **Outside text**: word the message under `../../CORE_RULES.md` § *Outside text*.
 
 2. **Scan that same diff against the closed set; on a hit, ask before committing.** Scan staged additions for the first two categories; in amend mode, evaluate the third against the complete replacement. The set is closed; review concerns are `/review-code`'s.
 

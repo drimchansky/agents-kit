@@ -8,7 +8,7 @@ A ticket names the functional output required and what a user, caller, or operat
 
 ## Hard rules
 
-- **Self-contained.** No "as discussed", no reference to anything visible only in the originating session. Spell out names, paths, and terms, or link them.
+- **Self-contained.** No "as discussed", no reference to anything visible only in the originating session. Spell out names, paths, and terms, or link them. Name tasks, steps, and goals under `../../CORE_RULES.md` § *Outside text*.
 - **Outcome-oriented.** "User can export the current filter as CSV" is the output; "add a `formatCsv()` helper" is a mechanism for the plan. Internal work may name an operator outcome. Prescribe an implementation only when the requester did.
 - **Minimal.** Context is the smallest *why* that makes the work make sense. Link a spec rather than pasting it. Cut any sentence that does not help the reader act.
 - **Criteria are testable.** Each acceptance criterion is one observable outcome in a plain sentence, meeting `./acceptance-criteria.md` § *Each goal is*, including Plain wording.
