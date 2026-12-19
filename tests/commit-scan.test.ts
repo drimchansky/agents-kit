@@ -57,6 +57,11 @@ const DEBUG_FIXTURES: readonly (readonly [path: string, lines: readonly string[]
   ["code/debug.rb", [["binding", ".pry"].join("")], [1]],
   ["code/debug.rs", [["dbg", "!(x);"].join("")], [1]],
   ["code/debug.js", [["console", ".debug(x);"].join(""), ["console", ".trace();"].join("")], [1, 2]],
+  ["code/m.h", ["#define MAX(a, b) ((a) > (b) ? (a) : (b))", "#if defined(DEBUG)"], []],
+  ["code/commented.py", ["# if foo(x):"], [1]],
+  ["code/run.sh", ["docker run \\", "  --env=FOO \\", "  image"], []],
+  ["code/query.sql", ["-- select a from t;"], [1]],
+  ["code/greet.ts", ["/**", " * @param {string} name - the name", " * @returns {string} the greeting", " */"], []],
 ];
 
 const PATH_CASES: readonly string[] = ["code/café.js", "code/tab\tname.js", "code/with space.js"];
@@ -205,15 +210,24 @@ describe("the step 2 scan over staged fixtures", () => {
 });
 
 describe("line numbers when Git adds context to the patch", () => {
-  const original = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
-  const secret = ["npm", "_EXAMPLE0000"].join("");
-  const changed = original.map((line, index) => (index === 1 || index === 5 ? secret : line));
+  const original = ["one", "two", "three", "", "five", "six", "seven", "eight"];
+  const fixtureValue = ["npm", "_EXAMPLE0000"].join("");
+  const changed = original.map((line, index) => (index === 1 || index === 5 ? fixtureValue : line));
   const base: Files = [["context/base.txt", `${original.join("\n")}\n`]];
   const files: Files = [["context/base.txt", `${changed.join("\n")}\n`]];
+  const suppressBlank: readonly (readonly [string, string])[] = [["diff.suppressBlankEmpty", "true"]];
   const cases: readonly (readonly [string, Parameters<typeof runScan>[0]])[] = [
     ["the default patch", { base, files }],
     ["diff.interHunkContext=5", { base, files, config: [["diff.interHunkContext", "5"]] }],
     ["GIT_DIFF_OPTS=-u3", { base, files, extraEnv: { GIT_DIFF_OPTS: "-u3" } }],
+    [
+      "diff.suppressBlankEmpty=true with diff.interHunkContext=5",
+      { base, files, config: [...suppressBlank, ["diff.interHunkContext", "5"]] },
+    ],
+    [
+      "diff.suppressBlankEmpty=true with GIT_DIFF_OPTS=-u3",
+      { base, files, config: suppressBlank, extraEnv: { GIT_DIFF_OPTS: "-u3" } },
+    ],
   ];
   for (const [label, options] of cases) {
     test(`${label} reports both secrets at their own lines`, () => {
@@ -240,10 +254,10 @@ test("a -diff attribute does not hide a staged secret", () => {
 });
 
 test("deletions and renames give coverage lines and no credential or secret hit", () => {
-  const secret = `${["TOKEN", "="].join("")}fixture-value\n`;
+  const envFixture = `${["TOKEN", "="].join("")}fixture-value\n`;
   const result = runScan({
     base: [
-      [".env", secret],
+      [".env", envFixture],
       ["keep.txt", "one\n"],
       ["old/gone.js", "export const gone = 1;\n"],
       ["old/moved.js", "export const moved = 1;\n"],

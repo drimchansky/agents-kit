@@ -99,7 +99,6 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
           }' || exit 1
       git -c core.quotePath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
         awk '
-          # Some awks, such as older mawk, lack {n} intervals, so build fixed-length runs by repetition.
           function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
           BEGIN {
             tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"
@@ -111,7 +110,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
           /^diff --git / { file = $0; hunk = 0; next }
           !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); sub(/\t$/, "", file); next }
           /^@@ / { line = $3 + 0; hunk = 1; next }
-          hunk && /^ / { line++; next }
+          hunk && (/^ / || $0 == "") { line++; next }
           hunk && /^\+/ {
             s = tolower(substr($0, 2))
             if (s ~ tok ||
@@ -119,6 +118,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
               print "secret", file, line
             if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*(log|debug|trace)|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])(print|breakpoint|dbg!)[[:space:]]*\(|pdb[.]set_trace|binding[.]pry/ ||
                 tolower(file) !~ /\.(md|mdx|txt)"?[[:space:]]*$/ &&
+                s !~ /^[[:space:]]*(#(define|undef|if|ifn?def|elif|else|endif|include|import|pragma|error|warning|line)([^a-z0-9_]|$)|--[^[:space:]]|\*[[:space:]]*@)/ &&
                 s ~ /^[[:space:]]*(\/\*|<!--|\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]])/)
               print "debug", file, line
             line++
