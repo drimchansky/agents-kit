@@ -9,6 +9,8 @@ import { Control, runProcess, type ProcessResult } from "./executor-run.ts";
 const USAGE = [
   "usage: node scripts/review-eval.ts build <case> <target> [--suite <dir>]",
   "       node scripts/review-eval.ts run <results> --launcher <id>... [--case <id>]... [--runs N] [--extra K] [--suite <dir>] [--kit <dir>]",
+  "       node scripts/review-eval.ts judge <results> [--case <id>]... [--passes N] [--suite <dir>] [--kit <dir>]",
+  "       node scripts/review-eval.ts report <results> [--case <id>]... [--json] [--suite <dir>] [--kit <dir>]",
 ].join("\n");
 const HELPER_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_SUITE = join(HELPER_ROOT, "tests", "evals", "review-code");
@@ -28,6 +30,16 @@ const RUNTIME_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents"
 const MAINTENANCE_PATH = /(^|\/)references\/maintenance(\/|$)/;
 const USER_HOOK_ENTRY = /^hooks\.\w+\[\d+\] is not a kit entry\b/;
 const REVIEW_PASS_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Review pass[*_`]*:[*_`]*\s*(.*?)[`\s]*$/;
+const REVIEWED_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Reviewed[*_`]*:?[*_`]*\s+(?:Reviewed\s+)?(?:branch|range|paths)\b/;
+const MODEL_MASK = "<model>";
+const JUDGE_FIELDS = ["command", "model", "args", "version", "timeoutSeconds", "answer", "modelRecords", "usage", "system", "template", "unmatched", "schema"];
+const JUDGE_SLOTS = ["{model}", "{system}", "{schema}"];
+const TEMPLATE_SLOT = /\{(entries|input|unmatched)\}/g;
+const TEMPLATE_SLOTS = ["{entries}", "{input}", "{unmatched}"];
+const SCOPES = ["graded", "all"] as const;
+const SCHEMA_KEYWORDS = ["type", "properties", "required", "additionalProperties", "items", "enum", "description"];
+const SCHEMA_TYPES = ["object", "array", "string", "boolean", "number", "integer", "null"];
+const PENDING_JUDGMENT = ".pending-";
 const PROMPT = "{prompt}";
 const PATH_WORDS = ["case", "run", "host", "eval", "review"];
 const PARENT_SESSION_VARIABLES = [
@@ -525,6 +537,16 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
+function positiveSeconds(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) throw new Unrunnable(`${where} needs a positive "timeoutSeconds"`);
+  return value;
+}
+
+function readUsage(value: unknown, where: string): Record<string, Selector> {
+  if (!isRecord(value)) throw new Unrunnable(`${where} "usage" must be an object of selectors`);
+  return Object.fromEntries(Object.entries(value).map(([name, selector]) => [name, readSelector(selector, `${where} usage "${name}"`)]));
+}
+
 function readLauncher(id: string, value: unknown, label: string): Launcher {
   if (!CASE_ID.test(id)) throw new Unrunnable(`${label}: launcher id must use lowercase letters, digits, and hyphens: ${id}`);
   const where = `${label}: launcher ${id}`;
@@ -533,12 +555,8 @@ function readLauncher(id: string, value: unknown, label: string): Launcher {
   const runClass = oneOf(value, "class", CLASSES, where);
   const args = textList(value.args, `${where} "args"`);
   if (args.filter(arg => arg === PROMPT).length > 1) throw new Unrunnable(`${where} "args" may hold ${PROMPT} once`);
-  const timeoutSeconds = value.timeoutSeconds;
-  if (typeof timeoutSeconds !== "number" || !Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
-    throw new Unrunnable(`${where} needs a positive "timeoutSeconds"`);
-  }
-  if (!isRecord(value.usage)) throw new Unrunnable(`${where} "usage" must be an object of selectors`);
-  const usage = Object.fromEntries(Object.entries(value.usage).map(([name, selector]) => [name, readSelector(selector, `${where} usage "${name}"`)]));
+  const timeoutSeconds = positiveSeconds(value.timeoutSeconds, where);
+  const usage = readUsage(value.usage, where);
   if (value.findings !== undefined && runClass !== "harvest") throw new Unrunnable(`${where}: only a harvest launcher reads "findings"`);
   const home = value.home === undefined ? undefined : treePath(value.home, where, `"home"`);
   if (runClass !== "counted" && (value.pin !== undefined || value.passes !== undefined || value.reviewerRecord !== undefined || value.reviewerFiles !== undefined)) {
@@ -644,7 +662,7 @@ function writeJson(path: string, value: unknown): void {
   renameSync(pending, path);
 }
 
-function attemptDirs(folder: string): number[] {
+function numberedDirs(folder: string): number[] {
   if (!isDirectory(folder)) return [];
   return readdirSync(folder).filter(name => /^[1-9]\d*$/.test(name)).map(Number).sort((left, right) => left - right);
 }
@@ -654,7 +672,7 @@ function readAttempts(results: string): AttemptRecord[] {
   const records: AttemptRecord[] = [];
   for (const caseId of isDirectory(runs) ? readdirSync(runs).sort() : []) {
     for (const launcherId of isDirectory(join(runs, caseId)) ? readdirSync(join(runs, caseId)).sort() : []) {
-      for (const attempt of attemptDirs(join(runs, caseId, launcherId))) {
+      for (const attempt of numberedDirs(join(runs, caseId, launcherId))) {
         const path = join(runs, caseId, launcherId, String(attempt), "attempt.json");
         if (isFile(path)) records.push(readRecord(path) as unknown as AttemptRecord);
       }
@@ -910,6 +928,16 @@ class Session {
   }
 }
 
+async function withSignals(session: Session, work: () => Promise<void>): Promise<void> {
+  const cancel = (signal: NodeJS.Signals) => session.cancel(signal);
+  for (const signal of SIGNALS) process.on(signal, cancel);
+  try {
+    await work();
+  } finally {
+    for (const signal of SIGNALS) process.removeListener(signal, cancel);
+  }
+}
+
 function newCasePath(taken: ReadonlySet<string>, names: readonly string[], outside: readonly string[]): string {
   const root = physical(tmpdir());
   const named = root.split(sep).find(component => component !== "" && namesSomething(component, names));
@@ -1037,6 +1065,12 @@ function isUsable(record: AttemptRecord): boolean {
   return record.class === "counted" || record.class === "harvest";
 }
 
+function entryReason(launchers: ReadonlyMap<string, Launcher>, record: AttemptRecord): string | null {
+  const launcher = launchers.get(record.launcher);
+  if (launcher === undefined) return `launcher ${record.launcher} is not in the table`;
+  return record.launcherDigest === launcher.digest ? null : "the launcher entry changed since this run";
+}
+
 function listCases(suiteDir: string): string[] {
   const casesDir = join(suiteDir, "cases");
   if (!isDirectory(casesDir)) throw new Unrunnable(`${casesDir} is not a directory`);
@@ -1096,10 +1130,8 @@ export async function run(request: RunRequest): Promise<RunSummary> {
     ...[...homes.keys()].flatMap(home => home.split("/").map(part => part.replace(/^\.+/, ""))).filter(part => part !== ""),
   ].map(name => name.toLowerCase()))];
   const session = new Session();
-  const cancel = (signal: NodeJS.Signals) => session.cancel(signal);
-  for (const signal of SIGNALS) process.on(signal, cancel);
   const performed: AttemptRecord[] = [];
-  try {
+  await withSignals(session, async () => {
     for (const caseId of caseIds) {
       for (const launcher of launchers) {
         const folder = join(results, "runs", caseId, launcher.id);
@@ -1107,7 +1139,7 @@ export async function run(request: RunRequest): Promise<RunSummary> {
         let tried = current.filter(record => record.outcome === "completed" || record.outcome === "failed").length;
         let usable = current.filter(isUsable).length;
         while (usable < request.runs && tried < request.runs + request.extra && session.cancelled === null) {
-          const number = (attemptDirs(folder).at(-1) ?? 0) + 1;
+          const number = (numberedDirs(folder).at(-1) ?? 0) + 1;
           mkdirSync(folder, { recursive: true });
           const record = await attempt({
             suite: suiteDir, caseId, launcher, attempt: number, dir: join(folder, String(number)), taken, names,
@@ -1119,9 +1151,7 @@ export async function run(request: RunRequest): Promise<RunSummary> {
         }
       }
     }
-  } finally {
-    for (const signal of SIGNALS) process.removeListener(signal, cancel);
-  }
+  });
   const kitChanges: string[] = [];
   if (start !== null && performed.length > 0) {
     const end = kitState(kitRoot, [...homes.values()]);
@@ -1135,7 +1165,7 @@ export async function run(request: RunRequest): Promise<RunSummary> {
         record.class = "not-counted";
         record.classReason = `the kit changed during the suite: ${kitChanges.join("; ")}`;
       }
-      writeJson(join(results, "runs", record.case, record.launcher, String(record.attempt), "attempt.json"), record);
+      writeJson(join(attemptDir(results, record), "attempt.json"), record);
     }
   }
   return {
@@ -1150,17 +1180,815 @@ export async function run(request: RunRequest): Promise<RunSummary> {
   };
 }
 
-function parseOptions(rest: readonly string[], flags: Readonly<Record<string, boolean>>): { positional: string[]; values: Map<string, string[]> } {
+type Scope = (typeof SCOPES)[number];
+type Source = "reply" | "findings";
+type AttemptKey = Pick<AttemptRecord, "case" | "launcher" | "attempt" | "class">;
+
+export interface Judge {
+  readonly command: string;
+  readonly model: string;
+  readonly args: readonly string[];
+  readonly version: readonly string[];
+  readonly timeoutSeconds: number;
+  readonly answer: Selector;
+  readonly modelRecords: readonly Selector[];
+  readonly usage: Readonly<Record<string, Selector>>;
+  readonly system: string;
+  readonly template: string;
+  readonly unmatched: Readonly<Record<Scope, string>>;
+  readonly schema: Readonly<Record<string, unknown>>;
+  readonly entry: Readonly<Record<string, unknown>>;
+}
+
+export interface EntryVerdict {
+  readonly id: string;
+  readonly reported: boolean;
+  readonly evidence: string;
+}
+
+export interface UnmatchedFinding {
+  readonly severity: string;
+  readonly location: string;
+  readonly summary: string;
+}
+
+export interface Answer {
+  readonly entries: readonly EntryVerdict[];
+  readonly unmatched: readonly UnmatchedFinding[];
+}
+
+export type Checked = { readonly answer: Answer; readonly reason: null } | { readonly answer: null; readonly reason: string };
+
+export interface JudgeContext {
+  readonly judge: Judge;
+  readonly models: readonly string[];
+  readonly registries: ReadonlyMap<string, readonly RegistryEntry[]>;
+  readonly launchers: ReadonlyMap<string, Launcher>;
+}
+
+export interface JudgeView {
+  readonly prompt: string;
+  readonly digest: string;
+  readonly source: Source;
+  readonly scope: Scope;
+}
+
+interface Judgment {
+  case: string;
+  launcher: string;
+  attempt: number;
+  pass: number;
+  outcome: "judged" | "failed";
+  reason: string | null;
+  source: Source;
+  scope: Scope;
+  digest: string;
+  model: string;
+  command: { command: string; args: string[] };
+  startedAt: string;
+  finishedAt: string | null;
+  version: string | null;
+  exitCode: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  unreadableEvents: number;
+  usage: Record<string, unknown>;
+  entries: EntryVerdict[] | null;
+  unmatched: UnmatchedFinding[] | null;
+}
+
+export interface JudgeRequest {
+  readonly suite: string;
+  readonly results: string;
+  readonly cases: readonly string[];
+  readonly passes: number;
+  readonly kit: string;
+}
+
+export interface JudgeSummary {
+  readonly results: string;
+  readonly cancelled: NodeJS.Signals | null;
+  readonly current: number;
+  readonly judgments: ReadonlyArray<Pick<Judgment, "case" | "launcher" | "attempt" | "pass" | "outcome" | "reason">>;
+}
+
+function sha256(value: unknown): string {
+  return createHash("sha256").update(canonical(value)).digest("hex");
+}
+
+function selectCases(suiteDir: string, requested: readonly string[]): string[] {
+  if (requested.length === 0) return listCases(suiteDir);
+  for (const caseId of requested) {
+    if (!CASE_ID.test(caseId)) throw new Unrunnable(`case id must use lowercase letters, digits, and hyphens: ${caseId}`);
+  }
+  return [...new Set(requested)];
+}
+
+function attemptDir(results: string, record: AttemptKey): string {
+  return join(results, "runs", record.case, record.launcher, String(record.attempt));
+}
+
+function readText(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    throw new Unrunnable(`cannot read ${path}: ${errorCode(error)}`);
+  }
+}
+
+function checkSchema(schema: unknown, at: string): void {
+  if (!isRecord(schema)) throw new Unrunnable(`${at} must be an object`);
+  onlyKeys(schema, SCHEMA_KEYWORDS, at);
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.some(type => !SCHEMA_TYPES.includes(type as string))) throw new Unrunnable(`${at} "type" must name JSON types`);
+  if (schema.required !== undefined) textList(schema.required, `${at} "required"`);
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== "boolean") throw new Unrunnable(`${at} "additionalProperties" must be true or false`);
+  if (schema.enum !== undefined && (!Array.isArray(schema.enum) || schema.enum.length === 0)) throw new Unrunnable(`${at} "enum" must be a non-empty list`);
+  if (schema.items !== undefined) checkSchema(schema.items, `${at} items`);
+  if (schema.properties !== undefined) {
+    if (!isRecord(schema.properties)) throw new Unrunnable(`${at} "properties" must be an object`);
+    for (const [key, value] of Object.entries(schema.properties)) checkSchema(value, `${at} property "${key}"`);
+  }
+}
+
+function hasType(value: unknown, type: unknown): boolean {
+  switch (type) {
+    case "object": return isRecord(value);
+    case "array": return Array.isArray(value);
+    case "string": return typeof value === "string";
+    case "boolean": return typeof value === "boolean";
+    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "integer": return Number.isInteger(value);
+    default: return value === null;
+  }
+}
+
+function conforms(value: unknown, schema: Readonly<Record<string, unknown>>, at: string): string | null {
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.length > 0 && !types.some(type => hasType(value, type))) return `${at} must be ${types.join(" or ")}`;
+  if (Array.isArray(schema.enum) && !schema.enum.some(allowed => canonical(allowed) === canonical(value))) return `${at} must be one of the listed values`;
+  if (isRecord(value)) {
+    const properties = isRecord(schema.properties) ? schema.properties : {};
+    const missing = (Array.isArray(schema.required) ? schema.required : []).find(key => !Object.hasOwn(value, key));
+    if (missing !== undefined) return `${at} lacks "${missing}"`;
+    for (const [key, item] of Object.entries(value)) {
+      if (!Object.hasOwn(properties, key)) {
+        if (schema.additionalProperties === false) return `${at} holds an unexpected "${key}"`;
+        continue;
+      }
+      const problem = conforms(item, properties[key] as Record<string, unknown>, `${at}.${key}`);
+      if (problem !== null) return problem;
+    }
+  }
+  if (Array.isArray(value) && isRecord(schema.items)) {
+    for (const [index, item] of value.entries()) {
+      const problem = conforms(item, schema.items, `${at}[${index}]`);
+      if (problem !== null) return problem;
+    }
+  }
+  return null;
+}
+
+export function parseJudge(source: unknown, template: (name: string) => string, label: string): Judge {
+  if (!isRecord(source)) throw new Unrunnable(`${label} must hold a JSON object`);
+  onlyKeys(source, JUDGE_FIELDS, label);
+  const args = source.args;
+  if (!Array.isArray(args) || args.some(arg => typeof arg !== "string" || arg.includes("\0"))) throw new Unrunnable(`${label} "args" must be a list of strings`);
+  for (const slot of [...JUDGE_SLOTS, PROMPT]) {
+    const uses = args.filter(arg => arg === slot).length;
+    if (uses > 1 || (uses === 0 && slot !== PROMPT)) throw new Unrunnable(`${label} "args" must hold ${slot} ${slot === PROMPT ? "at most " : ""}once`);
+  }
+  const version = textList(source.version, `${label} "version"`);
+  if (version.length === 0) throw new Unrunnable(`${label} "version" must name the arguments that print the CLI version`);
+  if (!Array.isArray(source.modelRecords) || source.modelRecords.length === 0) throw new Unrunnable(`${label} "modelRecords" must be a non-empty list of selectors`);
+  const unmatched = source.unmatched;
+  if (!isRecord(unmatched)) throw new Unrunnable(`${label} "unmatched" must be an object`);
+  onlyKeys(unmatched, SCOPES, `${label} "unmatched"`);
+  const name = treePath(source.template, label, `"template"`);
+  const text = template(name);
+  for (const slot of TEMPLATE_SLOTS) {
+    if (text.split(slot).length !== 2) throw new Unrunnable(`${label}: the template ${name} must hold ${slot} once`);
+  }
+  checkSchema(source.schema, `${label} "schema"`);
+  return {
+    command: requiredText(source, "command", label),
+    model: requiredText(source, "model", label),
+    args: args as string[],
+    version,
+    timeoutSeconds: positiveSeconds(source.timeoutSeconds, label),
+    answer: readSelector(source.answer, `${label} "answer"`),
+    modelRecords: source.modelRecords.map((selector, index) => readSelector(selector, `${label} "modelRecords" ${index + 1}`)),
+    usage: readUsage(source.usage, label),
+    system: requiredText(source, "system", label),
+    template: text,
+    unmatched: { graded: requiredText(unmatched, "graded", `${label} "unmatched"`), all: requiredText(unmatched, "all", `${label} "unmatched"`) },
+    schema: source.schema as Record<string, unknown>,
+    entry: { ...source, template: text },
+  };
+}
+
+export function readJudge(suite: string): Judge {
+  const path = join(resolve(suite), "judge.json");
+  return parseJudge(readRecord(path), name => readText(join(resolve(suite), name)), path);
+}
+
+export function judgeInput(text: string, models: readonly string[]): string {
+  const kept = text.split(/\r?\n/).filter(line => !REVIEW_PASS_LINE.test(line) && !REVIEWED_LINE.test(line)).join("\n").trim();
+  const ids = [...new Set(models.flatMap(model => [`${normalModel(model)}[1m]`, normalModel(model)]))].sort((left, right) => right.length - left.length);
+  return ids.reduce((masked, id) => masked.replace(new RegExp(id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), MODEL_MASK), kept);
+}
+
+export function judgePrompt(judge: Judge, entries: readonly RegistryEntry[], input: string, scope: Scope): string {
+  const values: Readonly<Record<string, string>> = {
+    entries: entries.length === 0 ? "(none)" : entries.map(entry => `- id: ${entry.id}\n  location: ${entry.file}:${entry.line}\n  problem: ${entry.problem}`).join("\n"),
+    input,
+    unmatched: judge.unmatched[scope],
+  };
+  return judge.template.replace(TEMPLATE_SLOT, (_slot, key: string) => values[key]);
+}
+
+export function checkAnswer(judge: Judge, ids: readonly string[], value: unknown): Checked {
+  const failed = (reason: string): Checked => ({ answer: null, reason });
+  const problem = conforms(value, judge.schema, "the answer");
+  if (problem !== null) return failed(problem);
+  if (!isRecord(value) || !Array.isArray(value.entries) || !Array.isArray(value.unmatched)) return failed(`the answer needs "entries" and "unmatched" lists`);
+  const verdicts = new Map<string, EntryVerdict>();
+  for (const item of value.entries) {
+    if (!isRecord(item) || typeof item.id !== "string" || typeof item.reported !== "boolean" || typeof item.evidence !== "string") {
+      return failed(`each entry verdict needs a string "id", a boolean "reported", and a string "evidence"`);
+    }
+    if (!ids.includes(item.id)) return failed(`the answer names an unknown entry: ${item.id}`);
+    if (verdicts.has(item.id)) return failed(`the answer names entry ${item.id} twice`);
+    if (item.reported && item.evidence.trim() === "") return failed(`the answer reports entry ${item.id} without evidence`);
+    verdicts.set(item.id, { id: item.id, reported: item.reported, evidence: item.evidence });
+  }
+  const missing = ids.filter(id => !verdicts.has(id));
+  if (missing.length > 0) return failed(`the answer leaves out ${missing.join(", ")}`);
+  const unmatched: UnmatchedFinding[] = [];
+  for (const item of value.unmatched) {
+    if (!isRecord(item) || typeof item.severity !== "string" || typeof item.location !== "string" || typeof item.summary !== "string") {
+      return failed(`each unmatched finding needs a string "severity", "location", and "summary"`);
+    }
+    unmatched.push({ severity: item.severity, location: item.location, summary: item.summary });
+  }
+  return { answer: { entries: ids.flatMap(id => verdicts.get(id) ?? []), unmatched }, reason: null };
+}
+
+export function judgeContext(suite: string, kit: string, caseIds: readonly string[]): JudgeContext {
+  const launchers = readLaunchers(suite);
+  const kitRoot = physical(resolve(kit));
+  return {
+    judge: readJudge(suite),
+    models: [...launchers.values()].flatMap(launcher => (launcher.class === "counted" && launcher.pin !== undefined ? [readPins(kitRoot, launcher.pin).model] : [])),
+    registries: new Map(caseIds.map(caseId => [caseId, readRegistry(suite, caseId)])),
+    launchers,
+  };
+}
+
+export function judgeView(context: JudgeContext, results: string, record: AttemptKey): JudgeView {
+  const dir = attemptDir(results, record);
+  const entries = context.registries.get(record.case);
+  if (entries === undefined) throw new Unrunnable(`case ${record.case} is not selected`);
+  const source: Source = record.class === "harvest" && isFile(join(dir, "findings.json")) ? "findings" : "reply";
+  const scope: Scope = record.class === "harvest" ? "all" : "graded";
+  const text = readText(join(dir, source === "findings" ? "findings.json" : "reply.md"));
+  const prompt = judgePrompt(context.judge, entries, judgeInput(text, context.models), scope);
+  return { prompt, digest: sha256({ judge: context.judge.entry, prompt }), source, scope };
+}
+
+function readJudgments(dir: string): Map<number, Judgment> {
+  const folder = join(dir, "judgments");
+  const found = new Map<number, Judgment>();
+  for (const pass of numberedDirs(folder)) {
+    const path = join(folder, String(pass), "judgment.json");
+    if (isFile(path)) found.set(pass, readRecord(path) as unknown as Judgment);
+  }
+  return found;
+}
+
+function isCurrent(judgment: Judgment | undefined, digest: string): judgment is Judgment {
+  return judgment !== undefined && judgment.outcome === "judged" && judgment.digest === digest;
+}
+
+function modelReason(judge: Judge, events: readonly unknown[]): string | null {
+  const found = judge.modelRecords.flatMap(selector => texts(select(events, selector)));
+  if (found.length === 0) return "the event log names no judge model";
+  const other = found.find(model => normalModel(model) !== normalModel(judge.model));
+  return other === undefined ? null : `the event log shows model ${other}, judge.json names ${judge.model}`;
+}
+
+function readAnswer(judge: Judge, ids: readonly string[], events: readonly unknown[]): Checked {
+  const value = select(events, judge.answer).at(-1);
+  if (value === undefined) return { answer: null, reason: "the event log holds no answer" };
+  if (typeof value !== "string") return checkAnswer(judge, ids, value);
+  try {
+    return checkAnswer(judge, ids, JSON.parse(value));
+  } catch {
+    return { answer: null, reason: "the answer is not JSON" };
+  }
+}
+
+interface JudgmentPlan {
+  readonly context: JudgeContext;
+  readonly record: AttemptKey;
+  readonly view: JudgeView;
+  readonly dir: string;
+  readonly pass: number;
+  readonly taken: Set<string>;
+  readonly names: readonly string[];
+  readonly outside: readonly string[];
+}
+
+async function judgeOnce(plan: JudgmentPlan, session: Session): Promise<Judgment | null> {
+  const { judge } = plan.context;
+  const { view } = plan;
+  const folder = join(plan.dir, "judgments");
+  mkdirSync(folder, { recursive: true });
+  const pending = join(folder, `${PENDING_JUDGMENT}${plan.pass}-${randomBytes(4).toString("hex")}`);
+  mkdirSync(pending);
+  writeFileSync(join(pending, "prompt.md"), view.prompt);
+  const cwd = newCasePath(plan.taken, plan.names, plan.outside);
+  mkdirSync(cwd);
+  plan.taken.add(cwd);
+  const filled: Readonly<Record<string, string>> = { [PROMPT]: view.prompt, "{model}": judge.model, "{system}": judge.system, "{schema}": JSON.stringify(judge.schema) };
+  const judgment: Judgment = {
+    case: plan.record.case,
+    launcher: plan.record.launcher,
+    attempt: plan.record.attempt,
+    pass: plan.pass,
+    outcome: "failed",
+    reason: null,
+    source: view.source,
+    scope: view.scope,
+    digest: view.digest,
+    model: judge.model,
+    command: { command: judge.command, args: judge.args.map(arg => filled[arg] ?? arg) },
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    version: null,
+    exitCode: null,
+    signal: null,
+    timedOut: false,
+    unreadableEvents: 0,
+    usage: {},
+    entries: null,
+    unmatched: null,
+  };
+  try {
+    const env = childEnv(process.env);
+    const probe = await session.launch(judge.command, judge.version, cwd, join(pending, "version"), null, env, VERSION_TIMEOUT_SECONDS);
+    const version = readFileSync(join(pending, "version.stdout"), "utf8").trim();
+    const probeFailure = failure(probe, VERSION_TIMEOUT_SECONDS) ?? (version === "" ? "printed no version" : null);
+    if (probeFailure !== null) {
+      judgment.reason = `version probe ${probeFailure}`;
+    } else if (session.cancelled === null) {
+      judgment.version = version;
+      const input = judge.args.includes(PROMPT) ? null : view.prompt;
+      const result = await session.launch(judge.command, judgment.command.args, cwd, join(pending, "session"), input, env, judge.timeoutSeconds);
+      Object.assign(judgment, { exitCode: result.exitCode, signal: result.signal, timedOut: result.timedOut });
+      const read = readEvents(join(pending, "session.stdout"));
+      judgment.unreadableEvents = read.unreadable;
+      judgment.usage = Object.fromEntries(Object.entries(judge.usage).map(([name, selector]) => [name, select(read.events, selector).at(-1) ?? null]));
+      const sessionFailure = failure(result, judge.timeoutSeconds);
+      if (sessionFailure !== null) {
+        judgment.reason = `session ${sessionFailure}`;
+      } else {
+        const ids = (plan.context.registries.get(plan.record.case) ?? []).map(entry => entry.id);
+        const checked = readAnswer(judge, ids, read.events);
+        judgment.reason = modelReason(judge, read.events) ?? checked.reason;
+        if (judgment.reason === null && checked.answer !== null) {
+          judgment.outcome = "judged";
+          judgment.entries = [...checked.answer.entries];
+          judgment.unmatched = [...checked.answer.unmatched];
+        }
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+  if (session.cancelled !== null) {
+    rmSync(pending, { recursive: true, force: true });
+    return null;
+  }
+  judgment.finishedAt = new Date().toISOString();
+  writeJson(join(pending, "judgment.json"), judgment);
+  const target = join(folder, String(plan.pass));
+  rmSync(target, { recursive: true, force: true });
+  renameSync(pending, target);
+  return judgment;
+}
+
+function resultsFolder(path: string): string {
+  const results = physical(resolve(path));
+  if (!isDirectory(results)) throw new Unrunnable(`${results} is not a results folder`);
+  return results;
+}
+
+export async function judge(request: JudgeRequest): Promise<JudgeSummary> {
+  const suiteDir = resolve(request.suite);
+  const caseIds = selectCases(suiteDir, request.cases);
+  const context = judgeContext(suiteDir, request.kit, caseIds);
+  const results = resultsFolder(request.results);
+  const attempts = readAttempts(results).filter(record => caseIds.includes(record.case) && isUsable(record) && entryReason(context.launchers, record) === null);
+  const views = attempts.map(record => judgeView(context, results, record));
+  const names = [...new Set([
+    ...caseIds,
+    ...[...context.launchers.values()].flatMap(launcher => [launcher.id, basename(launcher.command)]),
+    ...attempts.map(record => record.launcher),
+    basename(context.judge.command),
+  ].map(name => name.toLowerCase()))];
+  const outside = [results, HELPER_ROOT, physical(resolve(request.kit)), suiteDir];
+  const taken = new Set<string>();
+  const session = new Session();
+  const judged: Judgment[] = [];
+  let current = 0;
+  await withSignals(session, async () => {
+    for (const [index, record] of attempts.entries()) {
+      const dir = attemptDir(results, record);
+      const saved = readJudgments(dir);
+      for (let pass = 1; pass <= request.passes && session.cancelled === null; pass += 1) {
+        if (isCurrent(saved.get(pass), views[index].digest)) {
+          current += 1;
+          continue;
+        }
+        const judgment = await judgeOnce({ context, record, view: views[index], dir, pass, taken, names, outside }, session);
+        if (judgment !== null) judged.push(judgment);
+      }
+    }
+  });
+  return {
+    results,
+    cancelled: session.cancelled,
+    current,
+    judgments: judged.map(judgment => ({
+      case: judgment.case, launcher: judgment.launcher, attempt: judgment.attempt, pass: judgment.pass, outcome: judgment.outcome, reason: judgment.reason,
+    })),
+  };
+}
+
+export interface Rate {
+  readonly reported: number;
+  readonly of: number;
+  readonly rate: number | null;
+}
+
+export interface Range {
+  readonly lowest: number;
+  readonly highest: number;
+}
+
+type Tokens = Readonly<Record<string, number>>;
+
+export interface RunScore {
+  readonly case: string;
+  readonly attempt: number;
+  readonly planted: Rate;
+  readonly harvested: Rate;
+  readonly noise: number;
+  readonly costUsd: number | null;
+  readonly tokens: Tokens | null;
+}
+
+export interface CaseScore {
+  readonly case: string;
+  readonly runs: number;
+  readonly planted: Rate;
+  readonly harvested: Rate;
+  readonly plantedPerRun: Range | null;
+  readonly noisePerRun: Range | null;
+}
+
+export interface EntryScore extends Rate {
+  readonly case: string;
+  readonly id: string;
+  readonly origin: RegistryEntry["origin"];
+  readonly verdict: RegistryEntry["verdict"];
+}
+
+export interface LauncherScore {
+  readonly launcher: string;
+  readonly runs: number;
+  readonly planted: Rate;
+  readonly harvested: Rate;
+  readonly cases: readonly CaseScore[];
+  readonly entries: readonly EntryScore[];
+  readonly perRun: readonly RunScore[];
+  readonly meanCostUsd: number | null;
+  readonly meanTokens: Tokens | null;
+}
+
+export interface Listed {
+  readonly case: string;
+  readonly launcher: string;
+  readonly attempt: number;
+  readonly class: RunClass | null;
+  readonly reason: string;
+}
+
+export interface ListedFinding extends UnmatchedFinding {
+  readonly case: string;
+  readonly launcher: string;
+  readonly attempt: number;
+  readonly class: RunClass | null;
+}
+
+export interface Disagreement {
+  readonly case: string;
+  readonly launcher: string;
+  readonly attempt: number;
+  readonly entry: string;
+  readonly first: boolean;
+  readonly later: boolean;
+}
+
+export interface PassAgreement {
+  readonly pass: number;
+  readonly compared: number;
+  readonly agreed: number;
+  readonly share: number | null;
+  readonly disagreements: readonly Disagreement[];
+}
+
+export interface Report {
+  readonly results: string;
+  readonly kitCommits: readonly string[];
+  readonly mixedKitCommits: boolean;
+  readonly kitChanged: boolean;
+  readonly kitChanges: readonly string[];
+  readonly versions: Readonly<Record<string, readonly string[]>>;
+  readonly mixedVersions: readonly string[];
+  readonly launchers: readonly LauncherScore[];
+  readonly agreement: readonly PassAgreement[];
+  readonly awaiting: readonly Listed[];
+  readonly notCounted: readonly Listed[];
+  readonly unmatched: readonly ListedFinding[];
+}
+
+export interface ReportRequest {
+  readonly suite: string;
+  readonly results: string;
+  readonly cases: readonly string[];
+  readonly kit: string;
+}
+
+interface ScoredRun {
+  readonly record: AttemptRecord;
+  readonly reported: ReadonlySet<string>;
+}
+
+function rate(reported: number, of: number): Rate {
+  return { reported, of, rate: of === 0 ? null : reported / of };
+}
+
+function sumRates(rates: readonly Rate[]): Rate {
+  return rate(rates.reduce((sum, item) => sum + item.reported, 0), rates.reduce((sum, item) => sum + item.of, 0));
+}
+
+function range(values: ReadonlyArray<number | null>): Range | null {
+  const known = values.filter((value): value is number => value !== null);
+  return known.length === 0 ? null : { lowest: Math.min(...known), highest: Math.max(...known) };
+}
+
+function distinct(values: ReadonlyArray<string | null | undefined>): string[] {
+  return [...new Set(values.filter((value): value is string => typeof value === "string" && value !== ""))].sort();
+}
+
+function tokenTotals(record: AttemptRecord): Tokens | null {
+  const parts = [record.usage?.tokens, ...(record.reviewers ?? []).map(reviewer => reviewer.usage)].filter(isRecord);
+  if (parts.length === 0) return null;
+  const totals: Record<string, number> = {};
+  for (const part of parts) {
+    for (const [key, value] of Object.entries(part)) {
+      if (typeof value === "number" && Number.isFinite(value)) totals[key] = (totals[key] ?? 0) + value;
+    }
+  }
+  return totals;
+}
+
+function meanTokens(runs: readonly RunScore[]): Tokens | null {
+  const recorded = runs.flatMap(run => (run.tokens === null ? [] : [run.tokens]));
+  if (recorded.length === 0) return null;
+  const keys = [...new Set(recorded.flatMap(tokens => Object.keys(tokens)))];
+  return Object.fromEntries(keys.map(key => {
+    const values = recorded.flatMap(tokens => (key in tokens ? [tokens[key]] : []));
+    return [key, values.reduce((sum, value) => sum + value, 0) / values.length];
+  }));
+}
+
+function entryIds(entries: readonly RegistryEntry[], test: (entry: RegistryEntry) => boolean): string[] {
+  return entries.filter(test).map(entry => entry.id);
+}
+
+function launcherScore(launcher: string, caseIds: readonly string[], registries: JudgeContext["registries"], scored: readonly ScoredRun[]): LauncherScore {
+  const cases: CaseScore[] = [];
+  const entries: EntryScore[] = [];
+  const perRun: RunScore[] = [];
+  for (const caseId of caseIds) {
+    const registry = registries.get(caseId) ?? [];
+    const planted = entryIds(registry, entry => entry.origin === "planted" && entry.verdict === "must-catch");
+    const harvested = entryIds(registry, entry => entry.origin === "harvested" && entry.verdict === "must-catch");
+    const noise = entryIds(registry, entry => entry.verdict === "noise");
+    const runs = scored.filter(run => run.record.launcher === launcher && run.record.case === caseId);
+    const reported = (run: ScoredRun, ids: readonly string[]) => ids.filter(id => run.reported.has(id)).length;
+    const caseRuns = runs.map(run => {
+      const costUsd = run.record.usage?.costUsd;
+      return {
+        case: caseId,
+        attempt: run.record.attempt,
+        planted: rate(reported(run, planted), planted.length),
+        harvested: rate(reported(run, harvested), harvested.length),
+        noise: reported(run, noise),
+        costUsd: typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : null,
+        tokens: tokenTotals(run.record),
+      };
+    });
+    perRun.push(...caseRuns);
+    cases.push({
+      case: caseId,
+      runs: runs.length,
+      planted: sumRates(caseRuns.map(run => run.planted)),
+      harvested: sumRates(caseRuns.map(run => run.harvested)),
+      plantedPerRun: range(caseRuns.map(run => run.planted.rate)),
+      noisePerRun: range(caseRuns.map(run => run.noise)),
+    });
+    entries.push(...registry.map(entry => ({
+      case: caseId, id: entry.id, origin: entry.origin, verdict: entry.verdict, ...rate(runs.filter(run => run.reported.has(entry.id)).length, runs.length),
+    })));
+  }
+  const costs = perRun.flatMap(run => (run.costUsd === null ? [] : [run.costUsd]));
+  return {
+    launcher,
+    runs: perRun.length,
+    planted: sumRates(cases.map(item => item.planted)),
+    harvested: sumRates(cases.map(item => item.harvested)),
+    cases,
+    entries,
+    perRun,
+    meanCostUsd: costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0) / costs.length,
+    meanTokens: meanTokens(perRun),
+  };
+}
+
+export function report(request: ReportRequest): Report {
+  const suiteDir = resolve(request.suite);
+  const caseIds = selectCases(suiteDir, request.cases);
+  const context = judgeContext(suiteDir, request.kit, caseIds);
+  const results = resultsFolder(request.results);
+  const selected = readAttempts(results).filter(record => caseIds.includes(record.case));
+  const records = selected.filter(record => entryReason(context.launchers, record) === null);
+  const scored: ScoredRun[] = [];
+  const awaiting: Listed[] = [];
+  const notCounted: Listed[] = [];
+  const unmatched: ListedFinding[] = [];
+  const tallies = new Map<number, { compared: number; agreed: number; disagreements: Disagreement[] }>();
+  for (const record of selected) {
+    const named = { case: record.case, launcher: record.launcher, attempt: record.attempt };
+    const changed = entryReason(context.launchers, record);
+    if (changed !== null || !isUsable(record)) {
+      notCounted.push({ ...named, class: record.class, reason: changed ?? record.classReason ?? record.reason ?? record.outcome });
+      continue;
+    }
+    const { digest } = judgeView(context, results, record);
+    const saved = readJudgments(attemptDir(results, record));
+    const first = saved.get(1);
+    if (!isCurrent(first, digest)) {
+      const reason = first === undefined ? "no judgment" : first.outcome === "judged" ? "the judgment is stale" : `the judgment failed: ${first.reason}`;
+      awaiting.push({ ...named, class: record.class, reason });
+      continue;
+    }
+    unmatched.push(...(first.unmatched ?? []).map(finding => ({ ...named, class: record.class, ...finding })));
+    if (record.class !== "counted") continue;
+    const verdicts = new Map((first.entries ?? []).map(entry => [entry.id, entry.reported]));
+    scored.push({ record, reported: new Set([...verdicts].filter(([, reported]) => reported).map(([id]) => id)) });
+    for (const [pass, later] of saved) {
+      if (pass < 2 || !isCurrent(later, digest)) continue;
+      const tally = tallies.get(pass) ?? { compared: 0, agreed: 0, disagreements: [] };
+      for (const entry of later.entries ?? []) {
+        const firstReported = verdicts.get(entry.id);
+        if (firstReported === undefined) continue;
+        tally.compared += 1;
+        if (firstReported === entry.reported) tally.agreed += 1;
+        else tally.disagreements.push({ ...named, entry: entry.id, first: firstReported, later: entry.reported });
+      }
+      tallies.set(pass, tally);
+    }
+  }
+  const launcherIds = distinct(records.map(record => record.launcher));
+  const versions = Object.fromEntries(launcherIds.map(id => [id, distinct(records.filter(record => record.launcher === id).map(record => record.version))]));
+  const kitCommits = distinct(records.map(record => record.kitCommit));
+  const kitChanges = distinct(records.flatMap(record => record.kitChanges ?? []));
+  return {
+    results,
+    kitCommits,
+    mixedKitCommits: kitCommits.length > 1,
+    kitChanged: kitChanges.length > 0,
+    kitChanges,
+    versions,
+    mixedVersions: launcherIds.filter(id => versions[id].length > 1),
+    launchers: distinct(records.filter(record => record.class === "counted").map(record => record.launcher))
+      .map(launcher => launcherScore(launcher, caseIds.filter(caseId => records.some(record => record.launcher === launcher && record.case === caseId && record.class === "counted")), context.registries, scored)),
+    agreement: [...tallies].sort(([left], [right]) => left - right).map(([pass, tally]) => ({ pass, ...tally, share: tally.compared === 0 ? null : tally.agreed / tally.compared })),
+    awaiting,
+    notCounted,
+    unmatched,
+  };
+}
+
+function percent(value: number): string {
+  return `${Number((value * 100).toFixed(1))}%`;
+}
+
+function showRate(value: Rate): string {
+  return value.rate === null ? "not available" : `${percent(value.rate)} (${value.reported}/${value.of})`;
+}
+
+function showRange(value: Range | null, show: (number: number) => string): string {
+  return value === null ? "not available" : `${show(value.lowest)} to ${show(value.highest)}`;
+}
+
+function showCost(value: number | null): string {
+  return value === null ? "not recorded" : `$${value.toFixed(4)}`;
+}
+
+function showTokens(value: Tokens | null): string {
+  return value === null ? "not recorded" : Object.entries(value).map(([key, total]) => `${key} ${Number(total.toFixed(1))}`).join(", ");
+}
+
+function table(headers: readonly string[], rows: ReadonlyArray<readonly (string | number)[]>): string[] {
+  const cell = (value: string | number) => String(value).replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+  return [`| ${headers.join(" | ")} |`, `|${headers.map(() => " --- |").join("")}`, ...rows.map(row => `| ${row.map(cell).join(" | ")} |`)];
+}
+
+function listing(items: readonly Listed[]): string[] {
+  return items.length === 0 ? ["None."] : items.map(item => `- ${item.case} · ${item.launcher} · attempt ${item.attempt} (${item.class ?? "no class"}): ${item.reason}`);
+}
+
+export function renderReport(scored: Report): string {
+  const lines = ["# Review eval report", "", `Results: \`${scored.results}\``, ""];
+  const commits = scored.kitCommits.length === 0 ? "not recorded" : scored.kitCommits.join(", ");
+  lines.push(`- Kit commit: ${commits}${scored.mixedKitCommits ? " (**mixed kit commits**)" : ""}`);
+  for (const [launcher, versions] of Object.entries(scored.versions)) {
+    lines.push(`- CLI version, ${launcher}: ${versions.length === 0 ? "not recorded" : versions.join(", ")}${versions.length > 1 ? " (**mixed CLI versions**)" : ""}`);
+  }
+  lines.push(scored.kitChanged
+    ? `- End-of-suite install check: **the kit changed during a suite**: ${scored.kitChanges.join("; ")}`
+    : "- End-of-suite install check: no change found");
+  lines.push("", "## Scores", "", "Scores count each counted run's first judgment against the registry as it stands now.", "");
+  lines.push(...(scored.launchers.length === 0 ? ["No launcher has a counted run."] : table(
+    ["Launcher", "Judged runs", "Planted catch rate", "Harvested catch rate", "Mean cost (USD)", "Mean tokens"],
+    scored.launchers.map(item => [item.launcher, item.runs, showRate(item.planted), showRate(item.harvested), showCost(item.meanCostUsd), showTokens(item.meanTokens)]),
+  )));
+  for (const item of scored.launchers) {
+    lines.push("", `## ${item.launcher}`, "", "### Cases", "");
+    lines.push(...table(
+      ["Case", "Judged runs", "Planted catch rate", "Harvested catch rate", "Planted per run, lowest to highest", "Noise per run, lowest to highest"],
+      item.cases.map(entry => [entry.case, entry.runs, showRate(entry.planted), showRate(entry.harvested), showRange(entry.plantedPerRun, percent), showRange(entry.noisePerRun, String)]),
+    ));
+    lines.push("", "### Entries", "");
+    lines.push(...table(["Case", "Entry", "Origin", "Verdict", "Reported"], item.entries.map(entry => [entry.case, entry.id, entry.origin, entry.verdict, showRate(entry)])));
+    lines.push("", "### Runs", "");
+    lines.push(...table(
+      ["Case", "Attempt", "Planted", "Harvested", "Noise", "Cost (USD)", "Tokens"],
+      item.perRun.map(run => [run.case, run.attempt, showRate(run.planted), showRate(run.harvested), run.noise, showCost(run.costUsd), showTokens(run.tokens)]),
+    ));
+  }
+  lines.push("", "## Pass agreement", "");
+  if (scored.agreement.length === 0) lines.push("No counted run has a current later pass.");
+  for (const pass of scored.agreement) {
+    lines.push(`- Pass 1 and pass ${pass.pass}: ${showRate({ reported: pass.agreed, of: pass.compared, rate: pass.share })} of entry verdicts agree`);
+    for (const item of pass.disagreements) {
+      const shown = (reported: boolean) => (reported ? "reported" : "not reported");
+      lines.push(`  - ${item.case} · ${item.launcher} · attempt ${item.attempt} · ${item.entry}: pass 1 ${shown(item.first)}, pass ${pass.pass} ${shown(item.later)}`);
+    }
+  }
+  lines.push("", "## Awaiting judge", "", ...listing(scored.awaiting));
+  lines.push("", "## Not counted or failed", "", ...listing(scored.notCounted));
+  lines.push("", "## Unmatched findings", "", "These need a verdict before they count as noise. They are not scored.", "");
+  lines.push(...(scored.unmatched.length === 0 ? ["None."] : table(
+    ["Case", "Launcher", "Attempt", "Class", "Severity", "Location", "Summary"],
+    scored.unmatched.map(item => [item.case, item.launcher, item.attempt, item.class ?? "no class", item.severity, item.location, item.summary]),
+  )));
+  return `${lines.join("\n")}\n`;
+}
+
+type OptionKind = "once" | "many" | "switch";
+
+function parseOptions(rest: readonly string[], flags: Readonly<Record<string, OptionKind>>): { positional: string[]; values: Map<string, string[]> } {
   const positional: string[] = [];
   const values = new Map<string, string[]>();
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
     if (arg.startsWith("--")) {
-      if (!(arg in flags)) throw new Unrunnable(`unknown option ${arg}\n${USAGE}`);
+      const kind = flags[arg];
+      if (!Object.hasOwn(flags, arg)) throw new Unrunnable(`unknown option ${arg}\n${USAGE}`);
+      const list = values.get(arg) ?? [];
+      if (list.length > 0 && kind !== "many") throw new Unrunnable(`${arg} may appear once\n${USAGE}`);
+      if (kind === "switch") {
+        values.set(arg, [""]);
+        continue;
+      }
       const value = rest[index + 1];
       if (value === undefined) throw new Unrunnable(USAGE);
-      const list = values.get(arg) ?? [];
-      if (list.length > 0 && !flags[arg]) throw new Unrunnable(`${arg} may appear once\n${USAGE}`);
       values.set(arg, [...list, value]);
       index += 1;
     } else {
@@ -1178,15 +2006,15 @@ function count(values: Map<string, string[]>, flag: string, fallback: number, le
   return value;
 }
 
-async function main(argv: readonly string[]): Promise<{ output: unknown; status: number }> {
+async function main(argv: readonly string[]): Promise<{ output: unknown; status: number; text?: string }> {
   const [command, ...rest] = argv;
   if (command === "build") {
-    const { positional, values } = parseOptions(rest, { "--suite": false });
+    const { positional, values } = parseOptions(rest, { "--suite": "once" });
     if (positional.length !== 2) throw new Unrunnable(USAGE);
     return { output: build({ suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE, caseId: positional[0], target: positional[1] }), status: 0 };
   }
   if (command === "run") {
-    const { positional, values } = parseOptions(rest, { "--suite": false, "--case": true, "--launcher": true, "--runs": false, "--extra": false, "--kit": false });
+    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--launcher": "many", "--runs": "once", "--extra": "once", "--kit": "once" });
     if (positional.length !== 1) throw new Unrunnable(USAGE);
     const summary = await run({
       suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE,
@@ -1203,6 +2031,34 @@ async function main(argv: readonly string[]): Promise<{ output: unknown; status:
     if (summary.cancelled !== null) process.stderr.write(`run cancelled by ${summary.cancelled}\n`);
     return { output: summary, status: summary.cancelled !== null ? 2 : summary.kitChanges.length > 0 ? 1 : 0 };
   }
+  if (command === "judge") {
+    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--passes": "once", "--kit": "once" });
+    if (positional.length !== 1) throw new Unrunnable(USAGE);
+    const summary = await judge({
+      suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE,
+      results: positional[0],
+      cases: values.get("--case") ?? [],
+      passes: count(values, "--passes", 1, 1),
+      kit: values.get("--kit")?.[0] ?? HELPER_ROOT,
+    });
+    const failed = summary.judgments.filter(judgment => judgment.outcome === "failed");
+    for (const judgment of failed) {
+      process.stderr.write(`judgment failed: ${judgment.case} ${judgment.launcher} ${judgment.attempt} pass ${judgment.pass}: ${judgment.reason}\n`);
+    }
+    if (summary.cancelled !== null) process.stderr.write(`judge cancelled by ${summary.cancelled}\n`);
+    return { output: summary, status: summary.cancelled !== null ? 2 : failed.length > 0 ? 1 : 0 };
+  }
+  if (command === "report") {
+    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--kit": "once", "--json": "switch" });
+    if (positional.length !== 1) throw new Unrunnable(USAGE);
+    const scored = report({
+      suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE,
+      results: positional[0],
+      cases: values.get("--case") ?? [],
+      kit: values.get("--kit")?.[0] ?? HELPER_ROOT,
+    });
+    return values.has("--json") ? { output: scored, status: 0 } : { output: scored, status: 0, text: renderReport(scored) };
+  }
   throw new Unrunnable(USAGE);
 }
 
@@ -1211,8 +2067,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (error.code !== "EPIPE" && error.code !== "ENOTCONN") throw error;
   });
   try {
-    const { output, status } = await main(process.argv.slice(2));
-    process.stdout.write(`${JSON.stringify(output)}\n`);
+    const { output, status, text } = await main(process.argv.slice(2));
+    process.stdout.write(text ?? `${JSON.stringify(output)}\n`);
     process.exitCode = status;
   } catch (error) {
     if (error instanceof Refused) {

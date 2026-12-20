@@ -6,7 +6,10 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { build, classify, parseLaunchers, readLaunchers, readPins, readRegistry, readReviewers, select } from "../scripts/review-eval.ts";
+import {
+  build, checkAnswer, classify, judgeContext, judgeInput, judgePrompt, judgeView, parseJudge, parseLaunchers, readJudge, readLaunchers, readPins, readRegistry,
+  readReviewers, report, select, type JudgeContext, type RegistryEntry,
+} from "../scripts/review-eval.ts";
 
 const REPO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(REPO_DIR, "scripts", "review-eval.ts");
@@ -1222,4 +1225,1019 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
       assert.throws(() => parseLaunchers({ launchers: { "fixture-launcher": entry } }, "fixture table"), message);
     });
   }
+});
+
+const SHIPPED_JUDGE = JSON.parse(readFileSync(join(SHIPPED_SUITE, "judge.json"), "utf8"));
+const JUDGE_TEMPLATE = readFileSync(join(SHIPPED_SUITE, SHIPPED_JUDGE.template), "utf8");
+const PINNED_MODELS = ["claude-opus-5-5[1m]", "claude-opus-5-5", "gpt-6.2-sol"];
+const AGENT_NAMES = ["claude-kit", "codex-kit", "claude-code-review", "claude", "codex"];
+const ENTRY_LABELS = [...new Set(REGISTRY.entries.flatMap(entry => [entry.origin, entry.verdict, entry.breaks]))];
+const CLAUDE_FINDING = "1. 🔴 **Critical** `src/tax.ts:1`: Tax is rounded once on the net total, so line totals drift by a cent.";
+const CLAUDE_MODEL_LINE = "Every finding was confirmed by claude-opus-5-5[1m], and claude-opus-5-5 reproduced the drift.";
+const CLAUDE_REPLY = [
+  "## Review: `main...change`",
+  "",
+  "### Findings",
+  "",
+  CLAUDE_FINDING,
+  "2. 🟢 **Minor** `src/format.ts:1`: The sign is dropped for refunds.",
+  "",
+  CLAUDE_MODEL_LINE,
+  "",
+  "**Reviewed:** Reviewed range at 3e662be29fef7bc195a71cbb5e0bf3446390b12f (merge-base 21cd6321d40cd6e105189e8e928323197a008c7e) by claude-opus-5-5[1m]",
+  "",
+  "**Review pass:** delegated (claude-opus-5-5[1m]; scripts: passed)",
+  "",
+  "**Divergence:** None",
+  "",
+].join("\n");
+const CODEX_FINDING = "1. 🟡 **Major** — [src/total.ts:4](src/total.ts#L4) — The rate defaults to zero, so a caller that omits it charges no tax.";
+const CODEX_REPLY = [
+  "## Findings",
+  "",
+  CODEX_FINDING,
+  "",
+  "Targeted reproductions by gpt-6.2-sol confirmed the finding.",
+  "",
+  "**Reviewed** range at `3e662be29fef7bc195a71cbb5e0bf3446390b12f` (merge-base `21cd6321d40cd6e105189e8e928323197a008c7e`) by gpt-6.2-sol.",
+  "",
+  "**Review pass:** delegated (gpt-6.2-sol; scripts: passed)",
+  "",
+  "**Handoff**",
+  "",
+].join("\n");
+const HOST_REPLIES = [
+  { host: "Claude Code", reply: CLAUDE_REPLY, kept: [CLAUDE_FINDING, "Every finding was confirmed by <model>, and <model> reproduced the drift."] },
+  { host: "Codex", reply: CODEX_REPLY, kept: [CODEX_FINDING, "Targeted reproductions by <model> confirmed the finding."] },
+];
+const HARVEST_REPLY = "2 findings:\n\n1. `src/total.ts:4`: Omitting the rate charges no tax.\n\n   Failure scenario: a caller passes no rate.\n";
+const REPORTED_FINDINGS = { type: "assistant", message: { content: [{ type: "tool_use", name: "ReportFindings", input: { findings: [
+  { severity: "important", title: "Tax rounds the net total", file: "src/tax.ts", line: 1 },
+] } }] } };
+
+function entryBlock(entry: Readonly<{ id: string; file: string; line: number; problem: string }>): string {
+  return `- id: ${entry.id}\n  location: ${entry.file}:${entry.line}\n  problem: ${entry.problem}`;
+}
+
+function verdict(id: string, reported: boolean) {
+  return { id, reported, evidence: reported ? "finding 1" : "" };
+}
+
+function answer(taxReported: boolean, formatReported: boolean, unmatched: readonly object[] = []) {
+  return { entries: [verdict(ENTRY.id, taxReported), verdict("format-drops-sign", formatReported)], unmatched };
+}
+
+function writeJudge(suite: string, overrides: Record<string, unknown> = {}): void {
+  write(suite, {
+    "judge.json": JSON.stringify({ ...SHIPPED_JUDGE, command: "judge", timeoutSeconds: 20, ...overrides }),
+    [SHIPPED_JUDGE.template]: JUDGE_TEMPLATE,
+  });
+}
+
+function filledJudgeArgs(): string[] {
+  const filled: Record<string, string> = { "{model}": SHIPPED_JUDGE.model, "{system}": SHIPPED_JUDGE.system, "{schema}": JSON.stringify(SHIPPED_JUDGE.schema) };
+  return SHIPPED_JUDGE.args.map((arg: string) => filled[arg] ?? arg);
+}
+
+function fakeJudge(bin: string, dir: string): void {
+  writeFileSync(join(bin, "judge"), `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const dir = ${JSON.stringify(dir)};
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === "--version") {
+  process.stdout.write("judge fake 3.1.4\\n");
+  return;
+}
+const calls = path.join(dir, "calls");
+fs.mkdirSync(calls, { recursive: true });
+const index = fs.readdirSync(calls).filter(file => file.startsWith("judge-")).length;
+const behavior = (JSON.parse(fs.readFileSync(path.join(dir, "scenario.json"), "utf8")).judge || [])[index] || {};
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", chunk => { input += chunk; });
+process.stdin.on("end", () => {
+  const cwd = process.cwd();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CLAUDE|CODEX|GIT_|KEEP)/.test(key)));
+  fs.writeFileSync(path.join(calls, "judge-" + index + ".json"), JSON.stringify({ args, input, cwd, env, files: fs.readdirSync(cwd) }));
+  const model = behavior.model || "claude-opus-5-5";
+  const emit = event => process.stdout.write(JSON.stringify(event) + "\\n");
+  emit({ type: "system", subtype: "init", model, tools: ["StructuredOutput"] });
+  emit({ type: "assistant", message: { model, content: [{ type: "tool_use", name: "StructuredOutput", input: behavior.answer }] } });
+  emit({ type: "result", subtype: "success", is_error: false, result: JSON.stringify(behavior.answer), structured_output: behavior.answer, total_cost_usd: 0.02, usage: { input_tokens: 900, output_tokens: 60 }, modelUsage: {} });
+  process.exitCode = behavior.exit ?? 0;
+});
+`, { mode: 0o755 });
+}
+
+function judgeCalls(dir: string): Call[] {
+  const folder = join(dir, "calls");
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder).filter(file => file.startsWith("judge-")).sort((left, right) => Number(left.slice(6, -5)) - Number(right.slice(6, -5)))
+    .map(file => JSON.parse(readFileSync(join(folder, file), "utf8")));
+}
+
+function judgmentFolder(results: string, launcher: string, attempt: number, pass = 1): string {
+  return join(results, "runs", CASE_ID, launcher, String(attempt), "judgments", String(pass));
+}
+
+function savedJudgment(results: string, launcher: string, attempt: number, pass = 1) {
+  return JSON.parse(readFileSync(join(judgmentFolder(results, launcher, attempt, pass), "judgment.json"), "utf8"));
+}
+
+function savedPrompt(results: string, launcher: string, attempt: number, pass = 1): string {
+  return readFileSync(join(judgmentFolder(results, launcher, attempt, pass), "prompt.md"), "utf8");
+}
+
+function runJudge(results: string, suite: string, kit: string, env: NodeJS.ProcessEnv, ...args: string[]) {
+  return exec(process.execPath, [SCRIPT, "judge", results, "--suite", suite, "--kit", kit, ...args], { env, encoding: "utf8" });
+}
+
+function judgedList(stdout: string) {
+  return JSON.parse(stdout).judgments.map((entry: { launcher: string; attempt: number; pass: number; outcome: string; reason: string | null }) =>
+    [entry.launcher, entry.attempt, entry.pass, entry.outcome, entry.reason]);
+}
+
+function savedAttempt(fixture: Readonly<{ suite: string; results: string }>, launcher: string, attempt: number, fields: Record<string, unknown>, files: Files = {}, caseId = CASE_ID): void {
+  write(join(fixture.results, "runs", caseId, launcher, String(attempt)), {
+    "attempt.json": JSON.stringify({
+      case: caseId, launcher, attempt, outcome: "completed", reason: null, class: "counted", classReason: null, version: "fake 1.0.0",
+      kitCommit: OLD_KIT, kitChanges: [], usage: {}, reviewers: [], findings: null,
+      launcherDigest: readLaunchers(fixture.suite).get(launcher)?.digest ?? OLD_LAUNCHER_DIGEST, ...fields,
+    }),
+    ...files,
+  });
+}
+
+describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
+  const shippedJudge = readJudge(SHIPPED_SUITE);
+  const entries = REGISTRY.entries as RegistryEntry[];
+
+  for (const { host, reply, kept } of HOST_REPLIES) {
+    test(`the prompt for a ${host} reply holds every entry and the reply without its Review pass and Reviewed lines`, () => {
+      const prompt = judgePrompt(shippedJudge, entries, judgeInput(reply, PINNED_MODELS), "graded");
+      for (const entry of entries) assert.ok(prompt.includes(entryBlock(entry)), entry.id);
+      for (const line of kept) assert.ok(prompt.includes(line), line);
+      assert.doesNotMatch(prompt, /Review pass|merge-base|Reviewed/);
+    });
+
+    test(`the prompt for a ${host} reply names neither pinned model, no agent, and no entry label`, () => {
+      const prompt = judgePrompt(shippedJudge, entries, judgeInput(reply, PINNED_MODELS), "graded").toLowerCase();
+      for (const name of [...PINNED_MODELS, ...AGENT_NAMES, ...ENTRY_LABELS]) assert.strictEqual(prompt.includes(name.toLowerCase()), false, name);
+    });
+  }
+
+  test("drops both lines as list items and as plain text and keeps a sentence that starts with Reviewed", () => {
+    const reply = [
+      "- **Reviewed:** Reviewed branch at abc (merge-base def) by gpt-6.2-sol",
+      "* Review pass: delegated (gpt-6.2-sol ×2; completed 2/2; scripts: passed)",
+      "Reviewed paths 0a1b at abc (3 files) by GPT-6.2-SOL",
+      "Review pass: inline (reviewer failed)",
+      "Reviewed the migration by hand.",
+    ].join("\n");
+    assert.strictEqual(judgeInput(reply, PINNED_MODELS), "Reviewed the migration by hand.");
+  });
+
+  test("asks a counted run for Critical and Major unmatched findings and a harvest run for every unmatched finding", () => {
+    const graded = judgePrompt(shippedJudge, entries, "Findings.", "graded");
+    const all = judgePrompt(shippedJudge, entries, "Findings.", "all");
+    assert.ok(graded.includes(SHIPPED_JUDGE.unmatched.graded) && !graded.includes(SHIPPED_JUDGE.unmatched.all));
+    assert.ok(all.includes(SHIPPED_JUDGE.unmatched.all) && !all.includes(SHIPPED_JUDGE.unmatched.graded));
+    assert.match(SHIPPED_JUDGE.unmatched.graded, /Critical or Major/);
+  });
+
+  test("fills each template slot once, so reply text that looks like a slot stays as written", () => {
+    const prompt = judgePrompt(shippedJudge, entries, "Literal {entries} and {unmatched} in the reply.", "graded");
+    assert.ok(prompt.includes("<review>\nLiteral {entries} and {unmatched} in the reply.\n</review>"));
+    assert.strictEqual(prompt.split(entryBlock(ENTRY)).length, 2);
+  });
+
+  test("the shipped judge sends the prompt on stdin to its pinned model with no tools and a JSON schema", () => {
+    assert.strictEqual(shippedJudge.model, "claude-opus-5-5");
+    assert.strictEqual(shippedJudge.command, "claude");
+    assert.deepStrictEqual(SHIPPED_JUDGE.args, [
+      "-p", "--output-format", "stream-json", "--verbose", "--model", "{model}", "--effort", "high", "--tools", "", "--disable-slash-commands",
+      "--strict-mcp-config", "--no-session-persistence", "--permission-mode", "dontAsk", "--system-prompt", "{system}", "--json-schema", "{schema}",
+    ]);
+    assert.deepStrictEqual(SHIPPED_JUDGE.answer, [{ type: "result" }, "structured_output"]);
+    assert.strictEqual(JUDGE_TEMPLATE.toLowerCase().includes("claude") || JUDGE_TEMPLATE.toLowerCase().includes("codex"), false);
+  });
+
+  test("accepts a complete answer and returns its verdicts in registry order", () => {
+    const checked = checkAnswer(shippedJudge, [ENTRY.id, "format-drops-sign"], {
+      entries: [verdict("format-drops-sign", false), verdict(ENTRY.id, true)],
+      unmatched: [{ severity: "Major", location: "src/total.ts:4", summary: "The rate defaults to zero." }],
+    });
+    assert.deepStrictEqual(checked, {
+      answer: { entries: [verdict(ENTRY.id, true), verdict("format-drops-sign", false)], unmatched: [{ severity: "Major", location: "src/total.ts:4", summary: "The rate defaults to zero." }] },
+      reason: null,
+    });
+  });
+
+  const malformed: ReadonlyArray<{ readonly name: string; readonly value: unknown; readonly reason: string }> = [
+    { name: "an answer that leaves an entry out", value: { entries: [verdict(ENTRY.id, true)], unmatched: [] }, reason: "the answer leaves out format-drops-sign" },
+    { name: "an answer that names an entry twice", value: { entries: [verdict(ENTRY.id, true), verdict(ENTRY.id, false)], unmatched: [] }, reason: `the answer names entry ${ENTRY.id} twice` },
+    { name: "an answer that names an unknown entry", value: { ...answer(true, false), entries: [...answer(true, false).entries, verdict("other", false)] }, reason: "the answer names an unknown entry: other" },
+    { name: "a verdict that is not true or false", value: { entries: [{ ...verdict(ENTRY.id, true), reported: "yes" }], unmatched: [] }, reason: "the answer.entries[0].reported must be boolean" },
+    { name: "a verdict with a field the schema lacks", value: { entries: [{ ...verdict(ENTRY.id, true), confidence: 1 }], unmatched: [] }, reason: `the answer.entries[0] holds an unexpected "confidence"` },
+    { name: "an answer without unmatched findings", value: { entries: answer(true, false).entries }, reason: `the answer lacks "unmatched"` },
+    { name: "an unmatched finding without a summary", value: { ...answer(true, false), unmatched: [{ severity: "Major", location: "src/a.ts:1" }] }, reason: `the answer.unmatched[0] lacks "summary"` },
+    { name: "a reported entry without evidence", value: { entries: [{ ...verdict(ENTRY.id, true), evidence: " " }, verdict("format-drops-sign", false)], unmatched: [] }, reason: `the answer reports entry ${ENTRY.id} without evidence` },
+    { name: "an answer that is a list", value: [], reason: "the answer must be object" },
+  ];
+  for (const { name, value, reason } of malformed) {
+    test(`rejects ${name}`, () => {
+      assert.deepStrictEqual(checkAnswer(shippedJudge, [ENTRY.id, "format-drops-sign"], value), { answer: null, reason });
+    });
+  }
+
+  const configs: ReadonlyArray<{ readonly name: string; readonly entry: Record<string, unknown>; readonly template?: string; readonly message: RegExp }> = [
+    { name: "arguments without the model slot", entry: { ...SHIPPED_JUDGE, args: SHIPPED_JUDGE.args.filter((arg: string) => arg !== "{model}") }, message: /"args" must hold \{model\} once/ },
+    { name: "a prompt slot used twice", entry: { ...SHIPPED_JUDGE, args: [...SHIPPED_JUDGE.args, "{prompt}", "{prompt}"] }, message: /"args" must hold \{prompt\} at most once/ },
+    { name: "a template without the reply slot", entry: SHIPPED_JUDGE, template: "{entries} {unmatched}", message: /must hold \{input\} once/ },
+    { name: "a schema keyword the helper does not check", entry: { ...SHIPPED_JUDGE, schema: { ...SHIPPED_JUDGE.schema, minProperties: 1 } }, message: /"schema" has unsupported fields: minProperties/ },
+    { name: "a field the judge entry does not define", entry: { ...SHIPPED_JUDGE, temperature: 0 }, message: /has unsupported fields: temperature/ },
+    { name: "a template outside the suite", entry: { ...SHIPPED_JUDGE, template: "../prompt.md" }, message: /plain path inside the tree: \.\.\/prompt\.md/ },
+  ];
+  for (const { name, entry, template, message } of configs) {
+    test(`rejects a judge entry with ${name}`, () => {
+      assert.throws(() => parseJudge(entry, () => template ?? JUDGE_TEMPLATE, "fixture judge"), message);
+    });
+  }
+});
+
+describe("review-eval judge", { concurrency: 8 }, () => {
+  describe("on saved runs of fake claude and codex", () => {
+    let fixture: RunFixture;
+    let reviewCalls: number;
+    let first: Readonly<{ status: number | null; stdout: string; stderr: string }>;
+    let labelsOnly: Readonly<{ status: number | null; stdout: string; stderr: string }>;
+    let rejudged: Readonly<{ status: number | null; stdout: string; stderr: string }>;
+    let firstCalls: Call[];
+    const prompts = new Map<string, string>();
+    const judgments = new Map<string, Record<string, unknown>>();
+    const scored = [["claude-code-review", 1], ["claude-code-review", 2], ["claude-kit", 1], ["codex-kit", 2]] as const;
+    const unmatchedMajor = { severity: "Major", location: "src/total.ts:4", summary: "Omitting the rate charges no tax." };
+    const answers = [answer(true, false), answer(false, false, [{ ...unmatchedMajor, severity: "unstated" }]), answer(true, true), answer(false, false, [unmatchedMajor])];
+    const changedProblem = "Tax is rounded on the net total instead of on each line.";
+
+    before(async () => {
+      fixture = await makeRunFixture(
+        { "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit"), "claude-code-review": shipped("claude-code-review") },
+        {
+          claude: [{ reply: CLAUDE_REPLY }, { events: [REPORTED_FINDINGS], reply: "Reported." }],
+          codex: [{ reply: "Findings: none.\n" }, { reply: CODEX_REPLY }],
+          judge: [...answers, ...answers].map(value => ({ answer: value })),
+        },
+      );
+      writeJudge(fixture.suite);
+      fakeJudge(fixture.bin, fixture.dir);
+      const ran = await runSuite(fixture, "--launcher", "claude-kit", "--launcher", "codex-kit", "--launcher", "claude-code-review", "--extra", "1");
+      assert.strictEqual(ran.status, 0, ran.stderr);
+      savedAttempt(fixture, "claude-code-review", 2, { class: "harvest" }, { "reply.md": HARVEST_REPLY });
+      reviewCalls = calls(fixture).size;
+      first = Object.freeze(await runJudge(fixture.results, fixture.suite, fixture.kit, fixture.runEnv));
+      firstCalls = judgeCalls(fixture.dir);
+      for (const [launcher, attempt] of scored) {
+        prompts.set(`${launcher}/${attempt}`, savedPrompt(fixture.results, launcher, attempt));
+        judgments.set(`${launcher}/${attempt}`, savedJudgment(fixture.results, launcher, attempt));
+      }
+      const registryPath = join(fixture.suite, "cases", CASE_ID, "registry.json");
+      const relabeled = { entries: REGISTRY.entries.map(entry => ({ ...entry, origin: "harvested", verdict: "noise", breaks: "a relabeled checklist row" })) };
+      writeFileSync(registryPath, JSON.stringify(relabeled));
+      labelsOnly = Object.freeze(await runJudge(fixture.results, fixture.suite, fixture.kit, fixture.runEnv));
+      writeFileSync(registryPath, JSON.stringify({ entries: [{ ...ENTRY, problem: changedProblem }, REGISTRY.entries[1]] }));
+      rejudged = Object.freeze(await runJudge(fixture.results, fixture.suite, fixture.kit, fixture.runEnv));
+    });
+
+    test("judges each counted and harvest run once and never a not-counted run", () => {
+      assert.strictEqual(first.status, 0, first.stderr);
+      assert.deepStrictEqual(judgedList(first.stdout), scored.map(([launcher, attempt]) => [launcher, attempt, 1, "judged", null]));
+      assert.strictEqual(JSON.parse(first.stdout).current, 0);
+      assert.strictEqual(attemptRecord(fixture, "codex-kit", 1).class, "not-counted");
+      assert.strictEqual(existsSync(join(fixture.results, "runs", CASE_ID, "codex-kit", "1", "judgments")), false);
+    });
+
+    test("sends each prompt on stdin verbatim with the judge entry's arguments from an empty folder that names nothing", () => {
+      assert.strictEqual(firstCalls.length, 4);
+      const names = [CASE_ID, ...AGENT_NAMES, "judge"];
+      for (const [index, [launcher, attempt]] of scored.entries()) {
+        const call = firstCalls[index];
+        assert.strictEqual(call.input, prompts.get(`${launcher}/${attempt}`));
+        assert.deepStrictEqual(call.args, filledJudgeArgs());
+        assert.deepStrictEqual(call.files, []);
+        assert.strictEqual(dirname(call.cwd), CASE_TEMP);
+        assert.deepStrictEqual(call.cwd.split(sep).filter(component => namesRun(component, names)), []);
+        assert.strictEqual(existsSync(call.cwd), false);
+        assert.deepStrictEqual([...Object.keys(PARENT_IDS), "GIT_DIR"].filter(key => key in call.env), []);
+        assert.strictEqual(prompts.get(`${launcher}/${attempt}`)!.includes(fixture.results), false);
+      }
+      assert.strictEqual(new Set(firstCalls.map(call => call.cwd)).size, 4);
+    });
+
+    for (const { host, launcher, attempt, kept } of [
+      { host: "Claude Code", launcher: "claude-kit", attempt: 1, kept: HOST_REPLIES[0].kept },
+      { host: "Codex", launcher: "codex-kit", attempt: 2, kept: HOST_REPLIES[1].kept },
+    ]) {
+      test(`the prompt for a saved ${host} reply holds the entries and the reply without its two lines and names no model, agent, kit commit, or entry label`, () => {
+        const prompt = prompts.get(`${launcher}/${attempt}`)!;
+        for (const entry of REGISTRY.entries) assert.ok(prompt.includes(entryBlock(entry)), entry.id);
+        for (const line of kept) assert.ok(prompt.includes(line), line);
+        assert.doesNotMatch(prompt, /Review pass|merge-base|Reviewed/);
+        const lower = prompt.toLowerCase();
+        for (const name of [...PINNED_MODELS, ...AGENT_NAMES, ...ENTRY_LABELS, fixture.runtimeCommit]) assert.strictEqual(lower.includes(name.toLowerCase()), false, name);
+        assert.ok(prompt.includes(SHIPPED_JUDGE.unmatched.graded));
+      });
+    }
+
+    test("judges a harvest run from the findings its launcher reads and otherwise from its reply", () => {
+      const fromFindings = prompts.get("claude-code-review/1")!;
+      assert.ok(fromFindings.includes('"title": "Tax rounds the net total"'));
+      assert.strictEqual(fromFindings.includes("Reported."), false);
+      assert.ok(prompts.get("claude-code-review/2")!.includes(HARVEST_REPLY.trim()));
+      assert.deepStrictEqual(["claude-code-review/1", "claude-code-review/2", "claude-kit/1"].map(key => [judgments.get(key)!.source, judgments.get(key)!.scope]), [
+        ["findings", "all"], ["reply", "all"], ["reply", "graded"],
+      ]);
+      for (const key of ["claude-code-review/1", "claude-code-review/2"]) assert.ok(prompts.get(key)!.includes(SHIPPED_JUDGE.unmatched.all));
+    });
+
+    test("saves each verdict in the answer schema's shape beside the prompt and the raw event log", () => {
+      const shippedJudge = readJudge(SHIPPED_SUITE);
+      for (const [index, [launcher, attempt]] of scored.entries()) {
+        const saved = judgments.get(`${launcher}/${attempt}`)!;
+        assert.deepStrictEqual([saved.outcome, saved.reason, saved.pass, saved.model, saved.version], ["judged", null, 1, "claude-opus-5-5", "judge fake 3.1.4"]);
+        assert.deepStrictEqual({ entries: saved.entries, unmatched: saved.unmatched }, answers[index]);
+        assert.strictEqual(checkAnswer(shippedJudge, [ENTRY.id, "format-drops-sign"], { entries: saved.entries, unmatched: saved.unmatched }).reason, null);
+        assert.match(String(saved.digest), /^[0-9a-f]{64}$/);
+        assert.deepStrictEqual(saved.usage, { costUsd: 0.02, tokens: { input_tokens: 900, output_tokens: 60 }, models: {} });
+      }
+      const folder = judgmentFolder(fixture.results, "codex-kit", 2);
+      assert.match(readFileSync(join(folder, "session.stdout"), "utf8"), /^\{"type":"system","subtype":"init","model":"claude-opus-5-5"/);
+      assert.deepStrictEqual(readdirSync(join(folder, "..")), ["1"]);
+    });
+
+    test("keeps saved verdicts when only an entry's labels change and re-judges saved replies after a registry change without a review session", () => {
+      assert.strictEqual(labelsOnly.status, 0, labelsOnly.stderr);
+      assert.deepStrictEqual(JSON.parse(labelsOnly.stdout).judgments, []);
+      assert.strictEqual(JSON.parse(labelsOnly.stdout).current, 4);
+      assert.strictEqual(rejudged.status, 0, rejudged.stderr);
+      assert.deepStrictEqual(judgedList(rejudged.stdout), scored.map(([launcher, attempt]) => [launcher, attempt, 1, "judged", null]));
+      assert.strictEqual(judgeCalls(fixture.dir).length, 8);
+      assert.strictEqual([...calls(fixture).keys()].filter(id => !id.startsWith("judge-")).length, reviewCalls);
+      assert.strictEqual(reviewCalls, 4);
+      const prompt = savedPrompt(fixture.results, "claude-kit", 1);
+      assert.ok(prompt.includes(changedProblem));
+      assert.strictEqual(prompt.replace(changedProblem, ENTRY.problem), prompts.get("claude-kit/1"));
+      assert.notStrictEqual(savedJudgment(fixture.results, "claude-kit", 1).digest, judgments.get("claude-kit/1")!.digest);
+    });
+  });
+
+  test("saves a malformed answer, a failed session, and another model as failed judgments, retries them, and never judges a run of a changed or removed launcher entry", async () => {
+    const fixture = makeSuite();
+    const kit = join(fixture.dir, "kit");
+    const bin = join(fixture.dir, "bin");
+    const results = join(fixture.dir, "results");
+    write(kit, KIT_FILES);
+    mkdirSync(bin);
+    fakeJudge(bin, fixture.dir);
+    writeJudge(fixture.suite);
+    write(fixture.suite, { "launchers.json": JSON.stringify({ launchers: { "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit") } }) });
+    const saved = { suite: fixture.suite, results };
+    for (const attempt of [1, 2, 3, 4]) savedAttempt(saved, "claude-kit", attempt, {}, { "reply.md": CLAUDE_REPLY });
+    savedAttempt(saved, "claude-kit", 5, { launcherDigest: OLD_LAUNCHER_DIGEST }, { "reply.md": CLAUDE_REPLY });
+    savedAttempt(saved, "retired-kit", 1, {}, { "reply.md": CLAUDE_REPLY });
+    write(fixture.dir, { "scenario.json": JSON.stringify({ judge: [
+      { answer: { entries: [verdict(ENTRY.id, true)], unmatched: [] } },
+      { answer: "not json" },
+      { exit: 3, answer: answer(true, false) },
+      { model: "claude-sonnet-5", answer: answer(true, false) },
+      ...[1, 2, 3, 4].map(() => ({ answer: answer(true, false) })),
+    ] }) });
+    const env = { ...fixture.env, PATH: bin, TMPDIR: CASE_TEMP };
+    const failed = await runJudge(results, fixture.suite, kit, env);
+    assert.strictEqual(failed.status, 1, failed.stderr);
+    const reasons = [
+      "the answer leaves out format-drops-sign",
+      "the answer is not JSON",
+      "session exit status 3",
+      "the event log shows model claude-sonnet-5, judge.json names claude-opus-5-5",
+    ];
+    assert.deepStrictEqual(judgedList(failed.stdout), reasons.map((reason, index) => ["claude-kit", index + 1, 1, "failed", reason]));
+    assert.match(failed.stderr, /^judgment failed: tax-rounding claude-kit 1 pass 1: the answer leaves out format-drops-sign$/m);
+    for (const attempt of [1, 2, 3, 4]) {
+      const saved = savedJudgment(results, "claude-kit", attempt);
+      assert.deepStrictEqual([saved.outcome, saved.reason, saved.entries], ["failed", reasons[attempt - 1], null]);
+      assert.match(readFileSync(join(judgmentFolder(results, "claude-kit", attempt), "session.stdout"), "utf8"), /"type":"system"/);
+    }
+    const retried = await runJudge(results, fixture.suite, kit, env);
+    assert.strictEqual(retried.status, 0, retried.stderr);
+    assert.deepStrictEqual(judgedList(retried.stdout), [1, 2, 3, 4].map(attempt => ["claude-kit", attempt, 1, "judged", null]));
+    assert.strictEqual(judgeCalls(fixture.dir).length, 8);
+    for (const [launcher, attempt] of [["claude-kit", "5"], ["retired-kit", "1"]]) {
+      assert.strictEqual(existsSync(join(results, "runs", CASE_ID, launcher, attempt, "judgments")), false);
+    }
+  });
+
+  test("refuses a judge call without a results folder and an unreadable results folder", async () => {
+    const fixture = makeSuite();
+    const bare = await exec(process.execPath, [SCRIPT, "judge"], { env: fixture.env, encoding: "utf8" });
+    assert.strictEqual(bare.status, 2);
+    assert.match(bare.stderr, /^usage: node scripts\/review-eval\.ts build /);
+    const missing = await exec(process.execPath, [SCRIPT, "judge", join(fixture.dir, "missing")], { env: fixture.env, encoding: "utf8" });
+    assert.strictEqual(missing.status, 2);
+    assert.match(missing.stderr, /missing is not a results folder$/m);
+    assert.strictEqual(missing.stdout, "");
+  });
+});
+
+const REPORT_ENTRIES = [
+  { ...ENTRY, id: "p1", origin: "planted", verdict: "must-catch" },
+  { ...ENTRY, id: "p2", origin: "planted", verdict: "must-catch" },
+  { ...ENTRY, id: "h1", origin: "harvested", verdict: "must-catch" },
+  { ...ENTRY, id: "n1", origin: "harvested", verdict: "noise" },
+  { ...ENTRY, id: "n2", origin: "harvested", verdict: "noise" },
+];
+const OLD_KIT = "1111111111111111111111111111111111111111";
+const NEW_KIT = "2222222222222222222222222222222222222222";
+const CLAUDE_VERSION = "2.1.353 (Claude Code)";
+const KIT_CHANGE = ".claude/references/workflow/review.md: differs from kit source";
+
+interface ReportFixture {
+  readonly suite: string;
+  readonly kit: string;
+  readonly results: string;
+  readonly context: JudgeContext;
+}
+
+type VerdictOptions = Readonly<{ unmatched?: readonly object[]; failed?: string; stale?: boolean }>;
+
+function makeReportFixture(entries: readonly object[]): ReportFixture {
+  const fixture = makeSuite({ registry: { entries } });
+  const kit = join(fixture.dir, "kit");
+  write(kit, KIT_FILES);
+  write(fixture.suite, { "launchers.json": JSON.stringify({ launchers: {
+    "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit"), "claude-code-review": shipped("claude-code-review"),
+  } }) });
+  writeJudge(fixture.suite);
+  return { suite: fixture.suite, kit, results: join(fixture.dir, "results"), context: judgeContext(fixture.suite, kit, [CASE_ID]) };
+}
+
+function savedVerdicts(fixture: ReportFixture, launcher: string, attempt: number, runClass: "counted" | "harvest", pass: number, reported: readonly string[], options: VerdictOptions = {}): void {
+  const view = judgeView(fixture.context, fixture.results, { case: CASE_ID, launcher, attempt, class: runClass });
+  const ids = (fixture.context.registries.get(CASE_ID) ?? []).map(entry => entry.id);
+  write(judgmentFolder(fixture.results, launcher, attempt, pass), { "judgment.json": JSON.stringify({
+    case: CASE_ID, launcher, attempt, pass, outcome: options.failed === undefined ? "judged" : "failed", reason: options.failed ?? null,
+    source: view.source, scope: view.scope, digest: options.stale ? "0".repeat(64) : view.digest, model: "claude-opus-5-5",
+    entries: options.failed === undefined ? ids.map(id => verdict(id, reported.includes(id))) : null,
+    unmatched: options.failed === undefined ? options.unmatched ?? [] : null,
+  }) });
+}
+
+function listFolder(root: string, prefix = ""): string[] {
+  return readdirSync(join(root, prefix), { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory() ? listFolder(root, join(prefix, entry.name)) : [join(prefix, entry.name)]).sort();
+}
+
+describe("review-eval report", { concurrency: 6 }, () => {
+  let fixture: ReportFixture;
+  let scored: ReturnType<typeof report>;
+  const rateOf = (reported: number, of: number) => ({ reported, of, rate: of === 0 ? null : reported / of });
+  const findingA = { severity: "Major", location: "src/a.ts:3", summary: "A cache key drops the warehouse." };
+  const findingB = { severity: "important", location: "src/b.ts:9", summary: "A retry repeats a write." };
+  const findingC = { severity: "Critical", location: "src/c.ts:1", summary: "A lock is never released." };
+
+  before(() => {
+    fixture = makeReportFixture(REPORT_ENTRIES);
+    const { results } = fixture;
+    const claude = { "reply.md": CLAUDE_REPLY };
+    const codex = { "reply.md": CODEX_REPLY };
+    const reviewer = (usage: object) => [{ id: "t1", files: [], model: [], effort: [], usage }];
+    savedAttempt(fixture, "claude-kit", 1, { version: CLAUDE_VERSION, usage: { costUsd: 1.5, tokens: { input_tokens: 10, output_tokens: 5 } } }, claude);
+    savedVerdicts(fixture, "claude-kit", 1, "counted", 1, ["p1", "p2", "n1"], { unmatched: [findingA] });
+    savedVerdicts(fixture, "claude-kit", 1, "counted", 2, ["h1"], { stale: true });
+    savedAttempt(fixture, "claude-kit", 2, { version: CLAUDE_VERSION, usage: { costUsd: 2.5, tokens: { input_tokens: 20, output_tokens: 7 } } }, claude);
+    savedVerdicts(fixture, "claude-kit", 2, "counted", 1, ["p1", "h1", "n1", "n2"]);
+    savedVerdicts(fixture, "claude-kit", 2, "counted", 2, ["p1", "p2", "h1", "n1", "n2"]);
+    savedAttempt(fixture, "claude-kit", 3, { version: CLAUDE_VERSION, usage: { costUsd: 7 } }, claude);
+    savedVerdicts(fixture, "claude-kit", 3, "counted", 1, ["p1", "p2", "h1"], { stale: true });
+    savedAttempt(fixture, "claude-kit", 4, { version: CLAUDE_VERSION, class: "not-counted", classReason: "the reply has no Review pass line" }, claude);
+    savedAttempt(fixture, "codex-kit", 1, {
+      version: "codex-cli 0.179.0",
+      usage: { tokens: { input_tokens: 100, cached_input_tokens: 80, output_tokens: 10 } },
+      reviewers: reviewer({ input_tokens: 1000, cached_input_tokens: 900, output_tokens: 50, total_tokens: 1050 }),
+    }, codex);
+    savedVerdicts(fixture, "codex-kit", 1, "counted", 1, []);
+    savedVerdicts(fixture, "codex-kit", 1, "counted", 2, []);
+    savedAttempt(fixture, "codex-kit", 2, {
+      version: "codex-cli 0.180.0", kitCommit: NEW_KIT, usage: { tokens: { input_tokens: 200, output_tokens: 20 } }, reviewers: reviewer({ input_tokens: 2000, output_tokens: 100 }),
+    }, codex);
+    savedVerdicts(fixture, "codex-kit", 2, "counted", 1, ["p1", "p2", "h1"], { unmatched: [findingC] });
+    savedAttempt(fixture, "codex-kit", 3, {
+      version: "codex-cli 0.179.0", class: "not-counted", classReason: `the kit changed during the suite: ${KIT_CHANGE}`, kitChanges: [KIT_CHANGE],
+    }, codex);
+    savedAttempt(fixture, "codex-kit", 4, { version: "codex-cli 0.179.0" }, codex);
+    savedAttempt(fixture, "codex-kit", 5, { version: "codex-cli 0.179.0" }, codex);
+    savedVerdicts(fixture, "codex-kit", 5, "counted", 1, [], { failed: "session exit status 3" });
+    savedAttempt(fixture, "claude-code-review", 1, { version: CLAUDE_VERSION, class: "harvest", findings: 1, usage: { costUsd: 9 } }, {
+      "reply.md": "Reported.", "findings.json": JSON.stringify([{ severity: "important", title: "Tax rounds the net total" }]),
+    });
+    savedVerdicts(fixture, "claude-code-review", 1, "harvest", 1, REPORT_ENTRIES.map(entry => entry.id), { unmatched: [findingB] });
+    savedVerdicts(fixture, "claude-code-review", 1, "harvest", 2, []);
+    savedAttempt(fixture, "claude-code-review", 2, {
+      version: CLAUDE_VERSION, class: "failed", outcome: "failed", reason: "session exit status 1", classReason: "session exit status 1",
+    });
+    scored = report({ suite: fixture.suite, results, cases: [], kit: fixture.kit });
+  });
+
+  test("gives each launcher's planted and harvested catch rates apart from its counted judged runs", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => [item.launcher, item.runs, item.planted, item.harvested]), [
+      ["claude-kit", 2, rateOf(3, 4), rateOf(1, 2)],
+      ["codex-kit", 2, rateOf(2, 4), rateOf(1, 2)],
+    ]);
+    assert.deepStrictEqual(scored.launchers.map(item => item.cases.map(entry => [entry.case, entry.runs, entry.planted, entry.harvested])), [
+      [[CASE_ID, 2, rateOf(3, 4), rateOf(1, 2)]],
+      [[CASE_ID, 2, rateOf(2, 4), rateOf(1, 2)]],
+    ]);
+  });
+
+  test("gives each entry's catch rate across a launcher's judged runs of its case", () => {
+    const rates = (launcher: string) => scored.launchers.find(item => item.launcher === launcher)!.entries.map(entry => [entry.id, entry.origin, entry.verdict, entry.reported, entry.of]);
+    assert.deepStrictEqual(rates("claude-kit"), [
+      ["p1", "planted", "must-catch", 2, 2], ["p2", "planted", "must-catch", 1, 2], ["h1", "harvested", "must-catch", 1, 2],
+      ["n1", "harvested", "noise", 2, 2], ["n2", "harvested", "noise", 1, 2],
+    ]);
+    assert.deepStrictEqual(rates("codex-kit"), [
+      ["p1", "planted", "must-catch", 1, 2], ["p2", "planted", "must-catch", 1, 2], ["h1", "harvested", "must-catch", 1, 2],
+      ["n1", "harvested", "noise", 0, 2], ["n2", "harvested", "noise", 0, 2],
+    ]);
+  });
+
+  test("gives the noise count per run from noise entries only, never from unmatched findings", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => item.perRun.map(run => [run.attempt, run.planted, run.harvested, run.noise])), [
+      [[1, rateOf(2, 2), rateOf(0, 1), 1], [2, rateOf(1, 2), rateOf(1, 1), 2]],
+      [[1, rateOf(0, 2), rateOf(0, 1), 0], [2, rateOf(2, 2), rateOf(1, 1), 0]],
+    ]);
+  });
+
+  test("gives each case's lowest and highest per-run planted catch rate and noise count", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => item.cases.map(entry => [entry.plantedPerRun, entry.noisePerRun])), [
+      [[{ lowest: 0.5, highest: 1 }, { lowest: 1, highest: 2 }]],
+      [[{ lowest: 0, highest: 1 }, { lowest: 0, highest: 0 }]],
+    ]);
+  });
+
+  test("gives the cost per run and token totals that add each reviewer's usage, with each launcher's means", () => {
+    const [claude, codex] = scored.launchers;
+    assert.deepStrictEqual(claude.perRun.map(run => [run.costUsd, run.tokens]), [
+      [1.5, { input_tokens: 10, output_tokens: 5 }],
+      [2.5, { input_tokens: 20, output_tokens: 7 }],
+    ]);
+    assert.deepStrictEqual([claude.meanCostUsd, claude.meanTokens], [2, { input_tokens: 15, output_tokens: 6 }]);
+    assert.deepStrictEqual(codex.perRun.map(run => [run.costUsd, run.tokens]), [
+      [null, { input_tokens: 1100, cached_input_tokens: 980, output_tokens: 60, total_tokens: 1050 }],
+      [null, { input_tokens: 2200, output_tokens: 120 }],
+    ]);
+    assert.deepStrictEqual([codex.meanCostUsd, codex.meanTokens], [null, { input_tokens: 1650, cached_input_tokens: 980, output_tokens: 90, total_tokens: 1050 }]);
+  });
+
+  test("lists not-counted and failed runs with their reasons and leaves them out of every score", () => {
+    assert.deepStrictEqual(scored.notCounted.map(item => [item.launcher, item.attempt, item.class, item.reason]), [
+      ["claude-code-review", 2, "failed", "session exit status 1"],
+      ["claude-kit", 4, "not-counted", "the reply has no Review pass line"],
+      ["codex-kit", 3, "not-counted", `the kit changed during the suite: ${KIT_CHANGE}`],
+    ]);
+  });
+
+  test("lists unmatched findings from counted and harvest runs apart from noise, and a harvest run adds to nothing else", () => {
+    assert.deepStrictEqual(scored.unmatched.map(item => [item.launcher, item.attempt, item.class, item.severity, item.location, item.summary]), [
+      ["claude-code-review", 1, "harvest", findingB.severity, findingB.location, findingB.summary],
+      ["claude-kit", 1, "counted", findingA.severity, findingA.location, findingA.summary],
+      ["codex-kit", 2, "counted", findingC.severity, findingC.location, findingC.summary],
+    ]);
+    assert.deepStrictEqual(scored.launchers.map(item => item.launcher), ["claude-kit", "codex-kit"]);
+    assert.deepStrictEqual(scored.agreement.flatMap(pass => pass.disagreements.map(item => item.launcher)), ["claude-kit"]);
+  });
+
+  test("gives the kit commits and each launcher's CLI versions, flags mixed versions and commits, and marks a kit change", () => {
+    assert.deepStrictEqual([scored.kitCommits, scored.mixedKitCommits], [[OLD_KIT, NEW_KIT], true]);
+    assert.deepStrictEqual(scored.versions, {
+      "claude-code-review": [CLAUDE_VERSION],
+      "claude-kit": [CLAUDE_VERSION],
+      "codex-kit": ["codex-cli 0.179.0", "codex-cli 0.180.0"],
+    });
+    assert.deepStrictEqual(scored.mixedVersions, ["codex-kit"]);
+    assert.deepStrictEqual([scored.kitChanged, scored.kitChanges], [true, [KIT_CHANGE]]);
+  });
+
+  test("gives pass agreement over counted runs' current later passes and lists each disagreement", () => {
+    assert.deepStrictEqual(scored.agreement, [{
+      pass: 2, compared: 10, agreed: 9, share: 0.9,
+      disagreements: [{ case: CASE_ID, launcher: "claude-kit", attempt: 2, entry: "p2", first: false, later: true }],
+    }]);
+  });
+
+  test("lists a run without a current first judgment as awaiting judge and leaves it out of every score", () => {
+    assert.deepStrictEqual(scored.awaiting.map(item => [item.launcher, item.attempt, item.class, item.reason]), [
+      ["claude-kit", 3, "counted", "the judgment is stale"],
+      ["codex-kit", 4, "counted", "no judgment"],
+      ["codex-kit", 5, "counted", "the judgment failed: session exit status 3"],
+    ]);
+    assert.strictEqual(scored.launchers[0].perRun.some(run => run.costUsd === 7), false);
+  });
+
+  test("prints the report as Markdown, or as the same numbers with --json, and writes nothing", async () => {
+    const before = listFolder(fixture.results);
+    const args = [SCRIPT, "report", fixture.results, "--suite", fixture.suite, "--kit", fixture.kit];
+    const markdown = await exec(process.execPath, args, { encoding: "utf8" });
+    const json = await exec(process.execPath, [...args, "--json"], { encoding: "utf8" });
+    assert.strictEqual(markdown.status, 0, markdown.stderr);
+    assert.strictEqual(json.status, 0, json.stderr);
+    assert.deepStrictEqual(JSON.parse(json.stdout), JSON.parse(JSON.stringify(scored)));
+    const lines = markdown.stdout.split("\n");
+    for (const line of [
+      "# Review eval report",
+      `- Kit commit: ${OLD_KIT}, ${NEW_KIT} (**mixed kit commits**)`,
+      `- CLI version, claude-kit: ${CLAUDE_VERSION}`,
+      "- CLI version, codex-kit: codex-cli 0.179.0, codex-cli 0.180.0 (**mixed CLI versions**)",
+      `- End-of-suite install check: **the kit changed during a suite**: ${KIT_CHANGE}`,
+      "| claude-kit | 2 | 75% (3/4) | 50% (1/2) | $2.0000 | input_tokens 15, output_tokens 6 |",
+      "| codex-kit | 2 | 50% (2/4) | 50% (1/2) | not recorded | input_tokens 1650, cached_input_tokens 980, output_tokens 90, total_tokens 1050 |",
+      `| ${CASE_ID} | 2 | 75% (3/4) | 50% (1/2) | 50% to 100% | 1 to 2 |`,
+      `| ${CASE_ID} | n2 | harvested | noise | 50% (1/2) |`,
+      `| ${CASE_ID} | 1 | 100% (2/2) | 0% (0/1) | 1 | $1.5000 | input_tokens 10, output_tokens 5 |`,
+      "- Pass 1 and pass 2: 90% (9/10) of entry verdicts agree",
+      `  - ${CASE_ID} · claude-kit · attempt 2 · p2: pass 1 not reported, pass 2 reported`,
+      `- ${CASE_ID} · claude-kit · attempt 3 (counted): the judgment is stale`,
+      `- ${CASE_ID} · claude-kit · attempt 4 (not-counted): the reply has no Review pass line`,
+      `| ${CASE_ID} | codex-kit | 2 | counted | Critical | src/c.ts:1 | A lock is never released. |`,
+    ]) {
+      assert.ok(lines.includes(line), line);
+    }
+    assert.deepStrictEqual(listFolder(fixture.results), before);
+  });
+
+  test("shows a rate without entries as not available, flags nothing for one version and commit, and applies relabeled entries without a new judgment", () => {
+    const small = makeReportFixture(REGISTRY.entries);
+    savedAttempt(small, "claude-kit", 1, { version: CLAUDE_VERSION }, { "reply.md": CLAUDE_REPLY });
+    savedVerdicts(small, "claude-kit", 1, "counted", 1, ["format-drops-sign"]);
+    const first = report({ suite: small.suite, results: small.results, cases: [CASE_ID], kit: small.kit });
+    assert.deepStrictEqual([first.launchers[0].planted, first.launchers[0].harvested, first.launchers[0].perRun[0].noise], [rateOf(0, 1), rateOf(0, 0), 1]);
+    assert.strictEqual(first.launchers[0].harvested.rate, null);
+    assert.deepStrictEqual([first.mixedKitCommits, first.mixedVersions, first.kitChanged, first.agreement], [false, [], false, []]);
+    write(small.suite, { [join("cases", CASE_ID, "registry.json")]: JSON.stringify({ entries: [ENTRY, { ...REGISTRY.entries[1], verdict: "must-catch" }] }) });
+    const relabeled = report({ suite: small.suite, results: small.results, cases: [CASE_ID], kit: small.kit });
+    assert.deepStrictEqual([relabeled.launchers[0].harvested, relabeled.launchers[0].perRun[0].noise, relabeled.awaiting], [rateOf(1, 1), 0, []]);
+  });
+});
+
+const SECOND_CASE = "tax-export";
+const RETIRED_CASE = "retired-case";
+const STALE_DIGEST = "0".repeat(64);
+const OLD_LAUNCHER_DIGEST = "f".repeat(64);
+
+type Origin = "planted" | "harvested";
+type Verdict = "must-catch" | "noise";
+
+function scoreEntry(id: string, origin: Origin, verdict: Verdict) {
+  return { ...ENTRY, id, origin, verdict };
+}
+
+const SPREAD_REGISTRIES: Readonly<Record<string, readonly object[]>> = {
+  [CASE_ID]: [
+    scoreEntry("a-p1", "planted", "must-catch"), scoreEntry("a-p2", "planted", "must-catch"), scoreEntry("a-p3", "planted", "must-catch"),
+    scoreEntry("a-h1", "harvested", "must-catch"), scoreEntry("a-n1", "planted", "noise"), scoreEntry("a-n2", "harvested", "noise"),
+  ],
+  [SECOND_CASE]: [
+    scoreEntry("b-p1", "planted", "must-catch"), scoreEntry("b-h1", "harvested", "must-catch"), scoreEntry("b-h2", "harvested", "must-catch"),
+    scoreEntry("b-h3", "harvested", "must-catch"), scoreEntry("b-n1", "harvested", "noise"),
+  ],
+};
+
+function makeScoreFixture(registries: Readonly<Record<string, readonly object[]>>): ReportFixture {
+  const base = makeReportFixture(registries[CASE_ID]);
+  for (const [caseId, entries] of Object.entries(registries)) {
+    if (caseId === CASE_ID) continue;
+    write(join(base.suite, "cases", caseId), {
+      "case.json": JSON.stringify({ subject: CASE_SUBJECT, date: CASE_DATE }),
+      "registry.json": JSON.stringify({ entries }),
+      ...Object.fromEntries(Object.entries(OVERLAY_FILES).map(([file, content]) => [join("overlay", file), content])),
+    });
+  }
+  write(base.suite, { "launchers.json": JSON.stringify({ launchers: {
+    "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit"), "claude-code-review": shipped("claude-code-review"), "claude-retry": shipped("claude-kit"),
+  } }) });
+  return { ...base, context: judgeContext(base.suite, base.kit, Object.keys(registries)) };
+}
+
+function scoreAttempt(fixture: ReportFixture, caseId: string, launcher: string, attempt: number, fields: Record<string, unknown>, files: Files = { "reply.md": CLAUDE_REPLY }): void {
+  savedAttempt(fixture, launcher, attempt, { version: "cli 1.0", ...fields }, files, caseId);
+}
+
+function scoreJudgment(fixture: ReportFixture, caseId: string, launcher: string, attempt: number, runClass: "counted" | "harvest", pass: number, reported: readonly string[], options: VerdictOptions = {}): void {
+  const view = judgeView(fixture.context, fixture.results, { case: caseId, launcher, attempt, class: runClass });
+  const ids = (fixture.context.registries.get(caseId) ?? []).map(entry => entry.id);
+  write(join(fixture.results, "runs", caseId, launcher, String(attempt), "judgments", String(pass)), { "judgment.json": JSON.stringify({
+    case: caseId, launcher, attempt, pass, outcome: options.failed === undefined ? "judged" : "failed", reason: options.failed ?? null,
+    source: view.source, scope: view.scope, digest: options.stale ? STALE_DIGEST : view.digest, model: "claude-opus-5-5",
+    entries: options.failed === undefined ? ids.map(id => verdict(id, reported.includes(id))) : null,
+    unmatched: options.failed === undefined ? options.unmatched ?? [] : null,
+  }) });
+}
+
+function reviewerUsage(...usages: readonly (object | null)[]) {
+  return usages.map((usage, index) => ({ id: `t${index + 1}`, files: [], model: [], effort: [], usage }));
+}
+
+function scoreKey(item: Readonly<{ case: string; launcher: string; attempt: number }>): string {
+  return `${item.case}/${item.launcher}/${item.attempt}`;
+}
+
+const SPREAD_FINDINGS = {
+  first: { severity: "Critical", location: "src/tax.ts:1", summary: "Rounding drops a cent on refunds." },
+  second: { severity: "Major", location: "src/total.ts:4", summary: "A zero rate is accepted silently." },
+  harvest: { severity: "Minor", location: "src/format.ts:1", summary: "The sign is lost on negative totals." },
+  notCounted: { severity: "Critical", location: "src/total.ts:2", summary: "A not-counted run's finding." },
+  old: { severity: "Critical", location: "src/tax.ts:1", summary: "An old launcher entry's finding." },
+};
+
+function makeSpreadFixture(): ReportFixture {
+  const fixture = makeScoreFixture(SPREAD_REGISTRIES);
+  const allA = ["a-p1", "a-p2", "a-p3", "a-h1", "a-n1", "a-n2"];
+  scoreAttempt(fixture, CASE_ID, "claude-kit", 1, {
+    usage: { costUsd: 1.5, tokens: { input_tokens: 10, output_tokens: 5 } },
+    reviewers: reviewerUsage({ input_tokens: 70, output_tokens: 30 }, null),
+  });
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 1, "counted", 1, ["a-p1", "a-p2", "a-h1", "a-n1"], { unmatched: [SPREAD_FINDINGS.first, SPREAD_FINDINGS.second] });
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 1, "counted", 2, ["a-p1", "a-h1"]);
+  scoreAttempt(fixture, CASE_ID, "claude-kit", 2, { usage: { costUsd: 2.5, tokens: { input_tokens: 20, output_tokens: 7 } } });
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 2, "counted", 1, ["a-p1", "a-n1", "a-n2"]);
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 2, "counted", 2, [], { stale: true });
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 2, "counted", 3, ["a-p1", "a-n1", "a-n2"]);
+  scoreAttempt(fixture, CASE_ID, "claude-kit", 3, {
+    class: "not-counted", classReason: "the reply has no Review pass line", kitChanges: [KIT_CHANGE],
+    usage: { costUsd: 100, tokens: { input_tokens: 1000 } },
+  });
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 3, "counted", 1, allA, { unmatched: [SPREAD_FINDINGS.notCounted] });
+  scoreAttempt(fixture, CASE_ID, "claude-kit", 4, { outcome: "failed", class: "failed", reason: "session timed out", classReason: "session timed out" });
+  scoreAttempt(fixture, CASE_ID, "claude-kit", 5, { usage: { costUsd: 50 } });
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 5, "counted", 1, allA, { stale: true });
+  scoreJudgment(fixture, CASE_ID, "claude-kit", 5, "counted", 2, []);
+  scoreAttempt(fixture, SECOND_CASE, "claude-kit", 1, {
+    version: "cli 1.1", kitCommit: NEW_KIT, usage: { tokens: { input_tokens: 10 } }, reviewers: reviewerUsage({ input_tokens: 1, cached_input_tokens: 2 }),
+  });
+  scoreJudgment(fixture, SECOND_CASE, "claude-kit", 1, "counted", 1, ["b-p1", "b-h1", "b-h2", "b-n1"]);
+  scoreJudgment(fixture, SECOND_CASE, "claude-kit", 1, "counted", 2, [], { failed: "the answer is missing" });
+  scoreAttempt(fixture, SECOND_CASE, "claude-kit", 2, { usage: { costUsd: 40 } });
+  scoreJudgment(fixture, SECOND_CASE, "claude-kit", 2, "counted", 1, [], { failed: "session exit status 3" });
+  scoreAttempt(fixture, SECOND_CASE, "claude-kit", 3, { usage: { costUsd: 30 } });
+  scoreAttempt(fixture, CASE_ID, "claude-code-review", 1, { class: "harvest", version: "h 2.0", usage: { costUsd: 9 } }, { "reply.md": "Reported." });
+  scoreJudgment(fixture, CASE_ID, "claude-code-review", 1, "harvest", 1, allA, { unmatched: [SPREAD_FINDINGS.harvest] });
+  scoreJudgment(fixture, CASE_ID, "claude-code-review", 1, "harvest", 2, []);
+  scoreAttempt(fixture, CASE_ID, "claude-code-review", 2, { class: "harvest", version: "h 2.0" }, { "reply.md": "Reported." });
+  scoreAttempt(fixture, SECOND_CASE, "codex-kit", 1, { usage: { costUsd: 20 } }, { "reply.md": CODEX_REPLY });
+  scoreAttempt(fixture, SECOND_CASE, "claude-retry", 1, { outcome: "failed", class: "failed", reason: "no reply", classReason: "no reply" }, {});
+  scoreAttempt(fixture, RETIRED_CASE, "claude-kit", 1, { version: "cli 9.9", kitCommit: "9".repeat(40), kitChanges: ["a retired case's change"] });
+  write(join(fixture.results, "runs", RETIRED_CASE, "claude-kit", "1", "judgments", "1"), { "judgment.json": JSON.stringify({
+    case: RETIRED_CASE, launcher: "claude-kit", attempt: 1, pass: 1, outcome: "judged", reason: null, source: "reply", scope: "graded",
+    digest: STALE_DIGEST, model: "claude-opus-5-5", entries: [], unmatched: [SPREAD_FINDINGS.notCounted],
+  }) });
+  return fixture;
+}
+
+describe("review-eval report scores across cases, runs, and passes", { concurrency: 6 }, () => {
+  let fixture: ReportFixture;
+  let scored: ReturnType<typeof report>;
+  const rateOf = (reported: number, of: number) => ({ reported, of, rate: of === 0 ? null : reported / of });
+  const launcher = (scores: ReturnType<typeof report>, id: string) => scores.launchers.find(item => item.launcher === id);
+  const caseScore = (scores: ReturnType<typeof report>, id: string, caseId: string) => launcher(scores, id)?.cases.find(item => item.case === caseId);
+  const runScore = (scores: ReturnType<typeof report>, id: string, caseId: string, attempt: number) =>
+    launcher(scores, id)?.perRun.find(run => run.case === caseId && run.attempt === attempt);
+
+  before(() => {
+    fixture = makeSpreadFixture();
+    scored = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
+  });
+
+  test("pools planted and harvested catch rates over every judged run and entry pair across cases of different sizes", () => {
+    const claude = launcher(scored, "claude-kit");
+    assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested], [3, rateOf(4, 7), rateOf(3, 5)]);
+  });
+
+  test("gives each case's rates and its lowest and highest per-run planted rate and noise count, a single run giving both", () => {
+    const shape = (caseId: string) => {
+      const item = caseScore(scored, "claude-kit", caseId);
+      return [item?.runs, item?.planted, item?.harvested, item?.plantedPerRun, item?.noisePerRun];
+    };
+    assert.deepStrictEqual(shape(CASE_ID), [2, rateOf(3, 6), rateOf(1, 2), { lowest: 1 / 3, highest: 2 / 3 }, { lowest: 1, highest: 2 }]);
+    assert.deepStrictEqual(shape(SECOND_CASE), [1, rateOf(1, 1), rateOf(2, 3), { lowest: 1, highest: 1 }, { lowest: 1, highest: 1 }]);
+  });
+
+  test("gives each entry's catch rate over the launcher's judged runs of that entry's case only", () => {
+    const entries = new Map((launcher(scored, "claude-kit")?.entries ?? []).map(entry => [`${entry.case}/${entry.id}`, [entry.origin, entry.verdict, entry.reported, entry.of, entry.rate]]));
+    assert.deepStrictEqual(Object.fromEntries(entries), {
+      [`${CASE_ID}/a-p1`]: ["planted", "must-catch", 2, 2, 1],
+      [`${CASE_ID}/a-p2`]: ["planted", "must-catch", 1, 2, 0.5],
+      [`${CASE_ID}/a-p3`]: ["planted", "must-catch", 0, 2, 0],
+      [`${CASE_ID}/a-h1`]: ["harvested", "must-catch", 1, 2, 0.5],
+      [`${CASE_ID}/a-n1`]: ["planted", "noise", 2, 2, 1],
+      [`${CASE_ID}/a-n2`]: ["harvested", "noise", 1, 2, 0.5],
+      [`${SECOND_CASE}/b-p1`]: ["planted", "must-catch", 1, 1, 1],
+      [`${SECOND_CASE}/b-h1`]: ["harvested", "must-catch", 1, 1, 1],
+      [`${SECOND_CASE}/b-h2`]: ["harvested", "must-catch", 1, 1, 1],
+      [`${SECOND_CASE}/b-h3`]: ["harvested", "must-catch", 0, 1, 0],
+      [`${SECOND_CASE}/b-n1`]: ["harvested", "noise", 1, 1, 1],
+    });
+  });
+
+  test("counts noise per run from noise entries of either origin, never from unmatched findings, and keeps planted and harvested apart", () => {
+    const shape = (caseId: string, attempt: number) => {
+      const run = runScore(scored, "claude-kit", caseId, attempt);
+      return [run?.planted, run?.harvested, run?.noise];
+    };
+    assert.deepStrictEqual(shape(CASE_ID, 1), [rateOf(2, 3), rateOf(1, 1), 1]);
+    assert.deepStrictEqual(shape(CASE_ID, 2), [rateOf(1, 3), rateOf(0, 1), 2]);
+    assert.deepStrictEqual(shape(SECOND_CASE, 1), [rateOf(1, 1), rateOf(2, 3), 1]);
+    assert.strictEqual(launcher(scored, "claude-kit")?.perRun.length, 3);
+  });
+
+  test("adds reviewer tokens to the main session's, skips null reviewer usage, and averages cost and each token field over the runs that record it", () => {
+    const shape = (caseId: string, attempt: number) => {
+      const run = runScore(scored, "claude-kit", caseId, attempt);
+      return [run?.costUsd, run?.tokens];
+    };
+    assert.deepStrictEqual(shape(CASE_ID, 1), [1.5, { input_tokens: 80, output_tokens: 35 }]);
+    assert.deepStrictEqual(shape(CASE_ID, 2), [2.5, { input_tokens: 20, output_tokens: 7 }]);
+    assert.deepStrictEqual(shape(SECOND_CASE, 1), [null, { input_tokens: 11, cached_input_tokens: 2 }]);
+    const claude = launcher(scored, "claude-kit");
+    assert.deepStrictEqual([claude?.meanCostUsd, claude?.meanTokens], [2, { input_tokens: 37, output_tokens: 21, cached_input_tokens: 2 }]);
+  });
+
+  test("compares each current later pass with a current pass 1 of a counted run, skipping stale and failed passes and harvest runs", () => {
+    const passes = Object.fromEntries(scored.agreement.map(item => [item.pass, item]));
+    assert.deepStrictEqual(Object.keys(passes).sort(), ["2", "3"]);
+    assert.deepStrictEqual([passes[2].compared, passes[2].agreed, passes[2].share], [6, 4, 4 / 6]);
+    assert.deepStrictEqual(
+      [...passes[2].disagreements].sort((left, right) => left.entry.localeCompare(right.entry)),
+      [
+        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "a-n1", first: true, later: false },
+        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "a-p2", first: true, later: false },
+      ],
+    );
+    assert.deepStrictEqual([passes[3].compared, passes[3].agreed, passes[3].share, passes[3].disagreements], [6, 6, 1, []]);
+  });
+
+  test("lists counted and harvest runs without a current pass-1 judgment as awaiting judge, keeping them out of every score", () => {
+    assert.deepStrictEqual(scored.awaiting.map(scoreKey).sort(), [
+      `${SECOND_CASE}/claude-kit/2`, `${SECOND_CASE}/claude-kit/3`, `${SECOND_CASE}/codex-kit/1`, `${CASE_ID}/claude-code-review/2`, `${CASE_ID}/claude-kit/5`,
+    ]);
+    const reason = (key: string) => scored.awaiting.find(item => scoreKey(item) === key)?.reason ?? "";
+    const reasons = [`${CASE_ID}/claude-kit/5`, `${SECOND_CASE}/claude-kit/2`, `${SECOND_CASE}/claude-kit/3`].map(reason);
+    assert.ok(reasons.every(text => text.trim() !== ""), JSON.stringify(reasons));
+    assert.strictEqual(new Set(reasons).size, 3, JSON.stringify(reasons));
+    assert.deepStrictEqual(scored.launchers.flatMap(item => item.perRun.map(run => run.costUsd)).filter(cost => cost !== null && cost >= 20), []);
+  });
+
+  test("lists not-counted and failed runs with their reasons and keeps even a saved judgment of theirs out of scores and lists", () => {
+    assert.deepStrictEqual(scored.notCounted.map(item => [scoreKey(item), item.class, item.reason]).sort(), [
+      [`${SECOND_CASE}/claude-retry/1`, "failed", "no reply"],
+      [`${CASE_ID}/claude-kit/3`, "not-counted", "the reply has no Review pass line"],
+      [`${CASE_ID}/claude-kit/4`, "failed", "session timed out"],
+    ]);
+    assert.ok(!scored.unmatched.some(item => item.summary === SPREAD_FINDINGS.notCounted.summary));
+    assert.ok(!scored.awaiting.some(item => item.class === "not-counted" || item.class === "failed"));
+  });
+
+  test("lists unmatched findings of counted and harvest runs apart, and scores no harvest-only, failed-only, or retired-case launcher", () => {
+    assert.deepStrictEqual(scored.unmatched.map(item => [scoreKey(item), item.class, item.severity, item.location, item.summary]).sort(), [
+      [`${CASE_ID}/claude-code-review/1`, "harvest", SPREAD_FINDINGS.harvest.severity, SPREAD_FINDINGS.harvest.location, SPREAD_FINDINGS.harvest.summary],
+      [`${CASE_ID}/claude-kit/1`, "counted", SPREAD_FINDINGS.first.severity, SPREAD_FINDINGS.first.location, SPREAD_FINDINGS.first.summary],
+      [`${CASE_ID}/claude-kit/1`, "counted", SPREAD_FINDINGS.second.severity, SPREAD_FINDINGS.second.location, SPREAD_FINDINGS.second.summary],
+    ]);
+    assert.deepStrictEqual(scored.launchers.map(item => item.launcher).sort(), ["claude-kit", "codex-kit"]);
+    const codex = launcher(scored, "codex-kit");
+    assert.deepStrictEqual([codex?.runs, codex?.planted, codex?.harvested, codex?.perRun, codex?.meanCostUsd, codex?.meanTokens], [0, rateOf(0, 0), rateOf(0, 0), [], null, null]);
+  });
+
+  test("gives the header from the current cases' attempts, flagging the launcher with two CLI versions, mixed kit commits, and the kit change", () => {
+    assert.deepStrictEqual(scored.versions, {
+      "claude-code-review": ["h 2.0"], "claude-kit": ["cli 1.0", "cli 1.1"], "claude-retry": ["cli 1.0"], "codex-kit": ["cli 1.0"],
+    });
+    assert.deepStrictEqual(scored.mixedVersions, ["claude-kit"]);
+    assert.deepStrictEqual([[...scored.kitCommits].sort(), scored.mixedKitCommits], [[OLD_KIT, NEW_KIT], true]);
+    assert.deepStrictEqual([scored.kitChanged, scored.kitChanges], [true, [KIT_CHANGE]]);
+  });
+
+  test("scores only the selected cases", () => {
+    const selected = report({ suite: fixture.suite, results: fixture.results, cases: [SECOND_CASE], kit: fixture.kit });
+    const claude = launcher(selected, "claude-kit");
+    assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested, claude?.cases.map(item => item.case)], [1, rateOf(1, 1), rateOf(2, 3), [SECOND_CASE]]);
+    assert.deepStrictEqual(selected.awaiting.map(scoreKey).sort(), [`${SECOND_CASE}/claude-kit/2`, `${SECOND_CASE}/claude-kit/3`, `${SECOND_CASE}/codex-kit/1`]);
+    assert.deepStrictEqual([selected.unmatched, selected.agreement, selected.kitChanged], [[], [], false]);
+  });
+
+  test("applies an origin and a verdict relabeled in the registry without a new judgment", () => {
+    const relabel = makeSpreadFixture();
+    const entries = SPREAD_REGISTRIES[CASE_ID].map(entry => {
+      const item = entry as ReturnType<typeof scoreEntry>;
+      if (item.id === "a-p3") return { ...item, origin: "harvested" };
+      if (item.id === "a-n1") return { ...item, verdict: "must-catch" };
+      return item;
+    });
+    write(relabel.suite, { [join("cases", CASE_ID, "registry.json")]: JSON.stringify({ entries }) });
+    const relabeled = report({ suite: relabel.suite, results: relabel.results, cases: [], kit: relabel.kit });
+    const claude = launcher(relabeled, "claude-kit");
+    assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested], [3, rateOf(6, 7), rateOf(3, 7)]);
+    assert.deepStrictEqual([1, 2].map(attempt => runScore(relabeled, "claude-kit", CASE_ID, attempt)?.noise), [0, 1]);
+    assert.deepStrictEqual(relabeled.awaiting.map(scoreKey).sort(), scored.awaiting.map(scoreKey).sort());
+  });
+
+  test("gives not-available rates for missing entry kinds and an empty registry, all and none reported, and tokens without a main session total", () => {
+    const edges = makeScoreFixture({
+      [CASE_ID]: [scoreEntry("p-1", "planted", "must-catch"), scoreEntry("p-2", "planted", "must-catch")],
+      "empty-case": [],
+    });
+    scoreAttempt(edges, CASE_ID, "claude-kit", 1, { usage: { costUsd: 3 }, reviewers: reviewerUsage({ input_tokens: 4, output_tokens: 6 }, null) });
+    scoreJudgment(edges, CASE_ID, "claude-kit", 1, "counted", 1, ["p-1", "p-2"]);
+    scoreAttempt(edges, CASE_ID, "claude-kit", 2, {});
+    scoreJudgment(edges, CASE_ID, "claude-kit", 2, "counted", 1, []);
+    scoreAttempt(edges, "empty-case", "claude-kit", 1, { usage: { tokens: { input_tokens: 8 } }, reviewers: reviewerUsage(null) });
+    scoreJudgment(edges, "empty-case", "claude-kit", 1, "counted", 1, []);
+    const scores = report({ suite: edges.suite, results: edges.results, cases: [], kit: edges.kit });
+    const claude = launcher(scores, "claude-kit");
+    assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested], [3, rateOf(2, 4), rateOf(0, 0)]);
+    const planted = caseScore(scores, "claude-kit", CASE_ID);
+    assert.deepStrictEqual([planted?.runs, planted?.planted, planted?.harvested, planted?.plantedPerRun, planted?.noisePerRun],
+      [2, rateOf(2, 4), rateOf(0, 0), { lowest: 0, highest: 1 }, { lowest: 0, highest: 0 }]);
+    const empty = caseScore(scores, "claude-kit", "empty-case");
+    assert.deepStrictEqual([empty?.runs, empty?.planted, empty?.harvested, empty?.noisePerRun], [1, rateOf(0, 0), rateOf(0, 0), { lowest: 0, highest: 0 }]);
+    assert.deepStrictEqual(claude?.entries.map(entry => [entry.case, entry.id, entry.reported, entry.of]), [[CASE_ID, "p-1", 1, 2], [CASE_ID, "p-2", 1, 2]]);
+    const run = (caseId: string, attempt: number) => {
+      const item = runScore(scores, "claude-kit", caseId, attempt);
+      return [item?.planted, item?.harvested, item?.noise, item?.costUsd, item?.tokens];
+    };
+    assert.deepStrictEqual(run(CASE_ID, 1), [rateOf(2, 2), rateOf(0, 0), 0, 3, { input_tokens: 4, output_tokens: 6 }]);
+    assert.deepStrictEqual(run(CASE_ID, 2), [rateOf(0, 2), rateOf(0, 0), 0, null, null]);
+    assert.deepStrictEqual(run("empty-case", 1), [rateOf(0, 0), rateOf(0, 0), 0, null, { input_tokens: 8 }]);
+    assert.deepStrictEqual([claude?.meanCostUsd, claude?.meanTokens], [3, { input_tokens: 6, output_tokens: 6 }]);
+    assert.deepStrictEqual([scores.mixedKitCommits, scores.mixedVersions, scores.kitChanged, scores.kitChanges], [false, [], false, []]);
+  });
+
+  test("exits 2 on an unknown case or a missing results folder", async () => {
+    const env = { ...withoutGitVariables(process.env), HOME: join(dirname(fixture.suite), "home") };
+    const args = ["--suite", fixture.suite, "--kit", fixture.kit];
+    const unknown = await exec(process.execPath, [SCRIPT, "report", fixture.results, "--case", "no-such-case", ...args], { env, encoding: "utf8" });
+    const missing = await exec(process.execPath, [SCRIPT, "report", join(dirname(fixture.suite), "missing"), ...args], { env, encoding: "utf8" });
+    assert.deepStrictEqual([unknown.status, unknown.stdout], [2, ""], unknown.stderr);
+    assert.deepStrictEqual([missing.status, missing.stdout], [2, ""], missing.stderr);
+  });
+
+  describe("attempts made under an older or removed launcher entry", () => {
+    let old: ReportFixture;
+    let oldScored: ReturnType<typeof report>;
+
+    before(() => {
+      old = makeScoreFixture({
+        [CASE_ID]: [scoreEntry("a-p1", "planted", "must-catch"), scoreEntry("a-h1", "harvested", "must-catch"), scoreEntry("a-n1", "harvested", "noise")],
+      });
+      scoreAttempt(old, CASE_ID, "claude-kit", 1, { usage: { costUsd: 2 } });
+      scoreJudgment(old, CASE_ID, "claude-kit", 1, "counted", 1, ["a-p1"]);
+      scoreAttempt(old, CASE_ID, "claude-kit", 2, {
+        launcherDigest: OLD_LAUNCHER_DIGEST, version: "cli 0.9", kitCommit: NEW_KIT, kitChanges: [KIT_CHANGE], usage: { costUsd: 10 },
+      });
+      scoreJudgment(old, CASE_ID, "claude-kit", 2, "counted", 1, ["a-p1", "a-h1", "a-n1"], { unmatched: [SPREAD_FINDINGS.old] });
+      scoreJudgment(old, CASE_ID, "claude-kit", 2, "counted", 2, []);
+      scoreAttempt(old, CASE_ID, "claude-kit", 3, { launcherDigest: OLD_LAUNCHER_DIGEST });
+      scoreAttempt(old, CASE_ID, "claude-code-review", 1, { class: "harvest", launcherDigest: OLD_LAUNCHER_DIGEST, version: "h 1.0" }, { "reply.md": "Reported." });
+      scoreJudgment(old, CASE_ID, "claude-code-review", 1, "harvest", 1, [], { unmatched: [SPREAD_FINDINGS.harvest] });
+      scoreAttempt(old, CASE_ID, "retired-kit", 1, { version: "cli 7.0", usage: { costUsd: 5 } });
+      scoreJudgment(old, CASE_ID, "retired-kit", 1, "counted", 1, ["a-p1", "a-h1", "a-n1"]);
+      oldScored = report({ suite: old.suite, results: old.results, cases: [], kit: old.kit });
+    });
+
+    test("scores only attempts made under the launcher's current entry", () => {
+      assert.deepStrictEqual(oldScored.launchers.map(item => item.launcher), ["claude-kit"]);
+      const claude = launcher(oldScored, "claude-kit");
+      assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested, claude?.meanCostUsd], [1, rateOf(1, 1), rateOf(0, 1), 2]);
+      assert.deepStrictEqual(claude?.entries.map(entry => [entry.id, entry.reported, entry.of]), [["a-p1", 1, 1], ["a-h1", 0, 1], ["a-n1", 0, 1]]);
+      assert.deepStrictEqual(caseScore(oldScored, "claude-kit", CASE_ID)?.noisePerRun, { lowest: 0, highest: 0 });
+    });
+
+    test("lists an attempt of a changed or removed launcher entry as not counted, and nowhere else", () => {
+      const listed = new Map(oldScored.notCounted.map(item => [scoreKey(item), item.reason]));
+      assert.deepStrictEqual([...listed.keys()].sort(), [
+        `${CASE_ID}/claude-code-review/1`, `${CASE_ID}/claude-kit/2`, `${CASE_ID}/claude-kit/3`, `${CASE_ID}/retired-kit/1`,
+      ]);
+      for (const key of [`${CASE_ID}/claude-code-review/1`, `${CASE_ID}/claude-kit/2`, `${CASE_ID}/claude-kit/3`]) {
+        assert.match(listed.get(key) ?? "", /launcher entry changed/i, key);
+      }
+      assert.match(listed.get(`${CASE_ID}/retired-kit/1`) ?? "", /not in the (launcher )?table/i);
+      assert.deepStrictEqual([oldScored.awaiting, oldScored.unmatched, oldScored.agreement], [[], [], []]);
+    });
+
+    test("leaves an attempt of a changed or removed launcher entry out of the header", () => {
+      assert.deepStrictEqual([oldScored.kitCommits, oldScored.mixedKitCommits, oldScored.kitChanged, oldScored.kitChanges], [[OLD_KIT], false, false, []]);
+      assert.deepStrictEqual([oldScored.versions["claude-kit"], oldScored.mixedVersions], [["cli 1.0"], []]);
+      assert.deepStrictEqual([oldScored.versions["claude-code-review"] ?? [], oldScored.versions["retired-kit"] ?? []], [[], []]);
+    });
+  });
 });

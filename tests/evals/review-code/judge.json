@@ -1,0 +1,78 @@
+{
+  "command": "claude",
+  "model": "claude-opus-5-5",
+  "args": [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "{model}",
+    "--effort",
+    "high",
+    "--tools",
+    "",
+    "--disable-slash-commands",
+    "--strict-mcp-config",
+    "--no-session-persistence",
+    "--permission-mode",
+    "dontAsk",
+    "--system-prompt",
+    "{system}",
+    "--json-schema",
+    "{schema}"
+  ],
+  "version": ["--version"],
+  "timeoutSeconds": 600,
+  "answer": [{ "type": "result" }, "structured_output"],
+  "modelRecords": [
+    [{ "type": "system", "subtype": "init" }, "model"],
+    [{ "type": "assistant" }, "message", "model"]
+  ],
+  "usage": {
+    "costUsd": [{ "type": "result" }, "total_cost_usd"],
+    "tokens": [{ "type": "result" }, "usage"],
+    "models": [{ "type": "result" }, "modelUsage"]
+  },
+  "system": "You grade one code review against a list of known issues in the change it reviewed. Judge only from the text you are given. Answer only through the structured output.",
+  "template": "judge-prompt.md",
+  "unmatched": {
+    "graded": "List only the findings the review grades Critical or Major, and leave out Minor findings, notes, and suggestions.",
+    "all": "List every finding the review reports, whatever its severity."
+  },
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["entries", "unmatched"],
+    "properties": {
+      "entries": {
+        "type": "array",
+        "description": "One verdict for each known issue, in any order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "reported", "evidence"],
+          "properties": {
+            "id": { "type": "string", "description": "The known issue's id." },
+            "reported": { "type": "boolean", "description": "Whether the review reported this issue." },
+            "evidence": { "type": "string", "description": "A short quote or finding number from the review when reported, otherwise empty." }
+          }
+        }
+      },
+      "unmatched": {
+        "type": "array",
+        "description": "The review's findings that match no known issue.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["severity", "location", "summary"],
+          "properties": {
+            "severity": { "type": "string", "description": "The severity the review states, or unstated." },
+            "location": { "type": "string", "description": "The file and line the review gives." },
+            "summary": { "type": "string", "description": "One sentence on what the finding says is wrong." }
+          }
+        }
+      }
+    }
+  }
+}
