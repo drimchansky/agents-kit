@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "id": "import-rows-bind-limit",
+      "file": "src/repositories/import-rows.ts",
+      "line": 5,
+      "problem": "The ninth column pushes a full insertMany batch past PostgreSQL's limit of 65,535 bind parameters. DEFAULT_BATCH_ROWS in src/db/bulk.ts stays 8,000, so one INSERT now carries 72,000 parameters, and the preview of an import with more than 7,281 rows fails.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"Check that such reads page, that an index's expression matches the query, and that each statement stays under the database's bind-parameter limit.\" Most-missed class: production-size queries.",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "blank-reorder-point-zero",
+      "file": "src/imports/columns.ts",
+      "line": 62,
+      "problem": "A blank reorder_point cell is read as 0, because Number(\"\") is 0. The import then overwrites the item's reorder point with 0, although docs/imports.md says a blank cell keeps the current reorder point.",
+      "breaks": "references/engineering/backend.md § Inputs and External Data: \"Trace each new path through a headers-only file, a blank optional column, an empty group, a missing row, and an external answer with no entries.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "usage-query-per-item",
+      "file": "src/reorder/usage.ts",
+      "line": 12,
+      "problem": "unitsUsedByItem sends one stock_movements query per low-stock item, all at once. A report of up to 5,000 lines issues up to 5,000 queries per request where one grouped query would do.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"For each loop or query sized by uploaded or stored rows or by a backlog, look for a repeated full pass, a per-item round trip, and whole-dataset retention.\" Most-missed class: production-size queries.",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "absent-pack-size-nan",
+      "file": "src/suppliers/client.ts",
+      "line": 35,
+      "problem": "packSize is read with Number(raw.packSize), but the supplier catalogue leaves packSize out for items sold as single units (docs/suppliers.md). Those items get packSize NaN, so the reorder report's suggestedQuantity is NaN and serializes as null.",
+      "breaks": "references/engineering/backend.md § Inputs and External Data: \"For each field read from an external service, check the absent, missing, failed, and special-key cases.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    }
+  ]
+}

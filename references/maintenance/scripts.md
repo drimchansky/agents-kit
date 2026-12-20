@@ -136,6 +136,32 @@ Contract: `references/scripts/pr-comments.md`.
 
 **Why the entry check goes through `realpath`.** Only direct execution may fetch; tests import the pure layer without network effects. Node leaves `process.argv[1]` as typed but resolves `import.meta.url`. Without normalization, a symlinked invocation compares unequal, looks like an import, and silently does nothing.
 
+## `scripts/review-eval.ts`
+
+Maintainer-only helper for the `review-code` evals. No skill invokes it, so this section is its whole contract.
+
+```
+node scripts/review-eval.ts build <case> <target> [--suite <dir>]
+```
+
+**`build` turns one case into a fresh Git repository.** The shared base tree becomes one commit on `main`. The case's change becomes one commit on `change`, which stays checked out. `--suite` defaults to `tests/evals/review-code` in the helper's own checkout. The helper's suite passes a synthetic folder there.
+
+**Suite layout.** `suite.json` holds `author` (`name` and `email`) and the base commit's `subject` and `date`. `base/` holds the shared tree. `cases/<case>/case.json` holds the change commit's `subject`, optional `body`, `date`, and optional `delete` list. `cases/<case>/overlay/` holds whole files that replace or join the base files. `cases/<case>/registry.json` holds the case's known findings and is never copied into a built repository. A case id uses lowercase letters, digits, and hyphens. Each `date` is an ISO date and time with a zone, because a zoneless time would follow the machine's zone. Identity and commit text are data, so the helper carries no string that would name a case's app.
+
+**The diff equals the overlay and the deletion list.** `build` rejects a case, before writing anything, when that would not hold. A `delete` path must exist in the base and be a plain relative path outside `.git`. An overlay file must differ from its base file in bytes or executable bit. It must not sit under a deleted path. A case must change something. `base/` and `overlay/` may hold only regular files and folders, and no `.git`. A build also fails when the built tree's own ignore rules hide a file from either commit.
+
+**Registry.** `registry.json` holds `{"entries":[…]}`, and a case with no known finding holds an empty list. Each entry has a unique `id`, a `file` and `line` at the case head, and a `problem` that says what is wrong. `breaks` names the checklist row or most-missed class the finding breaks. `origin` is `planted` or `harvested`, and `verdict` is `must-catch` or `noise`. `build` rejects a missing or malformed registry and an entry whose file or line the case head lacks. A reviewer could not be scored against such an entry. `breaks` is free text: pinning a row's wording in the suite would fail the suite on every rewording of a checklist row. `readRegistry` is exported for the suite and the later subcommands.
+
+**The demo app.** `tests/evals/review-code/base/` holds Stockroom, a TypeScript service that runs on Node built-ins with no install step. Its own `node --test` must pass on the base and on every case head. No file under `base/` or an `overlay/` may name the eval, a registry entry, or a planted issue, because a reviewer searches the whole built tree. Changing `base/` changes every case's base commit, so earlier results for those cases stop being comparable.
+
+**Commits are reproducible.** Two builds of one case give the same commit ids on any machine. Each Git call drops inherited `GIT_*` variables and reads neither system nor global configuration. Author and committer both come from `suite.json`, and each date is written as epoch seconds at `+0000`. Signing is off, `main` is created by name, and the object format is pinned to SHA-1. Otherwise a user's default branch, signing key, excludes file, or line-ending setting would change the tree or the commit id.
+
+**The target must not exist.** `build` creates it with a non-recursive `mkdir`, so an existing folder is refused untouched. Missing parent folders are created. A build that fails after creating the target removes it.
+
+**Contract.** stdout is exactly one JSON object: `{"case":<id>,"target":<absolute path>,"base":<commit>,"head":<commit>,"changedLines":N}`. `changedLines` sums the added and removed lines of `git diff --find-renames --numstat main...change`. That is the count `references/workflow/review-slices.md` sizes a review by. A binary file adds nothing to it. Failure reasons go to stderr.
+
+**Exit status.** Zero means the repository was built. Status 1 means the target already existed and nothing was written. Status 2 covers bad usage, unreadable or invalid suite data, a rejected case, and a failed Git call.
+
 ## `scripts/review-misses.ts`
 
 Contract: `references/scripts/review-misses.md`.
