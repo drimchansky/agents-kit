@@ -14,9 +14,9 @@ Keep the effective root and placement chosen by the coordinator; apply [parallel
 Pass the coordinator's [install root](./reviewer-session.md#adapter-defaults) as `contractRoot`, even when the helper comes from another source checkout or plugin.
 
 For testing, use the selected engine's installed tester adapter in place of the executor adapter below.
-Resolve model and effort from the selected engine's installed executor adapter or an applicable authorized override. For `codex` that adapter is `~/.codex/agents/executor.toml`; for `claude` it is `agents/executor.md` under the Claude install root.
-When neither the adapter nor an override supplies them, ask the user for the model and effort before launch.
-Put the source of that choice in `model.provenance`; the launcher carries no model pins.
+Take the model and effort from the run's selection when it names them (`./executor-routing.md` § *Selection*). A model word matching the adapter's pin takes the full pinned ID. Resolve the rest from the selected engine's installed executor adapter. For `codex` that adapter is `~/.codex/agents/executor.toml`; for `claude` it is `agents/executor.md` under the Claude install root.
+When neither the selection nor the adapter supplies a value, ask the user for it before launch.
+Name each value's source in `model.provenance`, such as "effort from `-e`; model from `~/.codex/agents/executor.toml`". The launcher carries no model pins.
 Select permission settings within the user's grant and live restrictions, then record their source in `policy.provenance`.
 Native adapters retain their existing permission inheritance.
 

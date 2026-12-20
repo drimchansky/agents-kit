@@ -1,7 +1,7 @@
 ---
 name: fix-findings
 description: Use when asked to fix code or doc findings from a session review, PR comments, or a pasted or saved list. Auto-applies eligible fixes and settles technical choices. By default, takes recommended Ask fixes only within reviewed files and only when session verification confirmed the finding on the reviewed object. Asks about the rest. -a takes every recommendation. --ask asks for every Ask choice. Updates an owning session task. Can commit retained fixes once per concern batch or once per run under -1 if all commit gates pass. Never pushes or replies to sources.
-argument-hint: '[source] [-e native|codex|claude] [-1 (one health boundary and at most one commit for the whole run)] [--ask (you pick every Ask option) | -a (take every recommendation)]'
+argument-hint: '[source] [-e [native|codex|claude] [model] [effort] (e.g. -e opus xhigh)] [-1 (one health boundary and at most one commit for the whole run)] [--ask (you pick every Ask option) | -a (take every recommendation)]'
 ---
 
 ## Core Rules
@@ -29,7 +29,7 @@ Make no other Git mutation, findings-report edit, source reply, thread resolutio
 
 ## Flags
 
-- `-e native|codex|claude`: engine for delegated fixes (`./references/workflow/executor-routing.md` § *Selection*).
+- `-e [native|codex|claude] [model] [effort]`: engine, model, and effort for delegated fixes, one to three words in any order, such as `-e opus xhigh` (`./references/workflow/executor-routing.md` § *Selection*).
 - `-1`: run one health boundary for all concern batches (§ *Integrated health boundary*). Allow at most one commit for the run under § *Batch commits*. Without `-1`, the batches that begin with batch commits off still share one boundary.
 - `--ask`: the user picks every Ask choice (§ *The Gate: Auto vs Ask*).
 - `-a`: take every recommendation, including deferrals, skips, rejections, inclusion answers, and expansions (§ *The Gate: Auto vs Ask*).

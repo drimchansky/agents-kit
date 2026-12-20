@@ -2,7 +2,7 @@
 name: implement
 description: Implement a change without a saved plan on explicit skill invocation. Takes a request described in the session or pointing at a file, issue, or diff.
 disable-model-invocation: true
-argument-hint: '[what to implement] [-e native|codex|claude]'
+argument-hint: '[what to implement] [-e [native|codex|claude] [model] [effort] (e.g. -e opus xhigh)]'
 ---
 
 ## Core Rules
@@ -20,7 +20,7 @@ Make no Git mutation except these transient coordinator-managed Git worktrees.
 
 ## Flags
 
-- `-e native|codex|claude`: engine for delegated items; resolve under `./references/workflow/executor-routing.md` § *Selection*.
+- `-e [native|codex|claude] [model] [effort]`: engine, model, and effort for delegated items, one to three words in any order, such as `-e opus xhigh`; resolve under `./references/workflow/executor-routing.md` § *Selection*.
 
 ## References
 

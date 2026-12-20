@@ -1,7 +1,7 @@
 ---
 name: implement-task
 description: Use when asked to implement, execute, run, or carry out a task's plan from a task folder, canonically under `.agents/tasks/`. Takes a task folder path, or the current task when one is already in context.
-argument-hint: "[task slug or path; defaults to the session's task] [-e native|codex|claude]"
+argument-hint: "[task slug or path; defaults to the session's task] [-e [native|codex|claude] [model] [effort] (e.g. -e opus xhigh)]"
 ---
 
 ## Core Rules
@@ -29,7 +29,7 @@ Per-file authorship is `./references/workflow/task-authorship.md` § *Files*; th
 
 ## Flags
 
-- `-e native|codex|claude`: engine for delegated steps, selected through `./references/workflow/executor-routing.md` § *Selection*.
+- `-e [native|codex|claude] [model] [effort]`: engine, model, and effort for delegated steps, one to three words in any order, such as `-e opus xhigh`; selected through `./references/workflow/executor-routing.md` § *Selection*.
 
 ## Inputs
 

@@ -60,7 +60,7 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 - `-s` (`resume-task`, `review-task`) — check cited sources during briefing or assessment under `./source-check.md`. Print `## References` before the first correction. A read-only request fetches and reports, leaving every task file untouched.
 
 - `--amend` (`commit`) — replace the latest commit, changing message selection, state guards, and verification within the commit workflow. The long form matches Git and avoids its staging flag `-a`.
-- `-e native|codex|claude` (`implement`, `implement-task`, `fix-findings`) — select the write executor within execution and recovery (`./executor-routing.md` § *Selection*). It changes no deliverable or authorization gate.
+- `-e [native|codex|claude] [model] [effort]` (`implement`, `implement-task`, `fix-findings`) — select the write executor's engine, model, and effort within execution and recovery, one to three words in any order, such as `-e opus xhigh` (`./executor-routing.md` § *Selection*). It changes no deliverable or authorization gate.
 - `-1` (`fix-findings`) — give all concern batches one health boundary and at most one commit for the run. Keep all commit gates (`skills/fix-findings/SKILL.md` § *Integrated health boundary* and § *Batch commits*).
 - `--ask` (`fix-findings`) — leave every Ask choice to the user (`skills/fix-findings/SKILL.md` § *The Gate: Auto vs Ask*). It changes who settles each option, not its classification or any authorization gate.
 - `-a` (`fix-findings`) — take every recommendation, including deferrals, skips, rejections, inclusion answers, and expansions (`skills/fix-findings/SKILL.md` § *The Gate: Auto vs Ask*). It changes which questions wait for the user, not any authorization gate.
