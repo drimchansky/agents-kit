@@ -43,7 +43,7 @@ Apply a named model and effort to every executor and tester launch of the run. A
 Omission retains the prior selection only within the active run; otherwise use `native` with each adapter's pinned model and effort.
 A later selection within the run replaces only the parts it names. When it changes the engine's vendor, a model from the old vendor reverts to the new adapter's pin, and the effort carries over.
 Keep the selection for subsequent units, batches, and corrective relaunches unless the user explicitly changes it.
-Selection changes no consumer authorization. An explicit `codex` or `claude` selection is a delegate signal under `./write-mode-posture.md`. Review `-x` remains a read-only cross-check (`./probe-cross-check.md`).
+Selection changes no consumer authorization. An explicit `codex` or `claude` engine, or a named model or effort, is a delegate signal under `./write-mode-posture.md`. Review `-x` remains a read-only cross-check (`./probe-cross-check.md`).
 
 ## Write-mode engine registry
 

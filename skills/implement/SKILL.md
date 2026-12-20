@@ -82,7 +82,7 @@ After executor intake or an inline item's outcome proof, apply `./references/wor
 
 **Judgment stays here.** Keep framing, evidence decisions, all health boundaries, and reporting with the coordinator. Capture a pre-launch baseline, then apply `./references/workflow/executor-coordinator.md` § *Write-mode routing* intake to every return. Read every evidence heading; route failures and escapes to failure handling. Re-prove outcomes when intake requires it.
 
-**Fallback is inline execution.** Report failed, hung, or unavailable executors and execute their items inline. Ask first when the failed executor was an explicitly selected external engine (`./references/workflow/executor-routing.md` § *External launches and recovery*). Surface escapes or merge conflicts discard the worktree under the merge gates, then rerun inline or serially. Remove all coordinator-managed worktrees after incorporation; no executor writes a record or status.
+**Fallback is inline execution.** Report failed, hung, or unavailable executors and execute their items inline. Ask first when the failed executor was an explicitly selected external engine, or its launch refused a model or effort `-e` named (`./references/workflow/executor-routing.md` § *External launches and recovery*). Surface escapes or merge conflicts discard the worktree under the merge gates, then rerun inline or serially. Remove all coordinator-managed worktrees after incorporation; no executor writes a record or status.
 
 ### 4. Confirm the Ask Is Met
 
