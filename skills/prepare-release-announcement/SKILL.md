@@ -58,6 +58,7 @@ Take the team mention from the nearest `DOC_CONVENTIONS.md` (`./references/workf
 - Prefer literal descriptions of the change over promotional headlines. Cover fixes and improvements as well as features.
 - Keep each section to a short paragraph, adding a caveat or required action only when it affects readers.
 - Explain behavior in product terms. Include technical details only when they help readers understand the change.
+- Name each change by what it does for users, under `../../CORE_RULES.md` § *Outside text*.
 - Exclude navigation or reproduction paths, arrow lines, separate “Open in prod” links, the waving-hand emoji, and a feedback footer.
 - Add other credits or follow-up requests only when requested and supported by the supplied context.
 

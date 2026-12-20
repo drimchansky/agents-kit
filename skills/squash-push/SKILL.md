@@ -24,7 +24,7 @@ Read the destination directly from that endpoint and capture its full tip as `RE
 
 Capture the local branch ref, original tip `OLD_SHA`, original tree, boundary, endpoint, destination ref, and expected remote tip. Inspect `BOUNDARY_SHA..OLD_SHA`, including merges, and the aggregate diff. Zero commits ends without writing. One commit whose only parent is the boundary needs no rewrite; keep it and proceed to verification and push. Otherwise create one single-parent commit, including the final effects of merges.
 
-Prepare a concise commit message from the complete change, following repository conventions and any user-supplied message. Preserve required attribution and trailers without inventing sign-offs. Save it outside the worktree. Before mutation, display the range/count, boundary, destination, and proposed message. An already explicit squash-and-push request needs no second approval.
+Prepare a concise commit message from the complete change, following repository conventions, any user-supplied message, and `../../CORE_RULES.md` § *Outside text*. Preserve required attribution and trailers without inventing sign-offs. Save it outside the worktree. Before mutation, display the range/count, boundary, destination, and proposed message. An already explicit squash-and-push request needs no second approval.
 
 ## Create the replacement
 

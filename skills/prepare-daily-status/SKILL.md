@@ -135,6 +135,7 @@ Take today's priority, next steps, and blockers from the doc; infer only what it
 Fill the date line for the actual reporting period. Omit Other when empty and state no blockers only when supported.
 Keep the date line's generation marker. Include the inference sentence only when priorities or next steps were inferred.
 Do not invent commitments or repeat each task's full description across sections. Link the task or PR where it makes the update verifiable.
+Refer to work by its ticket, PR, or subject under `../../CORE_RULES.md` § *Outside text*.
 Check every claim against the evidence, including whose work it was and whether it happened in the reporting window or reflects today's state.
 
 ## Deliver or refresh
