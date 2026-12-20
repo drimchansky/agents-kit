@@ -127,7 +127,7 @@ Supply every `./executor-contract.md` § *Launch packet* item plus the binding's
 
 Apply `./executor-coordinator.md` § *Write-mode routing* to every executor report. Reject failed criteria and scope escapes. Re-prove immediate outcomes when intake requires it. Before recording any delta, including retries and inline work, require `fix-findings` § *Content baseline and immediate outcomes* → **Shared-tree intake**. The coordinator performs final-integrated checks and health.
 
-Record the fix's placement and basis under `./write-mode-posture.md`, and any parallel batch, in the finding's Fixed or Fix failed entry. Add the execution-record items of `./executor-routing.md` § *External launches and recovery*.
+Record the fix's placement and basis under `./write-mode-posture.md`, and any parallel batch, in the outcome entry of every attempted fix, whatever its bucket. Add the execution-record items of `./executor-routing.md` § *External launches and recovery*.
 
 **Parallel batches:** apply `./parallel-batch.md` § *Coordinator-side parallel batch*. Surfaces come from the chosen options' stated blast radii and must be pairwise disjoint. Follow the skill's dependency-respecting processing order for incorporation. Keep the shared tree frozen while executors run. Capture each worktree's permissions before launch. At gate 1, check permission changes alongside content and presence against the declared surface. Fail gate 2 verification if the incorporated permission changes differ from the worktree's.
 

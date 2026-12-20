@@ -82,6 +82,6 @@ An announced inline fallback requires the existing authorization and live policy
 Use the selected engine again when delegated recovery relaunches the unit.
 
 In the consumer's execution record, name explicit selections, external launches, and every announced fallback.
-When the selection names a model or effort, record the model and effort of every executor and tester launch, native ones included. Mark each value's source: `-e` or the adapter pin.
+When the selection names a model or effort, record the model and effort of every executor and tester launch, native ones included. Mark each value's source: the selection, the user's answer, or the adapter pin.
 Record the receipt's model, effort, and policy with their provenance, its `helperExitCode`, and a short diagnostic summary. Process success does not accept the unit.
 Every recorded model and effort is a requested value, not proof of what ran.
