@@ -28,14 +28,15 @@ Reject same-vendor CLI nesting; the registry below admits only cross-vendor exte
 Without an engine word, a model of the host's vendor selects `native`, and a model of the other vendor selects that vendor's external engine. After `codex` or `claude`, a model no rule places goes to that CLI as written, and the CLI judges it.
 A model word matching the launched adapter's pin keeps the full pinned ID.
 
-**Refusals.** Refuse these selections before any write or executor launch. Name the accepted values for the refused part: the three engines, the five efforts, or the models the route can launch.
+**Refusals.** Refuse these selections before any write or executor launch. Name the accepted values for the refused part: the engines the host can route to, the efforts the route can apply, or the models the route can launch.
 
 - No value, more than three words, two words of one kind, or two `-e` flags with different values.
 - An effort other than the five above, such as `ultra` or `persistent`.
 - A model no rule places, without a `codex` or `claude` engine word.
 - A model the external launcher refuses as unresolved, such as `default` (`../scripts/executor-run.md` § *Request*).
 - A model placed with a vendor other than the engine word's, where `native` names the host's vendor.
-- A word no pin matches that matches more than one listed model, naming the candidates.
+- An engine the registry gives the host no route to, whether named or implied by the vendor a model places with.
+- A word no pin matches that matches more than one listed model, naming the candidates the route can launch.
 - A model or effort the selected native route cannot apply (§ *Write-mode engine registry* → **Launch overrides**).
 
 An effort word alone keeps the run's engine and model: an earlier selection's, or else `native` with the adapter's pinned model.
@@ -52,7 +53,7 @@ Selection changes no consumer authorization. An explicit `codex` or `claude` eng
 
   **Adapter defaults.** Claude's adapter is `agents/executor.md` under the install root (`./reviewer-session.md` § *Adapter defaults*), launched as `agents-kit:executor` from the plugin; Codex installs `~/.codex/agents/executor.toml`; Antigravity installs `~/.gemini/config/agents/executor.md`. The Claude and Codex definitions inherit parent permissions; the Codex definition omits sandbox, approval, and network overrides. The Antigravity definition declares `tools` (`read_file`, `write_file`, `edit_file`, `run_command`, `search_web`), because omitting `tools` withholds file-write and shell tools. It omits `commandExecutionPolicy`, leaving parent command-approval rules in effect. Managed security policy remains authoritative. Each carries its own model pin (plus effort on Claude and Codex). Where a pin does not resolve, or the coordinator is below it, retune a `setup.ts` install's definition and remove its sibling `.agents-kit-executor` marker, or the next `setup.ts` run restores the kit copy. A plugin install cannot be retuned durably (`./reviewer-session.md` § *Adapter defaults*); take **Degradation** below.
 
-  **Launch overrides.** On Claude Code, pass a selected model in the Agent tool's `model` and a selected effort in its `effort`; each replaces the definition's value. The Agent tool takes only the aliases its `model` parameter lists. Omit `model` when the word matches the definition's pin, so the full pinned ID applies. Codex and Antigravity native launches cannot apply either override. Codex's `spawn_agent` keeps the `executor` and `tester` roles' pinned model and effort even when its `model` or `reasoning_effort` names others. Antigravity's adapter inherits the session model and has no effort key. On those two routes, a model or effort that differs from the adapter's pin is refused. On Claude Code, so is a model that is neither one of those aliases nor a match for the pin.
+  **Launch overrides.** On Claude Code, pass a selected model in the Agent tool's `model` and a selected effort in its `effort`; each replaces the definition's value. The Agent tool takes only the aliases its `model` parameter lists. Omit `model` when the word matches the definition's pin, so the full pinned ID applies. Codex and Antigravity native launches cannot apply either override. Codex's `spawn_agent` keeps the `executor` and `tester` roles' pinned model and effort even when its `model` or `reasoning_effort` names others. Antigravity's adapter inherits the session model and has no effort key. On Codex's native route, a model or effort that differs from the adapter's pin is refused; Antigravity's native route refuses every model and effort word. On Claude Code, a model that is neither one of those aliases nor a match for the pin is refused.
 
   **Degradation.** If the adapter, its model, or native subagent support is unavailable, report the failure and take the coordinator-owned fallback in `./executor-contract.md` § *Verification and fallback*, the same on every host. A fallback that replaces what the selection chose first takes the ask in § *External launches and recovery*. Adapter availability never changes the unit's root or scope.
 
