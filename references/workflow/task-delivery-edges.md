@@ -86,7 +86,7 @@ The merge proofs below test a commit `<commit>`, written as a branch or a SHA. A
 **Live-task skip.** The **merged** predicate skips **Ancestry** and **Patch equivalence** when the branch's task is not terminal under `./status-transitions.md` and either condition below holds. A task without a plan counts as not terminal unless `./implement-task-edges.md` § *Existing-task gate* → **Recorded-done check** finds it recorded done.
 
 - `git rev-list --count <target>..<branch>` prints `0`.
-- The Pointers entry for `<branch>` reads `` branch `<branch>` (base `<base>`) ``, with `<base>` other than `<default-branch>`. `git cherry <base-ref> <branch>` also exits 0 and prints no `+` lines. Take `<base-ref>` as `refs/heads/<base>` when `git rev-parse --verify --quiet refs/heads/<base>` exits 0. Otherwise take `refs/remotes/origin/<base>` when the same check on it exits 0. With neither ref, this condition does not hold.
+- The Pointers entry for `<branch>` reads `` branch `<branch>` (base `<base>`) ``, with `<base>` other than `<default-branch>`. Each of `refs/heads/<base>` and `refs/remotes/origin/<base>` is a base ref when `git rev-parse --verify --quiet` on it exits 0. For at least one base ref `<base-ref>`, `git cherry <base-ref> <branch>` also exits 0 and prints no `+` lines. With no base ref, this condition does not hold.
 
 Before removing anything, preflight `git branch -d`'s containment from the main checkout: `git merge-base --is-ancestor <branch> <upstream, else HEAD>`. This differs from the merged predicate; a newly created task branch may have no upstream. If containment fails, refuse the entire cleanup and leave branch and worktree together.
 
