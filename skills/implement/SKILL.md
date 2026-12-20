@@ -96,7 +96,7 @@ Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before
 - **Verified:** per item and required check, proof owner, coordinator assignment/re-run case where applicable, command/test/observed behavior, status, and evidence. Retain pending/open checks under `./references/workflow/executor-coordinator.md` § *Write-mode routing*.
 - **Asserted:** whole-ask outcome and how exercised, separate from Health.
 - **Health:** every boundary under the domain's format (`./references/engineering/verification.md` § *What a boundary records*).
-- **Executed:** each item's placement, inline or delegated, with its basis; explicit engine selection and launch evidence under `./references/workflow/executor-routing.md` § *External launches and recovery*; frame-ordered parallel merges; and any announced fallback.
+- **Executed:** each item's placement, inline or delegated, with its basis; explicit selection and launch evidence under `./references/workflow/executor-routing.md` § *External launches and recovery*; frame-ordered parallel merges; and any announced fallback.
     - Report any retained batch directory under `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. <!-- cold -->
 - **Sources:** framework URLs and unsourced patterns with reasons; omit when none.
 - **Deviations:** changes from the frame and reasons; omit when none.
