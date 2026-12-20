@@ -16,27 +16,28 @@ Accept `-e` with one to three words, in any order, or an equivalent explicit nat
 - **Effort:** `low`, `medium`, `high`, `xhigh`, or `max`, on both vendors. Codex's `none`, `minimal`, `ultra`, and `persistent` are effort words too, and **Refusals** below always refuses them.
 - **Model:** any other word, placed under **Model placement** below.
 
-The flag is a standalone `-e` token among the invocation's trailing flags, outside quoted or code text. Its value runs to the next flag or the end of the invocation. Any other `-e` is request text.
+The flag is a standalone `-e` token among the invocation's trailing flags, outside quoted, code, or pasted text. Its value runs to the next flag or the end of the invocation. Any other `-e` is request text.
 Reject same-vendor CLI nesting; the registry below admits only cross-vendor external routes. There is no `--executor` alias.
 
 **Model placement.** Place a model word with a vendor from what the kit already holds. Keep no model table of its own.
 
-1. A word matching an installed executor adapter's pin places with that adapter's vendor. A word matches a pin when it equals the pin with or without its bracketed suffix, or is one hyphen-separated part of it, such as `opus` in `claude-opus-5-5[1m]`.
+1. A word matching an installed executor adapter's pin places with that adapter's vendor. A word matches a pin when it equals the pin with or without its bracketed suffix, or is one hyphen-separated part of it, such as `opus` in `claude-opus-5-5[1m]`. When both vendors' pins match, the engine word's vendor applies.
 2. Otherwise, a `claude-` prefix places with Claude and a `gpt-` prefix with Codex.
 3. Otherwise, a model the host's subagent launch offers places with the host's vendor. On Claude Code these are the aliases the Agent tool's `model` parameter lists, such as `sonnet`; Codex lists its models through `list_agent_models`. A short word must match exactly one listed model.
 
 Without an engine word, a model of the host's vendor selects `native`, and a model of the other vendor selects that vendor's external engine. After `codex` or `claude`, a model no rule places goes to that CLI as written, and the CLI judges it.
-A model word matching the launched adapter's pin keeps the full pinned ID.
+A model word matching a pin resolves to that full pinned ID, and every external launch of the run carries that ID.
 
 **Refusals.** Refuse these selections before any write or executor launch. Name the accepted values for the refused part: the engines the host can route to, the efforts the route can apply, or the models the route can launch.
 
 - No value, more than three words, two words of one kind, or two `-e` flags with different values.
 - An effort other than the five above, such as `ultra` or `persistent`.
 - A model no rule places, without a `codex` or `claude` engine word.
+- An unplaced word after `codex` or `claude` that names an existing path, PR, or task folder.
 - A model the external launcher refuses as unresolved, such as `default` (`../scripts/executor-run.md` § *Request*).
 - A model placed with a vendor other than the engine word's, where `native` names the host's vendor.
 - An engine the registry gives the host no route to, whether named or implied by the vendor a model places with.
-- A word no pin matches that matches more than one listed model, naming the candidates the route can launch.
+- A word matching both vendors' pins without an engine word, or no pin and more than one listed model, naming the candidates the route can launch.
 - A model or effort the selected native route cannot apply (§ *Write-mode engine registry* → **Launch overrides**).
 
 An effort word alone keeps the run's engine and model: an earlier selection's, or else `native` with the adapter's pinned model.
