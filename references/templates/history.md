@@ -14,7 +14,7 @@
 **Health:** <this step's boundary outcome and evidence location; omit only when a checkpoint owns the boundary; at a batch bound without a checkpoint, the last merged step records it and the other steps name that step>
 **Commit:** <SHA `<sha>` covering this step, when established; otherwise omit>
 **Sources:** <official-doc URLs grounding framework-specific code in this step, plus any pattern shipped without one and why; otherwise omit>
-**Executed:** <`verification-only continuation` for that path; otherwise inline or the delegated engine and launch form, the concrete basis such as "inline: one path, version bump", any explicit engine selection, and a parallel batch's merge point>
+**Executed:** <`verification-only continuation` for that path; otherwise inline or the delegated engine and launch form, the concrete basis such as "inline: one path, version bump", any explicit `-e` selection, each launch's model and effort with its source when `-e` names either, and a parallel batch's merge point>
 **Deviations from plan:** <if any — what differed and why; otherwise omit>
 
 ## YYYY-MM-DD — Checkpoint after Step N

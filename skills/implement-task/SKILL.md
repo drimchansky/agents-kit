@@ -1,7 +1,7 @@
 ---
 name: implement-task
 description: Use when asked to implement, execute, run, or carry out a task's plan from a task folder, canonically under `.agents/tasks/`. Takes a task folder path, or the current task when one is already in context.
-argument-hint: "[task slug or path; defaults to the session's task] [-e native|codex|claude]"
+argument-hint: "[task slug or path; defaults to the session's task] [-e [native|codex|claude] [model] [effort] (e.g. -e opus xhigh)]"
 ---
 
 ## Core Rules
@@ -29,7 +29,7 @@ Per-file authorship is `./references/workflow/task-authorship.md` § *Files*; th
 
 ## Flags
 
-- `-e native|codex|claude`: engine for delegated steps, selected through `./references/workflow/executor-routing.md` § *Selection*.
+- `-e [native|codex|claude] [model] [effort]`: engine, model, and effort for delegated steps, one to three words in any order, such as `-e opus xhigh`; selected through `./references/workflow/executor-routing.md` § *Selection*.
 
 ## Inputs
 
@@ -173,7 +173,7 @@ The step entry summarizes the accepted evidence: required checks and statuses, m
 
 The entry's Health field records the boundary to the domain's shape (`./references/engineering/verification.md` § *What a boundary records* for code); omit it when a checkpoint owns the boundary.
 
-The entry's Executed field is always written, in the shape of `./references/templates/history.md`. It also records external launch evidence and announced fallback under `./references/workflow/executor-routing.md` § *External launches and recovery*. For a relaunched segment, name its step range and engine in each affected step's entry.
+The entry's Executed field is always written, in the shape of `./references/templates/history.md`. It also records the execution-record items of `./references/workflow/executor-routing.md` § *External launches and recovery*. For a relaunched segment, name its step range and engine in each affected step's entry.
 
 Record shared health evidence once, in the entry of its owning step or checkpoint. At a natural batch bound without a checkpoint, the last merged step's entry holds it, and the other steps' entries name that step. Use the reference, delta, command outcomes, and manifest evidence required by `./references/engineering/verification.md`. For a failed step or checkpoint, the entry records the decisive failure, what was tried, and the action needed to unblock it.
 

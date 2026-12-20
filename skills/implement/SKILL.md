@@ -2,7 +2,7 @@
 name: implement
 description: Implement a change without a saved plan on explicit skill invocation. Takes a request described in the session or pointing at a file, issue, or diff.
 disable-model-invocation: true
-argument-hint: '[what to implement] [-e native|codex|claude]'
+argument-hint: '[what to implement] [-e [native|codex|claude] [model] [effort] (e.g. -e opus xhigh)]'
 ---
 
 ## Core Rules
@@ -20,7 +20,7 @@ Make no Git mutation except these transient coordinator-managed Git worktrees.
 
 ## Flags
 
-- `-e native|codex|claude`: engine for delegated items; resolve under `./references/workflow/executor-routing.md` § *Selection*.
+- `-e [native|codex|claude] [model] [effort]`: engine, model, and effort for delegated items, one to three words in any order, such as `-e opus xhigh`; resolve under `./references/workflow/executor-routing.md` § *Selection*.
 
 ## References
 
@@ -82,7 +82,7 @@ After executor intake or an inline item's outcome proof, apply `./references/wor
 
 **Judgment stays here.** Keep framing, evidence decisions, all health boundaries, and reporting with the coordinator. Capture a pre-launch baseline, then apply `./references/workflow/executor-coordinator.md` § *Write-mode routing* intake to every return. Read every evidence heading; route failures and escapes to failure handling. Re-prove outcomes when intake requires it.
 
-**Fallback is inline execution.** Report failed, hung, or unavailable executors and execute their items inline. Ask first when the failed executor was an explicitly selected external engine (`./references/workflow/executor-routing.md` § *External launches and recovery*). Surface escapes or merge conflicts discard the worktree under the merge gates, then rerun inline or serially. Remove all coordinator-managed worktrees after incorporation; no executor writes a record or status.
+**Fallback is inline execution.** Report failed, hung, or unavailable executors and execute their items inline. Ask first where `./references/workflow/executor-routing.md` § *External launches and recovery* requires. Surface escapes or merge conflicts discard the worktree under the merge gates, then rerun inline or serially. Remove all coordinator-managed worktrees after incorporation; no executor writes a record or status.
 
 ### 4. Confirm the Ask Is Met
 
@@ -96,7 +96,7 @@ Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before
 - **Verified:** per item and required check, proof owner, coordinator assignment/re-run case where applicable, command/test/observed behavior, status, and evidence. Retain pending/open checks under `./references/workflow/executor-coordinator.md` § *Write-mode routing*.
 - **Asserted:** whole-ask outcome and how exercised, separate from Health.
 - **Health:** every boundary under the domain's format (`./references/engineering/verification.md` § *What a boundary records*).
-- **Executed:** each item's placement, inline or delegated, with its basis; explicit engine selection and launch evidence under `./references/workflow/executor-routing.md` § *External launches and recovery*; frame-ordered parallel merges; and any announced fallback.
+- **Executed:** each item's placement, inline or delegated, with its basis; explicit selection and launch evidence under `./references/workflow/executor-routing.md` § *External launches and recovery*; frame-ordered parallel merges; and any announced fallback.
     - Report any retained batch directory under `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. <!-- cold -->
 - **Sources:** framework URLs and unsourced patterns with reasons; omit when none.
 - **Deviations:** changes from the frame and reasons; omit when none.
