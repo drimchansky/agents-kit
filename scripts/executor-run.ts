@@ -120,7 +120,7 @@ function groupAlive(pid: number): boolean {
   catch (error: any) { return error.code !== "ESRCH"; }
 }
 
-class Control {
+export class Control {
   signal: NodeJS.Signals | null = null;
   stopSignal: NodeJS.Signals | null = null;
   interrupt: NodeJS.Signals | null = null;
@@ -156,7 +156,7 @@ class Control {
   }
 }
 
-type ProcessResult = {
+export type ProcessResult = {
   pid: number | null; started: boolean; exitCode: number | null; signal: string | null; error: string | null; strays: boolean;
   undelivered?: string;
 };
@@ -169,7 +169,7 @@ type Receipt = {
   engineStatus?: { failed: boolean; completed: boolean; errorEvent: boolean; permissionDenials: string[]; errorItems: string[]; modelFallbacks: string[] };
 };
 
-type RunOptions = {
+export type RunOptions = {
   command: string; args: string[]; root: string; prefix: string; input?: Buffer;
   control: Control; stdout?: (chunk: Buffer) => void; record?: string; env?: NodeJS.ProcessEnv;
 };
@@ -190,7 +190,7 @@ async function settleStrays(pid: number | undefined, control: Control, result: P
   await control.sweep(pid);
 }
 
-async function runProcess(options: RunOptions): Promise<ProcessResult> {
+export async function runProcess(options: RunOptions): Promise<ProcessResult> {
   const out = openSync(`${options.prefix}.stdout`, "wx", 0o600);
   const err = openSync(`${options.prefix}.stderr`, "wx", 0o600);
   try {
