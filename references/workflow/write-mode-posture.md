@@ -9,7 +9,7 @@ Before each unit, decide whether the coordinator does it inline or delegates it 
 
 Any delegate signal outweighs the inline signals, so a selection naming an external engine, a model, or an effort delegates every unit.
 
-Keep the unit inline when delegation is unavailable: the selected engine's adapter, CLI, model, or launch support is missing, or a live sandbox, permission setting, or standing session instruction forbids it. Report what blocked it. Never weaken or bypass a live security or permission boundary to delegate. Apply selection, standing authorization, and fallback under `./executor-routing.md`.
+Keep the unit inline when delegation is unavailable: the selected engine's adapter, CLI, model, or launch support is missing, or a live sandbox, permission setting, or standing session instruction forbids it. Report what blocked it. When the inline unit would replace what the selection chose, first take the ask in `./executor-routing.md` § *External launches and recovery*. Never weaken or bypass a live security or permission boundary to delegate. Apply selection, standing authorization, and fallback under `./executor-routing.md`.
 
 Launch one unit unless `./executor-coordinator.md` § *Segment launches* and the consumer's binding authorize a segment. Before launch, complete every `./executor-contract.md` § *Launch packet* item, closing gaps by reading, searching, or asking.
 

@@ -53,7 +53,7 @@ Selection changes no consumer authorization. An explicit `codex` or `claude` eng
 
   **Launch overrides.** On Claude Code, pass a selected model in the Agent tool's `model` and a selected effort in its `effort`; each replaces the definition's value. The Agent tool takes only `sonnet`, `opus`, `haiku`, and `fable`. Omit `model` when the word matches the definition's pin, so the full pinned ID applies. Codex and Antigravity native launches cannot apply either override. Codex's `spawn_agent` keeps the `executor` and `tester` roles' pinned model and effort even when its `model` or `reasoning_effort` names others. Antigravity's adapter inherits the session model and has no effort key. On those two routes, a model or effort that differs from the adapter's pin is refused. On Claude Code, so is a model outside the four short names that does not match the pin.
 
-  **Degradation.** If the adapter, its model, or native subagent support is unavailable, report the failure and take the coordinator-owned fallback in `./executor-contract.md` § *Verification and fallback*, the same on every host. A refused model or effort from the selection first takes the ask in § *External launches and recovery*. Adapter availability never changes the unit's root or scope.
+  **Degradation.** If the adapter, its model, or native subagent support is unavailable, report the failure and take the coordinator-owned fallback in `./executor-contract.md` § *Verification and fallback*, the same on every host. A fallback that replaces what the selection chose first takes the ask in § *External launches and recovery*. Adapter availability never changes the unit's root or scope.
 
 - **`codex`**: a Claude Code coordinator launches Codex CLI under § *External launches and recovery*.
 - **`claude`**: a Codex coordinator launches Claude CLI under that same section.
@@ -74,8 +74,7 @@ The two external routes use § *External launches and recovery* with the tester 
 Prepare, launch, and collect through `./executor-engines-cross-vendor.md` § *Prepare and collect*.
 
 Report an unavailable selected CLI, unsupported launch, or failed process. Executor recovery uses the consumer's fallback without silently switching vendors; tester recovery retains the pending independent pass under `./tester-contract.md` § *Coordinator intake*.
-An inline fallback for an explicitly selected external engine runs on the host's own vendor, so ask the user before taking it (`../../CORE_RULES.md` § *Ask Before Assuming*).
-When any launch, native or external, refuses a model or effort the selection names, report the refusal. Ask the user before an inline fallback, which runs on the host's own model.
+Ask the user before an inline fallback that replaces what the selection chose: an external engine, whether named or implied by a model word, or a model or effort the selection names. That fallback runs on the host's own vendor and model, so report the failure or refusal first (`../../CORE_RULES.md` § *Ask Before Assuming*).
 An announced inline fallback requires the existing authorization and live policy to permit it. It cannot bypass a denial's governing restriction.
 Use the selected engine again when delegated recovery relaunches the unit.
 
