@@ -15,7 +15,7 @@ For each approach, assess **alignment** (fit with existing codebase patterns), *
 
 Each step is a verifiable piece of work with a concrete way to confirm it worked before moving on. Order steps as vertical slices, not horizontal layers: each step delivers a complete capability (schema + API + UI for one thing), which surfaces integration risk early and keeps the system demoable. Use horizontal ordering only when a foundational layer (shared types, a migration) has no vertical seam.
 
-Before sizing steps, assess whether the effort has independently useful outcomes with their own verification and delivery dependencies (`../workflow/decomposition.md`). Propose sibling tasks for such seams; do not split a tightly coupled fix by component or goal count. Honor an explicit one-task request with bounded vertical steps and checkpoints in that folder.
+Before sizing steps, assess whether the effort has independently useful outcomes with their own verification and delivery dependencies (`../workflow/decomposition.md`). Propose sibling tasks for such seams; do not split a tightly coupled fix by component or goal count. Honor an explicit one-task request with bounded vertical steps in that folder.
 
 A step's **Verify** is a concrete engineering check: run a test, check a behavior, see output, verify types pass.
 
@@ -41,7 +41,7 @@ When unsure, leave `Touches:` off and keep the step out of a chain phase; an und
 
 ## Checkpoints
 
-Cadence and shape are the planning spine's (`plan-task` § *8. Add Checkpoints*). A code checkpoint asserts one thing: a named end-to-end flow still works ("user can log in and see dashboard", not "core flow"). Integrated health checks run at the checkpoint's adjacent health boundary (`./verification.md` § *Two verification tiers*), not as authored assertions.
+Follow `plan-task` § *8. Add Checkpoints* for placement and § *Output* for layout. Each assertion names an end-to-end flow and its observable result, such as “a user signs in and sees their dashboard.” Keep health commands and their results out of assertions. `implement-task` §4 sets health boundaries.
 
 In a phase or chain theme under `plan-task` § *8. Add Checkpoints*, a code surface is one named module, section, or contract. Neither a shared file alone nor a dependency on an earlier phase gives steps a theme.
 
