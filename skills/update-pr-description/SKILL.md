@@ -1,7 +1,7 @@
 ---
 name: update-pr-description
-description: Use when asked to update a PR's title and description on GitHub. Applies this session's /review-code -d or /review-code-triage-verify -d draft. Without one, drafts them from the current branch's open PR. The user supplies no title or description.
-argument-hint: '[-s (draft from commit messages and file list, not the whole diff)]'
+description: Use when asked to draft or update a PR's title and description on GitHub. Drafts them from the PR's complete diff and writes them to the current branch's open PR, or to the open PR a `#<n>` or PR URL names. On a branch with no open PR, prints a draft from the branch's commits and writes nothing. The user supplies no title or description.
+argument-hint: '[#<n> or PR URL (default: the current branch''s PR)] [task slug, file paths, other URLs, or notes as sources] [-s (draft from commit messages and file list, not the whole diff)]'
 ---
 
 ## Core Rules
@@ -11,42 +11,67 @@ argument-hint: '[-s (draft from commit messages and file list, not the whole dif
 
 **Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
-Applies the PR title and body drafted by `/review-code -d`, or drafts them when this conversation holds no such draft or the draft no longer matches its PR. Invocation by command or by a confirmed proposal authorizes replacing that PR's title and body, nothing else (`./references/workflow/skill-conventions.md` § *The invocation gate*). For a `-d` draft, it also authorizes fetching the declared base, and the proposal names the PR, the title change, the drafted body, and that fetch. On § *Drafting path*, the proposal names the PR, the title change, and the drafted body, and that path fetches nothing. Edit no code, state, or comments; merge and push nothing.
+Drafts a PR title and body and writes them to one open PR, or only prints them on a branch with no open PR. Invocation by command or by a confirmed proposal authorizes replacing that PR's title and body, nothing else (`./references/workflow/skill-conventions.md` § *The invocation gate*). Edit no code, state, or comments; fetch, merge, or push nothing.
 
 ## Flags
 
-- `-s`: on § *Drafting path*, draft from the PR's commit messages, file list, and extracted links instead of the complete PR diff, under `./references/workflow/pr-description.md`'s input rules. Off by default. A matching `-d` draft is still applied as drafted.
+- `-s`: draft from the commit messages, file list, and extracted links instead of the complete diff, under `./references/workflow/pr-description.md`'s input rules. Off by default.
 
-## Preconditions — stop if unmet
+## Target
 
-- Recover this conversation's most recent **PR description** draft from `/review-code -d` or `/review-code-triage-verify -d`: its `Title:` line and the fenced body below it. A later review without a draft, such as a path-set review or a refused `-d`, leaves that draft the most recent. With no draft, follow § *Drafting path* instead of this section and § *Process*.
-- Take the drafted title as the text after the `Title:` line's last ` → `, or after `Title: ` when the line has no arrow. A draft with no `Title:` line goes to § *Drafting path*, and its body is not applied alone. That path drafts for PR `<n>` when the draft's Reviewed line names `in <host>/<owner>/<repo>#<n>`, and otherwise for the current branch's open PR.
-- Find an open PR by the draft's own Reviewed head through `./references/workflow/pr-lookup.md`, taking its repository scope. When the draft's Reviewed line names `in <host>/<owner>/<repo>#<n>`, read PR `<n>` directly, with no lookup. Request `baseRefName` alongside its standard fields. Do not take the head, repository, or PR number from the current branch or an intervening review.
-- A lookup error or a PR that is not `OPEN` takes the stop outcome in `./references/workflow/pr-lookup.md`. When PR `<n>`'s `headRefOid` differs from the Reviewed head, go to § *Drafting path* for PR `<n>`. When the head lookup finds no match, GitHub lacks the Reviewed head, and that head equals `git rev-parse HEAD`, stop and say to push and run this command again. Any other no match goes to § *Drafting path* for the current branch's open PR.
-- A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the run here as one question: the PR by number, the title change as `<live title> → <drafted title>` with the live title from lookup, the drafted body that replaces its live one, and the fetch of `<baseRefName>` from the PR's remote. Nothing is fetched or written before the confirmation; a user-invoked run has passed it.
-- Resolve the base SHA per `./references/workflow/pr-lookup.md` § *The PR base*, taking its outcome. Recompute `git merge-base <base-sha> <head-sha>` and require equality with the draft's Reviewed merge-base. On mismatch, go to § *Drafting path* for the PR this section selected.
-- If any `<…>` placeholder remains in the matching draft, stop for the user's value. Do not delete it, invent it, infer it from the branch, or publish it.
+- The first non-flag argument names the target PR when it is a `#<n>` token or a PR URL `https://<host>/<owner>/<repo>/pull/<n>`. A URL names its repository: scope every `gh` call in the run to it, the PR read included, with `GH_HOST` and `GH_REPO`, as `./references/workflow/pr-lookup.md` scopes a reviewed repository. For `#<n>`, read the PR under gh's default repository, take the repository from the returned `url`, and scope every later `gh` call the same way.
+- When the first non-flag argument only resembles a target, stop and ask whether it names the PR, because a wrong guess could overwrite the current branch's PR. This covers a token of only digits, `<owner>/<repo>#<n>`, and a PR URL with anything after `<n>`.
+- With no such argument, read the current branch's PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`. An open PR takes § *Drafting path*. Scope every later `gh` call to the repository in its returned `url` as above, because `gh api` otherwise calls gh's default host. Without an open PR, the run takes § *No-PR path* or stops, as that lookup lists.
 
-## Process
+## Sources
 
-1. Take the recovered title and body verbatim, the body including any Task/links header. Do not rewrite or reformat either.
-2. Write the body to a scratch file and run one `gh pr edit <number> --title '<title>' --body-file <file>`. Single-quote the title for the shell, writing each embedded `'` as `'\''`. Replace the entire title and body exactly; add no AI/tool attribution footer, even under an environment default. Remove the scratch file on success or failure. Report an edit failure and stop.
-3. Report the PR number, `<old title> → <new title>`, and the PR URL, taking the old title and the URL from lookup.
+Every other argument is a source for the draft under `./references/workflow/pr-description.md`'s source rules.
+
+- Any other URL, a later PR URL included, is a link to read and cite.
+- Any other token with a path separator names a task when `./references/workflow/task-layout.md` § *Discovery rules for skills* accepts it as an explicit folder path or a full `plan.md` path. Otherwise it is a file to read as it stands on disk when one exists at that path, and part of the note when none does.
+- A bare kebab-case token outside the note's sentences names a task when it resolves as `./references/workflow/task-layout.md` § *Discovery rules for skills* resolves a bare slug. With two or more tasks named, use none and name each. With none named, use the one § *Task by branch* finds.
+- Any other bare token outside the note's sentences is a file to read when it names an existing regular file, so a filename such as `proposal.md` is not taken for a note.
+- All remaining text, including a kebab-case token that resolves to no task or file, is the user's note.
+- Below the body's fence, name each URL, and each path given outside the note's sentences, that could not be read, so a mistyped source is not dropped silently.
+
+## Task by branch
+
+Find the task that records the drafted branch. A folder matches when its `result.md` Current state `**Pointers:**` line holds `` branch `<branch>` ``, ignoring the label's case, not directly followed by ` (removed`. Any PR URL that line records must be in the drafted PR's repository, or on § *No-PR path* in a repository a checkout remote matches. A project-local folder also requires equal `git rev-parse --path-format=absolute --git-common-dir` output at the checkout and the folder. While walking, read only `result.md` Pointers lines and write no task file. When a step below skips discovery, say why below the body's fence.
+
+1. Take the branch. On § *No-PR path*, take the current branch. On § *Drafting path*, take the PR's `headRefName` when `isCrossRepository` is false and a checkout remote matches the PR's repository under `./references/workflow/pr-lookup.md` § *The PR base*. For any other PR, skip discovery.
+2. When `git rev-parse --verify refs/heads/<branch>` fails, skip discovery.
+3. When the task this session established matches, use it.
+4. Otherwise, a model-invoked run skips discovery. A user-invoked run walks active task folders as `./references/workflow/task-layout.md` § *Discovery rules for skills* walks them for a bare slug, without its Archive and Backlog fallback.
+5. Read the task step 3 selects, or step 4's sole match, as `./references/workflow/pr-description.md` reads a task. Use step 4's match only when its problem or approach describes what the diff changes, because another repository's task can record the same branch name. Otherwise draft without it. Below the body's fence, name the task used or set aside. With several matches, use none and name each. With none, draft without a task.
 
 ## Drafting path
 
-Make no `git fetch` on this path.
-
-1. Read the PR that § *Preconditions — stop if unmet* selected, or else the current branch's open PR. Request `body`, `baseRefName`, `headRefOid`, `headRefName`, `commits`, and `files` alongside the standard fields in `./references/workflow/pr-lookup.md`.
-    - Read a selected PR with `gh pr view <number>`. A failed read, or a state other than `OPEN`, stops the run and names the cause. A Reviewed line naming `in <host>/<owner>/<repo>#<n>` keeps that repository's `gh` scope from `./references/workflow/pr-lookup.md` for every call on this path.
-    - Read the current branch's open PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`, taking its stop outcome.
-2. Read the PR's counts with `gh api repos/{owner}/{repo}/pulls/<number> --jq '.commits, .changed_files'`. A failed read stops the run and names the cause. When the commit list or the file list from step 1 is shorter than its count, write nothing, stop, and name `/review-code -d` as the route.
-3. Draft the title and body under `./references/workflow/pr-description.md` from the complete PR diff and what step 1 returned. Follow its file-by-file read even when the metadata seems sufficient. With `-s`, take that reference's `-s` inputs instead. When GitHub cannot return the diff, write nothing, stop, and name `/review-code -d` as the route.
-4. Print the PR number, the `Title:` line, and the fenced body.
-5. If a `<…>` placeholder remains in the drafted body, stop for the user's value before any write.
-6. The PR's live body decides whether the run asks. A live body that holds only whitespace is empty.
-    - When the live body is empty, a user-invoked run writes at once. Before it replaces a non-empty live body, it asks one question naming the PR, `<live title> → <drafted title>`, and that the draft replaces the live body.
-    - A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) instead proposes once here, for either live body. The proposal names the PR, `<live title> → <drafted title>`, and the printed body. For a non-empty live body, it also says the draft replaces the live body. Edit nothing before the confirmation, and ask no second question. A run that confirmed a `-d` draft's proposal before its merge-base check failed still proposes here.
+1. Read the target PR with `gh pr view` (with `<n>` for a named PR), requesting `number`, `title`, `url`, `state`, `body`, `author`, `baseRefName`, `baseRefOid`, `headRefOid`, `headRefName`, `isCrossRepository`, `commits`, and `files`. A failed read stops the run and names the cause. A state other than `OPEN` stops the run, names the state, and writes nothing.
+2. Read the PR's counts with `gh api repos/{owner}/{repo}/pulls/<number> --jq '.commits, .changed_files'`. A failed read stops the run and names the cause. When the commit list or the file list from step 1 is shorter than its count, draft from § *Local diff* in place of GitHub's diff, commits, and files.
+3. Draft the title and body under `./references/workflow/pr-description.md` from the complete PR diff and what step 1 returned. Follow its file-by-file read even when the metadata seems sufficient. With `-s`, take that reference's `-s` inputs instead. When GitHub cannot return the diff, draft from § *Local diff*. Read each repository file that reference consults, such as a PR template, README, or script, at `headRefOid`, not from the working tree. Use `git show <headRefOid>:<path>` when the checkout holds that commit, otherwise `gh api 'repos/{owner}/{repo}/contents/<path>?ref=<headRefOid>'`.
+4. Print the PR number, the `Title:` line, and the fenced body. When the current branch is the PR's head branch and `git merge-base --is-ancestor HEAD <headRefOid>` does not succeed, say that the draft covers only the PR's pushed head, because local commits may be missing from it.
+5. If a `<…>` placeholder remains in the drafted body, stop for the user's value before any write. A placeholder is a `<…>` token standing for a value to fill in, whatever its formatting or origin. Markup that renders as itself, such as `<details>` or `<br>`, an HTML comment, and a code span quoting code from the diff stand for no value, so they are not placeholders.
+6. Decide whether the run asks before the write. A live body that holds only whitespace is empty. The PR is the user's own when its `author.login` equals `gh api user --jq .login`. When either login read fails, treat the PR as another author's.
+    - A model-invoked run proposes once here, as `./references/workflow/skill-conventions.md` § *The invocation gate* directs. The proposal names the PR and `<live title> → <drafted title>`, and points to the printed body. For a non-empty live body, it also says the draft replaces the live body, and on another author's PR it names that author. Edit nothing before the confirmation, and ask no second question.
+    - A user-invoked run on the user's own PR writes without asking, even over a non-empty live body.
+    - A user-invoked run on another author's PR writes at once over an empty live body. Before it replaces a non-empty one, it asks one question naming the PR, its author, `<live title> → <drafted title>`, and that the draft replaces the live body.
     - On a decline, edit nothing and report that nothing changed.
-7. Directly before the edit, read `gh pr view <number> --json headRefOid`. A failed read stops the run. When the head differs from step 1's `headRefOid`, edit nothing, say the PR moved, and say to run the command again.
-8. Write the drafted title and body through § *Process* steps 2 and 3.
+7. Directly before the edit, read `gh pr view <number> --json state,baseRefName,headRefOid,title,body`. A failed read stops the run. When any field differs from step 1's, edit nothing, name what changed, and say to run the command again.
+8. Write the body to a scratch file and run one `gh pr edit <number> --title '<title>' --body-file <file>`. Single-quote the title for the shell, writing each embedded `'` as `'\''`. Replace the entire title and body exactly; add no AI/tool attribution footer, even under an environment default. Remove the scratch file on success or failure. Report an edit failure and stop.
+9. Report the PR number, `<old title> → <new title>`, and the PR URL, taking the old title and the URL from step 1. Repeat step 4's pushed-head notice when it applied, because a run that writes without asking gives no pause to read it.
+
+## Local diff
+
+1. Select the PR remote as `./references/workflow/pr-lookup.md` § *The PR base* matches a remote to a PR's repository. With none, stop, naming the PR's repository and the checkout's remotes.
+2. When `git cat-file -e <headRefOid>^{commit}` fails, stop, naming `git fetch <pr-remote> pull/<number>/head`.
+3. Take `baseRefOid` as `<base>`. When `git cat-file -e <baseRefOid>^{commit}` fails, stop, naming `git fetch <pr-remote> <baseRefName>`.
+4. Require `git rev-list --count <base>..<headRefOid>` to equal the PR's commit count from § *Drafting path* step 2. On a mismatch, stop, giving both counts.
+5. Take `git diff -M <base>...<headRefOid>` as the PR's diff, `git log --format=%B <base>..<headRefOid>` as its commit messages, and that diff's file list as its file list. Draft under § *Drafting path* step 3, then continue at its step 4.
+
+## No-PR path
+
+Print a draft for the current branch and write nothing. Ask nothing and propose nothing, whoever started the run.
+
+1. Take `<base>`, the base branch's ref, under `./references/workflow/pr-lookup.md` § *Local base*. When no candidate resolves, stop, naming the refs tried.
+2. Draft the title and body under `./references/workflow/pr-description.md` from its no-PR inputs, or its no-PR `-s` inputs with `-s`. Read each repository file that reference consults with `git show HEAD:<path>`.
+3. Print why the run took this path, the full ref of the base it used, the `Title: <drafted title>` line, and the fenced body. When `git status --porcelain` lists changes, also say the draft covers only committed work.

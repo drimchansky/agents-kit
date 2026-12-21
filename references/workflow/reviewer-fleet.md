@@ -18,7 +18,7 @@ If reviewer 1 stands, retain its whole-object verification results. If reviewer 
 
 Pool every sliced review under `./review-slices.md` § *Pooling*. For an unsliced review with N above 1, pool the standing returns under `./agent-fanout.md` § *Merge contract*. Mark each unsliced pooled claim `cited by k/N` with the count of returns making it over the requested N. Use the lowest-numbered standing reviewer's `Change map` for the unsliced pool.
 
-For either shape, use the pooled map for the host's whole-object review steps, including risk assessment, and the `-d` draft.
+For either shape, use the pooled map for the host's whole-object review steps, including risk assessment.
 
 Draw the `Summary` from all standing returns and any recovered slices. Merge their `Improvements` and take the union of their `Divergence` and `Inaccessible context`. Include Setup's index-versus-head record in `Divergence` on a `paths` object. Apply adoption and the Critical/Major spot-check once per distinct pooled claim.
 

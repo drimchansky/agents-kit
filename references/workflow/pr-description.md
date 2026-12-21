@@ -1,21 +1,24 @@
 # PR description
 
-Load for `review-code -d` and for the drafting path of `update-pr-description`. Under `review-code`, drafting remains session-owned on delegated and inline passes.
+Load for the drafting and no-PR paths of `update-pr-description`.
 
+`update-pr-description` reads the complete `gh pr diff <number>` output, file by file in the PR's file-list order. Use the PR's commit messages and file list as additional context. The URLs in its title, body, and commits are its extracted links. With `-s`, draft instead from the PR's commit messages and file list as `gh` returns them, with those extracted links, reading `gh pr diff <number>` only as the `-s` rule under Sources allows. When GitHub truncates the PR's lists or cannot return its diff, the local diff, commit messages, and file list that `../../skills/update-pr-description/SKILL.md` § *Local diff* reads stand in for GitHub's.
 
-`review-code` drafts only with `-d`, and only where the object has a PR of its own to carry the description: the current branch's diff, a range whose `b` is that branch's HEAD and whose `merge-base(a, b)` is that branch's own base, or the open PR the PR form names. Elsewhere the draft is refused with the one line the `-d` flag entry fixes, the review still rendering in full. On the branch the draft is made whether or not an open PR exists. `update-pr-description` drafts for the open PR its `../../skills/update-pr-description/SKILL.md` § *Drafting path* selects.
+On the no-PR path, read the complete `git diff <base>...HEAD` file by file in its order. Use `git log --format=%B <base>..HEAD` as the commit messages and that diff's file list as additional context. The URLs in those messages are its extracted links. With `-s`, draft instead from those commit messages, that file list, and those links, reading the diff only as the same rule allows.
 
-Before drafting under `review-code`, the session reads the entire resolved object's diff using Setup's recorded merge-base and head. This also applies under `-i`: read the whole object, not only the review delta. Read file by file in `Change map` order, then cover any changed files absent from that map. Keep the return's `Change map`, `Summary`, findings, and Setup's extracted links as additional inputs (the session's own evidence on an inline pass). With `-s`, draft instead from the return's `Change map` and `Summary` and the links Setup extracted (the session's own map and fetched links on an inline pass). Read the object's diff only where those leave an intent unclear. Under `-i`, that read takes the whole object's diff, not the delta's.
+Sources:
 
-`update-pr-description` reads the complete `gh pr diff <number>` output, file by file in the PR's file-list order. Use the PR's commit messages and file list as additional context. The URLs in its title, body, and commits are its extracted links. With `-s`, draft instead from the PR's commit messages and file list as `gh` returns them, with those extracted links. Read `gh pr diff <number>` only where those leave an intent unclear. If GitHub cannot return the diff, take `../../skills/update-pr-description/SKILL.md` § *Drafting path*'s stop outcome.
+- Beyond the diff, use this conversation, a review run in it included, and the sources `../../skills/update-pr-description/SKILL.md` § *Sources* takes.
+- From a task, read only `ticket.md`, `CONTEXT.md`, the current decision in `approaches.md`, `plan.md` § *Approach*, and the `result.md` Current state Pointers line. Run no `task-state.ts --repair`, and change no task file.
+- Sources explain intent and supply links. The diff decides what the body claims. With `-s`, the commit messages and file list decide, and the diff is read only to settle an intent they leave unclear or a claim they leave unsupported, because `-s` exists to skip the full read. Leave out any claim that evidence does not show, including work a source discusses that no commit carries. Below the fence, name each source claim left out this way.
 
 Print the `Title:` line on its own line, then the body in a fenced block below it. The `Title:` line never enters the fence.
 
 Title line:
 
-- **Shape:** `Title: <live title> → <drafted title>` when Setup read an open PR, its live title taken from that PR context. Otherwise, `Title: <drafted title>`, whether no open PR exists or the lookup was skipped or failed. `update-pr-description` always reads an open PR, so it uses the first shape.
-- **Drafted title:** follow the **First line** rule in `../../skills/commit/SKILL.md` § *Process* step 1. Take the prefix, ticket key, and capitalization from the recent merged PR titles that `gh pr list --state merged --limit 10 --json title` returns. When `gh` is missing, or that lookup fails or returns an empty list, `review-code` takes them from `git log --no-merges --oneline -10 <base>`, `<base>` being the base Setup determined. `update-pr-description` instead takes them from the base branch's recent non-merge commit titles: `gh api 'repos/{owner}/{repo}/commits?sha=<baseRefName>&per_page=30' --jq '.[] | select(.parents | length == 1) | .commit.message | split("\n")[0]'`, using the first ten. When that read fails too, it follows the **First line** rule alone. Word the title under `../../CORE_RULES.md` § *Outside text*.
-- **No arrow:** the drafted title never contains `→`. `../../skills/update-pr-description/SKILL.md` § *Preconditions — stop if unmet* splits the line at its last arrow.
+- **Shape:** `Title: <live title> → <drafted title>` for an open PR, the live title taken from the PR `update-pr-description` read. On the no-PR path, `Title: <drafted title>`.
+- **Drafted title:** follow the **First line** rule in `../../skills/commit/SKILL.md` § *Process* step 1. Take the prefix, ticket key, and capitalization from the recent merged PR titles that `gh pr list --state merged --limit 10 --json title` returns. When `gh` is missing, or that lookup fails or returns an empty list, take them from the base branch's recent non-merge commit titles. For an open PR, read `gh api 'repos/{owner}/{repo}/commits?sha=<baseRefName>&per_page=30' --jq '.[] | select(.parents | length == 1) | .commit.message | split("\n")[0]'` and use the first ten. On the no-PR path, read `git log --no-merges --oneline -10 <base>`. When that read fails too, follow the **First line** rule alone. Word the title under `../../CORE_RULES.md` § *Outside text*.
+- **No arrow:** the drafted title never contains `→`, so `<live title> → <drafted title>` stays readable.
 
 Body format:
 
@@ -26,8 +29,8 @@ Task: <primary ticket/issue link>
 <description body>
 ```
 
-- **Task line:** the primary ticket or issue link, sourced in order from a link the user gave, the open PR's current `Task:` line, an issue-tracker URL among the extracted links, or a ticket key in the branch name (the PR's `headRefName` on the PR form and under `update-pr-description`) or commit trailers. Use the current line only when its value is neither empty nor a `<…>` placeholder. Otherwise continue with the next source. Keep the current line's usable value as written, including an explicit `none`. Never fabricate a URL. With no source found, omit the line.
-- **Other links:** the remaining gathered URLs, one per line, most important first, each prefixed with a short kind label. Omit when there are none.
+- **Task line:** the primary ticket or issue link, sourced in order from a link the user gave, the open PR's current `Task:` line, an issue-tracker URL among the extracted links, the ticket link recorded in the task the draft uses, or a ticket key in the branch name (the PR's `headRefName`, or `git branch --show-current` on the no-PR path) or commit trailers. Use the current line only when its value is neither empty nor a `<…>` placeholder. Otherwise continue with the next source. Keep the current line's usable value as written, including an explicit `none`. Never fabricate a URL. With no source found, omit the line.
+- **Other links:** the remaining links the user passed and the other gathered URLs that explain this change, one per line, most important first, each prefixed with a short kind label. Leave out unrelated URLs from the conversation or task files, because the header goes public with the PR. Omit when there are none.
 - **Header:** the Task line, then the other links. When both are omitted, the body opens with the description and no blank line.
 - **Body:** explain the change to an experienced engineer on the project who has not seen it. Use these sections in order: Overview, Try it, Data changes, Interface changes, Read closely, Compromises. Omit a section when the change has nothing to say there. A change with content only for Overview has only that section after any header. Name the change, not the task files behind it, under `../../CORE_RULES.md` § *Outside text*.
 - If the repo defines `.github/PULL_REQUEST_TEMPLATE.md`, retain its sections and place the explainer inside its main description section. Put Try it in the template's testing section when it has one. Keep any Task/links header at the top without duplicating a link the template has a field for.
@@ -41,7 +44,7 @@ Section content:
 - **Interface changes:** explain what callers must do differently for each changed module, public function, endpoint, or file or config contract.
 - **Read closely:** list at most three places where a mistake costs most, most dangerous first. For each, name the concrete situation that breaks it, who is affected, and what to check. Keep only situations traced in the diff; omit unsupported suspicions.
 - **Compromises:** explain each deliberate trade-off and its cost. Give each item a visible `Likely`, `Possible`, or `Unlikely` line describing how likely its trigger is. Trace the trade-off and trigger to the change; omit an unsupported item.
-- Read closely and Compromises state facts without severity markers or an approval verdict. They may repeat supported review findings when drafting under `review-code -d`.
+- Read closely and Compromises state facts without severity markers or an approval verdict.
 
 Rendering:
 

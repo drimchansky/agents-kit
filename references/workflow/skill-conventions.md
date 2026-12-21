@@ -65,8 +65,7 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 - `--ask` (`fix-findings`) — leave every Ask choice to the user (`skills/fix-findings/SKILL.md` § *The Gate: Auto vs Ask*). It changes who settles each option, not its classification or any authorization gate.
 - `-a` (`fix-findings`) — take every recommendation, including deferrals, skips, rejections, inclusion answers, and expansions (`skills/fix-findings/SKILL.md` § *The Gate: Auto vs Ask*). It changes which questions wait for the user, not any authorization gate.
 - `-x` (`review-code`, `review-docs`, `review-task`, `choose-approach`) — use a cross-vendor read-only probe (`./probe-cross-check.md`), merging before verdicts or comparisons finalize. `review-code` and `choose-approach` accept `-x [N]`: bare requests one, omission none. The two grounding reviews take no count. A composite passes it to its review phase. Document one Flags entry, one launch line, and one `Cross-check:` output line per skill. `review-code-triage-verify` suppresses the review's standalone reviewer settle and, with `-x`, the probe's verify-before-adopt step. Its phase 3 verifies every candidate (`./reviewer-session.md` § *The settle*).
-- `-d` (`review-code`) — draft a PR title and description body from the complete reviewed-object diff, with review evidence as context (`./pr-description.md`). With `-s`, the draft falls back to the review summary.
-- `-s` (`review-code`, `update-pr-description`) — draft a PR description from summary inputs instead of the complete diff, reading the diff only where an intent stays unclear (`./pr-description.md`). `review-code` takes it only with `-d`, and `review-code-triage-verify` passes it to its review phase. `update-pr-description` takes it only on its drafting path.
+- `-s` (`update-pr-description`) — draft a PR description from summary inputs instead of the complete diff (`./pr-description.md`).
 - `-i` (`review-code`) — resolve the previous reviewed head in Setup and narrow the reviewer's reading to the commits after it (`./review-delta.md`). The object, risk, evidence, and CI stay whole-PR. Setup names the reason when the review stays full, and a range or path set refuses the flag. `review-code-triage-verify` passes it to its review phase and verifies each batch against the diff `./review-delta.md` § *Verifier batches* assigns.
 - `-n N` (`review-code`, `choose-approach`) — request N independent native passes. Review-code assigns N reviewers per slice or N over the unsliced object and pools their findings. Choose-approach defaults to one researcher and consolidates options before discussion.
 - `-f` (`proofread`) — verify facts during analysis, merging incorrect ones into its errors list before finalization. Render checked claims through `skills/proofread/SKILL.md` § *Output Format*.
@@ -103,7 +102,7 @@ Name cross-project, registered-root, or installed-state sweep scope in the propo
 **Confirm-gated skills:**
 
 - `fix-findings` — the user's preference for explicit invocation; the proposal is its § *The Gate: Auto vs Ask*.
-- `update-pr-description` — a publishing write with no preview of its own; the proposal for a matching draft is its § *Preconditions — stop if unmet*, and for a description it drafts, its § *Drafting path*.
+- `update-pr-description` — a publishing write whose printed draft does not wait for sign-off; the proposal is its § *Drafting path* step 6.
 - `review-pr-loop` — a publishing write with no preview of its own; the proposal is its § *Setup*.
 - `archive-task` — a filing write with no preview of its own; the proposal is its § *1. Resolve the target task folder*.
 - `sync-meeting-notes` — a filing write with no preview of its own; the proposal is its § *Resolve the folder*.
