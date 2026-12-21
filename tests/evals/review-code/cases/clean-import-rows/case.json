@@ -1,0 +1,5 @@
+{
+  "subject": "List the rows of an import",
+  "body": "A preview answers with a summary, but the API had no way to show which\nrows an import creates, changes, or leaves alone. GET /imports/:id/rows\nnow pages through the rows stored at preview, in file order.\n\n- The handler reads through the keyset query the worker already uses,\n  on (import_id, line). The cursor carries the last line shown.\n- The item list and the row list share PAGE_LIMIT and pageOf in\n  src/http/params.ts, so both take a limit from 1 to 200.\n- client: listImportRows reads one page and allImportRows reads them\n  all.\n- Tests cover the route through the router, the page helper, and the\n  import_rows statements.",
+  "date": "2026-09-08T09:50:00+02:00"
+}

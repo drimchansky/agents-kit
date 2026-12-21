@@ -1,0 +1,16 @@
+{
+  "name": "stockroom",
+  "version": "0.10.0",
+  "private": true,
+  "type": "module",
+  "description": "Stock counts, imports, and change notices for warehouse teams",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "migrate": "node src/main.ts migrate",
+    "serve": "node src/main.ts serve",
+    "work": "node src/main.ts work",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "id": "stored-import-rows-skipped-at-apply",
+      "file": "src/repositories/import-rows.ts",
+      "line": 35,
+      "problem": "listPage reads an import's rows through an inner join on locations, so a row whose location_id is NULL never reaches applyImport. Migration 008 adds import_rows.location_id as a nullable column and nothing fills it for rows already stored, and the 0.9 API, which docs/upgrading.md keeps serving until step 4, goes on storing rows without it. Such an import can still be confirmed, because placing stock leaves the stock version alone, and docs/upgrading.md and docs/imports.md say its rows go to the default location. The worker finds no rows, writes nothing, marks the import applied, and sends import.applied. The fallback to the default location in applyImport never runs.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"When the change adds a column, a validation check, or a phase, check what happens to rows and verdicts already stored.\" and \"Look for a missing backfill or a missing version bump.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "schema-check-blocks-upgrade-steps",
+      "file": "src/db/schema-check.ts",
+      "line": 7,
+      "problem": "assertSchema stops serve and work while any bundled migration is unapplied. docs/upgrading.md has the operator run migrate --to 008, start the 0.10 workers, place stock, start the 0.10 API, and only then run migration 009. 009 cannot run earlier: it sets warehouses.default_location_id NOT NULL, and only the 0.10 worker fills that column. With 009 pending, the 0.10 worker exits at startup in step 2, so no place_stock job ever runs and the upgrade cannot be completed in the documented order or in any other.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"Check the deploy order against the release gate.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "rollback-drops-quarantined-units",
+      "file": "migrations/007_create_item_stock.sql",
+      "line": 13,
+      "problem": "The down part of migration 007 drops item_stock and leaves items.quantity as it is. Since this change, items.quantity counts only units in storage locations: a move or an adjustment into a quarantine location lowers it, and a count there does not raise it. After a rollback the units that sat in quarantine are in no table, and 0.9 reports each such item short by that amount, although docs/upgrading.md says a rollback keeps every quantity. The down part has to add the quarantined units back to items.quantity before it drops the table.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"For each down migration, trace its effect on realistic data and on live readers.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "item-list-limit-lowered-under-client",
+      "file": "src/http/handlers/items.ts",
+      "line": 14,
+      "problem": "listItems now reads its page through pageParams, whose range ends at 100, where the handler's own MAX_PAGE was 200. README.md still says the item list takes a limit from 1 to 200, and allItems in client/index.ts asks for limit=200 on every page, so every allItems call is answered 400 bad_request after this change. No test sends a limit between 101 and 200.",
+      "breaks": "references/engineering/contracts.md § Service Changes: \"Check that documented contract rows, such as README, DTO, and ADR rows, match the change.\" and § Clients: \"Compare a client's literals, error-code sets, omitted-field handling, and parsers with the service contract.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    }
+  ]
+}

@@ -348,10 +348,10 @@ describe("review-eval shipped cases", { concurrency: 4 }, () => {
         }
       });
 
-      test("the diff changes more than 300 lines and carries three or four planted issues", () => {
+      test("the diff changes more than 300 lines and carries no planted issue, or three or four", () => {
         assert.ok(report.changedLines > 300, `changed lines: ${report.changedLines}`);
         const planted = readRegistry(SHIPPED_SUITE, caseId).filter(entry => entry.origin === "planted");
-        assert.ok(planted.length === 3 || planted.length === 4, `planted entries: ${planted.length}`);
+        assert.ok([0, 3, 4].includes(planted.length), `planted entries: ${planted.length}`);
         assert.deepStrictEqual(
           planted.filter(entry => entry.verdict !== "must-catch"),
           [],
