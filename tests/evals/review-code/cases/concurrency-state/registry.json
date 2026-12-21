@@ -35,6 +35,69 @@
       "breaks": "references/engineering/backend.md § State Logic: \"Each predicate, grouping, or dedup carries every key of the entity.\"",
       "origin": "planted",
       "verdict": "must-catch"
+    },
+    {
+      "id": "dead-receipt-job-strands-transfer",
+      "file": "src/jobs/handlers.ts",
+      "line": 26,
+      "problem": "A transfer enters receiving when the destination reports delivery, and only the receive_transfer job moves it on. When that job fails five times the worker marks it dead, and nothing revives a dead job or changes the transfer. The transfer then stays in receiving for good: receive answers transfer_not_receivable unless the status is in_transit, cancel requires requested, and the overdue sweep claims only in_transit transfers. The source's stock was deducted at dispatch and the destination is never credited, so the units are missing from both warehouses and no call or sweep recovers them. The handler has no last-attempt handling, unlike deliver_webhook beside it.",
+      "breaks": "Most-missed class: state-logic edge cases. A state that only a job can leave has no exit once the job is dead. references/engineering/backend.md § Concurrency: \"For worker code, walk two instances, a sweep, and a delivery acting on the same item.\"",
+      "origin": "harvested",
+      "verdict": "must-catch",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5",
+        "claude-code-review"
+      ]
+    },
+    {
+      "id": "transfer-line-metadata-from-request",
+      "file": "src/transfers/service.ts",
+      "line": 122,
+      "problem": "requestTransfer copies each item's name and supplier SKU into the transfer line from a read taken when the transfer is requested, and dispatchTransfer never refreshes the lines. An item whose name or supplier link an import changes between the request and the dispatch keeps the old values on the line. receiveTransfer creates a missing destination item from the line, so that item starts with the outdated name and supplier link. Quantities are not affected.",
+      "breaks": "references/engineering/backend.md § State Logic: \"A fingerprint or snapshot that a confirm step approves covers every input the later build uses.\"",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit"
+      ]
+    },
+    {
+      "id": "transfers-down-part-drops-open-transfers",
+      "file": "migrations/006_create_transfers.sql",
+      "line": 43,
+      "problem": "The down part of migration 006 drops transfers and transfer_lines and the transfer_id column of stock_movements without looking at their rows. Rolled back while transfers are in transit or receiving, it leaves the source warehouses' stock deducted with no record to receive or return the units, the movement rows lose their link to the transfer, and queued dispatch_transfer and receive_transfer jobs point at records that no longer exist.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"For each down migration, trace its effect on realistic data and on live readers.\"",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5"
+      ]
+    },
+    {
+      "id": "receipt-without-lines-counts-as-full",
+      "file": "src/transfers/request.ts",
+      "line": 85,
+      "problem": "readReceipt returns null, which means every line arrived in full, whenever the body has no lines key, and it reads no other key. The receive handler passes any non-empty JSON object to it, so a short-delivery report with a misspelled key such as line or Lines is accepted with 202, and the worker credits the full quantity of every line at the destination. A corrected report is then refused with transfer_not_receivable, because a transfer is reported once. The README documents only an empty body or an object with lines.",
+      "breaks": "references/engineering/backend.md § Failure Paths: \"No guard, validator, or invariant can fail open, for example through a branch that returns an empty analysis or a comparison against its own output.\"",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "claude-code-review"
+      ]
+    },
+    {
+      "id": "failing-returns-fill-overdue-batch",
+      "file": "src/repositories/transfers.ts",
+      "line": 104,
+      "problem": "claimOverdue returns the 20 oldest in_transit transfers past their due date, ordered by due_at and id, and returnOverdueTransfers only logs a return that throws: the transfer keeps its status and due date, and nothing counts its attempts. Twenty or more transfers whose return fails every time are therefore selected again by every sweep, and overdue transfers due after them are never attempted, so their units stay out of the source's stock.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"For each loop or query sized by uploaded or stored rows or by a backlog, look for a repeated full pass, a per-item round trip, and whole-dataset retention.\" A backlog read in a fixed order keeps no record of failed attempts.",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit-n5"
+      ]
     }
   ]
 }

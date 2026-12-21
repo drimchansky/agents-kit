@@ -35,6 +35,83 @@
       "breaks": "references/engineering/backend.md § Inputs and External Data: \"For each field read from an external service, check the absent, missing, failed, and special-key cases.\"",
       "origin": "planted",
       "verdict": "must-catch"
+    },
+    {
+      "id": "low-stock-events-abandoned-in-pause",
+      "file": "src/webhooks/events.ts",
+      "line": 47,
+      "problem": "syncAlerts sends one item.low_stock event for each item that turns low, and emitMany queues one delivery job per event and subscription, all due at once. deliverWebhook pauses a subscription for 15 minutes after five failures in a row, and an attempt made during the pause fails without a request but still uses up one of the job's five attempts. The retries of one delivery span about 7.5 minutes, so every delivery still queued when the pause starts runs out of attempts inside it and is abandoned. One import that takes many items low therefore loses its events for good when the receiver fails five requests in a row, for example during an outage of a few seconds. The event is sent once for each alert that opens and is never resent, and the import's own import.applied delivery to that subscription is lost with the rest. Before the change a subscription got one delivery per import, which a short outage did not pause.",
+      "breaks": "references/engineering/backend.md § Retries and Caches: \"For each cached refusal or circuit-breaker marker, check whether a transient condition can write it and how long it lasts.\" and \"Check what clears the marker, whom it blocks, and who can overwrite it.\"",
+      "origin": "harvested",
+      "verdict": "must-catch",
+      "reportedBy": [
+        "claude-code-review"
+      ]
+    },
+    {
+      "id": "import-view-reads-status-and-counts-apart",
+      "file": "src/http/handlers/imports.ts",
+      "line": 61,
+      "problem": "getImport reads the import row and then counts its alerts in a second statement, with no transaction around the two. applyImport commits the alert rows and the applied status together, so when it commits between the two reads the response shows status confirmed with appliedAt null and nonzero alert counts. docs/imports.md says both counts are 0 until the import is applied. The next read is consistent and no stored data is wrong.",
+      "breaks": "references/engineering/contracts.md § Service Changes: \"Check that documented contract rows, such as README, DTO, and ADR rows, match the change.\" Most-missed class: concurrency.",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5"
+      ]
+    },
+    {
+      "id": "import-wait-outlasts-its-timeout",
+      "file": "client/index.ts",
+      "line": 210,
+      "problem": "waitForImport tests its deadline only after each getImport call returns, and the client's requests carry no abort signal or timeout of their own. A request or body read that stalls therefore keeps waitForImport pending past timeoutMs for as long as the fetch implementation lets the request live, and with an injected fetch that never times out it never settles. A late answer of applied also resolves after the deadline.",
+      "breaks": "references/engineering/backend.md § Concurrency: \"Check that the lease renews during long work, and where the work's time budget starts.\" The helper's time budget does not cover a request in flight.",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5"
+      ]
+    },
+    {
+      "id": "reorder-report-sums-before-limit",
+      "file": "src/repositories/reorder.ts",
+      "line": 27,
+      "problem": "listLowStock joins stock_movements to every item of the warehouse at or below its reorder point, groups by item, and only then orders the groups and applies the report's row limit. The query therefore sums the recent movements of every low item on each request, however many rows the report returns, and items_low_stock_idx, whose expression matches the ORDER BY, cannot serve it. The work grows with the number of low items and their movements, not with the limit.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"For each loop or query sized by uploaded or stored rows or by a backlog, look for a repeated full pass, a per-item round trip, and whole-dataset retention.\" Most-missed class: production-size queries.",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5"
+      ]
+    },
+    {
+      "id": "webhook-fanout-built-in-memory",
+      "file": "src/webhooks/events.ts",
+      "line": 41,
+      "problem": "emitMany builds one delivery object for every pair of payload and subscription, and a second array with one job per delivery, before it writes either, inside the import's transaction. The arrays hold payloads times subscriptions entries at once. applyImport calls it once per page of at most 2,000 rows, so one call holds up to 2,000 times the warehouse's subscriptions to the event, and nothing caps the number of subscriptions.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"For each loop or query sized by uploaded or stored rows or by a backlog, look for a repeated full pass, a per-item round trip, and whole-dataset retention.\"",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5"
+      ]
+    },
+    {
+      "id": "skipped-alert-insert-still-announced",
+      "file": "src/reorder/alerts.ts",
+      "line": 59,
+      "problem": "syncAlerts ignores how many rows openMany wrote. openMany inserts with ON CONFLICT DO NOTHING on an item's open alert, so an item that already has an open alert gets no new row, yet syncAlerts still sends item.low_stock for it and counts it in the raised figure it returns. An open alert on an item that is no longer low also stays open, because alerts are cleared only for items that were low before the change. The state arises when an import applied by a 0.9 worker raises a quantity after a 0.10 worker opened the alert.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"When two processes or deploy steps read the same setting or table, walk a rolling deploy and a mode that never publishes.\" Most-missed class: state-logic edge cases.",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "claude-code-review"
+      ]
     }
   ]
 }

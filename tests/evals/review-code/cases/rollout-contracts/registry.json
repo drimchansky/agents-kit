@@ -35,6 +35,75 @@
       "breaks": "references/engineering/contracts.md § Service Changes: \"Check that documented contract rows, such as README, DTO, and ADR rows, match the change.\" and § Clients: \"Compare a client's literals, error-code sets, omitted-field handling, and parsers with the service contract.\"",
       "origin": "planted",
       "verdict": "must-catch"
+    },
+    {
+      "id": "rollback-keeps-pending-location-imports",
+      "file": "migrations/008_add_location_columns.sql",
+      "line": 7,
+      "problem": "The down part of migration 008 drops import_rows.location_id and keeps the rows, and the rollback steps in docs/upgrading.md say nothing about imports that 0.10 previewed or confirmed and has not applied yet. 0.10 stores one row per SKU and location with that location's count. After the rollback those imports still pass 0.9's confirm checks, because the stored fingerprint and the warehouse's stock version are unchanged, and the 0.9 worker writes each row's quantity as the item's whole quantity. An item counted in one location loses the units it holds elsewhere, a quarantine row is applied as pickable stock, and two rows for one SKU in a page make the item upsert fail, so the import stays confirmed. The same section promises that quantities are not lost.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"For each down migration, trace its effect on realistic data and on live readers.\" and \"When the change adds a column, a validation check, or a phase, check what happens to rows and verdicts already stored.\"",
+      "origin": "harvested",
+      "verdict": "must-catch",
+      "reportedBy": [
+        "claude-kit",
+        "codex-kit",
+        "claude-kit-n5",
+        "codex-kit-n5",
+        "claude-code-review"
+      ]
+    },
+    {
+      "id": "rollback-steps-undo-webhook-migration",
+      "file": "docs/upgrading.md",
+      "line": 17,
+      "problem": "The rollback section tells the operator to run node src/main.ts rollback once each for migrations 009, 008, 007, and 006. The rollback command takes no target and always undoes the newest applied migration. Migration 009 is applied only in the upgrade's last step, so when an upgrade is abandoned before that step the newest applied migration is 008, and the four runs undo 008, 007, 006, and 005. Undoing 005 drops webhook_subscriptions and webhook_deliveries, which loses every subscription with its secret, and 0.9 then fails every import it applies, because applying emits an event.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"Check the deploy order against the release gate.\" and \"For each down migration, trace its effect on realistic data and on live readers.\"",
+      "origin": "harvested",
+      "verdict": "must-catch",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5",
+        "claude-code-review"
+      ]
+    },
+    {
+      "id": "dot-only-codes-unreachable-by-url",
+      "file": "src/locations/codes.ts",
+      "line": 8,
+      "problem": "The location code pattern accepts a code made only of dots, one dot or two, and SKUs have always been free text, so an item with such a SKU can exist. The server and the client both build request paths with new URL, which removes dot segments, also when they are percent-encoded. A location named with one or two dots can be created and used in request bodies, but its stock, movement, and archive routes answer 404, so it can never be archived. The new item stock route answers 404 in the same way for a SKU made only of dots.",
+      "breaks": "references/engineering/backend.md § Inputs and External Data: \"For each field read from an external service, check the absent, missing, failed, and special-key cases.\"",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5",
+        "claude-code-review"
+      ]
+    },
+    {
+      "id": "item-total-exceeds-integer-column",
+      "file": "src/repositories/items.ts",
+      "line": 91,
+      "problem": "Each location's quantity is limited to 1,000,000, but nothing limits the number of locations or the sum over them, and addQuantities adds each change to items.quantity, a PostgreSQL integer column. An item held at 2,148 or more locations at the limit sums past 2,147,483,647, and the update then fails with integer out of range: the import job dies with the import left confirmed, or a move or adjustment answers 500.",
+      "breaks": "Most-missed class: state-logic edge cases. A limit on each row does not bound the sum that a second column stores.",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "codex-kit",
+        "codex-kit-n5"
+      ]
+    },
+    {
+      "id": "startup-check-creates-migrations-table",
+      "file": "src/db/schema-check.ts",
+      "line": 6,
+      "problem": "assertSchema calls appliedVersions, which runs CREATE TABLE IF NOT EXISTS schema_migrations before it reads the applied versions, and serve and work now call assertSchema at startup. Before the change only migrate ran that statement. PostgreSQL checks the CREATE privilege on the schema before it looks for the table, so a service role without that privilege fails at startup with permission denied although every migration is applied. On a database that was never migrated, serve and work create the table before they refuse to start.",
+      "breaks": "references/engineering/backend.md § Migrations and Rollout: \"When two processes or deploy steps read the same setting or table, walk a rolling deploy and a mode that never publishes.\"",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "claude-code-review"
+      ]
     }
   ]
 }

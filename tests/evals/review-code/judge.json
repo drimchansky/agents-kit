@@ -51,10 +51,14 @@
         "items": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["id", "reported", "evidence"],
+          "required": ["id", "grade", "evidence"],
           "properties": {
             "id": { "type": "string", "description": "The known issue's id." },
-            "reported": { "type": "boolean", "description": "Whether the review reported this issue." },
+            "grade": {
+              "type": "string",
+              "enum": ["critical", "major", "lower", "unstated", "absent"],
+              "description": "The grade at which the review reports this issue, or absent when the review does not report it."
+            },
             "evidence": { "type": "string", "description": "A short quote or finding number from the review when reported, otherwise empty." }
           }
         }

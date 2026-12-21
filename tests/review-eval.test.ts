@@ -7,8 +7,8 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "no
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  build, checkAnswer, classify, judgeContext, judgeInput, judgePrompt, judgeView, parseJudge, parseLaunchers, readJudge, readLaunchers, readPins, readRegistry,
-  readReviewers, report, select, type JudgeContext, type RegistryEntry,
+  GRADES, build, checkAnswer, classify, judgeContext, judgeInput, judgePrompt, judgeView, parseJudge, parseLaunchers, readJudge, readLaunchers, readPins, readRegistry,
+  readReviewers, renderReport, report, select, type Grade, type JudgeContext, type RegistryEntry,
 } from "../scripts/review-eval.ts";
 
 const REPO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,7 +49,8 @@ const ENTRY = {
   origin: "planted",
   verdict: "must-catch",
 };
-const REGISTRY = { entries: [ENTRY, { ...ENTRY, id: "format-drops-sign", file: "src/format.ts", origin: "harvested", verdict: "noise" }] };
+const HARVESTED = { origin: "harvested", reportedBy: ["codex-kit", "claude-code-review"] };
+const REGISTRY = { entries: [ENTRY, { ...ENTRY, id: "format-drops-sign", file: "src/format.ts", ...HARVESTED, verdict: "noise" }] };
 const SHIPPED_SUITE = join(REPO_DIR, "tests", "evals", "review-code");
 const SHIPPED_CASES = readdirSync(join(SHIPPED_SUITE, "cases")).sort();
 const EVAL_WORDS = /\bevals?\b|review-code|agents-kit|\bregistry\b|\bplanted\b|must-catch|\bharvest/i;
@@ -241,6 +242,14 @@ describe("review-eval build determinism and refusals", { concurrency: 6 }, () =>
     assert.strictEqual(result.status, 0, result.stderr);
   });
 
+  test("reads the reporters of a harvested entry and none for a planted one", () => {
+    const fixture = makeSuite({ registry: { entries: [{ ...ENTRY, reportedBy: ["codex-kit"] }, REGISTRY.entries[1]] } });
+    assert.deepStrictEqual(readRegistry(fixture.suite, CASE_ID).map(entry => [entry.id, entry.reportedBy]), [
+      ["tax-rounds-net", []],
+      ["format-drops-sign", ["codex-kit", "claude-code-review"]],
+    ]);
+  });
+
   test("exits 2 with usage when the target is missing", async () => {
     const fixture = makeSuite();
     const result = await exec(process.execPath, [SCRIPT, "build", CASE_ID], { env: fixture.env, encoding: "utf8" });
@@ -289,6 +298,26 @@ describe("review-eval build determinism and refusals", { concurrency: 6 }, () =>
       name: "a registry entry with an unknown verdict",
       spec: { registry: { entries: [{ ...ENTRY, verdict: "maybe" }] } },
       message: /"verdict" must be one of must-catch, noise/,
+    },
+    {
+      name: "a harvested registry entry without its reporters",
+      spec: { registry: { entries: [{ ...ENTRY, origin: "harvested" }] } },
+      message: /harvested entry tax-rounds-net needs "reportedBy", a list of distinct launcher ids/,
+    },
+    {
+      name: "a harvested registry entry with an empty reporter list",
+      spec: { registry: { entries: [{ ...ENTRY, ...HARVESTED, reportedBy: [] }] } },
+      message: /harvested entry tax-rounds-net needs "reportedBy"/,
+    },
+    {
+      name: "a harvested registry entry that names a reporter twice",
+      spec: { registry: { entries: [{ ...ENTRY, ...HARVESTED, reportedBy: ["codex-kit", "codex-kit"] }] } },
+      message: /harvested entry tax-rounds-net needs "reportedBy"/,
+    },
+    {
+      name: "a harvested registry entry whose reporter is not a launcher id",
+      spec: { registry: { entries: [{ ...ENTRY, ...HARVESTED, reportedBy: ["Codex kit"] }] } },
+      message: /harvested entry tax-rounds-net needs "reportedBy"/,
     },
     {
       name: "a registry entry that says nothing is wrong",
@@ -955,7 +984,7 @@ describe("review-eval run", { concurrency: 8 }, () => {
 describe("review-eval run classes", { concurrency: 6 }, () => {
   const table = parseLaunchers({ launchers: {
     "claude-kit": SHIPPED_LAUNCHERS["claude-kit"],
-    "claude-five": { ...SHIPPED_LAUNCHERS["claude-kit"], passes: 5 },
+    "claude-five": SHIPPED_LAUNCHERS["claude-kit-n5"],
     "codex-kit": SHIPPED_LAUNCHERS["codex-kit"],
     "claude-code-review": SHIPPED_LAUNCHERS["claude-code-review"],
     "plain-agent": { ...SHIPPED_LAUNCHERS["claude-code-review"], class: "plain", findings: undefined },
@@ -990,6 +1019,36 @@ describe("review-eval run classes", { concurrency: 6 }, () => {
       launcher: "claude-kit",
       reply: `**Review pass:** delegated (${opus}; scripts: passed). \`node --test\` ran 133 tests (all passed).`,
       expected: ["counted", null],
+    },
+    {
+      name: "a delegated pass in code marks with a sentence after it",
+      launcher: "claude-kit",
+      reply: `\`Review pass: delegated (${opus}; scripts: passed)\`. \`npm test\` passed 138 of 138.`,
+      expected: ["counted", null],
+    },
+    {
+      name: "a delegated pass with a colon and a note after it",
+      launcher: "claude-kit",
+      reply: `**Review pass:** delegated (${opus}; scripts: passed): \`node --test\`, 138 tests, 0 failing.`,
+      expected: ["counted", null],
+    },
+    {
+      name: "a sliced pass whose form sits in code marks after a bold label",
+      launcher: "claude-kit",
+      reply: `**Review pass:** \`delegated (${opus} ×2; 2 slices; completed 2/2; scripts: reviewer 1 passed)\``,
+      expected: ["counted", null],
+    },
+    {
+      name: "a delegated pass in bold marks that close after the form",
+      launcher: "claude-kit",
+      reply: `**Review pass: delegated (${opus}; scripts: passed)**`,
+      expected: ["counted", null],
+    },
+    {
+      name: "a delegated pass with a word straight after the form",
+      launcher: "claude-kit",
+      reply: `Review pass: delegated (${opus}; scripts: passed)\`ran`,
+      expected: ["not-counted", `unreadable Review pass line: delegated (${opus}; scripts: passed)\`ran`],
     },
     {
       name: "a dropped reviewer on a line that ends with a period",
@@ -1162,8 +1221,16 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
     assert.deepStrictEqual([...launchers.values()].map(launcher => [launcher.id, launcher.class, launcher.command]), [
       ["claude-kit", "counted", "claude"],
       ["codex-kit", "counted", "codex"],
+      ["claude-kit-n5", "counted", "claude"],
+      ["codex-kit-n5", "counted", "codex"],
       ["claude-code-review", "harvest", "claude"],
     ]);
+  });
+
+  test("each five-pass entry equals its one-pass entry apart from the pass count and the prompt's -n 5", () => {
+    for (const id of ["claude-kit", "codex-kit"]) {
+      assert.deepStrictEqual(SHIPPED_LAUNCHERS[`${id}-n5`], { ...SHIPPED_LAUNCHERS[id], passes: 5, prompt: `${SHIPPED_LAUNCHERS[id].prompt} -n 5` });
+    }
   });
 
   test("a selector walks events, expands lists, and filters on values", () => {
@@ -1305,11 +1372,14 @@ function entryBlock(entry: Readonly<{ id: string; file: string; line: number; pr
   return `- id: ${entry.id}\n  location: ${entry.file}:${entry.line}\n  problem: ${entry.problem}`;
 }
 
-function verdict(id: string, reported: boolean) {
-  return { id, reported, evidence: reported ? "finding 1" : "" };
+type Graded = boolean | Grade;
+
+function verdict(id: string, reported: Graded) {
+  const grade = reported === true ? "major" : reported === false ? "absent" : reported;
+  return { id, grade, evidence: grade === "absent" ? "" : "finding 1" };
 }
 
-function answer(taxReported: boolean, formatReported: boolean, unmatched: readonly object[] = []) {
+function answer(taxReported: Graded, formatReported: Graded, unmatched: readonly object[] = []) {
   return { entries: [verdict(ENTRY.id, taxReported), verdict("format-drops-sign", formatReported)], unmatched };
 }
 
@@ -1464,11 +1534,11 @@ describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
     { name: "an answer that leaves an entry out", value: { entries: [verdict(ENTRY.id, true)], unmatched: [] }, reason: "the answer leaves out format-drops-sign" },
     { name: "an answer that names an entry twice", value: { entries: [verdict(ENTRY.id, true), verdict(ENTRY.id, false)], unmatched: [] }, reason: `the answer names entry ${ENTRY.id} twice` },
     { name: "an answer that names an unknown entry", value: { ...answer(true, false), entries: [...answer(true, false).entries, verdict("other", false)] }, reason: "the answer names an unknown entry: other" },
-    { name: "a verdict that is not true or false", value: { entries: [{ ...verdict(ENTRY.id, true), reported: "yes" }], unmatched: [] }, reason: "the answer.entries[0].reported must be boolean" },
+    { name: "a grade the schema does not list", value: { entries: [{ ...verdict(ENTRY.id, true), grade: "minor" }], unmatched: [] }, reason: "the answer.entries[0].grade must be one of the listed values" },
+    { name: "a verdict without a grade", value: { entries: [{ id: ENTRY.id, evidence: "finding 1" }], unmatched: [] }, reason: `the answer.entries[0] lacks "grade"` },
     { name: "a verdict with a field the schema lacks", value: { entries: [{ ...verdict(ENTRY.id, true), confidence: 1 }], unmatched: [] }, reason: `the answer.entries[0] holds an unexpected "confidence"` },
     { name: "an answer without unmatched findings", value: { entries: answer(true, false).entries }, reason: `the answer lacks "unmatched"` },
     { name: "an unmatched finding without a summary", value: { ...answer(true, false), unmatched: [{ severity: "Major", location: "src/a.ts:1" }] }, reason: `the answer.unmatched[0] lacks "summary"` },
-    { name: "a reported entry without evidence", value: { entries: [{ ...verdict(ENTRY.id, true), evidence: " " }, verdict("format-drops-sign", false)], unmatched: [] }, reason: `the answer reports entry ${ENTRY.id} without evidence` },
     { name: "an answer that is a list", value: [], reason: "the answer must be object" },
   ];
   for (const { name, value, reason } of malformed) {
@@ -1476,6 +1546,34 @@ describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
       assert.deepStrictEqual(checkAnswer(shippedJudge, [ENTRY.id, "format-drops-sign"], value), { answer: null, reason });
     });
   }
+
+  for (const grade of GRADES) {
+    test(`accepts the grade ${grade} and keeps it as given`, () => {
+      const value = { entries: [verdict(ENTRY.id, grade)], unmatched: [] };
+      assert.deepStrictEqual(checkAnswer(shippedJudge, [ENTRY.id], value), { answer: value, reason: null });
+    });
+  }
+
+  for (const grade of GRADES.filter(known => known !== "absent")) {
+    test(`rejects an entry reported as ${grade} without evidence`, () => {
+      const value = { entries: [{ ...verdict(ENTRY.id, grade), evidence: " " }, verdict("format-drops-sign", false)], unmatched: [] };
+      assert.deepStrictEqual(checkAnswer(shippedJudge, [ENTRY.id, "format-drops-sign"], value), { answer: null, reason: `the answer reports entry ${ENTRY.id} without evidence` });
+    });
+  }
+
+  test("the shipped schema lists exactly the grades the helper scores, and the template names each one", () => {
+    assert.deepStrictEqual(SHIPPED_JUDGE.schema.properties.entries.items.properties.grade.enum, [...GRADES]);
+    for (const grade of GRADES) assert.ok(JUDGE_TEMPLATE.includes(`"${grade}"`), grade);
+  });
+
+  test("rejects a grade that a judge entry's schema allows and the helper does not score", () => {
+    const schema = structuredClone(SHIPPED_JUDGE.schema);
+    schema.properties.entries.items.properties.grade.enum.push("minor");
+    const wider = parseJudge({ ...SHIPPED_JUDGE, schema }, () => JUDGE_TEMPLATE, "fixture judge");
+    assert.deepStrictEqual(checkAnswer(wider, [ENTRY.id], { entries: [{ ...verdict(ENTRY.id, true), grade: "minor" }], unmatched: [] }), {
+      answer: null, reason: `each entry verdict needs a string "id", a "grade" among ${GRADES.join(", ")}, and a string "evidence"`,
+    });
+  });
 
   const configs: ReadonlyArray<{ readonly name: string; readonly entry: Record<string, unknown>; readonly template?: string; readonly message: RegExp }> = [
     { name: "arguments without the model slot", entry: { ...SHIPPED_JUDGE, args: SHIPPED_JUDGE.args.filter((arg: string) => arg !== "{model}") }, message: /"args" must hold \{model\} once/ },
@@ -1504,7 +1602,7 @@ describe("review-eval judge", { concurrency: 8 }, () => {
     const judgments = new Map<string, Record<string, unknown>>();
     const scored = [["claude-code-review", 1], ["claude-code-review", 2], ["claude-kit", 1], ["codex-kit", 2]] as const;
     const unmatchedMajor = { severity: "Major", location: "src/total.ts:4", summary: "Omitting the rate charges no tax." };
-    const answers = [answer(true, false), answer(false, false, [{ ...unmatchedMajor, severity: "unstated" }]), answer(true, true), answer(false, false, [unmatchedMajor])];
+    const answers = [answer(true, false), answer(false, false, [{ ...unmatchedMajor, severity: "unstated" }]), answer("critical", "lower"), answer(false, false, [unmatchedMajor])];
     const changedProblem = "Tax is rounded on the net total instead of on each line.";
 
     before(async () => {
@@ -1529,7 +1627,7 @@ describe("review-eval judge", { concurrency: 8 }, () => {
         judgments.set(`${launcher}/${attempt}`, savedJudgment(fixture.results, launcher, attempt));
       }
       const registryPath = join(fixture.suite, "cases", CASE_ID, "registry.json");
-      const relabeled = { entries: REGISTRY.entries.map(entry => ({ ...entry, origin: "harvested", verdict: "noise", breaks: "a relabeled checklist row" })) };
+      const relabeled = { entries: REGISTRY.entries.map(entry => ({ ...entry, ...HARVESTED, verdict: "noise", breaks: "a relabeled checklist row" })) };
       writeFileSync(registryPath, JSON.stringify(relabeled));
       labelsOnly = Object.freeze(await runJudge(fixture.results, fixture.suite, fixture.kit, fixture.runEnv));
       writeFileSync(registryPath, JSON.stringify({ entries: [{ ...ENTRY, problem: changedProblem }, REGISTRY.entries[1]] }));
@@ -1679,9 +1777,9 @@ describe("review-eval judge", { concurrency: 8 }, () => {
 const REPORT_ENTRIES = [
   { ...ENTRY, id: "p1", origin: "planted", verdict: "must-catch" },
   { ...ENTRY, id: "p2", origin: "planted", verdict: "must-catch" },
-  { ...ENTRY, id: "h1", origin: "harvested", verdict: "must-catch" },
-  { ...ENTRY, id: "n1", origin: "harvested", verdict: "noise" },
-  { ...ENTRY, id: "n2", origin: "harvested", verdict: "noise" },
+  { ...ENTRY, id: "h1", ...HARVESTED, verdict: "must-catch" },
+  { ...ENTRY, id: "n1", ...HARVESTED, verdict: "noise" },
+  { ...ENTRY, id: "n2", ...HARVESTED, verdict: "noise" },
 ];
 const OLD_KIT = "1111111111111111111111111111111111111111";
 const NEW_KIT = "2222222222222222222222222222222222222222";
@@ -1695,7 +1793,7 @@ interface ReportFixture {
   readonly context: JudgeContext;
 }
 
-type VerdictOptions = Readonly<{ unmatched?: readonly object[]; failed?: string; stale?: boolean }>;
+type VerdictOptions = Readonly<{ unmatched?: readonly object[]; failed?: string; stale?: boolean; grades?: Readonly<Record<string, Grade>> }>;
 
 function makeReportFixture(entries: readonly object[]): ReportFixture {
   const fixture = makeSuite({ registry: { entries } });
@@ -1714,7 +1812,7 @@ function savedVerdicts(fixture: ReportFixture, launcher: string, attempt: number
   write(judgmentFolder(fixture.results, launcher, attempt, pass), { "judgment.json": JSON.stringify({
     case: CASE_ID, launcher, attempt, pass, outcome: options.failed === undefined ? "judged" : "failed", reason: options.failed ?? null,
     source: view.source, scope: view.scope, digest: options.stale ? "0".repeat(64) : view.digest, model: "claude-opus-5-5",
-    entries: options.failed === undefined ? ids.map(id => verdict(id, reported.includes(id))) : null,
+    entries: options.failed === undefined ? ids.map(id => verdict(id, options.grades?.[id] ?? reported.includes(id))) : null,
     unmatched: options.failed === undefined ? options.unmatched ?? [] : null,
   }) });
 }
@@ -1858,7 +1956,7 @@ describe("review-eval report", { concurrency: 6 }, () => {
   test("gives pass agreement over counted runs' current later passes and lists each disagreement", () => {
     assert.deepStrictEqual(scored.agreement, [{
       pass: 2, compared: 10, agreed: 9, share: 0.9,
-      disagreements: [{ case: CASE_ID, launcher: "claude-kit", attempt: 2, entry: "p2", first: false, later: true }],
+      disagreements: [{ case: CASE_ID, launcher: "claude-kit", attempt: 2, entry: "p2", first: "absent", later: "reported" }],
     }]);
   });
 
@@ -1889,7 +1987,7 @@ describe("review-eval report", { concurrency: 6 }, () => {
       "| claude-kit | 2 | 75% (3/4) | 50% (1/2) | $2.0000 | input_tokens 15, output_tokens 6 |",
       "| codex-kit | 2 | 50% (2/4) | 50% (1/2) | not recorded | input_tokens 1650, cached_input_tokens 980, output_tokens 90, total_tokens 1050 |",
       `| ${CASE_ID} | 2 | 75% (3/4) | 50% (1/2) | 50% to 100% | 1 to 2 |`,
-      `| ${CASE_ID} | n2 | harvested | noise | 50% (1/2) |`,
+      `| ${CASE_ID} | n2 | harvested | noise | 50% (1/2) | 0 |`,
       `| ${CASE_ID} | 1 | 100% (2/2) | 0% (0/1) | 1 | $1.5000 | input_tokens 10, output_tokens 5 |`,
       "- Pass 1 and pass 2: 90% (9/10) of entry verdicts agree",
       `  - ${CASE_ID} · claude-kit · attempt 2 · p2: pass 1 not reported, pass 2 reported`,
@@ -1916,6 +2014,61 @@ describe("review-eval report", { concurrency: 6 }, () => {
   });
 });
 
+describe("review-eval report grades", { concurrency: 6 }, () => {
+  let scored: ReturnType<typeof report>;
+  const rateOf = (reported: number, of: number) => ({ reported, of, rate: of === 0 ? null : reported / of });
+
+  before(() => {
+    const fixture = makeReportFixture(REPORT_ENTRIES);
+    const claude = { "reply.md": CLAUDE_REPLY };
+    savedAttempt(fixture, "claude-kit", 1, { version: CLAUDE_VERSION }, claude);
+    savedVerdicts(fixture, "claude-kit", 1, "counted", 1, [], { grades: { p1: "critical", p2: "lower", h1: "unstated", n1: "lower", n2: "major" } });
+    savedVerdicts(fixture, "claude-kit", 1, "counted", 2, [], { grades: { p1: "major", p2: "absent", h1: "lower", n1: "lower", n2: "unstated" } });
+    savedAttempt(fixture, "claude-kit", 2, { version: CLAUDE_VERSION }, claude);
+    savedVerdicts(fixture, "claude-kit", 2, "counted", 1, [], { grades: { p1: "lower", p2: "major", h1: "absent", n1: "absent", n2: "lower" } });
+    scored = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
+  });
+
+  test("counts a Critical, a Major, and an ungraded report as caught and a lower-grade mention as not caught", () => {
+    const [claude] = scored.launchers;
+    assert.deepStrictEqual([claude.runs, claude.planted, claude.harvested], [2, rateOf(2, 4), rateOf(1, 2)]);
+    assert.deepStrictEqual(claude.perRun.map(run => [run.attempt, run.planted, run.harvested]), [[1, rateOf(1, 2), rateOf(1, 1)], [2, rateOf(1, 2), rateOf(0, 1)]]);
+  });
+
+  test("counts a noise entry as noise when it is reported, never when it is mentioned at a lower grade", () => {
+    assert.deepStrictEqual(scored.launchers[0].perRun.map(run => run.noise), [1, 0]);
+  });
+
+  test("gives each entry the runs that mention it at a lower grade apart from the runs that report it", () => {
+    assert.deepStrictEqual(scored.launchers[0].entries.map(entry => [entry.id, entry.reported, entry.of, entry.lower]), [
+      ["p1", 1, 2, 1], ["p2", 1, 2, 1], ["h1", 1, 2, 0], ["n1", 0, 2, 1], ["n2", 1, 2, 1],
+    ]);
+  });
+
+  test("compares passes by what each verdict counts as, so Critical against Major agrees and a lower grade against anything else does not", () => {
+    assert.deepStrictEqual(scored.agreement, [{
+      pass: 2, compared: 5, agreed: 3, share: 0.6,
+      disagreements: [
+        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "p2", first: "lower", later: "absent" },
+        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "h1", first: "reported", later: "lower" },
+      ],
+    }]);
+  });
+
+  test("prints the lower-grade column and names a lower-grade verdict in a disagreement", () => {
+    const lines = renderReport(scored).split("\n");
+    for (const line of [
+      "| Case | Entry | Origin | Verdict | Reported | Runs with a lower-grade mention |",
+      `| ${CASE_ID} | n1 | harvested | noise | 0% (0/2) | 1 |`,
+      `| ${CASE_ID} | h1 | harvested | must-catch | 50% (1/2) | 0 |`,
+      `  - ${CASE_ID} · claude-kit · attempt 1 · p2: pass 1 reported at a lower grade, pass 2 not reported`,
+      `  - ${CASE_ID} · claude-kit · attempt 1 · h1: pass 1 reported, pass 2 reported at a lower grade`,
+    ]) {
+      assert.ok(lines.includes(line), line);
+    }
+  });
+});
+
 const SECOND_CASE = "tax-export";
 const RETIRED_CASE = "retired-case";
 const STALE_DIGEST = "0".repeat(64);
@@ -1925,7 +2078,7 @@ type Origin = "planted" | "harvested";
 type Verdict = "must-catch" | "noise";
 
 function scoreEntry(id: string, origin: Origin, verdict: Verdict) {
-  return { ...ENTRY, id, origin, verdict };
+  return origin === "harvested" ? { ...ENTRY, id, ...HARVESTED, verdict } : { ...ENTRY, id, origin, verdict };
 }
 
 const SPREAD_REGISTRIES: Readonly<Record<string, readonly object[]>> = {
@@ -1965,7 +2118,7 @@ function scoreJudgment(fixture: ReportFixture, caseId: string, launcher: string,
   write(join(fixture.results, "runs", caseId, launcher, String(attempt), "judgments", String(pass)), { "judgment.json": JSON.stringify({
     case: caseId, launcher, attempt, pass, outcome: options.failed === undefined ? "judged" : "failed", reason: options.failed ?? null,
     source: view.source, scope: view.scope, digest: options.stale ? STALE_DIGEST : view.digest, model: "claude-opus-5-5",
-    entries: options.failed === undefined ? ids.map(id => verdict(id, reported.includes(id))) : null,
+    entries: options.failed === undefined ? ids.map(id => verdict(id, options.grades?.[id] ?? reported.includes(id))) : null,
     unmatched: options.failed === undefined ? options.unmatched ?? [] : null,
   }) });
 }
@@ -2105,8 +2258,8 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
     assert.deepStrictEqual(
       [...passes[2].disagreements].sort((left, right) => left.entry.localeCompare(right.entry)),
       [
-        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "a-n1", first: true, later: false },
-        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "a-p2", first: true, later: false },
+        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "a-n1", first: "reported", later: "absent" },
+        { case: CASE_ID, launcher: "claude-kit", attempt: 1, entry: "a-p2", first: "reported", later: "absent" },
       ],
     );
     assert.deepStrictEqual([passes[3].compared, passes[3].agreed, passes[3].share, passes[3].disagreements], [6, 6, 1, []]);
@@ -2165,7 +2318,7 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
     const relabel = makeSpreadFixture();
     const entries = SPREAD_REGISTRIES[CASE_ID].map(entry => {
       const item = entry as ReturnType<typeof scoreEntry>;
-      if (item.id === "a-p3") return { ...item, origin: "harvested" };
+      if (item.id === "a-p3") return { ...item, ...HARVESTED };
       if (item.id === "a-n1") return { ...item, verdict: "must-catch" };
       return item;
     });

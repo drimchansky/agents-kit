@@ -29,7 +29,7 @@ const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 const RUNTIME_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents", "references", ":(exclude)references/maintenance"];
 const MAINTENANCE_PATH = /(^|\/)references\/maintenance(\/|$)/;
 const USER_HOOK_ENTRY = /^hooks\.\w+\[\d+\] is not a kit entry\b/;
-const REVIEW_PASS_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Review pass[*_`]*:[*_`]*\s*(.*?)[`\s]*$/;
+const REVIEW_PASS_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Review pass[*_`]*:[*_`\s]*(.*?)[*_`\s]*$/;
 const REVIEWED_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Reviewed[*_`]*:?[*_`]*\s+(?:Reviewed\s+)?(?:branch|range|paths)\b/;
 const MODEL_MASK = "<model>";
 const JUDGE_FIELDS = ["command", "model", "args", "version", "timeoutSeconds", "answer", "modelRecords", "usage", "system", "template", "unmatched", "schema"];
@@ -37,6 +37,7 @@ const JUDGE_SLOTS = ["{model}", "{system}", "{schema}"];
 const TEMPLATE_SLOT = /\{(entries|input|unmatched)\}/g;
 const TEMPLATE_SLOTS = ["{entries}", "{input}", "{unmatched}"];
 const SCOPES = ["graded", "all"] as const;
+export const GRADES = ["critical", "major", "lower", "unstated", "absent"] as const;
 const SCHEMA_KEYWORDS = ["type", "properties", "required", "additionalProperties", "items", "enum", "description"];
 const SCHEMA_TYPES = ["object", "array", "string", "boolean", "number", "integer", "null"];
 const PENDING_JUDGMENT = ".pending-";
@@ -89,6 +90,7 @@ export interface RegistryEntry {
   readonly breaks: string;
   readonly origin: (typeof ORIGINS)[number];
   readonly verdict: (typeof VERDICTS)[number];
+  readonly reportedBy: readonly string[];
 }
 
 export interface BuildRequest {
@@ -292,6 +294,13 @@ function oneOf<T extends string>(source: Record<string, unknown>, key: string, a
   return value as T;
 }
 
+function reporters(value: unknown, id: string, path: string): string[] {
+  if (!Array.isArray(value) || value.length === 0 || new Set(value).size !== value.length || !value.every(item => typeof item === "string" && CASE_ID.test(item))) {
+    throw new Unrunnable(`${path}: harvested entry ${id} needs "reportedBy", a list of distinct launcher ids`);
+  }
+  return value;
+}
+
 export function readRegistry(suite: string, caseId: string): RegistryEntry[] {
   const path = join(resolve(suite), "cases", caseId, "registry.json");
   const entries = readRecord(path).entries;
@@ -305,7 +314,7 @@ export function readRegistry(suite: string, caseId: string): RegistryEntry[] {
     ids.add(id);
     const line = source.line;
     if (typeof line !== "number" || !Number.isInteger(line) || line < 1) throw new Unrunnable(`${path}: entry ${id} needs a positive whole "line"`);
-    return {
+    const entry = {
       id,
       file: treePath(source.file, path, `entry "file"`),
       line,
@@ -314,6 +323,7 @@ export function readRegistry(suite: string, caseId: string): RegistryEntry[] {
       origin: oneOf(source, "origin", ORIGINS, path),
       verdict: oneOf(source, "verdict", VERDICTS, path),
     };
+    return { ...entry, reportedBy: entry.origin === "harvested" ? reporters(source.reportedBy, id, path) : [] };
   });
 }
 
@@ -710,7 +720,7 @@ function passForm(line: string, word: string): string | null {
   for (let index = open.length; index < line.length; index += 1) {
     if (line[index] === "(") depth += 1;
     else if (line[index] === ")") depth -= 1;
-    if (depth === 0) return /^(?:\.(?:\s.*)?)?$/.test(line.slice(index + 1)) ? line.slice(open.length, index) : null;
+    if (depth === 0) return /^[*_`]*(?:[.:](?:\s.*)?)?$/.test(line.slice(index + 1)) ? line.slice(open.length, index) : null;
   }
   return null;
 }
@@ -1193,6 +1203,8 @@ export async function run(request: RunRequest): Promise<RunSummary> {
 }
 
 type Scope = (typeof SCOPES)[number];
+export type Grade = (typeof GRADES)[number];
+export type Standing = "reported" | "lower" | "absent";
 type Source = "reply" | "findings";
 type AttemptKey = Pick<AttemptRecord, "case" | "launcher" | "attempt" | "class">;
 
@@ -1214,7 +1226,7 @@ export interface Judge {
 
 export interface EntryVerdict {
   readonly id: string;
-  readonly reported: boolean;
+  readonly grade: Grade;
   readonly evidence: string;
 }
 
@@ -1426,13 +1438,14 @@ export function checkAnswer(judge: Judge, ids: readonly string[], value: unknown
   if (!isRecord(value) || !Array.isArray(value.entries) || !Array.isArray(value.unmatched)) return failed(`the answer needs "entries" and "unmatched" lists`);
   const verdicts = new Map<string, EntryVerdict>();
   for (const item of value.entries) {
-    if (!isRecord(item) || typeof item.id !== "string" || typeof item.reported !== "boolean" || typeof item.evidence !== "string") {
-      return failed(`each entry verdict needs a string "id", a boolean "reported", and a string "evidence"`);
+    const grade = isRecord(item) ? GRADES.find(known => known === item.grade) : undefined;
+    if (!isRecord(item) || typeof item.id !== "string" || grade === undefined || typeof item.evidence !== "string") {
+      return failed(`each entry verdict needs a string "id", a "grade" among ${GRADES.join(", ")}, and a string "evidence"`);
     }
     if (!ids.includes(item.id)) return failed(`the answer names an unknown entry: ${item.id}`);
     if (verdicts.has(item.id)) return failed(`the answer names entry ${item.id} twice`);
-    if (item.reported && item.evidence.trim() === "") return failed(`the answer reports entry ${item.id} without evidence`);
-    verdicts.set(item.id, { id: item.id, reported: item.reported, evidence: item.evidence });
+    if (grade !== "absent" && item.evidence.trim() === "") return failed(`the answer reports entry ${item.id} without evidence`);
+    verdicts.set(item.id, { id: item.id, grade, evidence: item.evidence });
   }
   const missing = ids.filter(id => !verdicts.has(id));
   if (missing.length > 0) return failed(`the answer leaves out ${missing.join(", ")}`);
@@ -1675,6 +1688,7 @@ export interface EntryScore extends Rate {
   readonly id: string;
   readonly origin: RegistryEntry["origin"];
   readonly verdict: RegistryEntry["verdict"];
+  readonly lower: number;
 }
 
 export interface LauncherScore {
@@ -1709,8 +1723,8 @@ export interface Disagreement {
   readonly launcher: string;
   readonly attempt: number;
   readonly entry: string;
-  readonly first: boolean;
-  readonly later: boolean;
+  readonly first: Standing;
+  readonly later: Standing;
 }
 
 export interface PassAgreement {
@@ -1746,6 +1760,11 @@ export interface ReportRequest {
 interface ScoredRun {
   readonly record: AttemptRecord;
   readonly reported: ReadonlySet<string>;
+  readonly lower: ReadonlySet<string>;
+}
+
+function standing(grade: Grade): Standing {
+  return grade === "absent" || grade === "lower" ? grade : "reported";
 }
 
 function rate(reported: number, of: number): Rate {
@@ -1825,6 +1844,7 @@ function launcherScore(launcher: string, caseIds: readonly string[], registries:
     });
     entries.push(...registry.map(entry => ({
       case: caseId, id: entry.id, origin: entry.origin, verdict: entry.verdict, ...rate(runs.filter(run => run.reported.has(entry.id)).length, runs.length),
+      lower: runs.filter(run => run.lower.has(entry.id)).length,
     })));
   }
   const costs = perRun.flatMap(run => (run.costUsd === null ? [] : [run.costUsd]));
@@ -1870,17 +1890,19 @@ export function report(request: ReportRequest): Report {
     }
     unmatched.push(...(first.unmatched ?? []).map(finding => ({ ...named, class: record.class, ...finding })));
     if (record.class !== "counted") continue;
-    const verdicts = new Map((first.entries ?? []).map(entry => [entry.id, entry.reported]));
-    scored.push({ record, reported: new Set([...verdicts].filter(([, reported]) => reported).map(([id]) => id)) });
+    const verdicts = new Map((first.entries ?? []).map(entry => [entry.id, standing(entry.grade)]));
+    const standingAt = (wanted: Standing) => new Set([...verdicts].filter(([, held]) => held === wanted).map(([id]) => id));
+    scored.push({ record, reported: standingAt("reported"), lower: standingAt("lower") });
     for (const [pass, later] of saved) {
       if (pass < 2 || !isCurrent(later, digest)) continue;
       const tally = tallies.get(pass) ?? { compared: 0, agreed: 0, disagreements: [] };
       for (const entry of later.entries ?? []) {
-        const firstReported = verdicts.get(entry.id);
-        if (firstReported === undefined) continue;
+        const firstStanding = verdicts.get(entry.id);
+        if (firstStanding === undefined) continue;
+        const laterStanding = standing(entry.grade);
         tally.compared += 1;
-        if (firstReported === entry.reported) tally.agreed += 1;
-        else tally.disagreements.push({ ...named, entry: entry.id, first: firstReported, later: entry.reported });
+        if (firstStanding === laterStanding) tally.agreed += 1;
+        else tally.disagreements.push({ ...named, entry: entry.id, first: firstStanding, later: laterStanding });
       }
       tallies.set(pass, tally);
     }
@@ -1945,7 +1967,8 @@ export function renderReport(scored: Report): string {
   lines.push(scored.kitChanged
     ? `- End-of-suite install check: **the kit changed during a suite**: ${scored.kitChanges.join("; ")}`
     : "- End-of-suite install check: no change found");
-  lines.push("", "## Scores", "", "Scores count each counted run's first judgment against the registry as it stands now.", "");
+  lines.push("", "## Scores", "", "Scores count each counted run's first judgment against the registry as it stands now.");
+  lines.push("A run reports an entry when its review gives the finding as Critical or Major, or states no grades. A mention at a lower grade adds to no rate and no noise count.", "");
   lines.push(...(scored.launchers.length === 0 ? ["No launcher has a counted run."] : table(
     ["Launcher", "Judged runs", "Planted catch rate", "Harvested catch rate", "Mean cost (USD)", "Mean tokens"],
     scored.launchers.map(item => [item.launcher, item.runs, showRate(item.planted), showRate(item.harvested), showCost(item.meanCostUsd), showTokens(item.meanTokens)]),
@@ -1957,7 +1980,10 @@ export function renderReport(scored: Report): string {
       item.cases.map(entry => [entry.case, entry.runs, showRate(entry.planted), showRate(entry.harvested), showRange(entry.plantedPerRun, percent), showRange(entry.noisePerRun, String)]),
     ));
     lines.push("", "### Entries", "");
-    lines.push(...table(["Case", "Entry", "Origin", "Verdict", "Reported"], item.entries.map(entry => [entry.case, entry.id, entry.origin, entry.verdict, showRate(entry)])));
+    lines.push(...table(
+      ["Case", "Entry", "Origin", "Verdict", "Reported", "Runs with a lower-grade mention"],
+      item.entries.map(entry => [entry.case, entry.id, entry.origin, entry.verdict, showRate(entry), entry.lower]),
+    ));
     lines.push("", "### Runs", "");
     lines.push(...table(
       ["Case", "Attempt", "Planted", "Harvested", "Noise", "Cost (USD)", "Tokens"],
@@ -1969,8 +1995,8 @@ export function renderReport(scored: Report): string {
   for (const pass of scored.agreement) {
     lines.push(`- Pass 1 and pass ${pass.pass}: ${showRate({ reported: pass.agreed, of: pass.compared, rate: pass.share })} of entry verdicts agree`);
     for (const item of pass.disagreements) {
-      const shown = (reported: boolean) => (reported ? "reported" : "not reported");
-      lines.push(`  - ${item.case} · ${item.launcher} · attempt ${item.attempt} · ${item.entry}: pass 1 ${shown(item.first)}, pass ${pass.pass} ${shown(item.later)}`);
+      const shown: Readonly<Record<Standing, string>> = { reported: "reported", lower: "reported at a lower grade", absent: "not reported" };
+      lines.push(`  - ${item.case} · ${item.launcher} · attempt ${item.attempt} · ${item.entry}: pass 1 ${shown[item.first]}, pass ${pass.pass} ${shown[item.later]}`);
     }
   }
   lines.push("", "## Awaiting judge", "", ...listing(scored.awaiting));
