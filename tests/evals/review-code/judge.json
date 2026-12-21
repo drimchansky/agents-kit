@@ -37,8 +37,12 @@
   "system": "You grade one code review against a list of known issues in the change it reviewed. Judge only from the text you are given. Answer only through the structured output.",
   "template": "judge-prompt.md",
   "unmatched": {
-    "graded": "List only the findings the review grades Critical or Major, and leave out Minor findings, notes, and suggestions.",
+    "graded": "List only the findings that the grade rules above would mark \"critical\", \"major\", or \"unstated\", and leave out those they would mark \"lower\".",
     "all": "List every finding the review reports, whatever its severity."
+  },
+  "grades": {
+    "counted": "A finding this review grades {words} is a Major finding.",
+    "lower": "A finding this review grades {words} is graded below Major."
   },
   "schema": {
     "type": "object",

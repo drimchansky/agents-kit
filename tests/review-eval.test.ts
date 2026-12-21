@@ -8,7 +8,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   GRADES, build, checkAnswer, classify, judgeContext, judgeInput, judgePrompt, judgeView, parseJudge, parseLaunchers, readJudge, readLaunchers, readPins, readRegistry,
-  readReviewers, renderReport, report, select, type Grade, type JudgeContext, type RegistryEntry,
+  readReviewers, renderReport, report, select, skillDigest, type Grade, type JudgeContext, type RegistryEntry,
 } from "../scripts/review-eval.ts";
 
 const REPO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -1224,7 +1224,21 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
       ["claude-kit-n5", "counted", "claude"],
       ["codex-kit-n5", "counted", "codex"],
       ["claude-code-review", "harvest", "claude"],
+      ["claude-code-review-default", "plain", "claude"],
     ]);
+  });
+
+  test("the scored built-in review entry is a plain launcher with grade words and hidden names, and otherwise equals the harvest entry", () => {
+    const scoredEntry = readLaunchers(SHIPPED_SUITE).get("claude-code-review-default")!;
+    assert.deepStrictEqual([scoredEntry.class, scoredEntry.prompt, scoredEntry.skill], ["plain", "/code-review xhigh --max-findings default", undefined]);
+    assert.deepStrictEqual(scoredEntry.grades, { counted: ["important"], lower: ["nit", "pre-existing", "pre_existing"] });
+    assert.deepStrictEqual(scoredEntry.hide, ["/code-review", "code-review", "Claude Code", "Claude", "Anthropic", "claude-opus-5-5", "Opus 5.5"]);
+    const { grades: _grades, hide: _hide, ...rest } = SHIPPED_LAUNCHERS["claude-code-review-default"];
+    const { findings: _findings, ...harvest } = SHIPPED_LAUNCHERS["claude-code-review"];
+    assert.deepStrictEqual(rest, { ...harvest, class: "plain", prompt: "/code-review xhigh --max-findings default" });
+    assert.strictEqual(SHIPPED_LAUNCHERS["claude-code-review"].prompt, "/code-review xhigh --max-findings all");
+    const masked = judgeInput("Claude Code's /code-review on Opus 5.5 (claude-opus-5-5) found nothing. Anthropic's CLAUDE.md applies.", [], scoredEntry.hide);
+    assert.strictEqual(masked, "<name>'s <name> on <name> (<name>) found nothing. <name>'s <name>.md applies.");
   });
 
   test("each five-pass entry equals its one-pass entry apart from the pass count and the prompt's -n 5", () => {
@@ -1307,6 +1321,27 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
     },
     { name: "a pass count that is not whole", entry: { ...SHIPPED_LAUNCHERS["claude-kit"], passes: 1.5 }, message: /positive whole "passes"/ },
     { name: "a home that leaves the home folder", entry: { ...valid, home: "../elsewhere" }, message: /plain path inside the tree: \.\.\/elsewhere/ },
+    { name: "a skill on a harvest launcher", entry: { ...valid, skill: [".tools/skills/demo"] }, message: /only a plain launcher reads "skill"$/ },
+    { name: "a skill on a counted launcher", entry: { ...SHIPPED_LAUNCHERS["claude-kit"], skill: [".tools/skills/demo"] }, message: /only a plain launcher reads "skill"$/ },
+    { name: "a skill that names no path", entry: { ...valid, class: "plain", findings: undefined, skill: [] }, message: /"skill" must name at least one path under the home/ },
+    { name: "hidden names on a harvest launcher", entry: { ...valid, hide: ["Claude Code"] }, message: /only a plain launcher reads "hide"$/ },
+    { name: "hidden names on a counted launcher", entry: { ...SHIPPED_LAUNCHERS["claude-kit"], hide: ["Claude Code"] }, message: /only a plain launcher reads "hide"$/ },
+    { name: "skill, grade words, and hidden names on a counted launcher", entry: { ...SHIPPED_LAUNCHERS["claude-kit"], hide: ["x"], grades: { lower: ["nit"] }, skill: ["x"] }, message: /only a plain launcher reads "skill", "grades", "hide"$/ },
+    { name: "hidden names that name nothing", entry: { ...valid, class: "plain", findings: undefined, hide: [] }, message: /"hide" must name at least one name/ },
+    { name: "grade words on a harvest launcher", entry: { ...valid, grades: { counted: ["important"] } }, message: /only a plain launcher reads "grades"$/ },
+    { name: "grade words on a counted launcher", entry: { ...SHIPPED_LAUNCHERS["claude-kit"], grades: { lower: ["nit"] } }, message: /only a plain launcher reads "grades"$/ },
+    { name: "grade words with no word", entry: { ...valid, class: "plain", findings: undefined, grades: { counted: [], lower: [] } }, message: /"grades" must name at least one grade word/ },
+    {
+      name: "a grade word on both sides",
+      entry: { ...valid, class: "plain", findings: undefined, grades: { counted: ["important", "Nit"], lower: ["nit"] } },
+      message: /"grades" lists Nit as counted and as lower/,
+    },
+    { name: "grade words on a side the rule lacks", entry: { ...valid, class: "plain", findings: undefined, grades: { minor: ["nit"] } }, message: /"grades" has unsupported fields: minor/ },
+    {
+      name: "a skill path that leaves the home folder",
+      entry: { ...valid, class: "plain", findings: undefined, skill: ["../elsewhere/demo"] },
+      message: /"skill" path must be a plain path inside the tree: \.\.\/elsewhere\/demo/,
+    },
     {
       name: "a reviewer record field the table does not define",
       entry: { ...SHIPPED_LAUNCHERS["claude-kit"], reviewerRecord: { tier: [{ type: "reviewer" }] } },
@@ -1494,12 +1529,30 @@ describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
     assert.strictEqual(judgeInput(reply, PINNED_MODELS), "Reviewed the migration by hand.");
   });
 
-  test("asks a counted run for Critical and Major unmatched findings and a harvest run for every unmatched finding", () => {
+  test("asks a counted run for the unmatched findings that count under the grade rule and a harvest run for every unmatched finding", () => {
     const graded = judgePrompt(shippedJudge, entries, "Findings.", "graded");
     const all = judgePrompt(shippedJudge, entries, "Findings.", "all");
     assert.ok(graded.includes(SHIPPED_JUDGE.unmatched.graded) && !graded.includes(SHIPPED_JUDGE.unmatched.all));
     assert.ok(all.includes(SHIPPED_JUDGE.unmatched.all) && !all.includes(SHIPPED_JUDGE.unmatched.graded));
-    assert.match(SHIPPED_JUDGE.unmatched.graded, /Critical or Major/);
+    assert.match(SHIPPED_JUDGE.unmatched.graded, /would mark "critical", "major", or "unstated", and leave out those they would mark "lower"/);
+    assert.ok(graded.indexOf('- "unstated" when the review grades none of its findings.') < graded.indexOf(SHIPPED_JUDGE.unmatched.graded));
+  });
+
+  test("names a launcher's grade words on their side of the rule and adds no sentence without them", () => {
+    const sentence = (side: "counted" | "lower", words: string) => SHIPPED_JUDGE.grades[side].replace("{words}", () => words);
+    const plain = judgePrompt(shippedJudge, entries, "Findings.", "graded");
+    assert.strictEqual(judgePrompt(shippedJudge, entries, "Findings.", "graded", undefined), plain);
+    assert.strictEqual(plain, JUDGE_TEMPLATE.replace("\n{grades}\n", "\n\n").replace("{unmatched}", SHIPPED_JUDGE.unmatched.graded).replace("{input}", "Findings.").replace("{entries}", entries.map(entryBlock).join("\n")));
+    for (const side of ["counted", "lower"] as const) assert.strictEqual(plain.includes(SHIPPED_JUDGE.grades[side].split("{words}")[0]), false, side);
+    const both = judgePrompt(shippedJudge, entries, "Findings.", "graded", { counted: ["important"], lower: ["nit", "pre-existing", "$& style"] });
+    const counted = sentence("counted", '"important"');
+    const lower = sentence("lower", '"nit", "pre-existing", or "$& style"');
+    assert.strictEqual(both, plain.replace("its findings.\n\nWhen the review", () => `its findings.\n\n${counted} ${lower}\n\nWhen the review`));
+    const lowerOnly = judgePrompt(shippedJudge, entries, "Findings.", "graded", { counted: [], lower: ["nit", "style"] });
+    assert.ok(lowerOnly.includes(`\n\n${sentence("lower", '"nit" or "style"')}\n\n`));
+    assert.strictEqual(lowerOnly.includes(SHIPPED_JUDGE.grades.counted.split("{words}")[1]), false);
+    assert.match(SHIPPED_JUDGE.grades.counted, /is a Major finding/);
+    assert.match(SHIPPED_JUDGE.grades.lower, /below Major/);
   });
 
   test("fills each template slot once, so reply text that looks like a slot stays as written", () => {
@@ -1579,6 +1632,13 @@ describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
     { name: "arguments without the model slot", entry: { ...SHIPPED_JUDGE, args: SHIPPED_JUDGE.args.filter((arg: string) => arg !== "{model}") }, message: /"args" must hold \{model\} once/ },
     { name: "a prompt slot used twice", entry: { ...SHIPPED_JUDGE, args: [...SHIPPED_JUDGE.args, "{prompt}", "{prompt}"] }, message: /"args" must hold \{prompt\} at most once/ },
     { name: "a template without the reply slot", entry: SHIPPED_JUDGE, template: "{entries} {unmatched}", message: /must hold \{input\} once/ },
+    { name: "a template without the grade-words slot", entry: SHIPPED_JUDGE, template: "{entries} {input} {unmatched}", message: /must hold \{grades\} once/ },
+    { name: "no grade-word sentences", entry: { ...SHIPPED_JUDGE, grades: undefined }, message: /"grades" must be an object/ },
+    {
+      name: "a grade-word sentence without the words slot",
+      entry: { ...SHIPPED_JUDGE, grades: { ...SHIPPED_JUDGE.grades, lower: "A lower grade." } },
+      message: /"grades" "lower" must hold \{words\} once/,
+    },
     { name: "a schema keyword the helper does not check", entry: { ...SHIPPED_JUDGE, schema: { ...SHIPPED_JUDGE.schema, minProperties: 1 } }, message: /"schema" has unsupported fields: minProperties/ },
     { name: "a field the judge entry does not define", entry: { ...SHIPPED_JUDGE, temperature: 0 }, message: /has unsupported fields: temperature/ },
     { name: "a template outside the suite", entry: { ...SHIPPED_JUDGE, template: "../prompt.md" }, message: /plain path inside the tree: \.\.\/prompt\.md/ },
@@ -1774,6 +1834,269 @@ describe("review-eval judge", { concurrency: 8 }, () => {
   });
 });
 
+const OUTSIDE_ENTRY = { ...shipped("claude-code-review"), class: "plain", findings: undefined, home: undefined };
+const OUTSIDE_REPLY = "1 finding:\n\n1. `src/tax.ts:1`: Tax is rounded once on the net total.\n";
+
+interface OutsideFixture extends Fixture {
+  readonly kit: string;
+  readonly runEnv: NodeJS.ProcessEnv;
+}
+
+function makeOutsideFixture(launchers: Record<string, unknown>, scenario: Scenario): OutsideFixture {
+  const fixture = makeSuite();
+  const kit = join(fixture.dir, "kit");
+  const bin = join(fixture.dir, "bin");
+  write(kit, KIT_FILES);
+  mkdirSync(bin);
+  assert.ok(GIT_PATH, "git must be on PATH");
+  symlinkSync(GIT_PATH, join(bin, "git"));
+  fakeCli(bin, fixture.dir, "claude");
+  fakeJudge(bin, fixture.dir);
+  writeJudge(fixture.suite);
+  write(fixture.suite, { "launchers.json": JSON.stringify({ launchers }) });
+  write(fixture.dir, { "scenario.json": JSON.stringify(scenario) });
+  return { ...fixture, kit, runEnv: { ...fixture.env, PATH: bin, TMPDIR: CASE_TEMP } };
+}
+
+function outsideHelper(fixture: OutsideFixture, command: string, results: string, ...args: string[]) {
+  return exec(process.execPath, [SCRIPT, command, results, "--suite", fixture.suite, "--kit", fixture.kit, ...args], { env: fixture.runEnv, encoding: "utf8" });
+}
+
+describe("review-eval launcher file", { concurrency: 4 }, () => {
+  let fixture: OutsideFixture;
+  let table: string;
+
+  function launcherFile(name: string, content: string | null): string {
+    const path = join(fixture.dir, "own", name);
+    if (content !== null) write(fixture.dir, { [join("own", name)]: content });
+    return path;
+  }
+
+  function helper(command: string, results: string, ...args: string[]) {
+    return outsideHelper(fixture, command, results, ...args);
+  }
+
+  before(() => {
+    fixture = makeOutsideFixture(
+      { "claude-kit": shipped("claude-kit") },
+      { claude: [{ reply: OUTSIDE_REPLY, reviewer: null }], judge: [{ answer: answer("unstated", false) }] },
+    );
+    table = join(fixture.suite, "launchers.json");
+  });
+
+  test("a plain launcher from a file outside the suite runs, is judged, and is scored, and the suite folder stays byte-identical", async () => {
+    const file = launcherFile("launchers.json", JSON.stringify({ launchers: { "outside-skill": OUTSIDE_ENTRY } }));
+    const results = join(fixture.dir, "results");
+    const suiteBytes = () => listFolder(fixture.suite).map(path => [path, readFileSync(join(fixture.suite, path), "base64")]);
+    const untouched = suiteBytes();
+    const ran = await helper("run", results, "--launchers", file, "--launcher", "outside-skill");
+    assert.strictEqual(ran.status, 0, ran.stderr);
+    assert.deepStrictEqual(
+      JSON.parse(ran.stdout).attempts.map((item: { launcher: string; outcome: string; class: string }) => [item.launcher, item.outcome, item.class]),
+      [["outside-skill", "completed", "counted"]],
+    );
+    const judged = await helper("judge", results, "--launchers", file);
+    assert.strictEqual(judged.status, 0, judged.stderr);
+    assert.deepStrictEqual(judgedList(judged.stdout), [["outside-skill", 1, 1, "judged", null]]);
+    assert.ok(savedPrompt(results, "outside-skill", 1).includes(OUTSIDE_REPLY.trim()));
+    const withFile = await helper("report", results, "--launchers", file, "--json");
+    assert.strictEqual(withFile.status, 0, withFile.stderr);
+    const scored = JSON.parse(withFile.stdout);
+    assert.deepStrictEqual(
+      scored.launchers.map((item: { launcher: string; runs: number; planted: object }) => [item.launcher, item.runs, item.planted]),
+      [["outside-skill", 1, { reported: 1, of: 1, rate: 1 }]],
+    );
+    assert.deepStrictEqual([scored.notCounted, scored.awaiting], [[], []]);
+    assert.deepStrictEqual([scored.launchers[0].class, scored.launchers[0].skillVersions], ["plain", []]);
+    const withoutFile = await helper("report", results, "--json");
+    assert.strictEqual(withoutFile.status, 0, withoutFile.stderr);
+    const bare = JSON.parse(withoutFile.stdout);
+    assert.deepStrictEqual(bare.launchers, []);
+    assert.deepStrictEqual(bare.notCounted, [{ case: CASE_ID, launcher: "outside-skill", attempt: 1, class: "counted", reason: "launcher outside-skill is not in the table" }]);
+    assert.deepStrictEqual(suiteBytes(), untouched);
+  });
+
+  test("refuses a launcher file that names an id the suite's table holds, is missing, or is malformed, and names the file", () => {
+    const taken = launcherFile("taken.json", JSON.stringify({ launchers: { "claude-kit": OUTSIDE_ENTRY } }));
+    const absent = launcherFile("absent.json", null);
+    const broken = launcherFile("broken.json", "{");
+    const bare = launcherFile("bare.json", JSON.stringify({ "outside-skill": OUTSIDE_ENTRY }));
+    const invalid = launcherFile("invalid.json", JSON.stringify({ launchers: { "outside-skill": { ...OUTSIDE_ENTRY, model: "opus" } } }));
+    const expected: ReadonlyArray<readonly [string, string]> = [
+      [taken, `${taken}: launcher claude-kit is already in ${table}`],
+      [absent, `cannot read ${absent}: ENOENT`],
+      [broken, `${broken} is not valid JSON`],
+      [bare, `${bare} must hold a "launchers" object`],
+      [invalid, `${invalid}: launcher outside-skill has unsupported fields: model`],
+    ];
+    for (const [file, message] of expected) {
+      assert.throws(() => readLaunchers(fixture.suite, file), { message });
+    }
+    assert.deepStrictEqual([...readLaunchers(fixture.suite).keys()], ["claude-kit"]);
+  });
+
+  test("run, judge, and report each stop on a refused launcher file before any launch", async () => {
+    const taken = launcherFile("taken-run.json", JSON.stringify({ launchers: { "claude-kit": OUTSIDE_ENTRY } }));
+    const absent = launcherFile("absent-judge.json", null);
+    const broken = launcherFile("broken-report.json", "[]");
+    const results = join(fixture.dir, "refused");
+    const refusals = [
+      await helper("run", results, "--launchers", taken, "--launcher", "claude-kit"),
+      await helper("judge", results, "--launchers", absent),
+      await helper("report", results, "--launchers", broken),
+    ];
+    assert.deepStrictEqual(refusals.map(result => [result.status, result.stdout, result.stderr.trim()]), [
+      [2, "", `${taken}: launcher claude-kit is already in ${table}`],
+      [2, "", `cannot read ${absent}: ENOENT`],
+      [2, "", `${broken} must hold a JSON object`],
+    ]);
+    assert.strictEqual(existsSync(results), false);
+  });
+});
+
+describe("review-eval grade words", { concurrency: 4 }, () => {
+  test("judge sends a launcher's grade words to the judge and none for a launcher without them", async () => {
+    const grades = { counted: ["important"], lower: ["nit", "pre-existing"] };
+    const fixture = makeOutsideFixture(
+      { "outside-graded": { ...OUTSIDE_ENTRY, grades }, "outside-skill": OUTSIDE_ENTRY },
+      { judge: [{ answer: answer("major", "lower") }, { answer: answer("unstated", false) }] },
+    );
+    const results = join(fixture.dir, "results");
+    for (const launcher of ["outside-graded", "outside-skill"]) savedAttempt({ suite: fixture.suite, results }, launcher, 1, { kitCommit: null }, { "reply.md": OUTSIDE_REPLY });
+    const judged = await outsideHelper(fixture, "judge", results);
+    assert.strictEqual(judged.status, 0, judged.stderr);
+    assert.deepStrictEqual(judgedList(judged.stdout), [["outside-graded", 1, 1, "judged", null], ["outside-skill", 1, 1, "judged", null]]);
+    const [graded, plain] = judgeCalls(fixture.dir).map(call => call.input);
+    const counted = SHIPPED_JUDGE.grades.counted.replace("{words}", '"important"');
+    const lower = SHIPPED_JUDGE.grades.lower.replace("{words}", '"nit" or "pre-existing"');
+    assert.ok(graded.includes(`\n\n${counted} ${lower}\n\n`));
+    assert.strictEqual(plain, graded.replace(`${counted} ${lower}\n\n`, ""));
+    for (const prompt of [graded, plain]) assert.ok(prompt.includes(SHIPPED_JUDGE.unmatched.graded));
+    assert.deepStrictEqual([savedPrompt(results, "outside-graded", 1), savedPrompt(results, "outside-skill", 1)], [graded, plain]);
+    assert.notStrictEqual(savedJudgment(results, "outside-graded", 1).digest, savedJudgment(results, "outside-skill", 1).digest);
+  });
+});
+
+describe("review-eval hidden names", { concurrency: 4 }, () => {
+  const hide = ["Claude", "claude code", "/Code-Review", "code-review", "claude-opus-5-5", "$& skill"];
+  const reply = [
+    "3 findings from CLAUDE CODE's /code-review on Claude-Opus-5-5:",
+    "",
+    "1. `src/tax.ts:1`: Tax is rounded once on the net total.",
+    "",
+    "Claude ran the Code-Review checks twice. The $& Skill note stays. Reviewed by hand, not by gpt-6.2-sol.",
+    "",
+  ].join("\n");
+  const hidden = [
+    "3 findings from <name>'s <name> on <model>:",
+    "",
+    "1. `src/tax.ts:1`: Tax is rounded once on the net total.",
+    "",
+    "<name> ran the <name> checks twice. The <name> note stays. Reviewed by hand, not by <model>.",
+  ].join("\n");
+
+  test("replaces each hidden name in any letter case, a containing name first, after the pinned models", () => {
+    assert.strictEqual(judgeInput(reply, PINNED_MODELS, hide), hidden);
+    assert.strictEqual(judgeInput(reply, PINNED_MODELS, [...hide].reverse()), hidden);
+    assert.strictEqual(judgeInput(reply, PINNED_MODELS), reply.trim().replace("gpt-6.2-sol", "<model>").replace("Claude-Opus-5-5", "<model>"));
+    assert.strictEqual(judgeInput("Claude Code and claude-opus-5-5[1m].", PINNED_MODELS, ["claude"]), "<name> Code and <model>.");
+  });
+
+  test("judge sends a prompt without the launcher's hidden names and leaves the saved reply whole", async () => {
+    const fixture = makeOutsideFixture(
+      { "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit"), "outside-named": { ...OUTSIDE_ENTRY, hide }, "outside-skill": OUTSIDE_ENTRY },
+      { judge: [{ answer: answer("unstated", false) }, { answer: answer("unstated", false) }] },
+    );
+    const results = join(fixture.dir, "results");
+    for (const launcher of ["outside-named", "outside-skill"]) savedAttempt({ suite: fixture.suite, results }, launcher, 1, { kitCommit: null }, { "reply.md": reply });
+    const judged = await outsideHelper(fixture, "judge", results);
+    assert.strictEqual(judged.status, 0, judged.stderr);
+    const [named, plain] = judgeCalls(fixture.dir).map(call => call.input);
+    assert.ok(named.includes(`<review>\n${hidden}\n</review>`));
+    for (const name of hide) assert.strictEqual(named.toLowerCase().includes(name.toLowerCase()), false, name);
+    assert.ok(plain.includes("CLAUDE CODE's /code-review on <model>"));
+    assert.strictEqual(savedPrompt(results, "outside-named", 1), named);
+    for (const launcher of ["outside-named", "outside-skill"]) assert.strictEqual(readFileSync(join(results, "runs", CASE_ID, launcher, "1", "reply.md"), "utf8"), reply);
+  });
+});
+
+describe("review-eval skill version", { concurrency: 4 }, () => {
+  const skillPath = join(".tools", "skills", "demo");
+  const skillFiles: Files = { "SKILL.md": "# Demo review\n\nReview the change.\n", [join("notes", "grades.md")]: "Grade every finding.\n" };
+
+  function skillHome(files: Files = skillFiles): string {
+    const home = mkdtempSync(join(TEST_ROOT, "skill-"));
+    write(join(home, skillPath), files);
+    return home;
+  }
+
+  test("the digest is the same for two reads and changes with a file's content or path", () => {
+    const home = skillHome();
+    const first = skillDigest(home, [skillPath]);
+    assert.match(first, /^[0-9a-f]{64}$/);
+    assert.strictEqual(skillDigest(home, [skillPath]), first);
+    assert.strictEqual(skillDigest(skillHome(), [skillPath]), first);
+    assert.notStrictEqual(skillDigest(skillHome({ ...skillFiles, "SKILL.md": "# Demo review\n\nReview the change twice.\n" }), [skillPath]), first);
+    assert.notStrictEqual(skillDigest(skillHome({ "SKILL.md": skillFiles["SKILL.md"], [join("notes", "grading.md")]: "Grade every finding.\n" }), [skillPath]), first);
+    assert.strictEqual(skillDigest(home, [join(skillPath, "notes"), join(skillPath, "SKILL.md")]), skillDigest(home, [join(skillPath, "SKILL.md"), join(skillPath, "notes")]));
+  });
+
+  test("the digest follows a linked skill folder and skips .git", () => {
+    const first = skillDigest(skillHome(), [skillPath]);
+    const linked = mkdtempSync(join(TEST_ROOT, "skill-"));
+    write(join(linked, "store", "demo"), { ...skillFiles, [join(".git", "HEAD")]: "ref: refs/heads/main\n" });
+    mkdirSync(join(linked, ".tools", "skills"), { recursive: true });
+    symlinkSync(join(linked, "store", "demo"), join(linked, skillPath));
+    symlinkSync(join(linked, "store"), join(linked, "store", "demo", "notes", "loop"));
+    assert.strictEqual(skillDigest(linked, [skillPath]), first);
+    writeFileSync(join(linked, "store", "demo", "SKILL.md"), "# Demo review\n\nChanged behind the link.\n");
+    assert.notStrictEqual(skillDigest(linked, [skillPath]), first);
+  });
+
+  test("a missing skill path is named", () => {
+    const home = skillHome();
+    assert.throws(() => skillDigest(home, [skillPath, join(".tools", "skills", "absent")]), { message: `cannot read the skill path ${join(home, ".tools", "skills", "absent")}: ENOENT` });
+  });
+
+  test("run stops on a missing skill path, records the digest, refuses after a change, and stops a suite whose skill changes under it", async () => {
+    const skillFile = join(skillPath, "SKILL.md");
+    const fixture = makeOutsideFixture(
+      { "outside-skill": { ...OUTSIDE_ENTRY, skill: [skillPath] } },
+      { claude: [{ reply: OUTSIDE_REPLY, reviewer: null }] },
+    );
+    const results = join(fixture.dir, "results");
+    const launched = () => (existsSync(join(fixture.dir, "calls")) ? readdirSync(join(fixture.dir, "calls")).length : 0);
+    const record = (attempt: number) => JSON.parse(readFileSync(join(results, "runs", CASE_ID, "outside-skill", String(attempt), "attempt.json"), "utf8"));
+    const missing = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill");
+    assert.deepStrictEqual([missing.status, missing.stdout, missing.stderr.trim()], [2, "", `cannot read the skill path ${join(fixture.home, skillPath)}: ENOENT`]);
+    assert.deepStrictEqual([existsSync(results), launched()], [false, 0]);
+
+    write(join(fixture.home, skillPath), skillFiles);
+    const first = skillDigest(fixture.home, [skillPath]);
+    const ran = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill");
+    assert.strictEqual(ran.status, 0, ran.stderr);
+    assert.deepStrictEqual([record(1).class, record(1).skillDigest, JSON.parse(ran.stdout).skillChanges], ["counted", first, []]);
+
+    write(fixture.home, { [skillFile]: "# Demo review\n\nReview the change twice.\n" });
+    const second = skillDigest(fixture.home, [skillPath]);
+    const refused = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "2");
+    assert.deepStrictEqual([refused.status, refused.stdout, refused.stderr.trim()], [
+      1, "", `run refused: the skill files of launcher outside-skill differ from its saved runs: saved ${first}, now ${second}`,
+    ]);
+    assert.strictEqual(launched(), 1);
+
+    write(fixture.home, { [skillFile]: skillFiles["SKILL.md"] });
+    write(fixture.dir, { "scenario.json": JSON.stringify({ claude: [{}, { reply: OUTSIDE_REPLY, reviewer: null, touch: { path: join(fixture.home, skillFile), content: "# Demo review\n\nReview the change twice.\n" } }] }) });
+    const stopped = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "3");
+    const change = `the skill files of launcher outside-skill changed during the suite: ${first} -> ${second}`;
+    assert.strictEqual(stopped.status, 1, stopped.stderr);
+    assert.match(stopped.stderr, new RegExp(`^a skill's files changed during the suite, so no further run was started:\\n  ${change}$`, "m"));
+    assert.deepStrictEqual(JSON.parse(stopped.stdout).skillChanges, [change]);
+    assert.deepStrictEqual([record(2).outcome, record(2).class, record(2).classReason, record(2).skillDigest], ["completed", "not-counted", change, first]);
+    assert.strictEqual(launched(), 2);
+  });
+});
+
 const REPORT_ENTRIES = [
   { ...ENTRY, id: "p1", origin: "planted", verdict: "must-catch" },
   { ...ENTRY, id: "p2", origin: "planted", verdict: "must-catch" },
@@ -1795,12 +2118,12 @@ interface ReportFixture {
 
 type VerdictOptions = Readonly<{ unmatched?: readonly object[]; failed?: string; stale?: boolean; grades?: Readonly<Record<string, Grade>> }>;
 
-function makeReportFixture(entries: readonly object[]): ReportFixture {
+function makeReportFixture(entries: readonly object[], added: Record<string, unknown> = {}): ReportFixture {
   const fixture = makeSuite({ registry: { entries } });
   const kit = join(fixture.dir, "kit");
   write(kit, KIT_FILES);
   write(fixture.suite, { "launchers.json": JSON.stringify({ launchers: {
-    "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit"), "claude-code-review": shipped("claude-code-review"),
+    "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit"), "claude-code-review": shipped("claude-code-review"), ...added,
   } }) });
   writeJudge(fixture.suite);
   return { suite: fixture.suite, kit, results: join(fixture.dir, "results"), context: judgeContext(fixture.suite, kit, [CASE_ID]) };
@@ -2066,6 +2389,91 @@ describe("review-eval report grades", { concurrency: 6 }, () => {
     ]) {
       assert.ok(lines.includes(line), line);
     }
+  });
+});
+
+describe("review-eval report on skills from outside the kit", { concurrency: 6 }, () => {
+  const first = "a".repeat(64);
+  const second = "b".repeat(64);
+  const withSkill = { ...OUTSIDE_ENTRY, skill: [join(".tools", "skills", "demo")] };
+  const reply = { "reply.md": OUTSIDE_REPLY };
+  let scored: ReturnType<typeof report>;
+  let kitOnly: ReturnType<typeof report>;
+  let lines: string[];
+
+  function section(heading: string): string[] {
+    const start = lines.indexOf(heading);
+    const end = lines.findIndex((line, index) => index > start && line.startsWith("## "));
+    return start === -1 ? [] : lines.slice(start + 1, end === -1 ? lines.length : end);
+  }
+
+  function rows(heading: string): string[] {
+    return section(heading).filter(line => line.startsWith("| ") && !line.startsWith("| ---"));
+  }
+
+  before(() => {
+    const fixture = makeReportFixture(REPORT_ENTRIES, { "outside-one": withSkill, "outside-two": withSkill, "outside-bare": OUTSIDE_ENTRY });
+    savedAttempt(fixture, "claude-kit", 1, { version: CLAUDE_VERSION, usage: { costUsd: 2 } }, { "reply.md": CLAUDE_REPLY });
+    savedVerdicts(fixture, "claude-kit", 1, "counted", 1, ["p1", "h1"]);
+    kitOnly = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
+    savedAttempt(fixture, "outside-one", 1, { version: CLAUDE_VERSION, skillDigest: first, usage: { costUsd: 1 } }, reply);
+    savedVerdicts(fixture, "outside-one", 1, "counted", 1, ["p1", "p2", "n1"]);
+    savedAttempt(fixture, "outside-two", 1, { version: CLAUDE_VERSION, skillDigest: first }, reply);
+    savedVerdicts(fixture, "outside-two", 1, "counted", 1, ["p1"]);
+    savedAttempt(fixture, "outside-two", 2, { version: CLAUDE_VERSION, skillDigest: second, class: "not-counted", classReason: "session exit status 1" }, reply);
+    savedAttempt(fixture, "outside-bare", 1, { version: CLAUDE_VERSION }, reply);
+    savedVerdicts(fixture, "outside-bare", 1, "counted", 1, []);
+    scored = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
+    lines = renderReport(scored).split("\n");
+  });
+
+  test("gives each launcher its class and the skill versions of its runs", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => [item.launcher, item.class, item.skillVersions, item.runs]), [
+      ["claude-kit", "counted", [], 1],
+      ["outside-bare", "plain", [], 1],
+      ["outside-one", "plain", [first], 1],
+      ["outside-two", "plain", [first, second], 1],
+    ]);
+  });
+
+  test("leaves a kit launcher's scores and rows as they are without the outside runs", () => {
+    assert.deepStrictEqual(scored.launchers[0], kitOnly.launchers[0]);
+    const without = renderReport(kitOnly).split("\n");
+    const scores = section("## Scores");
+    assert.deepStrictEqual(scores, without.slice(without.indexOf("## Scores") + 1, without.indexOf("## claude-kit")));
+    assert.deepStrictEqual(rows("## Scores").slice(1), ["| claude-kit | 1 | 50% (1/2) | 100% (1/1) | $2.0000 | not recorded |"]);
+    assert.deepStrictEqual(section("## claude-kit"), without.slice(without.indexOf("## claude-kit") + 1, without.indexOf("## Pass agreement")));
+    assert.strictEqual(without.includes("## Skills from outside the kit"), false);
+  });
+
+  test("shows a plain launcher only in the table for skills from outside the kit, with its skill version, a mixed mark, or not declared", () => {
+    assert.deepStrictEqual(rows("## Skills from outside the kit"), [
+      "| Launcher | Skill version | Judged runs | Planted catch rate | Harvested catch rate | Mean cost (USD) | Mean tokens |",
+      "| outside-bare | not declared | 1 | 0% (0/2) | 0% (0/1) | not recorded | not recorded |",
+      `| outside-one | ${first.slice(0, 12)} | 1 | 100% (2/2) | 0% (0/1) | $1.0000 | not recorded |`,
+      `| outside-two | ${first.slice(0, 12)}, ${second.slice(0, 12)} (**mixed skill versions**) | 1 | 50% (1/2) | 0% (0/1) | not recorded | not recorded |`,
+    ]);
+    for (const line of [
+      "- Skill version, outside-bare: not declared",
+      `- Skill version, outside-one: ${first}`,
+      `- Skill version, outside-two: ${first}, ${second} (**mixed skill versions**)`,
+    ]) {
+      assert.ok(lines.includes(line), line);
+    }
+    assert.strictEqual(lines.some(line => line.startsWith("- Skill version, claude-kit")), false);
+    assert.deepStrictEqual(lines.filter(line => line.startsWith("## ")), [
+      "## Scores", "## Skills from outside the kit", "## claude-kit", "## outside-bare", "## outside-one", "## outside-two",
+      "## Pass agreement", "## Awaiting judge", "## Not counted or failed", "## Unmatched findings",
+    ]);
+  });
+
+  test("names the missing kit rows when only an outside skill has counted runs", () => {
+    const fixture = makeReportFixture(REPORT_ENTRIES, { "outside-bare": OUTSIDE_ENTRY });
+    savedAttempt(fixture, "outside-bare", 1, { version: CLAUDE_VERSION }, reply);
+    savedVerdicts(fixture, "outside-bare", 1, "counted", 1, ["p1"]);
+    const alone = renderReport(report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit })).split("\n");
+    assert.ok(alone.includes("No kit launcher has a counted run."));
+    assert.ok(alone.includes("| outside-bare | not declared | 1 | 50% (1/2) | 0% (0/1) | not recorded | not recorded |"));
   });
 });
 

@@ -7,7 +7,7 @@ Give each known issue a grade. Use "absent" for an issue the review did not repo
 - "critical" or "major" when the review reports it as a Critical or a Major finding.
 - "lower" when the review grades it below Major, or lists it as a note, a suggestion, an improvement, or an FYI item instead of a graded finding.
 - "unstated" when the review grades none of its findings.
-
+{grades}
 When the review reports an issue in more than one place, use the highest of those grades.
 
 Then list the review's findings that match no known issue. {unmatched} For each one, give its severity as the review states it, or "unstated" when the review states none. Give its location as the review gives it, and summarize it in one sentence.

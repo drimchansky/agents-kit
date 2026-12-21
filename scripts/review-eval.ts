@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { devNull, homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,9 +8,9 @@ import { Control, runProcess, type ProcessResult } from "./executor-run.ts";
 
 const USAGE = [
   "usage: node scripts/review-eval.ts build <case> <target> [--suite <dir>]",
-  "       node scripts/review-eval.ts run <results> --launcher <id>... [--case <id>]... [--runs N] [--extra K] [--suite <dir>] [--kit <dir>]",
-  "       node scripts/review-eval.ts judge <results> [--case <id>]... [--passes N] [--suite <dir>] [--kit <dir>]",
-  "       node scripts/review-eval.ts report <results> [--case <id>]... [--json] [--suite <dir>] [--kit <dir>]",
+  "       node scripts/review-eval.ts run <results> --launcher <id>... [--case <id>]... [--runs N] [--extra K] [--launchers <file>] [--suite <dir>] [--kit <dir>]",
+  "       node scripts/review-eval.ts judge <results> [--case <id>]... [--passes N] [--launchers <file>] [--suite <dir>] [--kit <dir>]",
+  "       node scripts/review-eval.ts report <results> [--case <id>]... [--json] [--launchers <file>] [--suite <dir>] [--kit <dir>]",
 ].join("\n");
 const HELPER_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_SUITE = join(HELPER_ROOT, "tests", "evals", "review-code");
@@ -21,7 +21,10 @@ const ORIGINS = ["planted", "harvested"] as const;
 const VERDICTS = ["must-catch", "noise"] as const;
 const ZONED_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/;
 const CLASSES = ["counted", "plain", "harvest"] as const;
-const LAUNCHER_FIELDS = ["class", "home", "pin", "passes", "command", "args", "prompt", "version", "timeoutSeconds", "reply", "usage", "findings", "reviewerRecord", "reviewerFiles"];
+const LAUNCHER_FIELDS = ["class", "home", "pin", "passes", "command", "args", "prompt", "version", "timeoutSeconds", "reply", "usage", "findings", "reviewerRecord", "reviewerFiles", "skill", "grades", "hide"];
+const PLAIN_FIELDS = ["skill", "grades", "hide"];
+const GRADE_SIDES = ["counted", "lower"] as const;
+const WORDS = "{words}";
 const RECORD_FIELDS = ["model", "effort", "fallback"] as const;
 const FILE_FIELDS = ["ids", "path", "model", "effort", "usage"] as const;
 const REVIEWER_ID = "{id}";
@@ -32,10 +35,11 @@ const USER_HOOK_ENTRY = /^hooks\.\w+\[\d+\] is not a kit entry\b/;
 const REVIEW_PASS_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Review pass[*_`]*:[*_`\s]*(.*?)[*_`\s]*$/;
 const REVIEWED_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Reviewed[*_`]*:?[*_`]*\s+(?:Reviewed\s+)?(?:branch|range|paths)\b/;
 const MODEL_MASK = "<model>";
-const JUDGE_FIELDS = ["command", "model", "args", "version", "timeoutSeconds", "answer", "modelRecords", "usage", "system", "template", "unmatched", "schema"];
+const NAME_MASK = "<name>";
+const JUDGE_FIELDS = ["command", "model", "args", "version", "timeoutSeconds", "answer", "modelRecords", "usage", "system", "template", "unmatched", "grades", "schema"];
 const JUDGE_SLOTS = ["{model}", "{system}", "{schema}"];
-const TEMPLATE_SLOT = /\{(entries|input|unmatched)\}/g;
-const TEMPLATE_SLOTS = ["{entries}", "{input}", "{unmatched}"];
+const TEMPLATE_SLOT = /\{(entries|input|unmatched|grades)\}/g;
+const TEMPLATE_SLOTS = ["{entries}", "{input}", "{unmatched}", "{grades}"];
 const SCOPES = ["graded", "all"] as const;
 export const GRADES = ["critical", "major", "lower", "unstated", "absent"] as const;
 const SCHEMA_KEYWORDS = ["type", "properties", "required", "additionalProperties", "items", "enum", "description"];
@@ -141,6 +145,9 @@ export interface Launcher {
   readonly passes: number;
   readonly reviewerRecord: Readonly<Partial<Record<(typeof RECORD_FIELDS)[number], Selector>>> | undefined;
   readonly reviewerFiles: ReviewerFiles | undefined;
+  readonly skill: readonly string[] | undefined;
+  readonly grades: Readonly<Record<(typeof GRADE_SIDES)[number], readonly string[]>> | undefined;
+  readonly hide: readonly string[] | undefined;
   readonly entry: Record<string, unknown>;
   readonly digest: string;
 }
@@ -153,6 +160,7 @@ export interface RunRequest {
   readonly runs: number;
   readonly extra: number;
   readonly kit: string;
+  readonly launcherFile?: string;
 }
 
 export interface Pins {
@@ -195,6 +203,7 @@ interface AttemptRecord {
   reviewers: Array<{ id: string; files: string[]; model: string[]; effort: string[]; usage: unknown }>;
   findings: number | null;
   kitCommit: string | null;
+  skillDigest: string | null;
   class: RunClass | null;
   classReason: string | null;
   kitChanges: string[];
@@ -210,6 +219,7 @@ interface AttemptPlan {
   readonly names: readonly string[];
   readonly outside: readonly string[];
   readonly kitCommit: string | null;
+  readonly skillDigest: string | null;
   readonly pins: Pins | undefined;
 }
 
@@ -218,6 +228,7 @@ export interface RunSummary {
   readonly cancelled: NodeJS.Signals | null;
   readonly kitCommit: string | null;
   readonly kitChanges: readonly string[];
+  readonly skillChanges: readonly string[];
   readonly attempts: ReadonlyArray<Pick<AttemptRecord, "case" | "launcher" | "attempt" | "outcome" | "reason" | "class" | "classReason">>;
 }
 
@@ -573,6 +584,23 @@ function readLauncher(id: string, value: unknown, label: string): Launcher {
     throw new Unrunnable(`${where}: only a counted launcher reads "pin", "passes", "reviewerRecord", and "reviewerFiles"`);
   }
   if (runClass === "counted" && home === undefined) throw new Unrunnable(`${where}: a counted launcher needs the "home" its kit is installed in`);
+  const misplaced = PLAIN_FIELDS.filter(field => value[field] !== undefined);
+  if (runClass !== "plain" && misplaced.length > 0) throw new Unrunnable(`${where}: only a plain launcher reads ${misplaced.map(field => `"${field}"`).join(", ")}`);
+  const skill = value.skill === undefined ? undefined : textList(value.skill, `${where} "skill"`).map(path => treePath(path, where, `"skill" path`));
+  if (skill?.length === 0) throw new Unrunnable(`${where} "skill" must name at least one path under the home`);
+  const hide = value.hide === undefined ? undefined : textList(value.hide, `${where} "hide"`);
+  if (hide?.length === 0) throw new Unrunnable(`${where} "hide" must name at least one name`);
+  let grades: Launcher["grades"];
+  if (value.grades !== undefined) {
+    const source = value.grades;
+    if (!isRecord(source)) throw new Unrunnable(`${where} "grades" must be an object`);
+    onlyKeys(source, GRADE_SIDES, `${where} "grades"`);
+    const words = (side: (typeof GRADE_SIDES)[number]) => (source[side] === undefined ? [] : textList(source[side], `${where} "grades" "${side}"`));
+    grades = { counted: words("counted"), lower: words("lower") };
+    if (grades.counted.length + grades.lower.length === 0) throw new Unrunnable(`${where} "grades" must name at least one grade word`);
+    const both = grades.counted.find(word => grades?.lower.some(other => other.toLowerCase() === word.toLowerCase()));
+    if (both !== undefined) throw new Unrunnable(`${where} "grades" lists ${both} as counted and as lower`);
+  }
   const passes = runClass === "counted" ? value.passes : 1;
   if (typeof passes !== "number" || !Number.isInteger(passes) || passes < 1) throw new Unrunnable(`${where} needs a positive whole "passes"`);
   let reviewerRecord: Launcher["reviewerRecord"];
@@ -611,6 +639,9 @@ function readLauncher(id: string, value: unknown, label: string): Launcher {
     passes,
     reviewerRecord,
     reviewerFiles,
+    skill,
+    grades,
+    hide,
     entry: value,
     digest: createHash("sha256").update(canonical({ [id]: value })).digest("hex"),
   };
@@ -622,9 +653,34 @@ export function parseLaunchers(source: unknown, label: string): Map<string, Laun
   return new Map(Object.entries(source.launchers).map(([id, value]) => [id, readLauncher(id, value, label)]));
 }
 
-export function readLaunchers(suite: string): Map<string, Launcher> {
+export function readLaunchers(suite: string, launcherFile?: string): Map<string, Launcher> {
   const path = join(resolve(suite), "launchers.json");
-  return parseLaunchers(readRecord(path), path);
+  const table = parseLaunchers(readRecord(path), path);
+  if (launcherFile === undefined) return table;
+  const added = resolve(launcherFile);
+  for (const [id, launcher] of parseLaunchers(readRecord(added), added)) {
+    if (table.has(id)) throw new Unrunnable(`${added}: launcher ${id} is already in ${path}`);
+    table.set(id, launcher);
+  }
+  return table;
+}
+
+function skillFiles(path: string, name: string, above: readonly string[]): Array<readonly [string, string]> {
+  let folder = false;
+  try {
+    const found = statSync(path);
+    if (found.isFile()) return [[name, createHash("sha256").update(readFileSync(path)).digest("hex")]];
+    folder = found.isDirectory();
+  } catch (error) {
+    throw new Unrunnable(`cannot read the skill path ${path}: ${errorCode(error)}`);
+  }
+  const real = physical(path);
+  if (!folder || above.includes(real)) return [];
+  return readdirSync(path).filter(entry => entry !== ".git").sort().flatMap(entry => skillFiles(join(path, entry), `${name}/${entry}`, [...above, real]));
+}
+
+export function skillDigest(home: string, paths: readonly string[]): string {
+  return sha256([...paths].sort().flatMap(path => skillFiles(join(home, path), path, [])));
 }
 
 export function select(events: readonly unknown[], selector: Selector): unknown[] {
@@ -1015,6 +1071,7 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
     reviewers: [],
     findings: null,
     kitCommit: plan.kitCommit,
+    skillDigest: plan.skillDigest,
     class: null,
     classReason: null,
     kitChanges: [],
@@ -1103,13 +1160,14 @@ export async function run(request: RunRequest): Promise<RunSummary> {
   const suiteDir = resolve(request.suite);
   const caseIds = request.cases.length > 0 ? [...request.cases] : listCases(suiteDir);
   for (const caseId of caseIds) prepareCase(suiteDir, caseId);
-  const table = readLaunchers(suiteDir);
+  const table = readLaunchers(suiteDir, request.launcherFile);
   if (request.launchers.length === 0) throw new Unrunnable(`run needs at least one --launcher\n${USAGE}`);
   const launchers = request.launchers.map(id => {
     const launcher = table.get(id);
     if (launcher === undefined) throw new Unrunnable(`unknown launcher ${id}; the table holds ${[...table.keys()].join(", ")}`);
     return launcher;
   });
+  const skills = new Map(launchers.flatMap(launcher => (launcher.skill === undefined ? [] : [[launcher.id, skillDigest(homedir(), launcher.skill)] as const])));
   const kitRoot = physical(resolve(request.kit));
   const pins = new Map<string, Pins>();
   for (const launcher of launchers) {
@@ -1137,6 +1195,14 @@ export async function run(request: RunRequest): Promise<RunSummary> {
     const before = saved?.homes[name];
     if (before !== undefined && before !== path) throw new Refused(`run refused: the install differs from the saved results: ${name} was ${before}, now ${path}`);
   }
+  const existing = readAttempts(results);
+  for (const launcher of launchers) {
+    const now = skills.get(launcher.id);
+    const before = distinct(existing.filter(record => record.launcher === launcher.id && record.launcherDigest === launcher.digest).map(record => record.skillDigest));
+    if (now !== undefined && before.some(digest => digest !== now)) {
+      throw new Refused(`run refused: the skill files of launcher ${launcher.id} differ from its saved runs: saved ${before.join(", ")}, now ${now}`);
+    }
+  }
   try {
     mkdirSync(results, { recursive: true });
   } catch (error) {
@@ -1144,7 +1210,6 @@ export async function run(request: RunRequest): Promise<RunSummary> {
   }
   const kitCommit = start?.commit ?? saved?.kitCommit ?? null;
   writeJson(join(results, "suite.json"), { kitCommit, homes: { ...saved?.homes, ...Object.fromEntries(homes) } });
-  const existing = readAttempts(results);
   const taken = new Set(existing.map(record => record.casePath));
   const names = [...new Set([
     ...caseIds,
@@ -1153,6 +1218,7 @@ export async function run(request: RunRequest): Promise<RunSummary> {
   ].map(name => name.toLowerCase()))];
   const session = new Session();
   const performed: AttemptRecord[] = [];
+  const skillChanges: string[] = [];
   await withSignals(session, async () => {
     for (const caseId of caseIds) {
       for (const launcher of launchers) {
@@ -1160,13 +1226,20 @@ export async function run(request: RunRequest): Promise<RunSummary> {
         const current = existing.filter(record => record.case === caseId && record.launcher === launcher.id && record.launcherDigest === launcher.digest);
         let tried = current.filter(record => record.outcome === "completed" || record.outcome === "failed").length;
         let usable = current.filter(isUsable).length;
-        while (usable < request.runs && tried < request.runs + request.extra && session.cancelled === null) {
+        while (usable < request.runs && tried < request.runs + request.extra && session.cancelled === null && skillChanges.length === 0) {
           const number = (numberedDirs(folder).at(-1) ?? 0) + 1;
           mkdirSync(folder, { recursive: true });
           const record = await attempt({
             suite: suiteDir, caseId, launcher, attempt: number, dir: join(folder, String(number)), taken, names,
-            outside: [results, HELPER_ROOT, kitRoot, suiteDir], kitCommit: start?.commit ?? null, pins: pins.get(launcher.id),
+            outside: [results, HELPER_ROOT, kitRoot, suiteDir], kitCommit: start?.commit ?? null, skillDigest: skills.get(launcher.id) ?? null, pins: pins.get(launcher.id),
           }, session);
+          const skillNow = launcher.skill === undefined ? null : skillDigest(homedir(), launcher.skill);
+          if (skillNow !== record.skillDigest) {
+            const change = `the skill files of launcher ${launcher.id} changed during the suite: ${record.skillDigest} -> ${skillNow}`;
+            skillChanges.push(change);
+            if (record.class === "counted") Object.assign(record, { class: "not-counted", classReason: change });
+            writeJson(join(attemptDir(results, record), "attempt.json"), record);
+          }
           performed.push(record);
           if (record.outcome === "completed" || record.outcome === "failed") tried += 1;
           if (isUsable(record)) usable += 1;
@@ -1195,6 +1268,7 @@ export async function run(request: RunRequest): Promise<RunSummary> {
     cancelled: session.cancelled,
     kitCommit,
     kitChanges,
+    skillChanges,
     attempts: performed.map(record => ({
       case: record.case, launcher: record.launcher, attempt: record.attempt, outcome: record.outcome, reason: record.reason,
       class: record.class, classReason: record.classReason,
@@ -1220,6 +1294,7 @@ export interface Judge {
   readonly system: string;
   readonly template: string;
   readonly unmatched: Readonly<Record<Scope, string>>;
+  readonly grades: Readonly<Record<(typeof GRADE_SIDES)[number], string>>;
   readonly schema: Readonly<Record<string, unknown>>;
   readonly entry: Readonly<Record<string, unknown>>;
 }
@@ -1287,6 +1362,7 @@ export interface JudgeRequest {
   readonly cases: readonly string[];
   readonly passes: number;
   readonly kit: string;
+  readonly launcherFile?: string;
 }
 
 export interface JudgeSummary {
@@ -1388,6 +1464,14 @@ export function parseJudge(source: unknown, template: (name: string) => string, 
   const unmatched = source.unmatched;
   if (!isRecord(unmatched)) throw new Unrunnable(`${label} "unmatched" must be an object`);
   onlyKeys(unmatched, SCOPES, `${label} "unmatched"`);
+  const grades = source.grades;
+  if (!isRecord(grades)) throw new Unrunnable(`${label} "grades" must be an object`);
+  onlyKeys(grades, GRADE_SIDES, `${label} "grades"`);
+  const gradeSentence = (side: (typeof GRADE_SIDES)[number]) => {
+    const sentence = requiredText(grades, side, `${label} "grades"`);
+    if (sentence.split(WORDS).length !== 2) throw new Unrunnable(`${label} "grades" "${side}" must hold ${WORDS} once`);
+    return sentence;
+  };
   const name = treePath(source.template, label, `"template"`);
   const text = template(name);
   for (const slot of TEMPLATE_SLOTS) {
@@ -1406,6 +1490,7 @@ export function parseJudge(source: unknown, template: (name: string) => string, 
     system: requiredText(source, "system", label),
     template: text,
     unmatched: { graded: requiredText(unmatched, "graded", `${label} "unmatched"`), all: requiredText(unmatched, "all", `${label} "unmatched"`) },
+    grades: { counted: gradeSentence("counted"), lower: gradeSentence("lower") },
     schema: source.schema as Record<string, unknown>,
     entry: { ...source, template: text },
   };
@@ -1416,17 +1501,28 @@ export function readJudge(suite: string): Judge {
   return parseJudge(readRecord(path), name => readText(join(resolve(suite), name)), path);
 }
 
-export function judgeInput(text: string, models: readonly string[]): string {
-  const kept = text.split(/\r?\n/).filter(line => !REVIEW_PASS_LINE.test(line) && !REVIEWED_LINE.test(line)).join("\n").trim();
-  const ids = [...new Set(models.flatMap(model => [`${normalModel(model)}[1m]`, normalModel(model)]))].sort((left, right) => right.length - left.length);
-  return ids.reduce((masked, id) => masked.replace(new RegExp(id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), MODEL_MASK), kept);
+function masked(text: string, names: readonly string[], mask: string): string {
+  return [...new Set(names)].sort((left, right) => right.length - left.length)
+    .reduce((kept, name) => kept.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), () => mask), text);
 }
 
-export function judgePrompt(judge: Judge, entries: readonly RegistryEntry[], input: string, scope: Scope): string {
+export function judgeInput(text: string, models: readonly string[], hide: readonly string[] = []): string {
+  const kept = text.split(/\r?\n/).filter(line => !REVIEW_PASS_LINE.test(line) && !REVIEWED_LINE.test(line)).join("\n").trim();
+  return masked(masked(kept, models.flatMap(model => [`${normalModel(model)}[1m]`, normalModel(model)]), MODEL_MASK), hide, NAME_MASK);
+}
+
+function wordList(words: readonly string[]): string {
+  const quoted = words.map(word => `"${word}"`);
+  return quoted.length < 3 ? quoted.join(" or ") : `${quoted.slice(0, -1).join(", ")}, or ${quoted.at(-1)}`;
+}
+
+export function judgePrompt(judge: Judge, entries: readonly RegistryEntry[], input: string, scope: Scope, grades?: Launcher["grades"]): string {
+  const sentences = GRADE_SIDES.flatMap(side => (grades === undefined || grades[side].length === 0 ? [] : [judge.grades[side].replace(WORDS, () => wordList(grades[side]))]));
   const values: Readonly<Record<string, string>> = {
     entries: entries.length === 0 ? "(none)" : entries.map(entry => `- id: ${entry.id}\n  location: ${entry.file}:${entry.line}\n  problem: ${entry.problem}`).join("\n"),
     input,
     unmatched: judge.unmatched[scope],
+    grades: sentences.length === 0 ? "" : `\n${sentences.join(" ")}\n`,
   };
   return judge.template.replace(TEMPLATE_SLOT, (_slot, key: string) => values[key]);
 }
@@ -1459,8 +1555,8 @@ export function checkAnswer(judge: Judge, ids: readonly string[], value: unknown
   return { answer: { entries: ids.flatMap(id => verdicts.get(id) ?? []), unmatched }, reason: null };
 }
 
-export function judgeContext(suite: string, kit: string, caseIds: readonly string[]): JudgeContext {
-  const launchers = readLaunchers(suite);
+export function judgeContext(suite: string, kit: string, caseIds: readonly string[], launcherFile?: string): JudgeContext {
+  const launchers = readLaunchers(suite, launcherFile);
   const kitRoot = physical(resolve(kit));
   return {
     judge: readJudge(suite),
@@ -1477,7 +1573,8 @@ export function judgeView(context: JudgeContext, results: string, record: Attemp
   const source: Source = record.class === "harvest" && isFile(join(dir, "findings.json")) ? "findings" : "reply";
   const scope: Scope = record.class === "harvest" ? "all" : "graded";
   const text = readText(join(dir, source === "findings" ? "findings.json" : "reply.md"));
-  const prompt = judgePrompt(context.judge, entries, judgeInput(text, context.models), scope);
+  const launcher = context.launchers.get(record.launcher);
+  const prompt = judgePrompt(context.judge, entries, judgeInput(text, context.models, launcher?.hide), scope, launcher?.grades);
   return { prompt, digest: sha256({ judge: context.judge.entry, prompt }), source, scope };
 }
 
@@ -1612,7 +1709,7 @@ function resultsFolder(path: string): string {
 export async function judge(request: JudgeRequest): Promise<JudgeSummary> {
   const suiteDir = resolve(request.suite);
   const caseIds = selectCases(suiteDir, request.cases);
-  const context = judgeContext(suiteDir, request.kit, caseIds);
+  const context = judgeContext(suiteDir, request.kit, caseIds, request.launcherFile);
   const results = resultsFolder(request.results);
   const attempts = readAttempts(results).filter(record => caseIds.includes(record.case) && isUsable(record) && entryReason(context.launchers, record) === null);
   const views = attempts.map(record => judgeView(context, results, record));
@@ -1693,6 +1790,8 @@ export interface EntryScore extends Rate {
 
 export interface LauncherScore {
   readonly launcher: string;
+  readonly class: Launcher["class"];
+  readonly skillVersions: readonly string[];
   readonly runs: number;
   readonly planted: Rate;
   readonly harvested: Rate;
@@ -1755,6 +1854,7 @@ export interface ReportRequest {
   readonly results: string;
   readonly cases: readonly string[];
   readonly kit: string;
+  readonly launcherFile?: string;
 }
 
 interface ScoredRun {
@@ -1810,7 +1910,7 @@ function entryIds(entries: readonly RegistryEntry[], test: (entry: RegistryEntry
   return entries.filter(test).map(entry => entry.id);
 }
 
-function launcherScore(launcher: string, caseIds: readonly string[], registries: JudgeContext["registries"], scored: readonly ScoredRun[]): LauncherScore {
+function launcherScore(launcher: Launcher, skillVersions: readonly string[], caseIds: readonly string[], registries: JudgeContext["registries"], scored: readonly ScoredRun[]): LauncherScore {
   const cases: CaseScore[] = [];
   const entries: EntryScore[] = [];
   const perRun: RunScore[] = [];
@@ -1819,7 +1919,7 @@ function launcherScore(launcher: string, caseIds: readonly string[], registries:
     const planted = entryIds(registry, entry => entry.origin === "planted" && entry.verdict === "must-catch");
     const harvested = entryIds(registry, entry => entry.origin === "harvested" && entry.verdict === "must-catch");
     const noise = entryIds(registry, entry => entry.verdict === "noise");
-    const runs = scored.filter(run => run.record.launcher === launcher && run.record.case === caseId);
+    const runs = scored.filter(run => run.record.launcher === launcher.id && run.record.case === caseId);
     const reported = (run: ScoredRun, ids: readonly string[]) => ids.filter(id => run.reported.has(id)).length;
     const caseRuns = runs.map(run => {
       const costUsd = run.record.usage?.costUsd;
@@ -1849,7 +1949,9 @@ function launcherScore(launcher: string, caseIds: readonly string[], registries:
   }
   const costs = perRun.flatMap(run => (run.costUsd === null ? [] : [run.costUsd]));
   return {
-    launcher,
+    launcher: launcher.id,
+    class: launcher.class,
+    skillVersions,
     runs: perRun.length,
     planted: sumRates(cases.map(item => item.planted)),
     harvested: sumRates(cases.map(item => item.harvested)),
@@ -1864,7 +1966,7 @@ function launcherScore(launcher: string, caseIds: readonly string[], registries:
 export function report(request: ReportRequest): Report {
   const suiteDir = resolve(request.suite);
   const caseIds = selectCases(suiteDir, request.cases);
-  const context = judgeContext(suiteDir, request.kit, caseIds);
+  const context = judgeContext(suiteDir, request.kit, caseIds, request.launcherFile);
   const results = resultsFolder(request.results);
   const selected = readAttempts(results).filter(record => caseIds.includes(record.case));
   const records = selected.filter(record => entryReason(context.launchers, record) === null);
@@ -1919,8 +2021,12 @@ export function report(request: ReportRequest): Report {
     kitChanges,
     versions,
     mixedVersions: launcherIds.filter(id => versions[id].length > 1),
-    launchers: distinct(records.filter(record => record.class === "counted").map(record => record.launcher))
-      .map(launcher => launcherScore(launcher, caseIds.filter(caseId => records.some(record => record.launcher === launcher && record.case === caseId && record.class === "counted")), context.registries, scored)),
+    launchers: distinct(records.filter(record => record.class === "counted").map(record => record.launcher)).flatMap(id => {
+      const launcher = context.launchers.get(id);
+      const own = records.filter(record => record.launcher === id);
+      const counted = caseIds.filter(caseId => own.some(record => record.case === caseId && record.class === "counted"));
+      return launcher === undefined ? [] : [launcherScore(launcher, distinct(own.map(record => record.skillDigest)), counted, context.registries, scored)];
+    }),
     agreement: [...tallies].sort(([left], [right]) => left - right).map(([pass, tally]) => ({ pass, ...tally, share: tally.compared === 0 ? null : tally.agreed / tally.compared })),
     awaiting,
     notCounted,
@@ -1953,6 +2059,15 @@ function table(headers: readonly string[], rows: ReadonlyArray<readonly (string 
   return [`| ${headers.join(" | ")} |`, `|${headers.map(() => " --- |").join("")}`, ...rows.map(row => `| ${row.map(cell).join(" | ")} |`)];
 }
 
+function showSkill(versions: readonly string[]): string {
+  if (versions.length === 0) return "not declared";
+  return `${versions.map(version => version.slice(0, 12)).join(", ")}${versions.length > 1 ? " (**mixed skill versions**)" : ""}`;
+}
+
+function scoreRow(item: LauncherScore): Array<string | number> {
+  return [item.runs, showRate(item.planted), showRate(item.harvested), showCost(item.meanCostUsd), showTokens(item.meanTokens)];
+}
+
 function listing(items: readonly Listed[]): string[] {
   return items.length === 0 ? ["None."] : items.map(item => `- ${item.case} · ${item.launcher} · attempt ${item.attempt} (${item.class ?? "no class"}): ${item.reason}`);
 }
@@ -1964,16 +2079,29 @@ export function renderReport(scored: Report): string {
   for (const [launcher, versions] of Object.entries(scored.versions)) {
     lines.push(`- CLI version, ${launcher}: ${versions.length === 0 ? "not recorded" : versions.join(", ")}${versions.length > 1 ? " (**mixed CLI versions**)" : ""}`);
   }
+  const kit = scored.launchers.filter(item => item.class !== "plain");
+  const outside = scored.launchers.filter(item => item.class === "plain");
+  for (const item of outside) {
+    const versions = item.skillVersions.length === 0 ? "not declared" : item.skillVersions.join(", ");
+    lines.push(`- Skill version, ${item.launcher}: ${versions}${item.skillVersions.length > 1 ? " (**mixed skill versions**)" : ""}`);
+  }
   lines.push(scored.kitChanged
     ? `- End-of-suite install check: **the kit changed during a suite**: ${scored.kitChanges.join("; ")}`
     : "- End-of-suite install check: no change found");
   lines.push("", "## Scores", "", "Scores count each counted run's first judgment against the registry as it stands now.");
   lines.push("A run reports an entry when its review gives the finding as Critical or Major, or states no grades. A mention at a lower grade adds to no rate and no noise count.", "");
-  lines.push(...(scored.launchers.length === 0 ? ["No launcher has a counted run."] : table(
+  lines.push(...(kit.length === 0 ? ["No kit launcher has a counted run."] : table(
     ["Launcher", "Judged runs", "Planted catch rate", "Harvested catch rate", "Mean cost (USD)", "Mean tokens"],
-    scored.launchers.map(item => [item.launcher, item.runs, showRate(item.planted), showRate(item.harvested), showCost(item.meanCostUsd), showTokens(item.meanTokens)]),
+    kit.map(item => [item.launcher, ...scoreRow(item)]),
   )));
-  for (const item of scored.launchers) {
+  if (outside.length > 0) {
+    lines.push("", "## Skills from outside the kit", "", "These launchers run a review skill the kit does not own, on the same cases, judge, and registry.", "");
+    lines.push(...table(
+      ["Launcher", "Skill version", "Judged runs", "Planted catch rate", "Harvested catch rate", "Mean cost (USD)", "Mean tokens"],
+      outside.map(item => [item.launcher, showSkill(item.skillVersions), ...scoreRow(item)]),
+    ));
+  }
+  for (const item of [...kit, ...outside]) {
     lines.push("", `## ${item.launcher}`, "", "### Cases", "");
     lines.push(...table(
       ["Case", "Judged runs", "Planted catch rate", "Harvested catch rate", "Planted per run, lowest to highest", "Noise per run, lowest to highest"],
@@ -2052,7 +2180,7 @@ async function main(argv: readonly string[]): Promise<{ output: unknown; status:
     return { output: build({ suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE, caseId: positional[0], target: positional[1] }), status: 0 };
   }
   if (command === "run") {
-    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--launcher": "many", "--runs": "once", "--extra": "once", "--kit": "once" });
+    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--launcher": "many", "--runs": "once", "--extra": "once", "--kit": "once", "--launchers": "once" });
     if (positional.length !== 1) throw new Unrunnable(USAGE);
     const summary = await run({
       suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE,
@@ -2062,15 +2190,19 @@ async function main(argv: readonly string[]): Promise<{ output: unknown; status:
       runs: count(values, "--runs", 1, 1),
       extra: count(values, "--extra", 0, 0),
       kit: values.get("--kit")?.[0] ?? HELPER_ROOT,
+      launcherFile: values.get("--launchers")?.[0],
     });
     if (summary.kitChanges.length > 0) {
       process.stderr.write(`the checkout or an installed kit changed during the suite; its runs are marked:\n${summary.kitChanges.map(line => `  ${line}`).join("\n")}\n`);
     }
+    if (summary.skillChanges.length > 0) {
+      process.stderr.write(`a skill's files changed during the suite, so no further run was started:\n${summary.skillChanges.map(line => `  ${line}`).join("\n")}\n`);
+    }
     if (summary.cancelled !== null) process.stderr.write(`run cancelled by ${summary.cancelled}\n`);
-    return { output: summary, status: summary.cancelled !== null ? 2 : summary.kitChanges.length > 0 ? 1 : 0 };
+    return { output: summary, status: summary.cancelled !== null ? 2 : summary.kitChanges.length + summary.skillChanges.length > 0 ? 1 : 0 };
   }
   if (command === "judge") {
-    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--passes": "once", "--kit": "once" });
+    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--passes": "once", "--kit": "once", "--launchers": "once" });
     if (positional.length !== 1) throw new Unrunnable(USAGE);
     const summary = await judge({
       suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE,
@@ -2078,6 +2210,7 @@ async function main(argv: readonly string[]): Promise<{ output: unknown; status:
       cases: values.get("--case") ?? [],
       passes: count(values, "--passes", 1, 1),
       kit: values.get("--kit")?.[0] ?? HELPER_ROOT,
+      launcherFile: values.get("--launchers")?.[0],
     });
     const failed = summary.judgments.filter(judgment => judgment.outcome === "failed");
     for (const judgment of failed) {
@@ -2087,13 +2220,14 @@ async function main(argv: readonly string[]): Promise<{ output: unknown; status:
     return { output: summary, status: summary.cancelled !== null ? 2 : failed.length > 0 ? 1 : 0 };
   }
   if (command === "report") {
-    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--kit": "once", "--json": "switch" });
+    const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--kit": "once", "--json": "switch", "--launchers": "once" });
     if (positional.length !== 1) throw new Unrunnable(USAGE);
     const scored = report({
       suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE,
       results: positional[0],
       cases: values.get("--case") ?? [],
       kit: values.get("--kit")?.[0] ?? HELPER_ROOT,
+      launcherFile: values.get("--launchers")?.[0],
     });
     return values.has("--json") ? { output: scored, status: 0 } : { output: scored, status: 0, text: renderReport(scored) };
   }
