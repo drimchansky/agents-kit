@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "id": "overdue-return-without-held-lock",
+      "file": "src/transfers/sweep.ts",
+      "line": 9,
+      "problem": "returnOverdueTransfers calls claimOverdue with the pool handle, outside any transaction, so the row locks that its FOR UPDATE SKIP LOCKED takes (src/repositories/transfers.ts) are released as soon as the statement ends. The sweep then opens one transaction per listed transfer, and returnToSource (src/transfers/service.ts) neither locks the transfer row nor reads its status again: it adds every line back at the source and markReturned writes status 'returned' with no status condition. Every worker runs this sweep (src/main.ts, runSweeps in src/jobs/worker.ts). Two workers that list the same overdue transfer both add its units back, so the source's stock is counted twice. A receive_transfer job that runs between the list and the return adds the units at the destination, and the sweep still adds them at the source and overwrites 'received' with 'returned'. docs/architecture.md claims that two workers never return the same transfer.",
+      "breaks": "references/engineering/backend.md § Concurrency: \"No decision uses a read taken before the lock.\" and \"For worker code, walk two instances, a sweep, and a delivery acting on the same item.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "transfer-writes-keep-stock-version",
+      "file": "src/transfers/service.ts",
+      "line": 188,
+      "problem": "dispatchTransfer, receiveTransfer and returnToSource change item quantities with the warehouse row locked, but none of them calls warehouses.bumpStockVersion (src/repositories/warehouses.ts), which stays the only writer of stock_version and is still called only by applyImport. confirmImport and applyImport (src/imports/service.ts, unchanged) accept a previewed count while the warehouse's stock version equals the one stored at preview, and then write the counted quantities as absolute values. A count previewed before a transfer leaves or arrives is therefore still confirmed and applied afterwards: units that left for another warehouse are written back at the source while they are also in transit, and units that arrived are overwritten by the older count. docs/architecture.md § Stock version and docs/imports.md say that an import is refused when the warehouse's stock changed after its preview.",
+      "breaks": "references/engineering/backend.md § State Logic: \"A fingerprint or snapshot that a confirm step approves covers every input the later build uses.\" and \"Write and resume compare against the approved fingerprint or snapshot.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "signature-time-from-event-creation",
+      "file": "src/webhooks/envelope.ts",
+      "line": 12,
+      "problem": "envelopeOf takes the signature timestamp from the delivery's created_at, and deliverWebhook (src/webhooks/deliver.ts) signs every attempt with it, where it used the time of the attempt before. Receivers are told to refuse a signature whose t is more than five minutes old (docs/webhooks.md, verify in src/webhooks/sign.ts with toleranceSeconds = 300). Retries wait 30, 60, 120 and 240 seconds (retryDelaySeconds in src/jobs/worker.ts), so the fifth attempt, 450 seconds after the first, always carries a signature that is too old, and so does every attempt of a delivery that waited more than five minutes in the queue or behind a paused subscription. A receiver that follows the documented check rejects those requests, each rejection counts as a failure toward the subscription's pause, and the delivery ends as abandoned.",
+      "breaks": "references/engineering/backend.md § Concurrency: \"Check that the lease renews during long work, and where the work's time budget starts.\" and \"A timestamp that a decision, lease, or time budget uses is taken after the lock.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "received-quantity-update-spans-transfers",
+      "file": "src/repositories/transfer-lines.ts",
+      "line": 61,
+      "problem": "setReceived joins transfers only to check that the given transfer is in transit; its WHERE clause never ties transfer_lines to that transfer, so the update matches lines by sku_key alone. A line is keyed by its transfer and its SKU (migrations/006_create_transfers.sql), and the same SKU appears on every transfer that moves the item. A short delivery reported for one transfer (requestReceive in src/transfers/service.ts) therefore overwrites received_quantity on the lines of every other transfer with that SKU. receiveTransfer later adds receivedQuantity ?? quantity at the destination, so another transfer that is received in full gets the first transfer's short quantity, and the lines of finished transfers show quantities nobody reported.",
+      "breaks": "references/engineering/backend.md § State Logic: \"Each predicate, grouping, or dedup carries every key of the entity.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    }
+  ]
+}

@@ -67,6 +67,23 @@ test("preview warns about discontinued items when the supplier answers", async (
   assert.deepEqual(record.summary.warnings.at(-1), { line: 4, code: "discontinued", message: "AB-3 is discontinued by its supplier" });
 });
 
+test("preview checks the supplier link an item keeps when the file leaves it blank", async () => {
+  const asked: string[][] = [];
+  const suppliers: SupplierClient = {
+    async lookup(skus) {
+      asked.push([...skus]);
+      return new Map([["BX-100", { sku: "BX-100", name: "Old tape", discontinued: true }]]);
+    },
+  };
+  const db = new FakeDb()
+    .on(/FROM items WHERE warehouse_id = \$1 AND sku_key = ANY/, () => [itemRow("AB-1", 10, { supplier_sku: "BX-100" })])
+    .on(/^INSERT INTO imports /, () => 1)
+    .on(/^INSERT INTO import_rows /, () => 3);
+  const record = await previewImport(testDeps(db, { suppliers }), WAREHOUSE, UPLOAD);
+  assert.deepEqual(asked, [["BX-100", "BX-200", "BX-300"]]);
+  assert.deepEqual(record.summary.warnings, [{ line: 2, code: "discontinued", message: "AB-1 is discontinued by its supplier" }]);
+});
+
 test("preview still succeeds when the supplier catalogue is down", async () => {
   const suppliers: SupplierClient = {
     async lookup() {

@@ -1,7 +1,7 @@
 import type { Deps } from "../deps.ts";
 import { parseCsv } from "../csv/parse.ts";
 import { AppError } from "../domain/errors.ts";
-import type { ImportRecord, Warehouse } from "../domain/types.ts";
+import type { ImportRecord, Item, Warehouse } from "../domain/types.ts";
 import * as importRows from "../repositories/import-rows.ts";
 import * as imports from "../repositories/imports.ts";
 import * as items from "../repositories/items.ts";
@@ -26,9 +26,14 @@ export interface Upload {
   readonly createdBy: string;
 }
 
-async function discontinuedSkus(deps: Pick<Deps, "suppliers" | "log">, rows: readonly ParsedRow[]): Promise<Set<string> | null> {
+async function discontinuedSkus(
+  deps: Pick<Deps, "suppliers" | "log">,
+  rows: readonly ParsedRow[],
+  current: ReadonlyMap<string, Item>,
+): Promise<Set<string> | null> {
   if (!deps.suppliers) return null;
-  const skus = [...new Set(rows.flatMap(row => (row.supplierSku === null ? [] : [row.supplierSku])))];
+  const linked = rows.map(row => row.supplierSku ?? current.get(row.skuKey)?.supplierSku ?? null);
+  const skus = [...new Set(linked.filter((sku): sku is string => sku !== null))];
   if (skus.length > MAX_SUPPLIER_CHECKS) return null;
   try {
     const found = await deps.suppliers.lookup(skus);
@@ -47,7 +52,7 @@ export async function previewImport(deps: Deps, warehouse: Warehouse, upload: Up
     warehouse.id,
     parsed.map(row => row.skuKey),
   );
-  const { rows, summary } = analyze(parsed, current, await discontinuedSkus(deps, parsed));
+  const { rows, summary } = analyze(parsed, current, await discontinuedSkus(deps, parsed, current));
   const record: ImportRecord = {
     id: deps.newId(),
     warehouseId: warehouse.id,

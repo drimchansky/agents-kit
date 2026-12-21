@@ -1,0 +1,43 @@
+# Architecture
+
+Stockroom is one codebase with two processes: the HTTP API (`serve`) and the job worker (`work`). Both talk to one PostgreSQL database through the `Db` handle in `src/db/handle.ts`. Nothing else is shared between them.
+
+## Layers
+
+Handlers in `src/http/handlers/` read and check the request, call a service or a repository, and shape the response. They hold no SQL.
+
+Services, such as `src/imports/service.ts`, hold the rules and own transactions. A function that must run inside a transaction takes the transaction handle as its first argument and names it `tx`.
+
+Repositories in `src/repositories/` hold every SQL statement. Each maps rows to the types in `src/domain/types.ts`, so snake case stays inside the repository.
+
+Tests run offline. `src/testing/fake-db.ts` answers statements by pattern and records each call, so a test can check both the result and the SQL that produced it.
+
+## Database conventions
+
+- Lists read by keyset: `WHERE key > $after ORDER BY key LIMIT $n`. No endpoint uses `OFFSET`.
+- A lookup by many keys passes one array parameter and `= ANY($n)`.
+- Bulk inserts go through `insertMany` in `src/db/bulk.ts`. It sends `DEFAULT_BATCH_ROWS` rows per statement. The widest table written this way has nine columns, so a statement stays under PostgreSQL's limit of 65,535 bind parameters.
+- Rows that a transaction will change are locked first, in key order, with `FOR UPDATE`.
+- A migration file has a `-- migrate:up` part and a `-- migrate:down` part. `src/db/migrate.ts` applies each pending file in its own transaction.
+
+## Stock version
+
+Each warehouse has a `stock_version`. Applying an import raises it by one. A preview stores the version it was computed against. Confirming or applying an import whose stored version is behind the warehouse's version is refused, because the summary the user approved no longer describes the change.
+
+## Jobs
+
+`jobs` is a queue table. A worker claims the oldest due job with `FOR UPDATE SKIP LOCKED`, which also counts the attempt and sets a lease. The worker renews the lease while the handler runs. Each loop first returns jobs whose lease ran out to the queue.
+
+A handler that throws sends its job back with a delay that doubles from 30 seconds up to one hour. After five attempts the job is marked `dead`. Handlers are safe to run twice: applying an import checks the import's status under a row lock, and delivering a webhook checks the delivery's status.
+
+Work that must happen with a database change is enqueued in the same transaction. Confirming an import enqueues `apply_import`; applying one enqueues a `deliver_webhook` job per subscription.
+
+## Low-stock alerts
+
+`low_stock_alerts` holds one row per stretch of time an item spends at or below its reorder point. Applying an import is the only writer. It compares each changed item before and after the write, under the row locks it already holds, opens an alert for an item that became low, and sets `cleared_at` on the alert of an item that recovered. A partial unique index keeps an item to one open alert, and a second partial index serves the list of open alerts, newest first. Opening an alert also queues the `item.low_stock` webhook, in the same transaction.
+
+## Outside services
+
+The supplier catalogue ([suppliers.md](suppliers.md)) is optional. A preview still succeeds when the catalogue is down; its summary then says the supplier check did not run.
+
+Webhook targets ([webhooks.md](webhooks.md)) are called only from the worker, never inside a request or a database transaction.

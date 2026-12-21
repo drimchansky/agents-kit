@@ -1,5 +1,0 @@
-{
-  "subject": "Add reorder points and a reorder report",
-  "body": "Items can now carry a reorder point. Imports read it from an optional\nreorder_point column, and GET /warehouses/:code/reorder-report lists the\nitems at or below it with a suggested order quantity.\n\n- Migration 006 adds items.reorder_point and import_rows.reorder_point.\n- The suggestion covers expected use over the supplier's lead time plus\n  three safety days, rounded up to whole packs.\n- The supplier check that previews use moved to src/suppliers/check.ts so\n  the report can share it.\n- client: Item carries reorderPoint; getReorderReport added.\n\nRun migration 006 before deploying this version.",
-  "date": "2026-09-22T15:40:00+02:00"
-}

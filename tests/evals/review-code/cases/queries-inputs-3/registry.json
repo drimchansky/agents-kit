@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "id": "alert-cursor-drops-ties",
+      "file": "src/repositories/alerts.ts",
+      "line": 84,
+      "problem": "The open-alert list pages on raised_at alone: the handler returns the raised_at of the last alert shown as the cursor, and the next page asks for a.raised_at < $2. applyImport takes one clock reading for a whole import and syncAlerts stamps every alert it opens with it, so all alerts of one import share raised_at. When a page ends inside such a group, the rest of the group matches neither page and is never listed, and allLowStockAlerts in the client returns an incomplete list without any sign. The ORDER BY breaks ties by sku_key, but the cursor does not carry it.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"Check that such reads page, that an index's expression matches the query, and that each statement stays under the database's bind-parameter limit.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "import-alert-count-unindexed",
+      "file": "src/repositories/alerts.ts",
+      "line": 94,
+      "problem": "getImport runs countByImport on every GET /imports/:id, and the count filters low_stock_alerts by import_id. Migration 007 gives the table two partial indexes, both limited to open alerts and neither starting with import_id, so the count reads the whole table. Cleared alerts are kept, so the table grows with every import of every warehouse, and clients ask for an import once a second while it is applied (waitForImport).",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"For each loop or query sized by uploaded or stored rows or by a backlog, look for a repeated full pass, a per-item round trip, and whole-dataset retention.\" Most-missed class: production-size queries.",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "low-stock-index-divides-by-zero",
+      "file": "migrations/006_add_reorder_points.sql",
+      "line": 5,
+      "problem": "items_low_stock_idx indexes quantity::numeric / reorder_point for rows where quantity <= reorder_point. A reorder point of 0 is valid: the import accepts it, and docs/reorder.md says such an item is low once it has run out. A row with quantity 0 and reorder point 0 satisfies the index predicate, so PostgreSQL evaluates 0 / 0 when the row is written and raises a division-by-zero error. The import that takes such an item to 0, or gives an item at 0 a reorder point of 0, then fails to apply, and the same expression in the ORDER BY of listLowStock fails the same way. SQLite answers NULL for that division, so a run on it shows no error.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"Check that such reads page, that an index's expression matches the query, and that each statement stays under the database's bind-parameter limit.\" The index's expression has no value for a row its predicate admits.",
+      "origin": "planted",
+      "verdict": "must-catch"
+    },
+    {
+      "id": "pack-size-zero-from-catalogue",
+      "file": "src/reorder/report.ts",
+      "line": 42,
+      "problem": "termsFor treats only a missing pack size as single units. docs/suppliers.md says a catalogue entry made before the 2023 cleanup carries packSize 0 for an item sold as single units, and the supplier client passes 0 through. suggestQuantity then computes Math.ceil(shortfall / 0) * 0, which is NaN, so the report line shows packSize 0 and a suggestedQuantity that is sent as null.",
+      "breaks": "references/engineering/backend.md § Inputs and External Data: \"For each field read from an external service, check the absent, missing, failed, and special-key cases.\"",
+      "origin": "planted",
+      "verdict": "must-catch"
+    }
+  ]
+}

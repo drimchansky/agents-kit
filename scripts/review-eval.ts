@@ -703,6 +703,18 @@ export function readPins(kitRoot: string, pin: string): Pins {
   return { model: normalModel(model), effort: field("effort|model_reasoning_effort") };
 }
 
+function passForm(line: string, word: string): string | null {
+  const open = `${word} (`;
+  if (!line.startsWith(open)) return null;
+  let depth = 1;
+  for (let index = open.length; index < line.length; index += 1) {
+    if (line[index] === "(") depth += 1;
+    else if (line[index] === ")") depth -= 1;
+    if (depth === 0) return /^(?:\.(?:\s.*)?)?$/.test(line.slice(index + 1)) ? line.slice(open.length, index) : null;
+  }
+  return null;
+}
+
 function reviewPassReason(reply: string, passes: number, pinned: string): string | null {
   const lines = reply.split(/\r?\n/).flatMap(line => {
     const match = REVIEW_PASS_LINE.exec(line);
@@ -711,11 +723,11 @@ function reviewPassReason(reply: string, passes: number, pinned: string): string
   if (lines.length === 0) return "the reply has no Review pass line";
   if (lines.length > 1) return `the reply has ${lines.length} Review pass lines`;
   const line = lines[0];
-  const inline = /^inline \((.*)\)$/.exec(line);
-  if (inline !== null) return `inline pass (${inline[1]})`;
+  const inline = passForm(line, "inline");
+  if (inline !== null) return `inline pass (${inline})`;
   if (/^blocked\b/.test(line)) return `blocked pass: ${line}`;
-  const delegated = /^delegated \((.*)\)$/.exec(line);
-  const [head, ...entries] = delegated === null ? [""] : delegated[1].split("; ");
+  const delegated = passForm(line, "delegated");
+  const [head, ...entries] = delegated === null ? [""] : delegated.split("; ");
   const named = /^(.+?)(?: ×(\d+))?$/.exec(head);
   if (named === null) return `unreadable Review pass line: ${line}`;
   if (normalModel(named[1]) !== normalModel(pinned)) return `reviewer model ${named[1]}, pinned ${pinned}`;
