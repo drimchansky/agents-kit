@@ -6,9 +6,10 @@ This guide applies to the agents-kit source repository. Read [CORE_RULES.md](./C
 
 Keep runtime instructions focused on model actions:
 
-- Delete Don't Rationalize, Verification, Red flags, and CRITICAL scaffolding. Keep Core Rules and longer contract titles such as Verification cadence.
-- Remove rationale, design history, and repeated ownership/loading commentary.
+- No Don't Rationalize, Red flags, CRITICAL, or bare Verification sections.
+- Give each kept rule one short reason. Remove design history and repeated ownership/loading commentary.
 - Preserve each invariant beside the action it guards. Replace defensive branch lists with their invariant unless omission risks a wrong write, Git mutation, deletion, or false report.
+- In kit-prose reviews, a missed-case finding without a cited run the gap broke (session transcript, task record, or PR thread) is Minor, overriding `references/engineering/review.md` § *Calibrate Severity*. Fix it with a reason or invariant, keeping the exception above. Cases the change drops keep their severity.
 - Put direct owner pointers beside their actions. Retain cold markers only where `references/workflow/skill-conventions.md` § *Cold citations* allows them. Keep helper, suite, and installer rationale in the corresponding maintenance reference.
 - Write one idea per sentence, aiming for 20 words. Avoid em-dash chains and "X is what Y" constructions. Reserve `never` and `MUST` for invariants. Add no size script or ratchet.
 
