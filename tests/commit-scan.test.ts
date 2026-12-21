@@ -1,0 +1,515 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { before, describe, test } from "node:test";
+
+const SKILL = readFileSync(new URL("../skills/commit/SKILL.md", import.meta.url), "utf8");
+const SCAN = SKILL.match(/\n2\. \*\*Scan for secrets[^\n]*\n\n\s*```sh\n([\s\S]*?)\n\s*```/)?.[1] ?? "";
+assert.ok(SCAN, "the step 2 scan block is present");
+const BINARY_TYPE = SKILL.match(/When `(git cat-file -t <object>)` prints `blob`/)?.[1] ?? "";
+const BINARY_COUNT = SKILL.match(/count with `(git cat-file blob <object> \| [^`]+)`/)?.[1] ?? "";
+assert.ok(BINARY_TYPE && BINARY_COUNT, "the Binary paths commands are present");
+const STAGED_READ = SKILL.match(/read its staged blob with `(git cat-file blob :0:<path>)`/)?.[1] ?? "";
+const STAGED_OBJECT = SKILL.match(/Judge a staged path by its staged blob, `<object>` being `([^`]+)`/)?.[1] ?? "";
+assert.equal(STAGED_OBJECT, ":0:<path>", "Binary paths names the stage-0 staged object");
+const PATH_COMMAND = SKILL.match(/Read `(git diff --cached [^`]+ -- <path spec> <descendant spec>)` only/)?.[1] ?? "";
+const PATH_SPEC = SKILL.match(/Form `<path spec>` as `([^`]+)`/)?.[1] ?? "";
+const DESCENDANT_SPEC = SKILL.match(/and `<descendant spec>` as `([^`]+)`/)?.[1] ?? "";
+assert.ok(PATH_COMMAND && PATH_SPEC && DESCENDANT_SPEC, "step 1's path command and its specs are present");
+
+const staged = (path: string) => STAGED_OBJECT.replace("<path>", path);
+const pathRead = (path: string) =>
+  PATH_COMMAND.replace("<path spec>", `'${PATH_SPEC.replace("<path>", path)}'`).replace(
+    "<descendant spec>",
+    `'${DESCENDANT_SPEC.replace("<path>", path)}'`,
+  );
+const utf16le = (text: string) => [...text].map((char) => `${char}\u0000`).join("");
+
+const binaryCheck = (object: string) => {
+  const fill = (command: string) => command.replaceAll("<object>", `'${object}'`);
+  return `if [ "$(${fill(BINARY_TYPE)} 2>/dev/null)" = blob ]; then ${fill(BINARY_COUNT)}; else echo unknown; fi`;
+};
+
+const POSITIVES: readonly (readonly [string, readonly string[]])[] = [
+  ["private-key-header", ["-----BEGIN RSA PRIVATE", " KEY-----"]],
+  ["github-fine-grained", ["github", "_pat_EXAMPLE"]],
+  ["github-classic", ["gh", "p_EXAMPLE"]],
+  ["gitlab", ["gl", "pat-EXAMPLE"]],
+  ["slack-bot", ["xo", "xb-EXAMPLE"]],
+  ["stripe-live", ["sk", "_live_EXAMPLE"]],
+  ["sk-dash", ["sk", "-EXAMPLEEXAMPLE"]],
+  ["aws-access-key", ["AKIA", "IOSFODNN7EXAMPLE"]],
+  ["google-api-key", ["AIza", "EXAMPLEEXAMPLEEXAMPLE0"]],
+  ["npm", ["npm", "_EXAMPLE0000"]],
+  ["url-userinfo-password", ["https://fixture:", "example@db.example.invalid/app"]],
+  ["bearer", ["X-Fixture: Bear", "er EXAMPLE.EXAMPLE.EXAMPLE"]],
+  ["jwt", ["eyJhbGciOiJub25lIn0", ".eyJzdWIiOiJleGFtcGxlIn0.ZXhhbXBsZQ"]],
+  ["slack-webhook", ["https://hooks.slack", ".com/services/EXAMPLE"]],
+  ["authorization-header", ["Authorization", ": Basic ZXhhbXBsZQ=="]],
+  ["slack-app", ["xa", "pp-1-EXAMPLE"]],
+  ["google-oauth", ["ya29", ".EXAMPLEEXAMPLEEXAMPLE0"]],
+  ["hugging-face", ["hf", "_EXAMPLEEXAMPLEEXAMPLE0"]],
+  ["azure-account-key", ["DefaultEndpointsProtocol=https;Account", "Key=ZXhhbXBsZQ=="]],
+  ["xml-password-element", ["<pass", "word>example</password>"]],
+];
+
+const NEGATIVES: readonly (readonly [string, string])[] = [
+  ["plain prose", "Plain prose about tokens and keys."],
+  ["a short sk- value", "sk-short"],
+  ["a URL without userinfo", "https://example.com/a"],
+  ["a URL with a user and no password", "ssh://git@example.com/repo"],
+  ["the word bearer alone", "bearer"],
+  ["bearer in prose", "Send a bearer token in the header."],
+  ["sk- inside a word", "See task-delivery-edges for the gate."],
+  ["a test-key prefix inside an identifier", "Run disk_test_fixture and network_test_helper."],
+  ["a password input element", '<input type="password">'],
+  ["a short hf_ value", "hf_short"],
+];
+
+const PROSE_LINES: readonly string[] = [
+  "# Heading",
+  "**Bold lead.** text",
+  "* list item with (parens) and = sign",
+  "<!-- cold -->",
+  "/* note */",
+];
+
+const DEBUG_FIXTURES: readonly (readonly [path: string, lines: readonly string[], debugLines: readonly number[]])[] = [
+  ["prose/notes.md", PROSE_LINES, []],
+  ["prose/Release Notes.MD", PROSE_LINES, []],
+  ["code/sample.js", ["// const x = 1;", "/* return foo(); */", "/* note */"], [1, 2]],
+  ["code/page.html", ["<!-- cold -->", '<!-- <p class="x"></p> -->'], [2]],
+  ["prose/tab\tnotes.md", PROSE_LINES, []],
+  ["code/tab\tsample.js", ["// const x = 1;"], [1]],
+  ["code/debug.py", [["break", "point()"].join(""), ["import pdb; pdb.", "set_trace()"].join(""), "set_breakpoint(x)"], [1, 2]],
+  ["code/debug.rb", [["binding", ".pry"].join("")], [1]],
+  ["code/debug.rs", [["dbg", "!(x);"].join("")], [1]],
+  ["code/debug.js", [["console", ".debug(x);"].join(""), ["console", ".trace();"].join("")], [1, 2]],
+  ["code/m.h", ["#define MAX(a, b) ((a) > (b) ? (a) : (b))", "#if defined(DEBUG)"], []],
+  ["code/commented.py", ["# if foo(x):"], [1]],
+  ["code/directive-like.py", ["#import os", "#if enabled():"], [2]],
+  ["code/run.sh", ["docker run \\", "  --env=FOO \\", "  image"], []],
+  ["code/query.sql", ["-- select a from t;"], [1]],
+  ["code/greet.ts", ["/**", " * @param {string} name - the name", " * @returns {string} the greeting", " */"], []],
+  [
+    "code/log.js",
+    [["console", ".log(x);"].join(""), ["debug", "ger;"].join(""), "obj.print(x);", "const debuggerEnabled = true;"],
+    [1, 2],
+  ],
+  ["code/show.py", [["pri", "nt(x)"].join("")], [1]],
+];
+
+const PATH_CASES: readonly string[] = ["code/café.js", "code/tab\tname.js", "code/with space.js"];
+
+const CREDENTIAL_FILES: readonly string[] = [
+  ".env.café",
+  ".env.tab\tname",
+  "config/.env.local",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  "credentials.json",
+  "secrets.yaml",
+  "id_ed25519",
+  "keys/x.pem",
+  "keys/x.key",
+  "keys/x.p12",
+  "keys/x.pfx",
+  "keys/x.pk8",
+  "keys/x.ppk",
+  "keys/x.der",
+  "app/release.jks",
+  "app/debug.keystore",
+  "app/x.bks",
+  "vault.kdbx",
+];
+
+const NON_CREDENTIAL_FILES: readonly string[] = ["id_rsa.pub", ".envrc", "keys/readme.md"];
+
+const DIFF_CONFIGS: readonly (readonly [string, string])[] = [
+  ["diff.noprefix", "true"],
+  ["diff.mnemonicPrefix", "true"],
+];
+
+const location = (path: string) => (/[\t\n"\\]/.test(path) ? JSON.stringify(path) : path);
+
+const casePath = (name: string) => `cases/${name}.txt`;
+
+const FILES: readonly (readonly [string, string])[] = [
+  ...POSITIVES.map(([name, parts]) => [casePath(name), `Fixture line.\n${parts.join("")}\n`] as const),
+  ...NEGATIVES.map(([, line], index) => [casePath(`negative-${index}`), `Fixture line.\n${line}\n`] as const),
+  ...DEBUG_FIXTURES.map(([path, lines]) => [path, `${lines.join("\n")}\n`] as const),
+  ...PATH_CASES.map((path) => [path, `${["sk", "-EXAMPLEEXAMPLE"].join("")}\n`] as const),
+  ...CREDENTIAL_FILES.map((path) => [path, "Fixture line.\n"] as const),
+  ...NON_CREDENTIAL_FILES.map((path) => [path, "Fixture line.\n"] as const),
+];
+
+const lineNumbers = (hits: readonly string[], prefix: string) =>
+  hits.filter((hit) => hit.startsWith(prefix)).map((hit) => Number(hit.split(/\s/).at(-1)));
+
+type Files = readonly (readonly [string, string | Uint8Array | null])[];
+
+function runScan({ base = [], files, config = [], extraEnv = {}, probes = [] }: {
+  base?: Files;
+  files: Files;
+  config?: readonly (readonly [string, string])[];
+  extraEnv?: Readonly<Record<string, string>>;
+  probes?: readonly string[];
+}) {
+  const dir = mkdtempSync(join(tmpdir(), "commit-scan-"));
+  try {
+    const repo = join(dir, "repo");
+    const home = join(dir, "home");
+    mkdirSync(repo);
+    mkdirSync(home);
+    const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+    const git = (...args: string[]) => {
+      const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
+      assert.equal(run.status, 0, run.stderr);
+    };
+    const write = (entries: Files) => {
+      for (const [path, content] of entries) {
+        if (content === null) {
+          rmSync(join(repo, path), { recursive: true });
+        } else {
+          mkdirSync(dirname(join(repo, path)), { recursive: true });
+          writeFileSync(join(repo, path), content);
+        }
+      }
+    };
+    git("init", "-q");
+    for (const [key, value] of config) git("config", key, value);
+    if (base.length > 0) {
+      write(base);
+      git("add", ".");
+      git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "base");
+    }
+    write(files);
+    git("add", "-A");
+    const result = spawnSync("bash", ["--norc", "-c", SCAN], { cwd: repo, env: { ...env, ...extraEnv }, encoding: "utf8" });
+    assert.ifError(result.error);
+    const probed = probes.map((probe) => spawnSync("bash", ["--norc", "-c", probe], { cwd: repo, env, encoding: "utf8" }).stdout.trim());
+    return { status: result.status, stderr: result.stderr, lines: result.stdout.split("\n").filter(Boolean), probed };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const scan = (config: readonly (readonly [string, string])[] = []) => runScan({ files: FILES, config });
+
+test("the scan uses no regex interval, which some awks lack", () => {
+  assert.doesNotMatch(SCAN, /\{[0-9]/);
+});
+
+describe("the step 2 scan over staged fixtures", () => {
+  let result: Readonly<ReturnType<typeof scan>>;
+  let hits: readonly string[];
+  let debugHits: readonly string[];
+  before(() => {
+    result = Object.freeze(scan());
+    hits = Object.freeze(result.lines.filter((line) => line.startsWith("secret ")));
+    debugHits = Object.freeze(result.lines.filter((line) => line.startsWith("debug ")));
+  });
+
+  test("exits 0 without diagnostics", () => {
+    assert.deepEqual([result.status, result.stderr], [0, ""]);
+  });
+
+  for (const [name] of POSITIVES) {
+    test(`${name} gives a secret hit at its file and line`, () => {
+      assert.ok(hits.includes(`secret ${casePath(name)} 2`), hits.join("\n"));
+    });
+  }
+
+  for (const [index, [label]] of NEGATIVES.entries()) {
+    test(`${label} gives no secret hit`, () => {
+      assert.deepEqual(hits.filter((line) => line.startsWith(`secret ${casePath(`negative-${index}`)} `)), []);
+    });
+  }
+
+  for (const path of PATH_CASES) {
+    test(`${location(path)} gives a secret hit named by its path`, () => {
+      assert.ok(hits.includes(`secret ${location(path)} 1`), hits.join("\n"));
+    });
+  }
+
+  test("reports secret hits only at fixture credential lines", () => {
+    assert.deepEqual(
+      [...hits].sort(),
+      [
+        ...POSITIVES.map(([name]) => `secret ${casePath(name)} 2`),
+        ...PATH_CASES.map((path) => `secret ${location(path)} 1`),
+      ].sort(),
+    );
+  });
+
+  test("reports exactly the credential file fixtures", () => {
+    assert.deepEqual(
+      result.lines.filter((line) => line.startsWith("credential file ")).sort(),
+      CREDENTIAL_FILES.map((path) => `credential file ${location(path)}`).sort(),
+    );
+  });
+
+  for (const [path, , debugLines] of DEBUG_FIXTURES) {
+    test(`${location(path)} gives debug hits at lines [${debugLines.join(", ")}] only`, () => {
+      assert.deepEqual(lineNumbers(debugHits, `debug ${location(path)} `), debugLines, debugHits.join("\n"));
+    });
+  }
+
+  test("reports debug hits only in debug fixtures", () => {
+    assert.deepEqual(
+      debugHits.filter((hit) => !DEBUG_FIXTURES.some(([path]) => hit.startsWith(`debug ${location(path)} `))),
+      [],
+    );
+  });
+
+  for (const [key, value] of DIFF_CONFIGS) {
+    test(`${key}=${value} leaves every scan line unchanged`, () => {
+      assert.deepEqual(scan([[key, value]]), result);
+    });
+  }
+});
+
+describe("line numbers when Git adds context to the patch", () => {
+  const original = ["one", "two", "three", "", "five", "six", "seven", "eight"];
+  const fixtureValue = ["npm", "_EXAMPLE0000"].join("");
+  const changed = original.map((line, index) => (index === 1 || index === 5 ? fixtureValue : line));
+  const base: Files = [["context/base.txt", `${original.join("\n")}\n`]];
+  const files: Files = [["context/base.txt", `${changed.join("\n")}\n`]];
+  const suppressBlank: readonly (readonly [string, string])[] = [["diff.suppressBlankEmpty", "true"]];
+  const cases: readonly (readonly [string, Parameters<typeof runScan>[0]])[] = [
+    ["the default patch", { base, files }],
+    ["diff.interHunkContext=5", { base, files, config: [["diff.interHunkContext", "5"]] }],
+    ["GIT_DIFF_OPTS=-u3", { base, files, extraEnv: { GIT_DIFF_OPTS: "-u3" } }],
+    [
+      "diff.suppressBlankEmpty=true with diff.interHunkContext=5",
+      { base, files, config: [...suppressBlank, ["diff.interHunkContext", "5"]] },
+    ],
+    [
+      "diff.suppressBlankEmpty=true with GIT_DIFF_OPTS=-u3",
+      { base, files, config: suppressBlank, extraEnv: { GIT_DIFF_OPTS: "-u3" } },
+    ],
+  ];
+  for (const [label, options] of cases) {
+    test(`${label} reports both secrets at their own lines`, () => {
+      const result = runScan(options);
+      assert.deepEqual(
+        [result.status, result.lines.filter((line) => line.startsWith("secret "))],
+        [0, ["secret context/base.txt 2", "secret context/base.txt 6"]],
+      );
+    });
+  }
+});
+
+test("a -diff attribute does not hide a staged secret", () => {
+  const result = runScan({
+    files: [
+      [".gitattributes", "*.json -diff\n"],
+      ["config/app.json", `{\n  "${["pass", "word"].join("")}": "fixture-value"\n}\n`],
+    ],
+  });
+  assert.deepEqual(
+    [result.status, result.lines.filter((line) => line.startsWith("secret "))],
+    [0, ["secret config/app.json 2"]],
+  );
+});
+
+test("a NUL byte hides no secret or debug hit", () => {
+  const result = runScan({
+    files: [
+      ["bin/blob.dat", `a\u0000b ${["sk", "-EXAMPLEEXAMPLE"].join("")}\n${["// fixture", "(x);"].join("")}\n`],
+      ["code/text.js", `${["// const", " x = 1;"].join("")}\n`],
+    ],
+  });
+  assert.deepEqual(
+    [result.status, result.lines.filter((line) => !line.startsWith("coverage "))],
+    [0, ["secret bin/blob.dat 1", "debug bin/blob.dat 2", "debug code/text.js 1"]],
+  );
+});
+
+test("a NUL byte between binary fields keeps a credential's left boundary", () => {
+  const result = runScan({
+    files: [["bin/fields.dat", `user\u0000${["gh", "p_EXAMPLEEXAMPLE"].join("")}\u0000\n`]],
+  });
+  assert.deepEqual(
+    [result.status, result.lines.filter((line) => !line.startsWith("coverage "))],
+    [0, ["secret bin/fields.dat 1"]],
+  );
+});
+
+describe("the Binary paths check", () => {
+  for (const path of ["keys/client.p12", "app/release.jks", "app/debug.keystore", "vault.kdbx", "keys/server.der"]) {
+    test(`binary ${path} checks as binary and still gives its credential file line`, () => {
+      const result = runScan({
+        files: [[path, "0\u0082\u0000\u0004\u0002\u0001\u0003\n"]],
+        probes: [binaryCheck(staged(path))],
+      });
+      assert.deepEqual(
+        [result.status, result.lines.filter((line) => !line.startsWith("coverage ")), result.probed],
+        [0, [`credential file ${path}`], ["1"]],
+      );
+    });
+  }
+
+  test("a deletion checks by its HEAD blob, and its staged object is unknown", () => {
+    const result = runScan({
+      base: [["logo.png", "\u0089PNG\u0000\u0001\u0002\n"]],
+      files: [["logo.png", null]],
+      probes: [binaryCheck(staged("logo.png")), binaryCheck("HEAD:logo.png")],
+    });
+    assert.deepEqual([result.status, result.lines, result.probed], [0, ["coverage D\tlogo.png"], ["unknown", "1"]]);
+  });
+
+  test("a text file replacing a binary checks binary on its HEAD side only, and its staged read prints the text", () => {
+    assert.ok(STAGED_READ, "the Binary paths staged read is present");
+    const result = runScan({
+      base: [["asset.bin", "\u0089PNG\u0000\u0001\u0002\n"]],
+      files: [["asset.bin", "plain text\n"]],
+      probes: [binaryCheck(staged("asset.bin")), binaryCheck("HEAD:asset.bin"), STAGED_READ.replace("<path>", "'asset.bin'")],
+    });
+    assert.deepEqual([result.status, result.lines, result.probed], [0, ["coverage M\tasset.bin"], ["0", "1", "plain text"]]);
+  });
+
+  test("a NUL past the first 8000 bytes leaves a text path non-binary with its debug hit", () => {
+    const debugLine = ["console", ".log(x);"].join("");
+    const result = runScan({
+      files: [["code/late-nul.js", `${debugLine}\n${"x".repeat(8100)}\u0000\n`]],
+      probes: [binaryCheck(staged("code/late-nul.js"))],
+    });
+    assert.deepEqual(
+      [result.status, result.lines.filter((line) => !line.startsWith("coverage ")), result.probed],
+      [0, ["debug code/late-nul.js 1"], ["0"]],
+    );
+  });
+
+  test("a UTF-16LE file checks as binary and still gives its secret hit", () => {
+    const fixtureLine = ["pass", "word=fixture-value"].join("");
+    const result = runScan({
+      files: [["config/settings.xml", utf16le(`Fixture line.\n${fixtureLine}\n`)]],
+      probes: [binaryCheck(staged("config/settings.xml"))],
+    });
+    assert.deepEqual(
+      [result.status, result.lines.filter((line) => !line.startsWith("coverage ")), Number(result.probed[0]) > 0],
+      [0, ["secret config/settings.xml 2"], true],
+    );
+  });
+
+  test("UTF-16 text keeps its debug hits through the UTF-16 check, mixed-script text included, and other binaries do not", () => {
+    const utf16Check = SKILL.match(/Drop its `debug` matches unless `([^`]+)` prints `utf16`/)?.[1] ?? "";
+    assert.ok(utf16Check, "the Binary paths UTF-16 check is present");
+    const debugLine = ["console", ".log(a);"].join("");
+    const result = runScan({
+      files: [
+        ["code/bom.js", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${debugLine}\n`, "utf16le")])],
+        ["code/plain.js", utf16le(`${debugLine}\n`)],
+        ["code/mixed.js", Buffer.from(`${["console", '.log("東京一");'].join("")}\n`, "utf16le")],
+        ["asset.bin", "\u0089PNG\u0000\u0001\u0002\n"],
+      ],
+      probes: ["code/bom.js", "code/plain.js", "code/mixed.js", "asset.bin"].map((path) => utf16Check.replace("<path>", `'${path}'`)),
+    });
+    assert.deepEqual(
+      [result.status, result.lines.filter((line) => line.startsWith("debug ")).sort(), result.probed],
+      [0, ["debug code/bom.js 1", "debug code/mixed.js 1", "debug code/plain.js 1"], ["utf16", "utf16", "utf16", "other"]],
+    );
+  });
+
+  test("a byte-order mark does not hide commented-out code on line 1", () => {
+    const commented = "// const x = 1;\n";
+    const result = runScan({
+      files: [
+        ["code/bom16.js", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(commented, "utf16le")])],
+        ["code/bom8.js", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(commented)])],
+      ],
+    });
+    assert.deepEqual(
+      [result.status, result.lines.filter((line) => line.startsWith("debug ")).sort()],
+      [0, ["debug code/bom16.js 1", "debug code/bom8.js 1"]],
+    );
+  });
+
+  test("a staged name with a stage-like prefix checks its own blob", () => {
+    const result = runScan({
+      files: [
+        ["config", "plain text\n"],
+        ["0:config", "BIN\u0000\u0001\u0002\n"],
+      ],
+      probes: [binaryCheck(staged("0:config")), binaryCheck(staged("config"))],
+    });
+    assert.deepEqual([result.status, result.probed], [0, ["1", "0"]]);
+  });
+});
+
+describe("step 1's path command", () => {
+  const binary = "\u0089PNG\u0000\u0001\u0002\n";
+
+  test("a file replaced by a directory of the same name reads only the file", () => {
+    const result = runScan({
+      base: [["assets", "plain text\n"]],
+      files: [
+        ["assets", null],
+        ["assets/image.png", binary],
+      ],
+      probes: [pathRead("assets")],
+    });
+    assert.deepEqual(
+      [result.probed[0].includes("diff --git a/assets b/assets"), result.probed[0].includes("image.png")],
+      [true, false],
+    );
+  });
+
+  test("a directory replaced by a file of the same name reads only the file", () => {
+    const result = runScan({
+      base: [["assets/image.png", binary]],
+      files: [
+        ["assets", null],
+        ["assets", "plain text\n"],
+      ],
+      probes: [pathRead("assets")],
+    });
+    assert.deepEqual(
+      [result.probed[0].includes("diff --git a/assets b/assets"), result.probed[0].includes("image.png")],
+      [true, false],
+    );
+  });
+});
+
+test("copy detection hides no secret or debug hit in a copied file", () => {
+  const content = `${["console", ".log(x);"].join("")}\n${["TOKEN", "="].join("")}fixture-value\n`;
+  const result = runScan({
+    config: [["diff.renames", "copies"]],
+    base: [["src/orig.js", content]],
+    files: [
+      ["src/orig.js", `${content}export const changed = 1;\n`],
+      ["src/copy.js", content],
+    ],
+  });
+  assert.deepEqual(
+    [result.status, result.lines.filter((line) => !line.startsWith("coverage "))],
+    [0, ["debug src/copy.js 1", "secret src/copy.js 2"]],
+  );
+});
+
+test("deletions and renames give coverage lines and no credential or secret hit", () => {
+  const envFixture = `${["TOKEN", "="].join("")}fixture-value\n`;
+  const result = runScan({
+    base: [
+      [".env", envFixture],
+      ["keep.txt", "one\n"],
+      ["old/gone.js", "export const gone = 1;\n"],
+      ["old/moved.js", "export const moved = 1;\n"],
+    ],
+    files: [
+      [".env", null],
+      ["keep.txt", "two\n"],
+      ["old/gone.js", null],
+      ["old/moved.js", null],
+      ["new/moved.js", "export const moved = 1;\n"],
+    ],
+  });
+  assert.deepEqual(
+    [result.status, result.lines],
+    [0, ["coverage D\t.env", "coverage M\tkeep.txt", "coverage A\tnew/moved.js", "coverage D\told/gone.js", "coverage D\told/moved.js"]],
+  );
+});

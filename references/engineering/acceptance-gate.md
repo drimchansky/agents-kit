@@ -18,7 +18,7 @@ Relevant configured runbook entries can supply mapping evidence (`../workflow/ru
 
 For each target and environment, record either the verification to perform or an evidence-backed `not applicable` reason. A repository declaration can supply mapping details but does not enable or disable this gate. A local-only tool or library with no affected deployed consumer can be `not applicable`; name the evidence that rules out a deployed runtime. An environment supported as absent can be `not applicable`. Unknown target mapping, missing tools or credentials, unavailable expected environments, and unproven absence stay pending, recorded per `../workflow/task-lifecycle.md` § *Companion result file*. Lack of access is never evidence of non-applicability.
 
-The resolved target classification also selects later finalization health under `../workflow/task-delivery-edges.md` § *Verification source after delivery*. Supported non-deployable work still owes fresh engineering health on its current work product.
+The resolved target classification also selects later finalization health under `../workflow/task-delivery-edges.md` § *Verification source after delivery*. For supported non-deployable work, apply `./boundary-scope.md` § *Reference and delta* to the current work product.
 
 ## Observe each applicable environment
 

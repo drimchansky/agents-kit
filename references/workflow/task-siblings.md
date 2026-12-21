@@ -2,7 +2,7 @@
 
 Propose sibling tasks when an effort has delivery seams that can land and be verified independently (`./decomposition.md`). Each confirmed sibling has its own context, goals, plan, result, optional ticket, and lifecycle (`./task-layout.md`). Goal count or file count alone does not require a split. A tightly coupled fix stays in one folder.
 
-When the user explicitly requests one task, keep one folder and one plan. Use the useful seams to bound its steps by verifiable outcomes, dependencies, and checkpoints.
+When the user explicitly requests one task, keep one folder and one plan. Use the useful seams to bound its steps by verifiable outcomes and dependencies.
 
 When parts have a blocking order, the `NN-` folder prefixes give that order:
 
