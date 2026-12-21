@@ -2,15 +2,15 @@
 
 ## How to wait
 
-Use [managed checks](#managed-background-checks) where their hooks are active. On Claude Code, that requires the context line `agents-kit watchdog active` and no [hook that replaces the watch list](#managed-background-checks). [Watch other background commands manually](#manual-watch). Continue independent work, then receive the launch notification or collect the same session through [the host](#per-host-primitives). Collect output and exit status before interpreting results under the launching contract.
+A background command can hang without a completion notice, so watch every one you await: [managed checks](#managed-background-checks) where they apply, else the [manual watch](#manual-watch). Continue independent work, then receive the launch notification or collect the same session through [the host](#per-host-primitives). The exit status and output show how a command ended, so collect both before interpreting results under the launching contract.
 
-At each check-in while work remains, give one line per launch. Report launched, still running, silent or collected. After readiness, mark servers and other processes you stop yourself `still running and ready`. Report watched commands still running until a full silence interval elapses. Then give `⚠️ Silent since <time>` and the last output or progress-log line, or `none yet`. Use the measured start of silence, even for delayed notices.
+At each check-in while work remains, give one line per launch: launched, still running, silent or collected. After readiness, mark servers and other processes you stop yourself `still running and ready`. Shorter quiet is normal, so report a watched command still running until a full silence interval passes. Then give `⚠️ Silent since <time>` and the last output or progress-log line, or `none yet`. Use the measured start of silence, even for delayed notices.
 
-Without a listed host surface or watch tool, run commands awaited through exit in the foreground at the scheduled launch point. Honor stricter launch contracts and permission denials. If the host backgrounds the command anyway, collect it normally. Report missing watches to the launching contract as gaps. Mark affected commands `still running, watch missing`. Keep collecting the original command. A gap never authorizes a repeat.
+Without a listed host surface or watch tool, run commands awaited through exit in the foreground at the scheduled launch point. Honor stricter launch contracts and permission denials. Collect normally any the host backgrounds anyway. Report each missing watch to the launching contract as a gap and mark the command `still running, watch missing`. Keep collecting it, since it may still finish: a gap never authorizes a repeat.
 
 ## What is not a wait
 
-Never block on foreground `sleep`. Watch conditions in the background. Before waiting on a command or condition, name the crash and hang signals. For a condition also name its producer. Without those signals, don't arm the wait. Collecting a command whose watch went missing stays allowed once that gap is [reported](#how-to-wait). Reject an `until` loop on an unwritten path or a grep for a marker never printed. Pair a success marker with the command's silence watch and collect its exit status even on failure. The command's exit status reports crashes and its watch flags possible hangs.
+A wait must end however the command does: its exit status reports a crash and its silence watch a possible hang. Before waiting on a command or condition, name those signals and any condition's producer, or don't arm the wait. Collecting a command whose watch went missing stays allowed once that gap is [reported](#how-to-wait). Never block on foreground `sleep`; watch conditions in the background. Reject an `until` loop or `grep` for a path or marker the command never writes. Pair a success marker with the silence watch and collect the exit status even on failure.
 
 ## Per-host primitives
 
@@ -25,14 +25,18 @@ Without a stop primitive, request cooperative termination and collect confirmati
 Run in the assigned working root. For both managed and manual watches, use the host's collection procedure.
 
 - **Claude Code** — Use `Bash` with `run_in_background`. Keep the task ID. On completion collect the notified exit status and read the named output file.
-- **Codex** — Use `exec_command({cmd:<command>, workdir:<root>, yield_time_ms:1000})`. Keep every response. Until `exit_code` arrives, collect with `write_stdin({session_id, chars:"", yield_time_ms:300000})` on the returned session. Don't relaunch or end the turn expecting notification.
+- **Codex** — Use `exec_command({cmd:<command>, workdir:<root>, yield_time_ms:1000})`. Keep every response. Until `exit_code` arrives, collect with `write_stdin({session_id, chars:"", yield_time_ms:300000})` on the returned session. Codex cannot wake an idle thread, so don't relaunch or end the turn expecting notification.
 - **Antigravity** — Use [Manual watch](#manual-watch).
 
 ### Managed background checks
 
-Managed checks need the Claude Code or Codex watchdog hooks that `setup.ts` installs, in a session started after that setup. Plugin installs ship no hooks. On Claude Code, the SessionStart hook adds the line `agents-kit watchdog active` to the session's context and adds it again after compaction. Use managed checks there only when your context carries that exact line. The line proves only the registration at session start. A user, project or plugin `CwdChanged` or `FileChanged` hook can return `watchPaths`, which replaces the watch list and silently stops wakes. On Claude Code, use the [manual watch](#manual-watch) while any such hook is installed. [`health-check --installs`](../scripts/health-check.md#--installs-mode) flags those in user settings. Codex needs no such line. Use the [manual watch](#manual-watch) on plugin installs, with missing or disabled hooks, in sessions started before setup, on Claude Code without that line and on other hosts. Also use it when the [notice-store probe](./heavy-runs.md#launcher-preflight) fails, as in Codex executors under `workspace-write` and other sandboxed sessions. Where managed checks apply, [launch and collect](#shell-commands) checks under supervision, including specs and scripts. On Claude Code this covers only the main session's own checks. Claude Code subagents inherit the main session's ID, so notices for their checks wake only that session. Claude Code subagents and Claude executors launched via `claude -p` use the [manual watch](#manual-watch) for their checks. Follow [heavy runs](./heavy-runs.md) for queued commands, even inside scripts. Claude Code subagents use its [subagent variant](./heavy-runs.md#claude-code-subagents). Wrap the script once. Never wrap the heavy runner.
+Managed checks rely on watchdog notices reaching the launching session. They need the Claude Code or Codex watchdog hooks that `setup.ts` installs, in a session started after setup. The launcher must also pass the [notice-store probe](./heavy-runs.md#launcher-preflight), which fails in Codex executors under `workspace-write` and other sandboxed sessions. Otherwise use the [manual watch](#manual-watch), since a hung check would still read as running.
 
-For direct checks, [preflight](./heavy-runs.md#launcher-preflight) the [direct launcher](../scripts/direct-run.md) and its imports. Preserve host identity variables and exact arguments, including isolation. Check permission for the full invocation. Never broaden permissions to arbitrary launcher arguments.
+On Claude Code, the SessionStart hook adds the line `agents-kit watchdog active` to your context, again after compaction. Without the hook, notices drop silently, so use managed checks only when your context carries that exact line. The line proves only registration at session start. A user, project or plugin `CwdChanged` or `FileChanged` hook returning `watchPaths` replaces the watch list and silently stops wakes, so use the manual watch while any is installed. [`health-check --installs`](../scripts/health-check.md#--installs-mode) flags those in user settings. Claude Code subagents inherit the main session's ID, so their notices wake only that session; they and Claude executors launched via `claude -p` use the manual watch.
+
+Where managed checks apply, [launch and collect](#shell-commands) checks under supervision, including specs and scripts. Follow [heavy runs](./heavy-runs.md) for queued commands, even inside scripts. In Claude Code subagents, follow its [subagent variant](./heavy-runs.md#claude-code-subagents). Wrap a script once, never the heavy runner, which publishes its own notices.
+
+For direct checks, [preflight](./heavy-runs.md#launcher-preflight) the [direct launcher](../scripts/direct-run.md) and its imports. Preserve exact arguments, including isolation, and the host identity variables that route notices. The launcher runs whatever follows `--`, so check permission for the full invocation and never broaden permissions to arbitrary launcher arguments.
 
 ```sh
 exec /bin/sh -c 'exec env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$@" 3<<OPTIONS 4<<COVERAGE
@@ -43,63 +47,49 @@ COVERAGE
 ' sh "$kit_root/scripts/direct-run.ts" --worker-node-env --run-id-file "$run_ids" --log "$progress_log" -- "$@"
 ```
 
-Pass one `--log` per known progress file, none without logs. Pair each fresh private ID path with its task ID or `session_id`. Match direct notices by recorded UUID, including retries. The launcher records invocation-gate workers beside that path for [cleanup](../scripts/direct-run.md#invocation-gate-recovery). Without private scratch omit `--run-id-file`. Report unmatched notices without guessing.
+Pass one `--log` per known progress file, none without logs. Notices name runs by UUID, so pair each fresh private ID path with its task ID or `session_id` and match notices by recorded UUID, including retries. The launcher records invocation-gate workers beside that path for [cleanup](../scripts/direct-run.md#invocation-gate-recovery). Without private scratch omit `--run-id-file`. Report unmatched notices without guessing.
 
-To cancel a direct check, [signal the host job's process group](../scripts/direct-run.md#cancellation). Signaling only the launcher PID kills ordinary workers after three seconds without cleanup, and the launcher returns 137. After a hard group stop or launcher crash, run the [invocation-gate worker cleanup](../scripts/direct-run.md#invocation-gate-recovery).
+To cancel, [signal the host job's process group](../scripts/direct-run.md#cancellation): a signal to the launcher PID alone kills ordinary workers after three seconds without cleanup, returning 137. After a hard group stop or launcher crash, run the [invocation-gate worker cleanup](../scripts/direct-run.md#invocation-gate-recovery).
 
-Launch arms the watch. On Claude Code, skip manual steps. On Codex, `exec_command` hands the launcher a pipe or terminal, which the watch cannot observe. Also run the [manual watch's Codex check](#manual-watch) from launch and judge silence from command output as it does. After each return without `exit_code`, run the collector separately via `exec_command` in the same thread. Read stdout before waiting again.
+Launch arms the watch; on Claude Code, skip manual steps. On Codex, `exec_command` gives the launcher a pipe or terminal the watch cannot observe. So also run the [manual watch's Codex check](#manual-watch) from launch, judging silence from command output. After each return without `exit_code`, run the collector in a separate `exec_command` in the same thread and read stdout before waiting again.
 
 ```sh
 env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$HOME/.codex/references/hooks/codex-watchdog.mts" --collect
 ```
 
-Codex cannot wake an idle thread. Empty output proves neither progress nor completion. Ignore superseded notices and those for finished commands. Report run, phase, last observed progress, interval and [activity](../scripts/heavy-run.md). For a notice saying output is not observable, report `⚠️ Output not observable` instead of silence. On Codex, add the silence the manual check measured.
+Empty collector output proves neither progress nor completion. Ignore superseded notices and those for finished commands. Report run, phase, last observed progress, interval and [activity](../scripts/heavy-run.md). For a notice that output is not observable, report `⚠️ Output not observable` instead of silence. On Codex, add the silence the manual check measured.
 
-If direct tooling is missing before launch, [report the gap and run once in the foreground](#how-to-wait). Report observation or collection failures, missing or disabled hooks and ambiguous routing as gaps. Keep collecting. A launcher that prints `watchdog observation unavailable` has stopped observing that command. Arm the [manual watch](#manual-watch) for it through collection, judging silence alone. Only the launcher may perform [invocation-gate recovery](../scripts/direct-run.md#invocation-gate-recovery).
+If direct tooling is missing before launch, [report the gap and run once in the foreground](#how-to-wait). Report observation or collection failures, missing or disabled hooks and ambiguous routing as gaps and keep collecting. A launcher printing `watchdog observation unavailable` has stopped observing that command, so arm the [manual watch](#manual-watch) for it through collection, judging silence alone. Only the launcher, which verifies ownership, inactivity and unchanged inputs, may perform [invocation-gate recovery](../scripts/direct-run.md#invocation-gate-recovery).
 
 ### Manual watch
 
-Use for unmanaged commands, servers, other installations and hosts. Arm before ending a turn to await a background command. Watch output and every progress log through collection or stop. For processes you stop yourself, watch only until ready. Never run these in the foreground. If you cannot arm a watch, don't launch them. If their watch goes missing before readiness, [stop them](#per-host-primitives).
+Use for servers and commands managed checks don't cover. Arm before ending a turn to await a background command, and watch output and every progress log through collection or stop. Servers and other processes you stop yourself run until stopped, so never run them in the foreground; watch them from launch until ready. Don't launch them unwatched. If their watch goes missing before readiness, [stop them](#per-host-primitives).
 
-Measure silence from launch or the latest output or log change, whichever is later. Count absent logs as unchanged. Notify once per full five-minute interval. State a longer interval at launch only for known longer quiet periods. A deadline alone doesn't extend it when a step can block past it.
+Measure silence from launch or the latest output or log change, whichever is later, counting absent logs as unchanged. Notify once per full five-minute interval. State a longer interval at launch only for known longer quiet periods. A deadline alone doesn't extend it when a step can block past it. An unavailable, denied, failed or prematurely ended watch counts as [missing](#how-to-wait): report that gap instead of re-arming.
 
-An unavailable, denied, failed or prematurely ended watch counts as [missing](#how-to-wait). Don't re-arm a missing watch.
+**Delegate packets.** Supply the watch command for the delegate's host, including Claude executors launched via `claude -p` from Codex. For Claude Code, resolve [the kit root](./task-store.md#resolving-kit-root) once per session on first need. Pass `node <kit-root>/scripts/silence-watch.ts` with its absolute path, or `none (<reason>)` if unresolved. For Codex pass `none (unused on Codex)`, for Antigravity `none (unused on Antigravity)`. Delegates use the packet value as given. Without one, they use only configured `kitRoot` or their plugin root. Never ask. An unresolved Claude root means a missing watch tool.
 
-**Delegate packets.** Supply the manual watch command by the delegate's host, including Claude executors launched via `claude -p` from Codex.
-
-- Claude Code — Resolve [the kit root](./task-store.md#resolving-kit-root) once per session on first need. Pass `node <kit-root>/scripts/silence-watch.ts` with its absolute path or `none (<reason>)` if unresolved.
-- Codex — `none (unused on Codex)`.
-- Antigravity — `none (unused on Antigravity)`.
-
-Delegates use the packet value without re-resolving `none`. Without that field use only configured `kitRoot` or the delegate's plugin root. Never ask. An unresolved Claude root means a missing watch tool.
-
-**Launch.** On Claude Code and Antigravity, pass this whole line without `exec` as `Bash` command or `CommandLine` respectively.
+**Launch.** On Claude Code and Antigravity, pass this whole line as `Bash` command or `CommandLine` respectively, without `exec`, which would cut compound lines short.
 
 ```sh
 echo $$ > <pid-file>; ps -o lstart= -p $$ >> <pid-file>; <command>
 ```
 
-Give each command a distinct absolute pid file in your scratch directory beside its other files. Remove it after collection or stop. On Codex or with [no scratch](./agent-scratch.md#agent-rules), launch the plain command. Report samples unavailable and judge silence alone.
+Give each command a distinct absolute pid file beside its other scratch files, removed after collection or stop. On Codex or with [no scratch](./agent-scratch.md#agent-rules), launch the plain command; samples are unavailable.
 
-**Activity.** With a pid file, sample the shell's process tree at arming and after each silence notice before waiting again. Record each PID and cumulative CPU time. Before each sample verify the pid file names a live process with the recorded start time. Missing or incomplete files, missing processes and identity mismatches make samples unavailable. Record an unavailable initial sample without declaring silence.
+**Activity.** CPU growth or a new child shows activity, not progress. With a pid file, sample the shell's process tree, each PID with its cumulative CPU time, at arming and after each silence notice before waiting again. A sample is unavailable unless the pid file names a live process with the recorded start time, so a reused PID rarely passes. Record an unavailable initial sample without declaring silence.
 
-At each notice [report status](#how-to-wait) and keep watching. Save the current sample as the next baseline.
+At each notice [report status](#how-to-wait), keep watching, and save the current sample as the next baseline:
 
 - Current sample unavailable — Say so and judge silence alone.
 - Previous sample unavailable or older than the last output or log change — Report activity not yet measured.
 - A shared process used more CPU or a new child appeared — Report silent but working and name the signal.
-- Otherwise report no activity. The process lives, CPU time didn't grow, no new child appeared and no watched file changed. Mention a possible hang or wait on network, lock or another process.
+- Otherwise report no activity: the process lives, CPU time didn't grow, no new child appeared and no watched file changed. Mention a possible hang or wait on network, lock or another process.
 
 Leave stop and relaunch decisions to the launching contract.
 
-**Claude Code.** Arm `Monitor` with [the watch command](../scripts/silence-watch.md) plus `--interval <seconds> <output-file> <progress-log>...`. Use the launch result's output file. Only modification checks and reading the last line at silent check-ins override its polling and reading restriction.
+**Claude Code.** Arm `Monitor` with [the watch command](../scripts/silence-watch.md) plus `--interval <seconds> <output-file> <progress-log>...`, using the launch result's output file. Only modification checks and reading the last line at silent check-ins override its polling and reading restriction. Set `timeout_ms` to `1800000` or the lower host maximum, e.g. `600000` in `claude -p`. Re-arm the same command only on expiry. Count one notice if silence crossed an interval multiple since the latest notice or, before any notice, first arming. Early exit without `TaskStop` means a missing watch. Use `TaskStop` on collection, stop or readiness. For a condition, launch a background command that exits when satisfied.
 
-Set `timeout_ms` to `1800000` or the lower host maximum, e.g. `600000` in `claude -p`. Re-arm the same command only on expiry. Count one notice if silence crossed an interval multiple since the latest notice or, before any notice, first arming. Report and sample as above. Early exit without `TaskStop` means a missing watch. Use `TaskStop` on collection, stop or readiness. For a condition, launch a background command that exits when satisfied.
+**Codex.** Before the first `write_stdin` and after each return without `exit_code`, run a separate short `exec_command` printing current time and each watched log's modification time. A failed check means a missing watch. Use the first check's time instead of launch time, and the following check's time for each return with new output. Empty returns with unchanged logs don't reset silence. Count one notice per check crossing an interval multiple, regardless of return count.
 
-**Codex.** Before the first `write_stdin` and after each return without `exit_code`, run a separate short `exec_command` printing current time and each watched log's modification time. A failed check means a missing watch. Use first check time instead of launch time and the following check's time for each return with new output. Empty returns with unchanged logs don't reset silence. Count one notice per check crossing an interval multiple, regardless of return count.
-
-**Antigravity.** Launch via `run_command` with `NotificationTimeoutSeconds` set to the silence interval. Commands exceeding `WaitMsBeforeAsync` continue in the background and notify on completion. For persistent servers use `IsDaemon: true` without `NotificationTimeoutSeconds`.
-
-On notification inspect recent output with `manage_task` (`status`) and check watched logs' modification times. Measure from launch or the latest observed change. Report and sample at each full interval.
-
-Use `schedule` for subsequent intervals and daemon readiness where available. Otherwise, including in custom subagents, run a background `run_command` timer such as `sleep <interval>`. For daemon readiness without `schedule` and for other conditions, run a background `run_command` that exits when satisfied alongside the timer. Stop watches and timers with `manage_task` (`kill`) on collection, stop or readiness. An unexpected early exit or failed status check means a missing watch.
+**Antigravity.** Launch via `run_command` with `NotificationTimeoutSeconds` set to the silence interval. Commands exceeding `WaitMsBeforeAsync` continue in the background and notify on completion. For persistent servers use `IsDaemon: true` without `NotificationTimeoutSeconds`. On notification, inspect recent output with `manage_task` (`status`) and check watched logs' modification times. Use `schedule` for later intervals and daemon readiness where available. Otherwise, including in custom subagents, run a background `run_command` timer such as `sleep <interval>`. For a condition, run a background `run_command` that exits when satisfied. Stop watches and timers with `manage_task` (`kill`) on collection, stop or readiness. An unexpected early exit or failed status check means a missing watch.
