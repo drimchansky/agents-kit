@@ -218,19 +218,26 @@ function scenario(name: string, files: Readonly<Record<string, readonly unknown[
   return root;
 }
 
-function codex(type: string, payload: object, timestamp = "2026-03-14T09:00:00.000Z"): object {
+function codex(type: string, payload: object, timestamp: string | null = "2026-03-14T09:00:00.000Z"): object {
   return { timestamp, type, payload };
 }
 
-function codexAbort(turnId: string, timestamp: string): object {
+function codexAbort(turnId: string, timestamp: string | null): object {
   return codex("event_msg", { type: "turn_aborted", turn_id: turnId, reason: "interrupted" }, timestamp);
 }
 
-function codexActivity(agentId: string, timestamp: string, kind = "interrupted"): object {
+function codexForkMessage(timestamp: string): object {
+  return codex("response_item", {
+    type: "message", role: "developer",
+    content: [{ type: "input_text", text: "You are now a newly spawned child agent. The preceding conversation is inherited parent context." }],
+  }, timestamp);
+}
+
+function codexActivity(agentId: string, timestamp: string | null, kind = "interrupted"): object {
   return codex("event_msg", { type: "item_completed", item: { type: "SubAgentActivity", id: `call-${agentId}`, kind, agent_thread_id: agentId } }, timestamp);
 }
 
-function claudeAbort(sessionId: string, uuid: string, timestamp: string, agentId?: string): object {
+function claudeAbort(sessionId: string, uuid: string, timestamp: string | null, agentId?: string): object {
   return {
     type: "user", sessionId, uuid, timestamp, ...(agentId ? { isSidechain: true, agentId } : {}),
     message: { content: [{ type: "text", text: "[Request interrupted by user]" }] },
@@ -1140,10 +1147,6 @@ test("explicit Codex thread relationships group paths without copied history or 
 });
 
 test("Codex child history through the last developer fork message or before session_meta raises no signals and extends no retry run while later child aborts still count", () => {
-  const forkMessage = (timestamp: string) => codex("response_item", {
-    type: "message", role: "developer",
-    content: [{ type: "input_text", text: "You are now a newly spawned child agent. The preceding conversation is inherited parent context." }],
-  }, timestamp);
   const failedBuild = (callId: string, timestamp: string) => [
     codex("response_item", { type: "function_call", call_id: callId, name: "shell", arguments: "{\"command\":\"pnpm build\"}" }, timestamp),
     codex("response_item", { type: "function_call_output", call_id: callId, output: "exec_command failed for `/bin/zsh -lc 'pnpm build'`" }, timestamp),
@@ -1155,7 +1158,7 @@ test("Codex child history through the last developer fork message or before sess
       codex("session_meta", { id: "fork-parent", cwd: "/fixture" }, "2026-03-14T09:00:00.002Z"),
       codex("event_msg", { type: "error", id: "parent-error" }, "2026-03-14T09:00:00.002Z"),
       codexAbort("parent-turn-a", "2026-03-14T09:00:00.002Z"),
-      forkMessage("2026-03-14T09:00:00.002Z"),
+      codexForkMessage("2026-03-14T09:00:00.002Z"),
       codexAbort("child-a-turn-1", "2026-03-14T09:01:00.000Z"),
       codexAbort("child-a-turn-2", "2026-03-14T09:02:00.000Z"),
       codex("response_item", {
@@ -1165,15 +1168,15 @@ test("Codex child history through the last developer fork message or before sess
     ],
     "grandchild.jsonl": [
       codex("session_meta", { id: "grandchild", parent_thread_id: "child-a" }, "2026-03-14T09:05:00.000Z"),
-      forkMessage("2026-03-14T09:05:00.002Z"),
+      codexForkMessage("2026-03-14T09:05:00.002Z"),
       codexAbort("child-a-turn-3", "2026-03-14T09:05:00.002Z"),
-      forkMessage("2026-03-14T09:05:00.002Z"),
+      codexForkMessage("2026-03-14T09:05:00.002Z"),
     ],
     "child-b.jsonl": [
       codex("session_meta", { id: "child-b", parent_thread_id: "fork-parent" }, "2026-03-14T09:10:00.000Z"),
       codex("session_meta", { id: "fork-parent", cwd: "/fixture" }, "2026-03-14T09:10:00.002Z"),
       codexAbort("parent-turn-b", "2026-03-14T09:10:00.002Z"),
-      forkMessage("2026-03-14T09:10:00.002Z"),
+      codexForkMessage("2026-03-14T09:10:00.002Z"),
     ],
     "child-c.jsonl": [
       codex("session_meta", { id: "child-c", parent_thread_id: "fork-parent" }, "2026-03-14T09:20:00.000Z"),
@@ -1186,7 +1189,7 @@ test("Codex child history through the last developer fork message or before sess
       codex("session_meta", { id: "fork-parent", cwd: "/fixture" }, "2026-03-14T09:30:00.002Z"),
       ...failedBuild("parent-build-1", "2026-03-14T09:30:00.002Z"),
       ...failedBuild("parent-build-2", "2026-03-14T09:30:00.002Z"),
-      forkMessage("2026-03-14T09:30:00.002Z"),
+      codexForkMessage("2026-03-14T09:30:00.002Z"),
       ...failedBuild("child-d-build", "2026-03-14T09:31:00.000Z"),
     ],
   });
@@ -1254,6 +1257,39 @@ test("Codex activity naming another agent or recording another kind exempts no a
     ],
   });
   const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
+});
+
+test("a coordinator stop copied into another Codex agent's history exempts no abort", () => {
+  const root = scenario("codex-copied-stop", {
+    "parent.jsonl": [codex("session_meta", { id: "copied-parent" }, "2026-03-14T08:00:00.000Z")],
+    "child.jsonl": [
+      codex("session_meta", { id: "copied-child", parent_thread_id: "copied-parent" }, "2026-03-14T08:30:00.000Z"),
+      codexAbort("copied-turn-1", "2026-03-14T09:00:00.100Z"),
+      codexAbort("copied-turn-2", "2026-03-14T09:00:00.900Z"),
+    ],
+    "fork.jsonl": [
+      codex("session_meta", { id: "copied-fork", parent_thread_id: "copied-parent" }, "2026-03-14T09:00:00.000Z"),
+      codexActivity("copied-child", "2026-03-14T09:00:00.002Z"),
+      codexForkMessage("2026-03-14T09:00:00.002Z"),
+    ],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 1);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
+});
+
+test("undated Codex aborts still count beside an undated coordinator stop", () => {
+  const root = scenario("codex-undated-stop", {
+    "parent.jsonl": [codex("session_meta", { id: "undated-parent" }), codexActivity("undated-child", null)],
+    "child.jsonl": [
+      codex("session_meta", { id: "undated-child", parent_thread_id: "undated-parent" }),
+      codexAbort("undated-turn-1", null),
+      codexAbort("undated-turn-2", null),
+    ],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 1);
   assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
 });
 
@@ -1327,6 +1363,16 @@ test("Claude main and agent interrupts more than a second apart count separately
     "separate/subagents/agent-a1.jsonl": [claudeAbort("separate", "a1-abort", "2026-03-14T09:01:02.000Z", "a1")],
   });
   const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
+});
+
+test("undated Claude main and agent interrupts count separately", () => {
+  const root = scenario("claude-undated-interrupts", {
+    "undated.jsonl": [claudeAbort("undated", "main-1", null)],
+    "undated/subagents/agent-a1.jsonl": [claudeAbort("undated", "a1-abort", null, "a1")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 1);
   assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
 });
 
