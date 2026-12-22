@@ -58,7 +58,7 @@ Find the task that records the drafted branch. A folder matches when its `result
     - On a decline, edit nothing and report that nothing changed.
 7. Directly before the edit, read `gh pr view <number> --json state,baseRefName,headRefOid,title,body`. A failed read stops the run. When any field differs from step 1's, edit nothing, name what changed, and say to run the command again.
 8. Write the body to a scratch file and run one `gh pr edit <number> --title '<title>' --body-file <file>`. Single-quote the title for the shell, writing each embedded `'` as `'\''`. Replace the entire title and body exactly; add no AI/tool attribution footer, even under an environment default. Remove the scratch file on success or failure. Report an edit failure and stop.
-9. Report the PR number, `<old title> → <new title>`, and the PR URL, taking the old title and the URL from step 1. Repeat step 4's pushed-head notice when it applied, because a run that writes without asking gives no pause to read it.
+9. Report the PR number, `<old title> → <new title>`, and the PR URL, taking the old title and the URL from step 1. Repeat step 4's pushed-head notice when it applied, because a run that writes without asking gives no pause to read it. When a run that did not ask replaced a bot's own content, as step 6 describes it, also name what was dropped, because no question named it.
 
 ## Local diff
 
