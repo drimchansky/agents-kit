@@ -3617,6 +3617,241 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
   });
 });
 
+const SUMMARY_LAUNCHERS = {
+  "outside-skill": OUTSIDE_ENTRY, "claude-kit-n5": shipped("claude-kit-n5"), "claude-kit": shipped("claude-kit"), "codex-kit-n5": shipped("codex-kit-n5"),
+  "codex-kit": shipped("codex-kit"), "claude-code-review": shipped("claude-code-review"), "second-only": shipped("claude-kit"), "unjudged": shipped("claude-kit"),
+};
+const SUMMARY_REVIEWS = { "kit-on-claude-code": ["claude-kit", "claude-kit-n5"], "kit-on-codex": ["codex-kit", "codex-kit-n5"] };
+
+function summaryEntry(id: string, origin: Origin, verdict: Verdict, ...reportedBy: string[]) {
+  return origin === "harvested" ? { ...ENTRY, id, origin, reportedBy, verdict } : { ...ENTRY, id, origin, verdict };
+}
+
+function makeSummaryFixture(): ReportFixture {
+  const base = makeScoreFixture({
+    [CASE_ID]: [
+      summaryEntry("p1", "planted", "must-catch"), summaryEntry("p2", "planted", "must-catch"),
+      summaryEntry("h-a", "harvested", "must-catch", "claude-kit"), summaryEntry("h-b", "harvested", "must-catch", "codex-kit-n5"),
+      summaryEntry("h-c", "harvested", "must-catch", "outside-skill"),
+      summaryEntry("n1", "harvested", "noise", "codex-kit"), summaryEntry("n2", "harvested", "noise", "codex-kit"),
+    ],
+    [SECOND_CASE]: [summaryEntry("q1", "planted", "must-catch")],
+  });
+  write(base.suite, { "launchers.json": JSON.stringify({ launchers: SUMMARY_LAUNCHERS, reviews: SUMMARY_REVIEWS }) });
+  const fixture = { ...base, context: judgeContext(base.suite, base.kit, [CASE_ID, SECOND_CASE]) };
+  const judged = (caseId: string, launcher: string, attempt: number, reported: readonly string[], fields: Record<string, unknown> = {}) => {
+    scoreAttempt(fixture, caseId, launcher, attempt, fields);
+    scoreJudgment(fixture, caseId, launcher, attempt, "counted", 1, reported);
+  };
+  judged(CASE_ID, "claude-kit", 1, ["p1", "p2", "h-a", "n1"], { usage: { costUsd: 1.5 } });
+  judged(CASE_ID, "claude-kit", 2, ["p1", "h-b"], { usage: { costUsd: 2.5 } });
+  judged(SECOND_CASE, "claude-kit", 1, ["q1"]);
+  judged(CASE_ID, "claude-kit-n5", 1, ["p1", "p2", "h-a", "h-b", "h-c"]);
+  scoreAttempt(fixture, CASE_ID, "claude-kit-n5", 2, {});
+  scoreAttempt(fixture, CASE_ID, "claude-kit-n5", 3, {});
+  scoreAttempt(fixture, SECOND_CASE, "claude-kit-n5", 1, {});
+  judged(CASE_ID, "codex-kit", 1, ["p1", "p2", "h-b", "h-c", "n1", "n2"]);
+  judged(CASE_ID, "codex-kit-n5", 1, ["p1", "p2", "h-a", "h-b", "h-c"]);
+  judged(CASE_ID, "outside-skill", 1, ["p1", "p2", "h-a"]);
+  judged(SECOND_CASE, "outside-skill", 1, ["q1"]);
+  judged(SECOND_CASE, "second-only", 1, []);
+  judged(SECOND_CASE, "second-only", 2, []);
+  scoreAttempt(fixture, CASE_ID, "unjudged", 1, {});
+  scoreAttempt(fixture, CASE_ID, "claude-code-review", 1, { class: "harvest" }, { "reply.md": "Reported." });
+  scoreJudgment(fixture, CASE_ID, "claude-code-review", 1, "harvest", 1, ["p1", "p2", "h-a", "h-b", "h-c"]);
+  return fixture;
+}
+
+describe("review-eval report summary", { concurrency: 6 }, () => {
+  const rateOf = (reported: number, of: number) => ({ reported, of, rate: of === 0 ? null : reported / of });
+  let fixture: ReportFixture;
+  let scored: ReturnType<typeof report>;
+  const row = (review: string) => scored.summary.reviews.find(item => item.review === review);
+
+  before(() => {
+    fixture = makeSummaryFixture();
+    scored = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
+  });
+
+  test("gives one row per review, read from its launcher with the most judged runs, and the table's order settles a tie", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => [item.launcher, item.runs]), [
+      ["claude-kit", 3], ["claude-kit-n5", 1], ["codex-kit", 1], ["codex-kit-n5", 1], ["outside-skill", 2], ["second-only", 2], ["unjudged", 0],
+    ]);
+    assert.deepStrictEqual(scored.summary.reviews.map(item => [item.review, item.launcher, item.outside, item.runs]), [
+      ["kit-on-codex", "codex-kit-n5", false, 1],
+      ["outside-skill", "outside-skill", true, 2],
+      ["kit-on-claude-code", "claude-kit", false, 3],
+      ["second-only", "second-only", false, 2],
+    ]);
+  });
+
+  test("ranks rows by harvested catch rate, keeps the table's order for equal rates, and puts a row with nothing to catch last", () => {
+    assert.deepStrictEqual(scored.summary.reviews.map(item => [item.review, item.harvested]), [
+      ["kit-on-codex", rateOf(3, 3)], ["outside-skill", rateOf(1, 3)], ["kit-on-claude-code", rateOf(2, 6)], ["second-only", rateOf(0, 0)],
+    ]);
+    assert.strictEqual(row("outside-skill")?.harvested.rate, row("kit-on-claude-code")?.harvested.rate);
+  });
+
+  test("carries each row's rates from the launcher it reads, with the planted entries missed and the runs they fell in", () => {
+    const claude = scored.launchers.find(item => item.launcher === "claude-kit");
+    assert.deepStrictEqual(
+      [row("kit-on-claude-code")?.planted, row("kit-on-claude-code")?.harvested, row("kit-on-claude-code")?.harvestedOthers],
+      [claude?.planted, claude?.harvested, claude?.harvestedOthers],
+    );
+    assert.deepStrictEqual(scored.summary.reviews.map(item => [item.review, item.planted, item.plantedMissed, item.plantedMissedRuns]), [
+      ["kit-on-codex", rateOf(2, 2), 0, 0], ["outside-skill", rateOf(3, 3), 0, 0], ["kit-on-claude-code", rateOf(4, 5), 1, 1], ["second-only", rateOf(0, 2), 1, 2],
+    ]);
+  });
+
+  test("gives mean noise over the runs on cases that hold a noise entry, and the launcher's mean cost", () => {
+    assert.deepStrictEqual(scored.summary.reviews.map(item => [item.review, item.meanNoise, item.meanCostUsd]), [
+      ["kit-on-codex", 0, null], ["outside-skill", 0, null], ["kit-on-claude-code", 0.5, 2], ["second-only", null, null],
+    ]);
+  });
+
+  test("counts the harvested entries each review supplied, its rate over other reviews' entries, and the cases a row lacks", () => {
+    assert.deepStrictEqual(scored.summary.reviews.map(item => [item.review, item.supplied, item.suppliedOf, item.harvestedOthers, item.missingCases]), [
+      ["kit-on-codex", 1, 3, rateOf(2, 2), [SECOND_CASE]],
+      ["outside-skill", 1, 3, rateOf(1, 2), []],
+      ["kit-on-claude-code", 1, 3, rateOf(1, 4), []],
+      ["second-only", 0, 0, rateOf(0, 0), [CASE_ID]],
+    ]);
+  });
+
+  test("counts the cases with a judged run and their planted and harvested must-catch entries", () => {
+    assert.deepStrictEqual([scored.summary.cases, scored.summary.planted, scored.summary.harvested], [2, 3, 3]);
+  });
+
+  test("carries no row when no run is judged, and keeps every earlier field of the report", () => {
+    const bare = makeReportFixture(REPORT_ENTRIES);
+    savedAttempt(bare, "claude-kit", 1, { version: CLAUDE_VERSION }, { "reply.md": CLAUDE_REPLY });
+    const empty = report({ suite: bare.suite, results: bare.results, cases: [], kit: bare.kit });
+    assert.deepStrictEqual(empty.summary, { cases: 0, planted: 0, harvested: 0, reviews: [] });
+    assert.deepStrictEqual(empty.awaiting.map(item => [item.launcher, item.reason]), [["claude-kit", "no judgment"]]);
+    assert.deepStrictEqual(Object.keys(scored), [
+      "results", "kitCommits", "mixedKitCommits", "kitChanged", "kitChanges", "versions", "mixedVersions", "judgeModels", "mixedJudgeModels",
+      "launchers", "summary", "agreement", "awaiting", "notCounted", "unmatched",
+    ]);
+  });
+
+  test("report --json prints the same summary", async () => {
+    const env = { ...withoutGitVariables(process.env), HOME: join(dirname(fixture.suite), "home") };
+    const json = await exec(process.execPath, [SCRIPT, "report", fixture.results, "--suite", fixture.suite, "--kit", fixture.kit, "--json"], { env, encoding: "utf8" });
+    assert.strictEqual(json.status, 0, json.stderr);
+    const printed = JSON.parse(json.stdout);
+    assert.deepStrictEqual(printed.summary, JSON.parse(JSON.stringify(scored.summary)));
+    assert.deepStrictEqual(printed, JSON.parse(JSON.stringify(scored)));
+  });
+
+  describe("printed block", () => {
+    type Scored = ReturnType<typeof report>;
+    const FENCE = "```";
+    const printed = (item: Scored) => {
+      const lines = renderReport(item).split("\n");
+      const open = lines.indexOf(`${FENCE}text`);
+      const close = lines.indexOf(FENCE, open + 1);
+      return { lines, open, close, body: lines.slice(open + 1, close) };
+    };
+    const withRows = (rows: Scored["summary"]["reviews"], added: Partial<Scored["summary"]> = {}): Scored => ({ ...scored, summary: { ...scored.summary, ...added, reviews: rows } });
+    const cells = (...parts: string[]) => parts.join("  ");
+    const rowLines = (body: readonly string[]) => body.filter(line => /^ +\d+  /.test(line));
+
+    test("stands in one fence after the results path and before the header list", () => {
+      const { lines, open, close } = printed(scored);
+      assert.deepStrictEqual(lines.slice(0, open + 1), ["# Review eval report", "", `Results: \`${scored.results}\``, "", `${FENCE}text`]);
+      assert.deepStrictEqual([lines[close + 1], lines[close + 2]], ["", `- Kit commit: ${OLD_KIT}`]);
+      assert.strictEqual(lines.filter(line => line.startsWith(FENCE)).length, 2);
+    });
+
+    test("prints the title, the planted sentence, the ranked rows, the launchers read, the cases a row lacks, and the caveat", () => {
+      assert.deepStrictEqual(printed(scored).body, [
+        "Review eval · 2 cases · kit 11111111",
+        "",
+        "Planted bugs (3 known): kit-on-codex and outside-skill caught all in every run;",
+        "kit-on-claude-code missed 1, in 1 of 3 runs;",
+        "second-only missed 1, in 2 of 2 runs.",
+        "",
+        cells("Other real bugs caught (3 known)".padEnd(50), "noise/run", "cost/run", "runs"),
+        cells(" 1", "kit-on-codex      ", "█".repeat(20), "100%", "      0.0", "     n/a", "   1"),
+        cells(" 2", "outside-skill *   ", "█".repeat(7) + "░".repeat(13), " 33%", "      0.0", "     n/a", "   2"),
+        cells(" 3", "kit-on-claude-code", "█".repeat(7) + "░".repeat(13), " 33%", "      0.5", "   $2.00", "   3"),
+        cells(" 4", "second-only       ", " ".repeat(20), " n/a", "      n/a", "     n/a", "   2"),
+        " * a review skill from outside the kit",
+        "Launchers read: codex-kit-n5, outside-skill, claude-kit, second-only.",
+        `Not every case: kit-on-codex has no judged run on ${SECOND_CASE}.`,
+        `Not every case: second-only has no judged run on ${CASE_ID}.`,
+        "",
+        "Caveat: a review has a head start on bugs it supplied at harvest.",
+        "Supplied: kit-on-codex 1 of 3, outside-skill 1 of 3, kit-on-claude-code 1 of 3, second-only n/a.",
+        "Caught of the bugs other reviews supplied: kit-on-codex 100%, outside-skill 50%, kit-on-claude-code 25%, second-only n/a.",
+      ]);
+    });
+
+    test("gives every row and the column header one length, and no line a reported/of pair", () => {
+      const { body } = printed(scored);
+      const header = body.find(line => line.startsWith("Other real bugs caught")) ?? "";
+      assert.deepStrictEqual([...new Set([header, ...rowLines(body)].map(line => line.length))], [77]);
+      assert.deepStrictEqual(body.filter(line => /\d\/\d/.test(line)), []);
+    });
+
+    test("fills the bar to the nearest of 20 characters beside a whole percentage", () => {
+      const base = scored.summary.reviews[0];
+      const { body } = printed(withRows([{ ...base, review: "first", harvested: rateOf(12, 20) }, { ...base, review: "second", harvested: rateOf(7, 19) }]));
+      assert.deepStrictEqual(rowLines(body).map(line => [line.split("█").length - 1, line.split("░").length - 1, / (\d+%) /.exec(line)?.[1]]), [[12, 8, "60%"], [7, 13, "37%"]]);
+    });
+
+    test("marks a row read from a plain launcher, and explains the mark only then", () => {
+      const { body } = printed(withRows(scored.summary.reviews.filter(item => !item.outside)));
+      assert.deepStrictEqual(body.filter(line => line.includes("*")), []);
+      assert.ok(printed(scored).body.includes(" * a review skill from outside the kit"));
+    });
+
+    test("says tie only when several reviews reported every planted entry in every run", () => {
+      const full = scored.summary.reviews.filter(item => item.plantedMissed === 0);
+      assert.strictEqual(full.length, 2);
+      assert.ok(printed(withRows(full)).body.includes("Planted bugs (3 known): tie. Every review caught all in every run."));
+      assert.ok(printed(withRows([full[0]])).body.includes("Planted bugs (3 known): kit-on-codex caught all in every run."));
+      assert.deepStrictEqual(printed(scored).body.filter(line => line.includes("tie")), []);
+    });
+
+    test("names a review whose cases hold no planted entry, and says when the cases hold none at all", () => {
+      const [first, second] = scored.summary.reviews;
+      const without = { ...second, planted: rateOf(0, 0), plantedMissed: 0, plantedMissedRuns: 0 };
+      const { body } = printed(withRows([first, without]));
+      assert.deepStrictEqual(body.slice(2, 4), ["Planted bugs (3 known): kit-on-codex caught all in every run;", "outside-skill ran on no case with a planted bug."]);
+      assert.ok(printed(withRows([first, without], { planted: 0 })).body.includes("Planted bugs: none in these cases."));
+    });
+
+    test("gives every kit commit when they are mixed, and says when none is recorded", () => {
+      assert.strictEqual(printed({ ...scored, kitCommits: [OLD_KIT, NEW_KIT], mixedKitCommits: true }).body[0], "Review eval · 2 cases · kit 11111111, 22222222 (mixed)");
+      assert.strictEqual(printed({ ...scored, kitCommits: [], mixedKitCommits: false }).body[0], "Review eval · 2 cases · kit not recorded");
+    });
+
+    test("leaves out the caveat when the cases hold no harvested must-catch entry", () => {
+      const planted = makeReportFixture([REPORT_ENTRIES[0], REPORT_ENTRIES[1]]);
+      savedAttempt(planted, "claude-kit", 1, { version: CLAUDE_VERSION, usage: { costUsd: 1.234 } }, { "reply.md": CLAUDE_REPLY });
+      savedVerdicts(planted, "claude-kit", 1, "counted", 1, ["p1", "p2"]);
+      assert.deepStrictEqual(printed(report({ suite: planted.suite, results: planted.results, cases: [], kit: planted.kit })).body, [
+        "Review eval · 1 case · kit 11111111",
+        "",
+        "Planted bugs (2 known): claude-kit caught all in every run.",
+        "",
+        cells("Other real bugs caught (none known)".padEnd(41), "noise/run", "cost/run", "runs"),
+        cells(" 1", "claude-kit", " ".repeat(20), "n/a", "      n/a", "   $1.23", "   1"),
+        "Launchers read: claude-kit.",
+      ]);
+    });
+
+    test("prints one line in place of the rows when no run is judged", () => {
+      const bare = makeReportFixture(REPORT_ENTRIES);
+      savedAttempt(bare, "claude-kit", 1, { version: CLAUDE_VERSION }, { "reply.md": CLAUDE_REPLY });
+      assert.deepStrictEqual(printed(report({ suite: bare.suite, results: bare.results, cases: [], kit: bare.kit })).body, [
+        "Review eval · 0 cases · kit 11111111", "", "No review has a judged run.",
+      ]);
+    });
+  });
+});
+
 describe("review-eval how-to for skills from outside the kit", { concurrency: 4 }, () => {
   const howto = readFileSync(HOWTO, "utf8");
   const procedure = readFileSync(PROCEDURE, "utf8");

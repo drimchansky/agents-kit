@@ -163,6 +163,7 @@ export interface Launcher {
   readonly skill: readonly string[] | undefined;
   readonly grades: Readonly<Record<(typeof GRADE_SIDES)[number], readonly string[]>> | undefined;
   readonly hide: readonly string[] | undefined;
+  readonly review: string;
   readonly sameReview: readonly string[];
   readonly entry: Record<string, unknown>;
   readonly digest: string;
@@ -649,7 +650,7 @@ function readUsage(value: unknown, where: string): Record<string, Selector> {
   return Object.fromEntries(Object.entries(value).map(([name, selector]) => [name, readSelector(selector, `${where} usage "${name}"`)]));
 }
 
-function readLauncher(id: string, value: unknown, label: string, sameReview: readonly string[]): Launcher {
+function readLauncher(id: string, value: unknown, label: string, review: ReviewGroup): Launcher {
   if (!CASE_ID.test(id)) throw new Unrunnable(`${label}: launcher id must use lowercase letters, digits, and hyphens: ${id}`);
   const where = `${label}: launcher ${id}`;
   if (!isRecord(value)) throw new Unrunnable(`${where} must be an object`);
@@ -725,14 +726,20 @@ function readLauncher(id: string, value: unknown, label: string, sameReview: rea
     skill,
     grades,
     hide,
-    sameReview,
+    review: review.name,
+    sameReview: review.members,
     entry: value,
     digest: createHash("sha256").update(canonical({ [id]: value })).digest("hex"),
   };
 }
 
-function readReviews(value: unknown, ids: readonly string[], label: string): Map<string, readonly string[]> {
-  const groups = new Map<string, readonly string[]>();
+interface ReviewGroup {
+  readonly name: string;
+  readonly members: readonly string[];
+}
+
+function readReviews(value: unknown, ids: readonly string[], label: string): Map<string, ReviewGroup> {
+  const groups = new Map<string, ReviewGroup>();
   if (value === undefined) return groups;
   if (!isRecord(value)) throw new Unrunnable(`${label} "reviews" must be an object of launcher id lists`);
   const named = new Map<string, string>();
@@ -745,7 +752,7 @@ function readReviews(value: unknown, ids: readonly string[], label: string): Map
       if (other === name) throw new Unrunnable(`${label}: review ${name} names launcher ${id} twice`);
       if (other !== undefined) throw new Unrunnable(`${label}: launcher ${id} is in reviews ${other} and ${name}`);
       named.set(id, name);
-      groups.set(id, members);
+      groups.set(id, { name, members });
     }
   }
   return groups;
@@ -755,7 +762,7 @@ export function parseLaunchers(source: unknown, label: string): Map<string, Laun
   if (!isRecord(source) || !isRecord(source.launchers)) throw new Unrunnable(`${label} must hold a "launchers" object`);
   onlyKeys(source, ["launchers", "reviews"], label);
   const reviews = readReviews(source.reviews, Object.keys(source.launchers), label);
-  return new Map(Object.entries(source.launchers).map(([id, value]) => [id, readLauncher(id, value, label, reviews.get(id) ?? [id])]));
+  return new Map(Object.entries(source.launchers).map(([id, value]) => [id, readLauncher(id, value, label, reviews.get(id) ?? { name: id, members: [id] })]));
 }
 
 export function readLaunchers(suite: string, launcherFile?: string): Map<string, Launcher> {
@@ -2050,6 +2057,30 @@ export interface LauncherScore {
   readonly meanTokens: Tokens | null;
 }
 
+export interface SummaryRow {
+  readonly review: string;
+  readonly launcher: string;
+  readonly outside: boolean;
+  readonly runs: number;
+  readonly planted: Rate;
+  readonly plantedMissed: number;
+  readonly plantedMissedRuns: number;
+  readonly harvested: Rate;
+  readonly harvestedOthers: Rate;
+  readonly supplied: number;
+  readonly suppliedOf: number;
+  readonly meanNoise: number | null;
+  readonly meanCostUsd: number | null;
+  readonly missingCases: readonly string[];
+}
+
+export interface Summary {
+  readonly cases: number;
+  readonly planted: number;
+  readonly harvested: number;
+  readonly reviews: readonly SummaryRow[];
+}
+
 export interface Listed {
   readonly case: string;
   readonly launcher: string;
@@ -2093,6 +2124,7 @@ export interface Report {
   readonly judgeModels: readonly string[];
   readonly mixedJudgeModels: boolean;
   readonly launchers: readonly LauncherScore[];
+  readonly summary: Summary;
   readonly agreement: readonly PassAgreement[];
   readonly awaiting: readonly Listed[];
   readonly notCounted: readonly Listed[];
@@ -2226,6 +2258,46 @@ function launcherScore(launcher: Launcher, skillVersions: readonly string[], cas
   };
 }
 
+function summarize(table: ReadonlyMap<string, Launcher>, caseIds: readonly string[], scores: readonly LauncherScore[], registries: JudgeContext["registries"]): Summary {
+  const order = [...table.keys()];
+  const byTable = (left: LauncherScore, right: LauncherScore) => order.indexOf(left.launcher) - order.indexOf(right.launcher);
+  const judgedCases = (item: LauncherScore) => item.cases.filter(entry => entry.runs > 0).map(entry => entry.case);
+  const read = new Map<string, LauncherScore>();
+  for (const item of [...scores].sort(byTable)) {
+    const launcher = table.get(item.launcher);
+    if (launcher === undefined || item.runs === 0) continue;
+    const held = read.get(launcher.sameReview[0]);
+    if (held === undefined || item.runs > held.runs) read.set(launcher.sameReview[0], item);
+  }
+  const chosen = [...read.values()].sort(byTable);
+  const covered = caseIds.filter(caseId => chosen.some(item => judgedCases(item).includes(caseId)));
+  const known = (origin: RegistryEntry["origin"]) =>
+    covered.reduce((sum, caseId) => sum + entryIds(registries.get(caseId) ?? [], entry => entry.origin === origin && entry.verdict === "must-catch").length, 0);
+  const reviews: SummaryRow[] = chosen.map(item => {
+    const own = judgedCases(item);
+    const harvested = item.entries.filter(entry => own.includes(entry.case) && entry.origin === "harvested" && entry.verdict === "must-catch");
+    const noise = item.perRun.flatMap(run => (run.noise === null ? [] : [run.noise]));
+    return {
+      review: table.get(item.launcher)?.review ?? item.launcher,
+      launcher: item.launcher,
+      outside: item.class === "plain",
+      runs: item.runs,
+      planted: item.planted,
+      plantedMissed: item.entries.filter(entry => entry.origin === "planted" && entry.verdict === "must-catch" && entry.reported < entry.of).length,
+      plantedMissedRuns: item.perRun.filter(run => run.planted.reported < run.planted.of).length,
+      harvested: item.harvested,
+      harvestedOthers: item.harvestedOthers,
+      supplied: harvested.filter(entry => entry.suppliedByOwnReview === true).length,
+      suppliedOf: harvested.length,
+      meanNoise: noise.length === 0 ? null : noise.reduce((sum, count) => sum + count, 0) / noise.length,
+      meanCostUsd: item.meanCostUsd,
+      missingCases: covered.filter(caseId => !own.includes(caseId)),
+    };
+  });
+  const rank = (row: SummaryRow) => row.harvested.rate ?? -1;
+  return { cases: covered.length, planted: known("planted"), harvested: known("harvested"), reviews: reviews.sort((left, right) => rank(right) - rank(left)) };
+}
+
 export function report(request: ReportRequest): Report {
   const suiteDir = resolve(request.suite);
   const caseIds = selectCases(suiteDir, request.cases);
@@ -2281,6 +2353,12 @@ export function report(request: ReportRequest): Report {
   const kitCommits = distinct(records.map(record => record.kitCommit));
   const kitChanges = distinct(records.flatMap(record => record.kitChanges ?? []));
   const judgeModels = distinct(judges);
+  const launchers = distinct(records.filter(record => record.class === "counted").map(record => record.launcher)).flatMap(id => {
+    const launcher = context.launchers.get(id);
+    const own = records.filter(record => record.launcher === id);
+    const counted = caseIds.filter(caseId => own.some(record => record.case === caseId && record.class === "counted"));
+    return launcher === undefined ? [] : [launcherScore(launcher, distinct(own.map(record => record.skillDigest)), counted, context.registries, scored)];
+  });
   return {
     results,
     kitCommits,
@@ -2291,12 +2369,8 @@ export function report(request: ReportRequest): Report {
     mixedVersions: launcherIds.filter(id => versions[id].length > 1),
     judgeModels,
     mixedJudgeModels: judgeModels.length > 1,
-    launchers: distinct(records.filter(record => record.class === "counted").map(record => record.launcher)).flatMap(id => {
-      const launcher = context.launchers.get(id);
-      const own = records.filter(record => record.launcher === id);
-      const counted = caseIds.filter(caseId => own.some(record => record.case === caseId && record.class === "counted"));
-      return launcher === undefined ? [] : [launcherScore(launcher, distinct(own.map(record => record.skillDigest)), counted, context.registries, scored)];
-    }),
+    launchers,
+    summary: summarize(context.launchers, caseIds, launchers, context.registries),
     agreement: [...tallies].sort(([left], [right]) => left - right).map(([pass, tally]) => ({ pass, ...tally, share: tally.compared === 0 ? null : tally.agreed / tally.compared })),
     awaiting,
     notCounted,
@@ -2355,8 +2429,73 @@ function listing(items: readonly Listed[]): string[] {
   return items.length === 0 ? ["None."] : items.map(item => `- ${item.case} · ${item.launcher} · attempt ${item.attempt} (${item.class ?? "no class"}): ${item.reason}`);
 }
 
+const SUMMARY_BAR = 20;
+
+function named(names: readonly string[]): string {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function wholePercent(value: Rate): string {
+  return value.rate === null ? "n/a" : `${Math.round(value.rate * 100)}%`;
+}
+
+function aligned(cells: readonly string[], side: "start" | "end"): string[] {
+  const width = Math.max(...cells.map(cell => cell.length));
+  return cells.map(cell => (side === "start" ? cell.padEnd(width) : cell.padStart(width)));
+}
+
+function plantedLines(summary: Summary): string[] {
+  if (summary.planted === 0) return ["Planted bugs: none in these cases."];
+  const rows = summary.reviews;
+  const opening = `Planted bugs (${summary.planted} known): `;
+  const full = rows.filter(row => row.planted.of > 0 && row.plantedMissed === 0).map(row => row.review);
+  if (rows.length > 1 && full.length === rows.length) return [`${opening}tie. Every review caught all in every run.`];
+  const without = rows.filter(row => row.planted.of === 0).map(row => row.review);
+  const clauses = [
+    ...(full.length === 0 ? [] : [`${named(full)} caught all in every run`]),
+    ...rows.filter(row => row.plantedMissed > 0).map(row => `${row.review} missed ${row.plantedMissed}, in ${row.plantedMissedRuns} of ${row.runs} ${row.runs === 1 ? "run" : "runs"}`),
+    ...(without.length === 0 ? [] : [`${named(without)} ran on no case with a planted bug`]),
+  ];
+  return clauses.map((clause, index) => `${index === 0 ? opening : ""}${clause}${index === clauses.length - 1 ? "." : ";"}`);
+}
+
+function summaryBlock(scored: Report): string[] {
+  const { summary } = scored;
+  const rows = summary.reviews;
+  const commits = scored.kitCommits.map(commit => commit.slice(0, 8)).join(", ");
+  const kit = commits === "" ? "kit not recorded" : `kit ${commits}${scored.mixedKitCommits ? " (mixed)" : ""}`;
+  const lines = [`Review eval · ${summary.cases} ${summary.cases === 1 ? "case" : "cases"} · ${kit}`, ""];
+  if (rows.length === 0) return [...lines, "No review has a judged run."];
+  lines.push(...plantedLines(summary), "");
+  const rank = aligned(rows.map((_, index) => String(index + 1)), "end");
+  const name = aligned(rows.map(row => `${row.review}${row.outside ? " *" : ""}`), "start");
+  const bar = rows.map(row => {
+    if (row.harvested.rate === null) return " ".repeat(SUMMARY_BAR);
+    const filled = Math.round(row.harvested.rate * SUMMARY_BAR);
+    return `${"█".repeat(filled)}${"░".repeat(SUMMARY_BAR - filled)}`;
+  });
+  const share = aligned(rows.map(row => wholePercent(row.harvested)), "end");
+  const known = summary.harvested === 0 ? "none known" : `${summary.harvested} known`;
+  const left = aligned([`Other real bugs caught (${known})`, ...rows.map((_, index) => ` ${rank[index]}  ${name[index]}  ${bar[index]}  ${share[index]}`)], "start");
+  const noise = aligned(["noise/run", ...rows.map(row => (row.meanNoise === null ? "n/a" : row.meanNoise.toFixed(1)))], "end");
+  const cost = aligned(["cost/run", ...rows.map(row => (row.meanCostUsd === null ? "n/a" : `$${row.meanCostUsd.toFixed(2)}`))], "end");
+  const runs = aligned(["runs", ...rows.map(row => String(row.runs))], "end");
+  lines.push(...left.map((cell, index) => `${cell}  ${noise[index]}  ${cost[index]}  ${runs[index]}`));
+  if (rows.some(row => row.outside)) lines.push(" * a review skill from outside the kit");
+  lines.push(`Launchers read: ${rows.map(row => row.launcher).join(", ")}.`);
+  for (const row of rows) {
+    if (row.missingCases.length > 0) lines.push(`Not every case: ${row.review} has no judged run on ${named(row.missingCases)}.`);
+  }
+  if (summary.harvested === 0) return lines;
+  const others = [...rows.filter(row => row.harvestedOthers.rate !== null), ...rows.filter(row => row.harvestedOthers.rate === null)];
+  lines.push("", "Caveat: a review has a head start on bugs it supplied at harvest.");
+  lines.push(`Supplied: ${rows.map(row => `${row.review} ${row.suppliedOf === 0 ? "n/a" : `${row.supplied} of ${row.suppliedOf}`}`).join(", ")}.`);
+  lines.push(`Caught of the bugs other reviews supplied: ${others.map(row => `${row.review} ${wholePercent(row.harvestedOthers)}`).join(", ")}.`);
+  return lines;
+}
+
 export function renderReport(scored: Report): string {
-  const lines = ["# Review eval report", "", `Results: \`${scored.results}\``, ""];
+  const lines = ["# Review eval report", "", `Results: \`${scored.results}\``, "", "```text", ...summaryBlock(scored), "```", ""];
   const commits = scored.kitCommits.length === 0 ? "not recorded" : scored.kitCommits.join(", ");
   lines.push(`- Kit commit: ${commits}${scored.mixedKitCommits ? " (**mixed kit commits**)" : ""}`);
   for (const [launcher, versions] of Object.entries(scored.versions)) {

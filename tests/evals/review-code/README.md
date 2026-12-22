@@ -125,7 +125,43 @@ One run costs what one review of that case costs on your agent. The four diffs c
 
 ### Read the report
 
-Your launcher's row is in the table *Skills from outside the kit*. The kit's own launchers have their table above it.
+The report opens with a summary, so you can compare the reviews before you read a table. The numbers in this example are invented.
+
+```text
+Review eval · 3 cases · kit 0a1b2c3d
+
+Planted bugs (12 known): kit-on-codex and kit-on-claude-code caught all in every run;
+my-review missed 2, in 3 of 9 runs.
+
+Other real bugs caught (5 known)                   noise/run  cost/run  runs
+ 1  kit-on-codex        ████████████░░░░░░░░  60%        1.2       n/a     9
+ 2  my-review *         ████████░░░░░░░░░░░░  40%        0.3     $1.80     9
+ 3  kit-on-claude-code  ████░░░░░░░░░░░░░░░░  20%        0.0     $4.10     9
+ * a review skill from outside the kit
+Launchers read: codex-kit, my-review, claude-kit.
+
+Caveat: a review has a head start on bugs it supplied at harvest.
+Supplied: kit-on-codex 3 of 5, my-review 0 of 5, kit-on-claude-code 1 of 5.
+Caught of the bugs other reviews supplied: kit-on-codex 17%, my-review 40%, kit-on-claude-code 11%.
+```
+
+A review is one launcher, or the launchers that a `reviews` group joins. Each row reads one launcher: the review's launcher with the most judged runs.
+
+| Part | Meaning |
+| --- | --- |
+| Title | The number of cases with a judged run, and the kit commit the runs were made on. |
+| Planted bugs | The planted must-catch entries of those cases. The sentence names the reviews that reported all of them in every run. For each other review it gives the entries a run missed and the runs with a miss. It says `tie` when every review reported all. |
+| Other real bugs caught | The harvested must-catch entries: defects an earlier review found and the kit's maintainer confirmed. The bar and the percentage give the review's harvested catch rate, and the rows stand in that order. |
+| `noise/run` | The mean number of `noise` entries a run reported, over the runs on cases that hold one. |
+| `cost/run` | The mean cost in USD over the runs that record one. |
+| `runs` | The judged runs the row reads. |
+| `*` | The review is a skill from outside the kit, such as yours. |
+| Launchers read | The launcher behind each row, in row order. |
+| Caveat | How many harvested entries each review supplied, and its catch rate over the entries other reviews supplied. A review catches its own entries more easily, so read the bar beside these two lines. |
+
+`n/a` means there is nothing to count. A line that starts `Not every case` names a review without a judged run on a case another row covers. Its rates then cover fewer entries.
+
+The tables below the summary give each launcher's numbers. Your launcher's row is in the table *Skills from outside the kit*. The kit's own launchers have their table above it.
 
 | Number | Meaning |
 | --- | --- |
