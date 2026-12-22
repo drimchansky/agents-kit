@@ -33,7 +33,8 @@ An interrupt without a usable timestamp or a matching record still counts.
 A Claude agent's interrupt within 1 second of one in its main conversation counts as the same event. Every record stays in `evidence`.
 
 `sampled` selects at most three otherwise unflagged groups with parent user activity. Interactive groups come first, then scripted ones, each ordered by parent path.
-A transcript is scripted when `claude -p` or `codex exec` started it: every Claude `entrypoint` is `sdk-cli`, or Codex's first session_meta has `source: "exec"`.
+A transcript is scripted when every Claude `entrypoint` is `sdk-cli`, or Codex's first session_meta has `source: "exec"`. `claude -p` and `codex exec` normally record those values.
+A `claude -p` run started inside a host app that sets its own `entrypoint` records the app's value and counts as interactive.
 One parent message inside the window from any other transcript makes its group interactive.
 `sampleOmitted` counts other eligible groups. Sampling is deterministic and offers no statistical or complete conversational coverage.
 `remainder` counts candidate groups beyond `--top`; `remainderPaths` includes every member path in those groups.
@@ -51,7 +52,7 @@ Stable message IDs suppress copied user records; matching text does not establis
 Distinct explicit message IDs prevent Codex event/response pairing, even within one turn.
 Identical text otherwise pairs through shared message or turn identity.
 Adjacency within one second also pairs identical text when turn IDs do not conflict.
-Unique response-only turns remain eligible in mixed logs. Plain or wrapped `/clear`, `/login` and `/model` commands are housekeeping.
+Unique response-only turns remain eligible in mixed logs. Plain or wrapped `/clear`, `/login` and `/model` commands are housekeeping, `/login` only when it is the whole message.
 Host command-output wrappers do not establish user activity; actual skill invocations and task requests remain eligible.
 Phrase matching is conservative; the unflagged sample can reveal friction outside those patterns.
 

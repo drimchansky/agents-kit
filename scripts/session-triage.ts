@@ -234,7 +234,7 @@ function summarizeRecord(parsed: ParsedRecord, host: Host): RecordSummary {
     const exact = fingerprint(userText);
     userText = userText.trim();
     const command = /^<(?:command-name|command-message|local-command-caveat)>/.test(userText) ? /<command-name>([^<]+)<\/command-name>/.exec(userText)?.[1] ?? "" : userText;
-    const housekeeping = /^\/(?:clear|login|model)(?:[;\s]|$)/i.test(command);
+    const housekeeping = /^\/(?:login[;\s]*$|(?:clear|model)(?:[;\s]|$))/i.test(command);
     const normalized = userText.replace(/\s+/g, " ").toLowerCase();
     user = {
       representation: string(record.type), messageId: string(payload.message_id) || string(payload.id) || string(record.id),
@@ -604,12 +604,11 @@ function classifyConversation(members: readonly Transcript[], sinceMs: number) {
   for (const source of users) {
     const { file, parsed, user } = source;
     const { messageId, line } = parsed;
+    const inWindow = (parsed.timeMs ?? file.mtimeMs) >= sinceMs;
+    if (inWindow && !file.scripted) interactive = true;
     if (messageId && seenUsers.has(messageId)) continue;
     if (messageId) seenUsers.add(messageId);
-    if ((parsed.timeMs ?? file.mtimeMs) >= sinceMs) {
-      userActivity = true;
-      if (!file.scripted) interactive = true;
-    }
+    if (inWindow) userActivity = true;
     const operation = messageId || `${file.path}:${line}`;
     if (user.intervention) bump(source, "user-intervention", operation);
     if (user.repeatable && user.normalized === previousUser) bump(source, "repeated-request", operation);

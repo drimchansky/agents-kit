@@ -1470,6 +1470,19 @@ test("one interactive transcript with an in-window request makes a conversation 
   ]);
 });
 
+test("a message shared by scripted and interactive transcripts makes their conversation interactive in either file order", () => {
+  for (const [first, second] of [["sdk-cli", "cli"], ["cli", "sdk-cli"]]) {
+    const root = scenario(`sample-shared-message-${first}`, {
+      "a.jsonl": [claudeTask("shared", first)],
+      "b.jsonl": [claudeTask("shared", second)],
+      "c-claude.jsonl": [claudeTask("c-claude", "cli")],
+    });
+    const { report } = runTriage(["--since", "2026-03-10", root]);
+    assert.strictEqual(report.conversations, 2);
+    assert.deepStrictEqual(sampledNames(report), ["a.jsonl", "c-claude.jsonl"], first);
+  }
+});
+
 test("unreviewed candidate coverage includes every member path of a grouped conversation", () => {
   const root = scenario("grouped-remainder", {
     "first.jsonl": [codex("session_meta", { id: "first" }), codex("event_msg", { type: "error" }), codex("event_msg", { type: "user_message", message: "No ticket." })],
@@ -1670,6 +1683,17 @@ test("repeated /login commands are housekeeping, not a repeated request or sampl
   assert.strictEqual(report.conversations, 1);
   assert.deepStrictEqual(report.flagged, []);
   assert.deepStrictEqual(report.sampled, []);
+});
+
+test("a task request that starts with /login stays eligible while a bare /login does not", () => {
+  const request = "/login returns a 500 after the last deploy.";
+  const root = scenario("login-request", {
+    "bare.jsonl": [{ type: "user", sessionId: "bare-login", timestamp: "2026-03-14T09:00:00.000Z", message: { content: "/login;" } }],
+    "claude.jsonl": [{ type: "user", sessionId: "login-request", timestamp: "2026-03-14T09:00:00.000Z", message: { content: request } }],
+    "codex.jsonl": [codex("session_meta", { id: "login-request" }), codex("event_msg", { type: "user_message", message: request })],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(sampledNames(report), ["claude.jsonl", "codex.jsonl"]);
 });
 
 test("housekeeping-only commands do not qualify for sampling while actual skill and task requests do", () => {
