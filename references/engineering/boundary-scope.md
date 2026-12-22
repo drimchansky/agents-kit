@@ -123,7 +123,7 @@ Without a usable in-session green reference, select the branch's changes against
 - `git -C <tree> diff -z --no-renames --name-only --cached HEAD` and `git -C <tree> diff -z --no-renames --name-only` for staged and unstaged changes.
 - `git -C <tree> ls-files -z --others --exclude-standard --full-name` for untracked files.
 - The delta of `node <kit-root>/scripts/worktree-merge.ts check <tree> --baseline <scratch>/health/start.json --surface .`, read as § *Reference and delta* directs, plus each path whose entry in the start supplement changed, for this run's changes. It lists permission-only changes, of which Git records only the owner's execute bit, and content changes to ignored work products.
-- Each path the task result's **Unchecked paths** line lists (`../workflow/task-result.md` § *Record keys*), for such changes an earlier run's pause left unchecked. When it reads `too many to list`, cover all potentially affected targets.
+- Each path the task result's **Unchecked paths** line lists (`../workflow/task-result.md` § *Record keys*), for such changes an earlier run left unchecked. When it reads `too many to list`, cover all potentially affected targets.
 - `git -C <tree> log -z --format= --name-only --no-renames --diff-merges=combined <merge-base>..HEAD` to retain paths restored within the branch, including across merges.
 
 Apply § *Per check class* and § *Widening* to the resulting paths, independent of which commands CI runs. Pass paths explicitly so revision pins or CI environment variables cannot drop local changes. For tests and builds, union any required independent comparison under § *Per check class*, infra-bound commands included. Cover all potentially affected targets unless that comparison is complete.

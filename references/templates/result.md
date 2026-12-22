@@ -12,8 +12,8 @@ _Updated: YYYY-MM-DD_
 - **Status:** executing — <one line: where things stand; for done, distinguish accepted scope from later confirmed delivery>
 - **Pointers:** <branch `…` (base `…`), PR #… (url), SHA …, ticket … — or "none yet">
 - **Last green:** <latest passing boundary, location, outcome, steps and tree or commit, passing commands and scopes, full tree ID once committed and verified clean, or `none` before the first pass>
-- **Unchecked paths:** <only after a step-by-step pause leaves permission-only or ignored-content changes that no boundary checked: each path, or `too many to list`; removed when a boundary passes>
-- **Next:** <one current action, or `none`; refresh after confirmed delivery changes even when plan Status is done>
+- **Unchecked paths:** <only while permission-only or ignored-content changes remain that no passing boundary checked: each path, or `too many to list`; removed when a boundary passes>
+- **Next:** <one current action, then any `/implement-task step by step` marker, or `none`; refresh after confirmed delivery changes even when plan Status is done>
 
 ---
 
