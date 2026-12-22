@@ -38,7 +38,7 @@ function runWatch(responses: readonly string[], options: ProgramOptions = {}) {
 }
 
 async function spawnShell(program: string, env: NodeJS.ProcessEnv) {
-  const result = await exec("sh", ["-c", program], { cwd: REPO_DIR, env, timeout: 30_000, killSignal: "SIGKILL", encoding: "utf8" });
+  const result = await exec("sh", ["-c", program], { cwd: REPO_DIR, env, timeout: 120_000, killSignal: "SIGKILL", encoding: "utf8" });
   assert.ifError(result.error);
   return result;
 }

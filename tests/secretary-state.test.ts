@@ -1139,36 +1139,72 @@ describe("concurrent", { concurrency: 6 }, () => {
     });
   }
 
-  test("credential scanning appends and applies long noncredential tokens within a bounded time", async () => {
-    for (const [index, token] of ["sk-", "sk-_", "sk-_1", "-eyJ"].entries()) {
+  test("credential scanning appends and applies long noncredential tokens within a bounded time", { timeout: 120_000 }, async t => {
+    const tokens = ["sk-", "sk-_", "sk-_1", "-eyJ"];
+    for (const [index, token] of tokens.entries()) {
       const { home, runbook } = fixture(`credential-scan-${index}`);
       const store = openStore(home);
       const body = `# Namespaces\n\n${token.repeat(40000)}\n`;
       assert.ok(Buffer.byteLength(body) < BODY_MAX_BYTES);
       const now = new Date();
       start(store, "review", now);
-      const bounded = async (args: readonly string[], input?: string): Promise<Record<string, unknown>> => {
+      const cli = async (args: readonly string[], input?: string): Promise<Record<string, unknown>> => {
         const result = await exec(process.execPath, [SCRIPT, ...args], {
           env: { ...process.env, HOME: home },
           input,
-          timeout: 5000,
           encoding: "utf8",
+          signal: t.signal,
         });
         assert.ifError(result.error);
         assert.strictEqual(result.status, 0, result.stderr);
         return JSON.parse(result.stdout) as Record<string, unknown>;
       };
-      const recorded = (await bounded(["append", "--type", "proposal", "--json", "-"], JSON.stringify(proposal("review", undefined, body)))).event as SecretaryEvent;
+      const recorded = (await cli(["append", "--type", "proposal", "--json", "-"], JSON.stringify(proposal("review", undefined, body)))).event as SecretaryEvent;
       assert.ok(recorded.type === "proposal");
       if (recorded.type !== "proposal") return;
       assert.strictEqual(readFileSync(join(store.dir, "bodies", recorded.payload.bodyHash), "utf8"), body);
       complete(store, "review", now);
       accept(store, recorded.payload.proposal, 1, now);
       start(store, "apply", now, OWNER, "apply");
-      const applied = (await bounded(["apply", "--attempt", "apply", "--proposal", recorded.payload.proposal, "--revision", "1"])).event as SecretaryEvent;
+      const applied = (await cli(["apply", "--attempt", "apply", "--proposal", recorded.payload.proposal, "--revision", "1"])).event as SecretaryEvent;
       assert.ok(applied.type === "apply-result" && applied.payload.outcome === "applied");
       assert.strictEqual(readFileSync(join(runbook, "access", "staging.md"), "utf8"), body);
     }
+    const homes = tokens.map((token, index) => ({ token, home: fixture(`credential-cpu-${index}`).home }));
+    const probe = join(TEST_ROOT, "credential-cpu.mjs");
+    writeFileSync(probe, `
+      import assert from "node:assert";
+      import { readFileSync } from "node:fs";
+      import { join } from "node:path";
+      import { append, applyProposal, openStore } from ${JSON.stringify(SCRIPT_URL)};
+      const cpu = [];
+      for (const { home, token } of JSON.parse(process.argv[2])) {
+        const store = openStore(home);
+        const now = new Date();
+        const body = "# Namespaces\\n\\n" + token.repeat(40000) + "\\n";
+        const used = () => { const { user, system } = process.cpuUsage(); return user + system; };
+        append(store, "attempt-started", { attempt: "review", owner: ${JSON.stringify(OWNER)}, job: "review" }, now);
+        let spent = used();
+        const recorded = append(store, "proposal", { attempt: "review", target: "access/staging.md", summary: "Long tokens.", evidence: ${JSON.stringify(EVIDENCE)}, before: null, body }, now);
+        spent = used() - spent;
+        const id = recorded.payload.proposal;
+        append(store, "review-completed", { attempt: "review", outcome: "complete", summary: "No findings.", unavailable: [] }, now);
+        append(store, "decision", { proposal: id, revision: 1, decision: "accepted", source: "user message " + now.toISOString() + ": \\"accept " + id + "@1\\"" }, now);
+        append(store, "attempt-started", { attempt: "apply", owner: ${JSON.stringify(OWNER)}, job: "apply" }, now);
+        const applying = used();
+        const applied = applyProposal(store, { attempt: "apply", proposal: id, revision: 1 }, now);
+        spent += used() - applying;
+        assert.strictEqual(applied.payload.outcome, "applied");
+        assert.strictEqual(readFileSync(join(home, "Notes", "runbook", "access", "staging.md"), "utf8"), body);
+        cpu.push(Math.round(spent / 1000));
+      }
+      process.stdout.write(JSON.stringify(cpu));
+    `);
+    const measured = await exec(process.execPath, [probe, JSON.stringify(homes)], { encoding: "utf8", signal: t.signal });
+    assert.strictEqual(measured.status, 0, measured.stderr);
+    const cpu = JSON.parse(measured.stdout) as number[];
+    assert.strictEqual(cpu.length, tokens.length);
+    for (const [index, ms] of cpu.entries()) assert.ok(ms < 1000, `scanning ${tokens[index]} used ${ms} ms of CPU`);
   });
 
   test("secretary record access exits 2 when the store path or an ancestor is not a directory", async () => {

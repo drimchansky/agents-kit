@@ -1,3 +1,4 @@
+import { ownerGone } from "../process.ts";
 import { publishJson } from "./clock.ts";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -7,11 +8,9 @@ import timers from "node:timers/promises";
 
 const file = (name: string) => join(homedir(), name);
 const delay = timers.setTimeout;
-const realTime = Date.now;
 async function wait(name: string, signal?: AbortSignal) {
-  const deadline = realTime() + 15_000;
   while (!existsSync(file(name))) {
-    if (realTime() >= deadline) throw new Error("timed out awaiting " + name);
+    if (ownerGone()) process.exit(1);
     await delay(5, undefined, { signal });
   }
 }

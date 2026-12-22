@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { run } from "../../../scripts/heavy-run.ts";
@@ -8,4 +8,5 @@ process.exitCode = await run({ label: "held start", receipt, argv: command }, { 
   if (stage !== "registered") return;
   mkdirSync(lock);
   writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" }));
+  setTimeout(() => rmSync(lock, { recursive: true, force: true }), 600000).unref();
 } });

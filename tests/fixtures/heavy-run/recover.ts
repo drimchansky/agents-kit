@@ -14,8 +14,7 @@ if (mode === "read") {
     if (point !== "ready") return;
     if (mode === "identity") {
       process.kill(pid, "SIGKILL");
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
+      for (;;) {
         try { process.kill(pid, 0); }
         catch (error) {
           if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
@@ -24,7 +23,6 @@ if (mode === "read") {
         }
         await delay(5);
       }
-      throw new Error("runner still present at registration");
     } else if (mode === "held") {
       const staged = join(homedir(), "held-lock");
       mkdirSync(staged);

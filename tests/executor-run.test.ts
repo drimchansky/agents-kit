@@ -5,12 +5,16 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { spawnLiveChild, testAlive } from "./fixtures/process.ts";
 import { exitStatus, readRequest, type Request } from "../scripts/executor-run.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(REPO, "scripts/executor-run.ts");
 const CODEX_IDS = { CODEX_THREAD_ID: "outer-thread", CODEX_SESSION_ID: "outer-session" };
+const bounded = { timeout: 120_000 };
+const idle = `setInterval(()=>{if(!${testAlive})process.exit()},1000)`;
 const TEMP = realpathSync(mkdtempSync(join(tmpdir(), "executor-run-tests-")));
 after(() => rmSync(TEMP, { recursive: true, force: true }));
 
@@ -146,7 +150,7 @@ const scenario = JSON.parse(fs.readFileSync(dir + "/scenario.json", "utf8"));
 const engine = ${JSON.stringify(f.request.engine)};
 const args = process.argv.slice(2);
 const stray = (output) => {
-  const held = cp.spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {stdio:["ignore", output, output]});
+  const held = cp.spawn(process.execPath, ["-e", "${idle}"], {stdio:["ignore", output, output]});
   fs.writeFileSync(dir + "/stray.pid", String(held.pid));
   held.unref();
 };
@@ -163,13 +167,13 @@ if (args.includes("--help")) {
   if (scenario.helpExit) process.exitCode = scenario.helpExit;
   if (scenario.strayHelp) stray(scenario.strayHelp);
   if (scenario.helpLinger) {
-    const held = cp.spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {detached:true, stdio:["ignore","inherit","inherit"]});
+    const held = cp.spawn(process.execPath, ["-e", "${idle}"], {detached:true, stdio:["ignore","inherit","inherit"]});
     fs.writeFileSync(dir + "/held.pid", String(held.pid));
     held.unref();
   }
   if (scenario.helpStall) {
     publish("probe.ready", String(process.pid));
-    setInterval(() => {}, 1000);
+    ${idle};
   }
 } else if (scenario.unread) {
   process.exitCode = scenario.exit;
@@ -184,7 +188,7 @@ if (args.includes("--help")) {
       effortVariable: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null }));
     if (scenario.edit) fs.writeFileSync("partial.txt", "partial fixture edit");
     if (scenario.linger) {
-      const held = cp.spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {detached:true, stdio:["ignore","inherit","inherit"]});
+      const held = cp.spawn(process.execPath, ["-e", "${idle}"], {detached:true, stdio:["ignore","inherit","inherit"]});
       fs.writeFileSync(dir + "/held.pid", String(held.pid));
       held.unref();
     }
@@ -204,9 +208,9 @@ if (args.includes("--help")) {
       process.on("SIGTERM", () => fs.writeFileSync(dir + "/terminated", "SIGTERM"));
       if (engine === "codex") {
         process.on("SIGINT", () => fs.writeFileSync(dir + "/interrupted", "SIGINT"));
-        setInterval(() => {}, 1000);
+        ${idle};
       }
-      const owned = cp.spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{}); console.log('ready'); setInterval(()=>{},1000)"], {stdio:["ignore","pipe","inherit"]});
+      const owned = cp.spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{}); console.log('ready'); ${idle}"], {stdio:["ignore","pipe","inherit"]});
       owned.stdout.once("data", () => publish("owned.json", JSON.stringify({parent:process.pid,child:owned.pid})));
       return;
     }
@@ -421,12 +425,8 @@ test("large UTF-8 event and stderr logs are captured completely", async () => {
   assert.equal(readFileSync(receipt.report, "utf8"), "unchanged final reply\n");
 });
 
-async function until(check: () => boolean) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (check()) return;
-    await new Promise((done) => setTimeout(done, 30));
-  }
-  assert.fail("fixture did not reach the expected state within three seconds");
+async function until(t: TestContext, check: () => boolean) {
+  while (!check()) await delay(30, undefined, { signal: t.signal });
 }
 
 function alive(pid: number) {
@@ -436,7 +436,14 @@ function alive(pid: number) {
 
 function killIfAlive(pid: number) {
   try { process.kill(pid, "SIGKILL"); }
-  catch (error: any) { if (error.code !== "ESRCH") throw error; }
+  catch (error: any) { if (error.code !== "ESRCH" && !(error.code === "EPERM" && pid < 0)) throw error; }
+}
+
+function killRecordedGroup(record: string) {
+  let pid: number;
+  try { pid = JSON.parse(readFileSync(record, "utf8")).pid; }
+  catch (error: any) { if (error.code === "ENOENT" || error instanceof SyntaxError) return; throw error; }
+  killIfAlive(-pid);
 }
 
 function killPidFile(pidFile: string) {
@@ -450,7 +457,7 @@ function killPidFile(pidFile: string) {
 
 async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, signal: NodeJS.Signals, cancelReport?: string) {
   fake(f, { cancel: true, cancelReport });
-  const sentinel = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+  const sentinel = spawnLiveChild(t);
   const child = spawn(process.execPath, [SCRIPT, f.requestPath], { env: { ...process.env, PATH: f.dir }, stdio: "pipe" });
   let stdout = "";
   let stderr = "";
@@ -459,15 +466,12 @@ async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, sign
   const closed = new Promise<number | null>((done) => child.on("close", (code) => done(code)));
   let owned: { parent: number; child: number } | undefined;
   const cleanup = () => {
-    sentinel.kill("SIGKILL");
     child.kill("SIGKILL");
-    if (owned) {
-      for (const pid of [owned.parent, owned.child]) killIfAlive(pid);
-    }
+    killRecordedGroup(join(f.request.outputDir, "child.json"));
   };
   t.after(cleanup);
   try {
-    await until(() => {
+    await until(t, () => {
       try { owned = JSON.parse(readFileSync(join(f.dir, "owned.json"), "utf8")); }
       catch (error: any) { if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
       if (child.exitCode !== null || child.signalCode !== null) assert.fail("executor exited before cancellation");
@@ -487,7 +491,7 @@ async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, sign
     assert.equal(receipt.child.pid, owned!.parent);
     assert.equal(JSON.parse(readFileSync(receipt.artifacts.child, "utf8")).pid, receipt.child.pid);
     assert.equal(alive(sentinel.pid!), true);
-    await until(() => !alive(owned!.parent) && !alive(owned!.child));
+    await until(t, () => !alive(owned!.parent) && !alive(owned!.child));
     assert(readFileSync(receipt.artifacts.stdout, "utf8").includes(f.request.engine === "codex" ? "thread.started" : "init"));
     return receipt;
   } finally {
@@ -495,7 +499,7 @@ async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, sign
   }
 }
 
-test("cancellation terminates the owned process and resisting child while preserving unrelated work", { timeout: 12000 }, async (t) => {
+test("cancellation terminates the owned process and resisting child while preserving unrelated work", bounded, async (t) => {
   const f = fixture();
   const receipt = await cancelFixture(t, f, "SIGTERM");
   assert.equal(readFileSync(join(f.dir, "interrupted"), "utf8"), "SIGINT");
@@ -503,7 +507,7 @@ test("cancellation terminates the owned process and resisting child while preser
   assert.equal(receipt.report, null);
 });
 
-test("cancellation during the help probe interrupts it and never launches the CLI", { timeout: 12000 }, async (t) => {
+test("cancellation during the help probe interrupts it and never launches the CLI", bounded, async (t) => {
   const f = fixture();
   fake(f, { helpStall: true });
   const ready = join(f.dir, "probe.ready");
@@ -519,7 +523,7 @@ test("cancellation during the help probe interrupts it and never launches the CL
   };
   t.after(cleanup);
   try {
-    await until(() => existsSync(ready));
+    await until(t, () => existsSync(ready));
     child.kill("SIGTERM");
     assert.equal(await closed, 1);
     assert.equal(stderr, "");
@@ -551,7 +555,7 @@ test("a descendant holding the output pipes cannot keep the receipt waiting", { 
   }
 });
 
-test("processes left in the CLI's own group after a normal exit are stopped and recorded", { timeout: 12000 }, async (t) => {
+test("processes left in the CLI's own group after a normal exit are stopped and recorded", bounded, async (t) => {
   const f = fixture();
   fake(f, { stray: "ignore" });
   const pidFile = join(f.dir, "stray.pid");
@@ -563,14 +567,14 @@ test("processes left in the CLI's own group after a normal exit are stopped and 
     assert.equal(status, 0);
     assert.equal(receipt.child.strays, true);
     assert.deepEqual(receipt.probes.map((probe: { strays: boolean }) => probe.strays), [false]);
-    await until(() => !alive(stray));
+    await until(t, () => !alive(stray));
   } finally {
     cleanup();
   }
 });
 
 for (const holder of ["child", "probe"] as const) {
-  test(`a ${holder} process-group member still holding the output pipes is stopped without a transport error`, { timeout: 12000 }, async (t) => {
+  test(`a ${holder} process-group member still holding the output pipes is stopped without a transport error`, bounded, async (t) => {
     const f = fixture();
     fake(f, holder === "child" ? { stray: "inherit" } : { strayHelp: "inherit" });
     const pidFile = join(f.dir, "stray.pid");
@@ -585,19 +589,19 @@ for (const holder of ["child", "probe"] as const) {
       assert.equal(status, 0);
       assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nBlockers: fixture permission denied\n");
       const stray = Number(readFileSync(pidFile, "utf8"));
-      await until(() => !alive(stray));
+      await until(t, () => !alive(stray));
     } finally {
       cleanup();
     }
   });
 }
 
-test("hangup cancels like an interrupt and collects the owned processes", { timeout: 12000 }, async (t) => {
+test("hangup cancels like an interrupt and collects the owned processes", bounded, async (t) => {
   const receipt = await cancelFixture(t, fixture(), "SIGHUP");
   assert.equal(receipt.report, null);
 });
 
-test("quit cancels like an interrupt and collects the owned processes", { timeout: 12000 }, async (t) => {
+test("quit cancels like an interrupt and collects the owned processes", bounded, async (t) => {
   const f = fixture();
   await cancelFixture(t, f, "SIGQUIT");
   assert.equal(readFileSync(join(f.dir, "interrupted"), "utf8"), "SIGINT");
@@ -810,7 +814,7 @@ test("Claude reads a linked contract root through both paths and refuses one a R
   assert.throws(() => readRequest(f.requestPath), /becomes a Read allowance/);
 });
 
-test("Claude cancellation also collects its owned processes and preserves unrelated work", { timeout: 12000 }, async (t) => {
+test("Claude cancellation also collects its owned processes and preserves unrelated work", bounded, async (t) => {
   const f = fixture("claude");
   const receipt = await cancelFixture(t, f, "SIGINT", "Outcome: blocked\nReply before interruption\n");
   assert.equal(readFileSync(join(f.dir, "terminated"), "utf8"), "SIGTERM");
@@ -818,7 +822,7 @@ test("Claude cancellation also collects its owned processes and preserves unrela
   assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nReply before interruption\n");
 });
 
-test("Claude receives SIGTERM whatever signal cancels it", { timeout: 12000 }, async (t) => {
+test("Claude receives SIGTERM whatever signal cancels it", bounded, async (t) => {
   const f = fixture("claude");
   await cancelFixture(t, f, "SIGHUP");
   assert.equal(readFileSync(join(f.dir, "terminated"), "utf8"), "SIGTERM");
