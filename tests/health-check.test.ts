@@ -50,6 +50,8 @@ const RULE_FILE = join("rules", "agents-kit-core-rules.md");
 const RULE_MARKER = join("rules", CORE_RULES_MARKER);
 const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
+const CODEX_BLOCK_NOTE =
+  "The rules below are agents-kit's `CORE_RULES.md`. When a file cites `CORE_RULES.md`, use them, and read the file only to edit, review, or compare it. A `<skill>` block whose path is under `~/.codex/skills/` holds that skill's full `SKILL.md`. Follow it without reading the file again, until a compaction removes it. When `spawn_agent` offers `fork_turns`, pass `\"none\"` in every call for an agent that agents-kit installs in `~/.codex/agents/`. The default, `\"all\"`, copies the whole conversation into the agent.\n\n";
 const REPO_REFERENCES_TARGET = "../../references";
 const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
 const LINKED_CONFIG_REFERENCES_TARGET = "../../../.local/share/agents-kit/references";
@@ -165,6 +167,8 @@ const CODEX_HOOKS_LOSSY_EXPONENT = join(DELIVERY, "hooks-lossy-exponent", ".code
 const CODEX_HOOKS_EXACT_NUMBER = join(DELIVERY, "hooks-exact-number", ".codex");
 const CODEX_HOOKS_REPEATED_KEY = join(DELIVERY, "hooks-repeated-key", ".codex");
 const BLOCK_DIFFERS_HOME = join(DELIVERY, "block-differs", ".codex");
+const BLOCK_NOTELESS_HOME = join(DELIVERY, "block-noteless", ".codex");
+const BLOCK_NOTE_DIFFERS_HOME = join(DELIVERY, "block-note-differs", ".codex");
 const BLOCK_UNMATCHED_HOME = join(DELIVERY, "block-unmatched", ".codex");
 const BLOCK_REVERSED_HOME = join(DELIVERY, "block-reversed", ".codex");
 const AGENTS_DANGLING_HOME = join(DELIVERY, "agents-dangling", ".codex");
@@ -393,7 +397,7 @@ function writeCodexHooks(home: string, sessionStart: unknown): void {
 }
 
 function kitBlock(): string {
-  return `${BLOCK_START}\n${readFileSync(join(KIT, "CORE_RULES.md"), "utf8")}${BLOCK_END}`;
+  return `${BLOCK_START}\n${CODEX_BLOCK_NOTE}${readFileSync(join(KIT, "CORE_RULES.md"), "utf8")}${BLOCK_END}`;
 }
 
 function antigravitySharedRoot(home: string): string {
@@ -512,6 +516,8 @@ function writeDeliveryFixtures(): void {
     CODEX_HOOKS_REPEATED_KEY,
     BLOCK_MISSING_HOME,
     BLOCK_DIFFERS_HOME,
+    BLOCK_NOTELESS_HOME,
+    BLOCK_NOTE_DIFFERS_HOME,
     BLOCK_UNMATCHED_HOME,
     BLOCK_REVERSED_HOME,
     AGENTS_DANGLING_HOME,
@@ -596,7 +602,9 @@ function writeDeliveryFixtures(): void {
   writeFileSync(join(CODEX_HOOKS_EXACT_NUMBER, "hooks.json"), '{"version": 9007199254740992, "hooks": {}}');
   writeFileSync(join(CODEX_HOOKS_REPEATED_KEY, "hooks.json"), '{"hooks": {"SessionStart": [], "SessionStart": []}}');
   writeFileSync(join(BLOCK_MISSING_HOME, "AGENTS.md"), USER_CODEX_LINE);
-  writeFileSync(join(BLOCK_DIFFERS_HOME, "AGENTS.md"), `${USER_CODEX_LINE}\n${BLOCK_START}\nstale core rules\n${BLOCK_END}\n`);
+  writeFileSync(join(BLOCK_DIFFERS_HOME, "AGENTS.md"), `${USER_CODEX_LINE}\n${BLOCK_START}\n${CODEX_BLOCK_NOTE}stale core rules\n${BLOCK_END}\n`);
+  writeFileSync(join(BLOCK_NOTELESS_HOME, "AGENTS.md"), `${USER_CODEX_LINE}\n${kitBlock().replace(CODEX_BLOCK_NOTE, "")}\n`);
+  writeFileSync(join(BLOCK_NOTE_DIFFERS_HOME, "AGENTS.md"), `${USER_CODEX_LINE}\n${kitBlock().replace(CODEX_BLOCK_NOTE, "A stale note.\n\n")}\n`);
   writeFileSync(join(BLOCK_UNMATCHED_HOME, "AGENTS.md"), `${BLOCK_START}\n${USER_CODEX_LINE}\n${kitBlock()}\n`);
   writeFileSync(join(BLOCK_REVERSED_HOME, "AGENTS.md"), `${USER_CODEX_LINE}\n${BLOCK_END}\nUser instructions between markers.\n${BLOCK_START}\nUser instructions after markers.\n`);
   rmSync(join(AGENTS_DANGLING_HOME, "AGENTS.md"));
@@ -2032,7 +2040,7 @@ describe("each single-home --installs fixture, compared once", () => {
     HOOK_DOUBLED_HOME, PRE_COMPACT_MISSING_HOME, PRE_COMPACT_DIFFERS_HOME, PRE_COMPACT_NULL_HOME,
     SESSION_MISSING_HOME, SESSION_DIFFERS_HOME, CLAUDE_WATCHDOG_HOME, CODEX_WATCHDOG_HOME,
     CODEX_SESSION_MISSING, CODEX_SESSION_DIFFERS, CODEX_SESSION_DOUBLED, CODEX_SESSION_NULL, CODEX_HOOKS_EXACT_NUMBER,
-    BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME,
+    BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME, BLOCK_NOTELESS_HOME, BLOCK_NOTE_DIFFERS_HOME,
     AGY_RULE_MISSING_HOME, AGY_RULE_DIFFERS_HOME, AGY_AGENT_DIFFERS_HOME,
     AGY_AGENT_MISSING_HOME, AGY_SHARED_DIFFERS_HOME, AGY_SHARED_MISSING_HOME,
     AGY_SKILL_LINK_STALE_HOME, FRESH_ANTIGRAVITY_HOME,
@@ -2384,6 +2392,11 @@ describe("each single-home --installs fixture, compared once", () => {
 
   test("a core-rules block that differs from CORE_RULES.md is drift", () => {
     assertOnlyDrift(BLOCK_DIFFERS_HOME, ".codex/AGENTS.md", "core-rules block differs from kit source", "the block holds stale rules");
+  });
+
+  test("a core-rules block whose Codex note is missing or changed is drift", () => {
+    assertOnlyDrift(BLOCK_NOTELESS_HOME, ".codex/AGENTS.md", "core-rules block differs from kit source", "the block holds current rules but no note");
+    assertOnlyDrift(BLOCK_NOTE_DIFFERS_HOME, ".codex/AGENTS.md", "core-rules block differs from kit source", "the block holds current rules under a stale note");
   });
 
   test("unmatched core-rules block markers are drift setup.ts cannot clear", () => {

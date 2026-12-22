@@ -36,6 +36,8 @@ const RULE_NAME = "agents-kit-core-rules";
 const RULE_FILE = `${RULE_NAME}.md`;
 const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
+const CODEX_BLOCK_NOTE =
+  "The rules below are agents-kit's `CORE_RULES.md`. When a file cites `CORE_RULES.md`, use them, and read the file only to edit, review, or compare it. A `<skill>` block whose path is under `~/.codex/skills/` holds that skill's full `SKILL.md`. Follow it without reading the file again, until a compaction removes it. When `spawn_agent` offers `fork_turns`, pass `\"none\"` in every call for an agent that agents-kit installs in `~/.codex/agents/`. The default, `\"all\"`, copies the whole conversation into the agent.\n\n";
 const SUBAGENT_HOOK_SCRIPT = `const p=require("path").join(require("os").homedir(),".claude","rules","${RULE_FILE}");process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"SubagentStart",additionalContext:require("fs").readFileSync(p,"utf8")}}))`;
 const PRE_COMPACT_HOOK_SCRIPT = `try{process.stdout.write(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","references","workflow","compaction-summary.md")))}catch{}`;
 interface HookCommand {
@@ -589,7 +591,7 @@ function installCodexBlock(homeDir: string): void {
     reportSkipped(`Skipping the core-rules block: ${agentsPath} could not be read (${String(error)}). Fix the file and rerun.`);
     return;
   }
-  const block = `${BLOCK_START}\n${readFileSync(join(REPO_DIR, "CORE_RULES.md"), "utf8")}${BLOCK_END}`;
+  const block = `${BLOCK_START}\n${CODEX_BLOCK_NOTE}${readFileSync(join(REPO_DIR, "CORE_RULES.md"), "utf8")}${BLOCK_END}`;
   const next = withCodexBlock(current, block);
   if (next === null) {
     reportSkipped(

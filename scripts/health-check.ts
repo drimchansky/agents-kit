@@ -58,6 +58,8 @@ const ANTIGRAVITY_SHARED_DISPLAY = join(...ANTIGRAVITY_SHARED_SEGMENTS);
 const REPO_REFERENCES_TARGET = "../../references";
 const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
+const CODEX_BLOCK_NOTE =
+  "The rules below are agents-kit's `CORE_RULES.md`. When a file cites `CORE_RULES.md`, use them, and read the file only to edit, review, or compare it. A `<skill>` block whose path is under `~/.codex/skills/` holds that skill's full `SKILL.md`. Follow it without reading the file again, until a compaction removes it. When `spawn_agent` offers `fork_turns`, pass `\"none\"` in every call for an agent that agents-kit installs in `~/.codex/agents/`. The default, `\"all\"`, copies the whole conversation into the agent.\n\n";
 type HomeKind = "claude" | "codex" | "antigravity";
 interface AgentSpec {
   readonly dir: readonly string[];
@@ -1374,7 +1376,7 @@ function codexBlockFindings(kitRoot: string, home: string, display: string): Ins
   const rules = fileText(kitRules, kitRules);
   if (rules === null) return [];
   const block = current.text.slice(start, end + BLOCK_END.length);
-  if (block === `${BLOCK_START}\n${rules}${BLOCK_END}`) return [];
+  if (block === `${BLOCK_START}\n${CODEX_BLOCK_NOTE}${rules}${BLOCK_END}`) return [];
   return [installDrift(shown, "core-rules block differs from kit source")];
 }
 
