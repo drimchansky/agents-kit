@@ -20,6 +20,14 @@ Name each value's source in `model.provenance`, such as "effort from `-e`; model
 Select permission settings within the user's grant and live restrictions, then record their source in `policy.provenance`.
 Native adapters retain their existing permission inheritance.
 
+Settle who runs each required check before launch, because a denied check returns the executor `blocked`.
+Compare what each check needs with what the selected policy blocks. Read its command, target, test files and configuration.
+The coordinator runs each check that uses the [queued heavy-run recipe](./heavy-runs.md#launch-and-collect), needs something the policy blocks, or can't be shown to run under it. The executor or tester runs the rest.
+When the policy blocks only some tests in a check, the coordinator keeps the original check unchanged, because those tests fail the whole command. Give the executor a second check whose command leaves them out and must pass.
+If the runner can't leave them out, name the blocked kind of test in the second check's passing condition. The executor then lists each blocked test by name.
+After a launch returns `blocked` on a kind of check, give that kind to the coordinator in every later packet of the run.
+Leave the coordinator's checks out of a tester's packet, because the tester contract covers only checks the tester runs.
+
 Invoke the helper as [the launcher contract](../scripts/executor-run.md) shows, using the host's [existing collection primitives](./delegated-waiting.md).
 Watch `run.stdout`, `run.stderr`, and `events.jsonl` in `outputDir` as the command's progress logs under the [silence watch](./delegated-waiting.md#manual-watch).
 The helper command needs network access and write access to the vendor CLI's home directory. Under a sandboxed host shell, request the host's approval for that command before launch, and report a denial instead of working around it.
@@ -37,13 +45,25 @@ Start from `workspace-write`, approval `never`, and command networking disabled.
 Broader access requires an applicable user grant before launch; denial does not authorize a broader retry.
 These are [Codex sandbox controls](https://learn.chatgpt.com/docs/agent-approvals-security), not a general network ban on hosted tools or existing connectors.
 
+This starting policy blocks:
+
+- Writes outside the effective root and temp folders, and writes to `.git`, `.agents` and `.codex` inside the root.
+- All command network use, including listening on or connecting to `127.0.0.1`, and Unix sockets.
+- `ps`.
+
+Checks that need Docker, a database or a browser test server are therefore the coordinator's.
+
+Write each executor check as a direct call to the installed tool, from the same directory. For example, use `node_modules/.bin/vitest run <spec>` in place of `pnpm exec vitest run <spec>`.
+pnpm [records a project's pinned version in a lockfile](https://pnpm.io/package_json#packagemanager). For an older pin that file is in pnpm's home folder, so the sandbox can deny the write before the tool starts.
+A check whose script or target calls the package manager is the coordinator's, because it can fail the same way. A check that calls no package manager keeps its command.
+
 ## Claude
 
 The Codex coordinator launches `claude -p` with an invocation-local executor role through [the launcher contract](../scripts/executor-run.md).
 
 Use `acceptEdits` with permission prompts `none` for conservative write-capable execution.
 Supply only applicable scoped shell allowances for required checks; the helper adds read access to the contract root's `references/` and `CORE_RULES.md`. Existing permission rules and hooks continue to apply.
-The coordinator runs any check that uses the [queued heavy-run recipe](./heavy-runs.md#launch-and-collect) or lacks an exact scoped allowance. The executor runs the rest, watching background ones under the [manual watch](./delegated-waiting.md#manual-watch).
+This policy blocks any check without an exact scoped allowance, and an allowance shows that the check will run. The executor watches its background checks under the [manual watch](./delegated-waiting.md#manual-watch).
 Add scoped `Read(//<assigned directory>/work/**)` and `Edit(//<assigned directory>/work/**)` allowances for the executor's scratch directory from [Prepare and collect](#prepare-and-collect).
 Add the same pair for its resolved path when that path differs.
 Beyond the check allowances, add the scoped `Bash(node <kit-root>/scripts/silence-watch.ts *)` allowance, using the absolute `<kit-root>` from [Prepare and collect](#prepare-and-collect).
