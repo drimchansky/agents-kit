@@ -18,7 +18,7 @@ If the approach harms the goal or adds disproportionate cost, complexity, or ris
 
 When starting task or code work, read the task's `CONTEXT.md`, relevant project docs, and applicable `AGENTS.md` and `CLAUDE.md` not already in context. Outside skills, record settled task decisions, sources, and verified progress that turn under `references/workflow/task-writes.md`.
 
-For browser UI, use `references/workflow/browser-tools.md` and its host notes. For relevant stored knowledge, consult `references/workflow/runbook.md`.
+For browser UI, use `references/workflow/browser-tools.md` and its host notes. For relevant stored knowledge, consult `references/workflow/runbook.md`. Follow it too when the user asks to save a fact to the runbook, or when evidence contradicts a runbook entry you used.
 
 Follow skill delegation contracts. Parallelize independent investigations when warranted. Batch related edits, serialize dependent edits and edits to the same artifact, run domain checks, and clean scratch except retained evidence.
 
