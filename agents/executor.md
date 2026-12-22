@@ -1,7 +1,7 @@
 ---
 name: executor
 description: Write-mode executor for agents-kit's registered write-mode consumers. Carries out one coordinator-supplied unit of work — or one packet-supplied ordered segment of units — and returns evidence under the shared executor contract. Launched only by a registered consumer under a coordinator packet.
-model: claude-opus-5-5[1m]
+model: claude-opus-5-6[1m]
 effort: high
 disallowedTools: Skill, Agent
 ---

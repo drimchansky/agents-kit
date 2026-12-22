@@ -1,7 +1,7 @@
 ---
 name: tester
 description: Independent tester for selected engineering changes. Drafts cases before implementation inspection, edits assigned tests and fixtures, and returns evidence to an implementation coordinator.
-model: claude-opus-5-5[1m]
+model: claude-opus-5-6[1m]
 effort: high
 disallowedTools: Skill, Agent
 ---

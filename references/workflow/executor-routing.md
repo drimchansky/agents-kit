@@ -21,7 +21,7 @@ Reject same-vendor CLI nesting; the registry below admits only cross-vendor exte
 
 **Model placement.** Place a model word with a vendor from what the kit already holds. Keep no model table of its own.
 
-1. A word matching an installed executor adapter's pin places with that adapter's vendor. A word matches a pin when it equals the pin with or without its bracketed suffix, or is one hyphen-separated part of it, such as `opus` in `claude-opus-5-5[1m]`. When both vendors' pins match, the engine word's vendor applies.
+1. A word matching an installed executor adapter's pin places with that adapter's vendor. A word matches a pin when it equals the pin with or without its bracketed suffix, or is one hyphen-separated part of it, such as `opus` in `claude-opus-5-6[1m]`. When both vendors' pins match, the engine word's vendor applies.
 2. Otherwise, a `claude-` prefix places with Claude and a `gpt-` prefix with Codex.
 3. Otherwise, a model the host's subagent launch offers places with the host's vendor. On Claude Code these are the aliases the Agent tool's `model` parameter lists, such as `sonnet`; Codex lists its models through `list_agent_models`. A short word must match exactly one listed model.
 
