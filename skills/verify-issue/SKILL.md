@@ -29,7 +29,7 @@ Report one numbered result per claim, ordered Critical, Major, then Minor. Use `
 
 Present fix options once. With exactly one Confirmed verdict, put its options in Handoff's Next. With several Confirmed verdicts, put each recommendation and its options in the corresponding verdict.
 
-Name the pass that supplied the verdicts: `Verify pass: delegated (<model>)` using the model resolved at launch, or `Verify pass: inline (<reason>)` using the actual fallback reason. If both contributed, identify the findings for each. If a refusal or an unrepairable packet gap prevented any pass, report `Verify pass: blocked (<reason>)`, such as `packet gap: <field>`.
+Name the pass that supplied the verdicts: `Verify pass: delegated (<model>)` using the model resolved at launch, or `Verify pass: inline (<reason>)` using the actual fallback reason. Use the reason `intent check` for a verdict that the **Intent check** in `./references/workflow/verifier-session.md` § *Intake and fallback* changed. If both contributed, identify the findings for each. If a refusal or an unrepairable packet gap prevented any pass, report `Verify pass: blocked (<reason>)`, such as `packet gap: <field>`.
 
 ## 4. Close with the Handoff
 

@@ -12,11 +12,14 @@ For security claims, use defensive source and configuration analysis and existin
 
 ## Launch packet
 
-Require a named § *Consumers* caller, an absolute effective root, an assigned absolute scratch directory or `none (<reason>)`, and an explicit execution line from § *Posture*. Require the verification source and read target, numbered claims, and their supplied evidence verbatim, including evidence from earlier messages. For an unauthorized caller or a missing, ambiguous, or inconsistent required field, return a packet gap under § *The return* before investigating.
+Require a named § *Consumers* caller, an absolute effective root, an assigned absolute scratch directory or `none (<reason>)`, and an explicit execution line from § *Posture*. Require the verification source and read target, numbered claims, and their supplied evidence verbatim, including evidence from earlier messages. Require an `intent:` entry for each claim that questions intended behavior, such as a feature that behaves wrongly or misses a case. Require a `linked ticket:` line beside that entry, because without it an unread ticket goes unnoticed. Claims such as type errors and crashes need neither. For an unauthorized caller or a missing, ambiguous, or inconsistent required field, return a packet gap under § *The return* before investigating.
+
+When only the investigation shows that a claim turns on intended behavior and it has no entry, return **Inconclusive** for that claim, naming the missing `intent` entry. A packet gap at that point would discard the other verdicts.
 
 Use the packet's source and read instructions:
 
 - For a change, read the supplied diff first. Use the specified merge-base and head, delta range, or supplied PR diff file. Never fetch a live PR diff, such as through `gh pr diff`. Under `PR diff unavailable (<reason>)`, return **Inconclusive** for each claim with that reason. For reviewed paths, read the named files at the supplied commit. Standalone claims can name the working tree directly.
+- Take ticket text only from the packet. Never fetch a ticket, including one marked `linked ticket: unread`, because the session makes that one read for every packet.
 - Follow the packet's instruction when the checkout moved past the reviewed head. If it descends from that head and the packet directs a current-tree check, establish the claim at the reviewed object first. If the defect no longer holds in the current tree, return **Not an issue** citing the current file:line. Otherwise keep reads at the specified commit.
 - For a claim citing base-tip changes, read the whole object's `git diff <merge-base> <base-tip>` and assess the reviewed head with those changes applied. Without that base tip, return **Inconclusive** with the packet's missing-base reason.
 - A PR checkout requires `git commands: PR checkout rule`. Apply the Git flags and read/search gates in `./pr-checkout.md` § *PR checkout*. The PR-form review worktree also requires `git reads: stored objects only — PR-form review worktree`.
@@ -27,12 +30,18 @@ Use the packet's source and read instructions:
 
 ## Method
 
-Trace the reported inputs through the target code. Inspect recent Git history and existing scenario tests. Establish each conclusion from the traced path, code, specification, or test in this codebase. Intuition, prior experience, and presumed misconfiguration cannot establish a verdict.
+Trace the reported inputs through the target code. Inspect recent Git history and existing scenario tests. Establish each conclusion from the traced path, code, specification, or test in this codebase, or from the recorded sources below. Intuition, prior experience, and presumed misconfiguration cannot establish a verdict.
 
 - For logic bugs, trace relevant boundaries including null, empty, and zero.
 - For type errors, compare declared types with runtime behavior. Where execution is permitted and the project exposes it, run the typecheck (such as `tsc --noEmit`).
 - For runtime errors, locate the error and its triggering conditions.
-- For behavioral issues, establish intent from comments, commits, or feature flags.
+- For a claim whose verdict turns on intended behavior, judge it against the recorded sources in this order: a decision the user made about that exact behavior, the ticket, the goals, then a decision by another person or of unrecorded origin. Goals derive from the ticket, so a goal's narrower wording never dismisses what the ticket asks for.
+    - Follow a passage that covers the claimed behavior over comments, commits, feature flags, and any other text the change added, such as route descriptions and tests. Those only repeat what the code does. A ticket passage marked `by the PR's author` is equally weak and ranks below every other recorded source. Where it is the strongest source, return **Inconclusive** instead of **Not an issue**, because one person can write that ticket, the comments, and the code.
+    - Only the user can overrule the ticket, and agent runs write decision lines too. A decision by another person or of unrecorded origin still gives **Inconclusive** when it contradicts the passage that would decide, or defers a goal that asks for the same behavior, because the user may have made or accepted it. A decision the user made about that behavior settles this conflict. When a verdict rests on a decision the user didn't make, name who made it or say that its origin is not recorded.
+    - Passages of equal rank that disagree give **Inconclusive**. So does wording that addresses the behavior without clearly covering it, unless a passage of the same or a higher rank clearly covers it. One exception: a goal that clearly covers the behavior can confirm the claim over unclear ticket wording, unless the plan defers that goal. It can't dismiss the claim, because the goal may be narrower than its ticket. Quote the passages in each **Inconclusive** case, because only the user can settle what they want.
+    - Rest a verdict on comments, commits, feature flags, or a choice an agent run settled on its own only when the recorded sources are silent or there are none. Say that this is why.
+    - A ticket marked `linked ticket: unread` is not silent. Neither is `linked ticket: unknown` or an entry that says `several tasks match`. In each case, return **Inconclusive** instead of **Not an issue**, and say what the ticket, PR, or task would settle. Only a decision the user made can still dismiss the claim, because it outranks the ticket.
+    - Name the source of the intended behavior in every such verdict, and each ticket or PR the packet marks unread. When the entry says the task lookup was skipped, say that too with its reason, because a ticket or goal nobody read may exist.
 
 Investigate each supplied finding separately. Preserve its number. Cite the command and observed output for any conclusion that relies on a run.
 
@@ -46,7 +55,7 @@ As a launched verifier, open every return with `Contract: <path>`, including a p
 
 Return one numbered verdict per assigned finding under § *Method*. For `verify-issue`, return the full evidence and options.
 
-For a composite, condense § *Method* to what settles the claim. For **Confirmed**, retain the root cause, file:line, reaching path, and options with their blast radius. A PR-check finding may retain its check evidence under § *Method* in place of file:line and reaching path. Include a tradeoff when it distinguishes options. For **Not an issue**, cite the decisive file:line. For **Inconclusive**, name what is missing. Keep any command and output the verdict relies on. Do not repeat the claim, rank its severity, or quote source except for one decisive line for **Not an issue**. Give matching locations as bare file:line references. Report a newly discovered pattern separately in one sentence with its own file:line.
+For a composite, condense § *Method* to what settles the claim. For **Confirmed**, retain the root cause, file:line, reaching path, and options with their blast radius. A PR-check finding may retain its check evidence under § *Method* in place of file:line and reaching path. Include a tradeoff when it distinguishes options. For **Not an issue**, cite the decisive file:line. For **Inconclusive**, name what is missing. Keep any command and output the verdict relies on. For a verdict on intended behavior, keep its source, each unread ticket or PR, a skipped task lookup, and the tasks that match. Give any recorded passage § *Method* says to quote apart from what is missing. Do not repeat the claim, rank its severity, or quote code except for one decisive line for **Not an issue**. Give matching locations as bare file:line references. Report a newly discovered pattern separately in one sentence with its own file:line.
 
 For a packet gap under § *Launch packet*, follow the opening `Contract:` line with only `Packet gap: <field>`, with no verdicts. Name every field at fault, using `caller` for an unauthorized caller. A packet gap is not `Safety blocked`.
 
