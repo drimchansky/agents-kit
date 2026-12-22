@@ -1731,15 +1731,30 @@ test("repeated /login commands are housekeeping, not a repeated request or sampl
   assert.deepStrictEqual(report.sampled, []);
 });
 
-test("a task request that starts with /login stays eligible while a bare /login does not", () => {
+test("a plain request that starts with /login stays eligible while a bare or wrapped /login does not", () => {
   const request = "/login returns a 500 after the last deploy.";
   const root = scenario("login-request", {
     "bare.jsonl": [{ type: "user", sessionId: "bare-login", timestamp: "2026-03-14T09:00:00.000Z", message: { content: "/login;" } }],
     "claude.jsonl": [{ type: "user", sessionId: "login-request", timestamp: "2026-03-14T09:00:00.000Z", message: { content: request } }],
     "codex.jsonl": [codex("session_meta", { id: "login-request" }), codex("event_msg", { type: "user_message", message: request })],
+    "wrapped.jsonl": [{ type: "user", sessionId: "wrapped-login", timestamp: "2026-03-14T09:00:00.000Z", message: { content: "<command-name>/login</command-name>\n<command-message>login</command-message>\n<command-args>returns a 500 after the last deploy.</command-args>" } }],
   });
   const { report } = runTriage(["--since", "2026-03-10", root]);
   assert.deepStrictEqual(sampledNames(report), ["claude.jsonl", "codex.jsonl"]);
+});
+
+test("a request sent again after a housekeeping command counts as repeated", () => {
+  const names = ["clear", "login", "model"];
+  const root = scenario("housekeeping-between-requests", Object.fromEntries(names.map((name) => [`${name}.jsonl`, [
+    "Build the synthetic fixture.",
+    `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args></command-args>`,
+    "Build the synthetic fixture.",
+  ].map((content, index) => ({ type: "user", sessionId: name, uuid: `${name}-${index}`, timestamp: `2026-03-14T09:0${index}:00.000Z`, message: { content } }))])));
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(
+    Object.fromEntries(report.flagged.map(({ path, candidates }) => [path.split("/").at(-1), candidates])),
+    Object.fromEntries(names.map((name) => [`${name}.jsonl`, { "repeated-request": 1 }])),
+  );
 });
 
 test("housekeeping-only commands do not qualify for sampling while actual skill and task requests do", () => {

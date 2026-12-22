@@ -48,11 +48,13 @@ Tool-error presence alone does not select a conversation.
 User candidates come from actual user messages; known instruction injections and duplicate Codex message representations are excluded.
 Repeated requests compare consecutive unique parent messages across the group.
 Record time orders them; undated records use file modification time, with path and line breaking ties.
+Housekeeping commands are left out of the comparison, so the same request sent before and after one counts as repeated.
 Stable message IDs suppress copied user records; matching text does not establish a copied identity.
 Distinct explicit message IDs prevent Codex event/response pairing, even within one turn.
 Identical text otherwise pairs through shared message or turn identity.
 Adjacency within one second also pairs identical text when turn IDs do not conflict.
-Unique response-only turns remain eligible in mixed logs. Plain or wrapped `/clear`, `/login` and `/model` commands are housekeeping, `/login` only when it is the whole message.
+Unique response-only turns remain eligible in mixed logs. Plain or wrapped `/clear`, `/login` and `/model` commands are housekeeping.
+A wrapped command is judged by its name alone, ignoring its arguments. Plain `/login` is housekeeping only when it is the whole message.
 Host command-output wrappers do not establish user activity; actual skill invocations and task requests remain eligible.
 Phrase matching is conservative; the unflagged sample can reveal friction outside those patterns.
 
