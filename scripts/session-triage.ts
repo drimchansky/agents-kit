@@ -18,6 +18,7 @@ type SignalClass =
 const DEFAULT_TOP = 10;
 const SAMPLE_LIMIT = 3;
 const USER_PAIR_WINDOW_MS = 1000;
+const ABORT_WINDOW_MS = 1000;
 const MIN_EVENTS = {
   "api-error": 1,
   "permission-denial": 1,
@@ -38,7 +39,9 @@ const CODEX_TYPES = new Set<string | undefined>([
 ]);
 const TELEMETRY_TYPES = new Set([
   "token_usage_record", "cost-state", "atis-latch", "api-request-shape",
-  "api-request-blob", "api-request", "progress",
+  "api-request-blob", "api-request", "progress", "api-request-route", "session-owner",
+  "call-started", "tools-used", "agent-setting", "artifact-autoreact-ledger",
+  "bridge-session", "fork-context-ref",
 ]);
 
 const CLAUDE_ABORT = /^\[Request interrupted by user/;
@@ -80,6 +83,7 @@ interface UserSummary {
 
 type RecordAction =
   | { readonly kind: "tool"; readonly callId: string; readonly name: string }
+  | { readonly kind: "stop"; readonly agentId: string }
   | { readonly kind: "signal"; readonly callId: string; readonly signal: SignalClass; readonly operation: string }
   | { readonly kind: "retry"; readonly callId: string; readonly signature: string; readonly failed: boolean };
 
@@ -126,6 +130,8 @@ interface Transcript extends SessionFile {
   readonly key: string;
   readonly parent: string | null;
   readonly isChild: boolean;
+  readonly agentId: string;
+  readonly scripted: boolean;
   readonly startedMs: number | null;
   readonly forkLine: number | null;
 }
@@ -228,7 +234,7 @@ function summarizeRecord(parsed: ParsedRecord, host: Host): RecordSummary {
     const exact = fingerprint(userText);
     userText = userText.trim();
     const command = /^<(?:command-name|command-message|local-command-caveat)>/.test(userText) ? /<command-name>([^<]+)<\/command-name>/.exec(userText)?.[1] ?? "" : userText;
-    const housekeeping = /^\/(?:clear|model)(?:[;\s]|$)/i.test(command);
+    const housekeeping = /^\/(?:clear|login|model)(?:[;\s]|$)/i.test(command);
     const normalized = userText.replace(/\s+/g, " ").toLowerCase();
     user = {
       representation: string(record.type), messageId: string(payload.message_id) || string(payload.id) || string(record.id),
@@ -247,6 +253,7 @@ function summarizeRecord(parsed: ParsedRecord, host: Host): RecordSummary {
       const block = object(value);
       const toolId = string(block.tool_use_id);
       if (block.type === "tool_use") actions.push({ kind: "tool", callId: string(block.id), name: string(block.name) });
+      if (block.type === "tool_use" && block.name === "TaskStop") actions.push({ kind: "stop", agentId: string(object(block.input).task_id) });
       if (block.type === "text" && CLAUDE_ABORT.test(string(block.text))) signal("user-abort", toolId);
       if (block.type !== "tool_result") continue;
       const text = textOf(block.content);
@@ -260,6 +267,8 @@ function summarizeRecord(parsed: ParsedRecord, host: Host): RecordSummary {
   } else if (record.type === "event_msg" || record.type === "response_item") {
     if (kind === "error" || kind === "stream_error") signal("api-error");
     if (kind === "turn_aborted" && payload.reason !== "replaced") signal("user-abort", callId, string(payload.turn_id) || messageId);
+    const item = object(payload.item);
+    if (kind === "item_completed" && item.type === "SubAgentActivity" && item.kind === "interrupted") actions.push({ kind: "stop", agentId: string(item.agent_thread_id) });
     if (kind === "patch_apply_end" && payload.success === false && CODEX_REJECTED.test(textOf(payload.stderr))) signal("policy-block");
     if (kind === "function_call" || kind === "custom_tool_call") actions.push({ kind: "tool", callId, name: string(payload.name) });
     if (kind === "function_call_output" || kind === "custom_tool_call_output") {
@@ -440,6 +449,8 @@ function readTranscript(file: SessionFile): Transcript | null {
   const id = host === "codex" ? string(payload.id) : isChild ? (sessionId && agentId ? `${sessionId}/agent/${agentId}` : "") : sessionId;
   const spawn = object(object(object(payload.source).subagent).thread_spawn);
   const parentId = host === "codex" ? string(payload.parent_thread_id) || string(spawn.parent_thread_id) : isChild && id ? sessionId : "";
+  const entrypoints = new Set(content.map(({ record }) => string(record.entrypoint)).filter(Boolean));
+  const isAgent = host === "claude" ? isChild : !!parentId || Object.hasOwn(object(payload.source), "subagent") || payload.source === "subagent";
   if (!id) diagnostics.push({ kind: "identity-uncertain", path: file.path, line: meta?.line ?? firstIdentity?.line ?? 1 });
   const fork = host === "codex" ? content.findLast(({ record }) => {
     const payload = object(record.payload);
@@ -450,7 +461,8 @@ function readTranscript(file: SessionFile): Transcript | null {
     ...file, records: content.map((record) => summarizeRecord(record, host)).filter(({ user, actions }) => user || actions.length),
     host, project: firstProject(content, host), key: id ? `${host}:${id}` : file.path,
     parent: id && parentId ? `${host}:${parentId}` : null,
-    isChild: host === "claude" ? isChild : !!parentId || Object.hasOwn(object(payload.source), "subagent") || payload.source === "subagent",
+    isChild: isAgent, agentId: isAgent ? (host === "codex" ? id : agentId) : "",
+    scripted: host === "codex" ? payload.source === "exec" : entrypoints.size === 1 && entrypoints.has("sdk-cli"),
     startedMs: meta?.timeMs ?? null, forkLine: fork?.line ?? null,
   };
 }
@@ -459,6 +471,32 @@ function isInherited(file: Transcript, { line, timeMs }: RecordSummary): boolean
   if (!file.isChild) return false;
   if (file.forkLine !== null && line <= file.forkLine) return true;
   return timeMs !== null && file.startedMs !== null && timeMs < file.startedMs;
+}
+
+function coordinatorStops(members: readonly Transcript[]): Map<string, number[]> {
+  const stops = new Map<string, number[]>();
+  for (const file of members) {
+    for (const parsed of file.records) {
+      if (parsed.timeMs === null || isInherited(file, parsed)) continue;
+      for (const action of parsed.actions) {
+        if (action.kind === "stop" && action.agentId) stops.set(action.agentId, [...(stops.get(action.agentId) ?? []), parsed.timeMs]);
+      }
+    }
+  }
+  return stops;
+}
+
+function mainAborts(members: readonly Transcript[]): { operation: string; timeMs: number | null }[] {
+  return members.filter((file) => file.host === "claude" && !file.isChild).flatMap((file) => file.records.filter(({ actions }) => actions.some(isAbort))
+    .map(({ messageId, line, timeMs }) => ({ operation: messageId || `${file.path}:${line}`, timeMs })));
+}
+
+function isAbort(action: RecordAction): boolean {
+  return action.kind === "signal" && action.signal === "user-abort";
+}
+
+function isSameMoment(a: number | null, b: number | null): boolean {
+  return a !== null && b !== null && Math.abs(a - b) <= ABORT_WINDOW_MS;
 }
 
 function conversationRoot(file: Transcript, identities: ReadonlyMap<string, Transcript>): string {
@@ -512,7 +550,10 @@ function classifyConversation(members: readonly Transcript[], sinceMs: number) {
   const latestByKind = new Map<SignalClass | CandidateClass, number>();
   const seenUsers = new Set<string>();
   const users: { readonly file: Transcript; readonly parsed: RecordSummary; readonly user: UserSummary }[] = [];
+  const stops = coordinatorStops(members);
+  const interrupts = mainAborts(members);
   let userActivity = false;
+  let interactive = false;
   const bump = (source: { file: Transcript; parsed: RecordSummary; callId?: string }, cls: SignalClass | CandidateClass, operation?: string) => {
     const { file, parsed } = source;
     const { line, timestamp, timeMs, messageId } = parsed;
@@ -547,9 +588,12 @@ function classifyConversation(members: readonly Transcript[], sinceMs: number) {
         users.push({ file, parsed: { ...parsed, messageId: messageId || pairedUsers.messageIds.get(line) || "" }, user });
       }
       for (const action of parsed.actions) {
+        if (action.kind === "stop") continue;
+        if (isAbort(action) && stops.get(file.agentId)?.some((stopMs) => isSameMoment(stopMs, timeMs))) continue;
+        const joint = isAbort(action) && file.isChild ? interrupts.find((main) => isSameMoment(main.timeMs, timeMs)) : undefined;
         callId = action.callId;
         if (action.kind === "tool") toolNames.set(callId, action.name);
-        else if (action.kind === "signal") bump({ file, parsed, callId }, action.signal, action.operation || undefined);
+        else if (action.kind === "signal") bump({ file, parsed, callId }, action.signal, joint?.operation || action.operation || undefined);
         else retry(action.signature, callId, action.failed);
       }
     }
@@ -562,7 +606,10 @@ function classifyConversation(members: readonly Transcript[], sinceMs: number) {
     const { messageId, line } = parsed;
     if (messageId && seenUsers.has(messageId)) continue;
     if (messageId) seenUsers.add(messageId);
-    if ((parsed.timeMs ?? file.mtimeMs) >= sinceMs) userActivity = true;
+    if ((parsed.timeMs ?? file.mtimeMs) >= sinceMs) {
+      userActivity = true;
+      if (!file.scripted) interactive = true;
+    }
     const operation = messageId || `${file.path}:${line}`;
     if (user.intervention) bump(source, "user-intervention", operation);
     if (user.repeatable && user.normalized === previousUser) bump(source, "repeated-request", operation);
@@ -584,7 +631,7 @@ function classifyConversation(members: readonly Transcript[], sinceMs: number) {
     paths: members.map((file) => file.path).sort(), candidates,
     evidence: evidence.filter(({ kind }) => Object.hasOwn(classes, kind) || Object.hasOwn(candidates, kind)),
   };
-  return { selection, userActivity, latestMs: latestMs || mtimeMs };
+  return { selection, userActivity, interactive, latestMs: latestMs || mtimeMs };
 }
 
 const { dirs, sinceMs, topN } = parseArgs(process.argv.slice(2));
@@ -619,7 +666,7 @@ const ranked = results.filter(({ selection }) => selection.score > 0)
   .sort((a, b) => b.selection.score - a.selection.score || b.latestMs - a.latestMs || a.selection.path.localeCompare(b.selection.path, "en"));
 const flagged = ranked.slice(0, topN).map(({ selection }) => selection);
 const samplePool = results.filter(({ selection, userActivity }) => selection.score === 0 && userActivity)
-  .sort((a, b) => a.selection.path.localeCompare(b.selection.path, "en"));
+  .sort((a, b) => Number(b.interactive) - Number(a.interactive) || a.selection.path.localeCompare(b.selection.path, "en"));
 
 process.stdout.write(JSON.stringify({
   flagged,

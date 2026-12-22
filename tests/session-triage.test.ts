@@ -222,6 +222,47 @@ function codex(type: string, payload: object, timestamp = "2026-03-14T09:00:00.0
   return { timestamp, type, payload };
 }
 
+function codexAbort(turnId: string, timestamp: string): object {
+  return codex("event_msg", { type: "turn_aborted", turn_id: turnId, reason: "interrupted" }, timestamp);
+}
+
+function codexActivity(agentId: string, timestamp: string, kind = "interrupted"): object {
+  return codex("event_msg", { type: "item_completed", item: { type: "SubAgentActivity", id: `call-${agentId}`, kind, agent_thread_id: agentId } }, timestamp);
+}
+
+function claudeAbort(sessionId: string, uuid: string, timestamp: string, agentId?: string): object {
+  return {
+    type: "user", sessionId, uuid, timestamp, ...(agentId ? { isSidechain: true, agentId } : {}),
+    message: { content: [{ type: "text", text: "[Request interrupted by user]" }] },
+  };
+}
+
+function claudeTaskStop(sessionId: string, taskId: string, timestamp: string): object {
+  return {
+    type: "assistant", sessionId, uuid: `stop-${taskId}-${timestamp}`, timestamp,
+    message: { content: [{ type: "tool_use", id: `tool-${taskId}-${timestamp}`, name: "TaskStop", input: { task_id: taskId } }] },
+  };
+}
+
+function claudeTask(sessionId: string, entrypoint?: string, uuid = "task", minute = "00"): object {
+  return {
+    type: "user", sessionId, uuid, timestamp: `2026-03-14T09:${minute}:00.000Z`, ...(entrypoint ? { entrypoint } : {}),
+    message: { content: `Build the ${sessionId} ${uuid} fixture.` },
+  };
+}
+
+function codexTask(id: string, source: string): object[] {
+  return [codex("session_meta", { id, source }), codex("event_msg", { type: "user_message", message: `Build the ${id} fixture.` })];
+}
+
+function sampledNames(report: Report): string[] {
+  return report.sampled.map(({ path }) => path.split("/").at(-1) ?? "");
+}
+
+function abortEvidence(report: Report): { path: string; line: number }[] {
+  return report.flagged.flatMap(({ evidence }) => evidence.filter(({ kind }) => kind === "user-abort").map(({ path, line }) => ({ path, line })));
+}
+
 before(() => {
   cpSync(FIXTURES, CORPUS, { recursive: true });
   for (const [path, stamp] of FIXTURE_MTIMES) {
@@ -1049,11 +1090,16 @@ test("telemetry, malformed, unknown and uncertain timestamps have distinct diagn
       "{broken",
     ],
     "claude.jsonl": [{ type: "user", timestamp: "2026-03-14T09:00:00.000Z", message: { content: "Hello." } }, { type: "api-request-blob" }],
+    "metadata.jsonl": [
+      { type: "user", timestamp: "2026-03-14T09:00:00.000Z", message: { content: "Hello." } }, { type: "api-request-route" }, { type: "session-owner" },
+      { type: "call-started" }, { type: "tools-used" }, { type: "agent-setting" }, { type: "artifact-autoreact-ledger" }, { type: "bridge-session" }, { type: "fork-context-ref" },
+    ],
     "malformed.jsonl": ["{broken too"],
   });
   const { report } = runTriage(["--since", "2026-03-10", root]);
-  assert.strictEqual(report.telemetryRecords, 2);
+  assert.strictEqual(report.telemetryRecords, 10);
   assert.strictEqual(report.skippedUnknownRecords, 4);
+  assert.deepStrictEqual(report.diagnostics.filter((entry) => entry.path.endsWith("metadata.jsonl") && entry.kind !== "identity-uncertain"), []);
   assert.deepStrictEqual(report.diagnostics.filter((entry) => entry.path.endsWith("uncertain.jsonl")).map((entry) => [entry.kind, entry.line]), [
     ["undated", 3], ["invalid-timestamp", 4], ["unknown", 5], ["malformed", 6], ["malformed", 7],
   ]);
@@ -1098,7 +1144,6 @@ test("Codex child history through the last developer fork message or before sess
     type: "message", role: "developer",
     content: [{ type: "input_text", text: "You are now a newly spawned child agent. The preceding conversation is inherited parent context." }],
   }, timestamp);
-  const abort = (turnId: string, timestamp: string) => codex("event_msg", { type: "turn_aborted", turn_id: turnId, reason: "interrupted" }, timestamp);
   const failedBuild = (callId: string, timestamp: string) => [
     codex("response_item", { type: "function_call", call_id: callId, name: "shell", arguments: "{\"command\":\"pnpm build\"}" }, timestamp),
     codex("response_item", { type: "function_call_output", call_id: callId, output: "exec_command failed for `/bin/zsh -lc 'pnpm build'`" }, timestamp),
@@ -1109,10 +1154,10 @@ test("Codex child history through the last developer fork message or before sess
       codex("session_meta", { id: "child-a", parent_thread_id: "fork-parent" }, "2026-03-14T09:00:00.000Z"),
       codex("session_meta", { id: "fork-parent", cwd: "/fixture" }, "2026-03-14T09:00:00.002Z"),
       codex("event_msg", { type: "error", id: "parent-error" }, "2026-03-14T09:00:00.002Z"),
-      abort("parent-turn-a", "2026-03-14T09:00:00.002Z"),
+      codexAbort("parent-turn-a", "2026-03-14T09:00:00.002Z"),
       forkMessage("2026-03-14T09:00:00.002Z"),
-      abort("child-a-turn-1", "2026-03-14T09:01:00.000Z"),
-      abort("child-a-turn-2", "2026-03-14T09:02:00.000Z"),
+      codexAbort("child-a-turn-1", "2026-03-14T09:01:00.000Z"),
+      codexAbort("child-a-turn-2", "2026-03-14T09:02:00.000Z"),
       codex("response_item", {
         type: "message", role: "user",
         content: [{ type: "input_text", text: "You are now a newly spawned child agent. Why does the log say that?" }],
@@ -1121,20 +1166,20 @@ test("Codex child history through the last developer fork message or before sess
     "grandchild.jsonl": [
       codex("session_meta", { id: "grandchild", parent_thread_id: "child-a" }, "2026-03-14T09:05:00.000Z"),
       forkMessage("2026-03-14T09:05:00.002Z"),
-      abort("child-a-turn-3", "2026-03-14T09:05:00.002Z"),
+      codexAbort("child-a-turn-3", "2026-03-14T09:05:00.002Z"),
       forkMessage("2026-03-14T09:05:00.002Z"),
     ],
     "child-b.jsonl": [
       codex("session_meta", { id: "child-b", parent_thread_id: "fork-parent" }, "2026-03-14T09:10:00.000Z"),
       codex("session_meta", { id: "fork-parent", cwd: "/fixture" }, "2026-03-14T09:10:00.002Z"),
-      abort("parent-turn-b", "2026-03-14T09:10:00.002Z"),
+      codexAbort("parent-turn-b", "2026-03-14T09:10:00.002Z"),
       forkMessage("2026-03-14T09:10:00.002Z"),
     ],
     "child-c.jsonl": [
       codex("session_meta", { id: "child-c", parent_thread_id: "fork-parent" }, "2026-03-14T09:20:00.000Z"),
       codex("session_meta", { id: "fork-parent", cwd: "/fixture" }, "2026-03-14T08:00:00.000Z"),
-      abort("parent-turn-c1", "2026-03-14T08:05:00.000Z"),
-      abort("parent-turn-c2", "2026-03-14T08:06:00.000Z"),
+      codexAbort("parent-turn-c1", "2026-03-14T08:05:00.000Z"),
+      codexAbort("parent-turn-c2", "2026-03-14T08:06:00.000Z"),
     ],
     "child-d.jsonl": [
       codex("session_meta", { id: "child-d", parent_thread_id: "fork-parent" }, "2026-03-14T09:30:00.000Z"),
@@ -1153,6 +1198,136 @@ test("Codex child history through the last developer fork message or before sess
     { path: join(root, "child-a.jsonl"), line: 6 },
     { path: join(root, "child-a.jsonl"), line: 7 },
   ]);
+});
+
+test("a Codex agent stopped by its own coordinator raises no user abort at any depth", () => {
+  const root = scenario("codex-coordinator-stops", {
+    "parent.jsonl": [
+      codex("session_meta", { id: "stop-parent" }, "2026-03-14T08:00:00.000Z"),
+      codexActivity("stop-child", "2026-03-14T09:01:00.000Z"),
+      codexActivity("stop-child", "2026-03-14T09:02:00.010Z"),
+    ],
+    "child.jsonl": [
+      codex("session_meta", { id: "stop-child", parent_thread_id: "stop-parent" }, "2026-03-14T09:00:00.000Z"),
+      codexAbort("child-turn-1", "2026-03-14T09:01:00.004Z"),
+      codexAbort("child-turn-2", "2026-03-14T09:02:00.000Z"),
+      codexActivity("stop-grandchild", "2026-03-14T09:03:00.000Z"),
+      codexActivity("stop-grandchild", "2026-03-14T09:04:00.000Z"),
+    ],
+    "grandchild.jsonl": [
+      codex("session_meta", { id: "stop-grandchild", parent_thread_id: "stop-child" }, "2026-03-14T09:02:30.000Z"),
+      codexAbort("grandchild-turn-1", "2026-03-14T09:03:00.004Z"),
+      codexAbort("grandchild-turn-2", "2026-03-14T09:04:00.061Z"),
+    ],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 1);
+  assert.deepStrictEqual(report.flagged, []);
+});
+
+test("a Codex agent's user interrupts still count beside a coordinator stop of the same agent", () => {
+  const root = scenario("codex-mixed-stops", {
+    "parent.jsonl": [codex("session_meta", { id: "mixed-parent" }, "2026-03-14T08:00:00.000Z"), codexActivity("mixed-child", "2026-03-14T09:01:00.000Z")],
+    "child.jsonl": [
+      codex("session_meta", { id: "mixed-child", parent_thread_id: "mixed-parent" }, "2026-03-14T09:00:00.000Z"),
+      codexAbort("mixed-turn-1", "2026-03-14T09:01:00.004Z"),
+      codexAbort("mixed-turn-2", "2026-03-14T09:01:01.500Z"),
+      codexAbort("mixed-turn-3", "2026-03-14T09:05:00.000Z"),
+    ],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
+  assert.deepStrictEqual(abortEvidence(report), [{ path: join(root, "child.jsonl"), line: 3 }, { path: join(root, "child.jsonl"), line: 4 }]);
+});
+
+test("Codex activity naming another agent or recording another kind exempts no abort", () => {
+  const root = scenario("codex-unrelated-activity", {
+    "parent.jsonl": [
+      codex("session_meta", { id: "unrelated-parent" }, "2026-03-14T08:00:00.000Z"),
+      codexActivity("other-child", "2026-03-14T09:01:00.000Z"),
+      codexActivity("unrelated-child", "2026-03-14T09:02:00.000Z", "completed"),
+    ],
+    "child.jsonl": [
+      codex("session_meta", { id: "unrelated-child", parent_thread_id: "unrelated-parent" }, "2026-03-14T09:00:00.000Z"),
+      codexAbort("unrelated-turn-1", "2026-03-14T09:01:00.004Z"),
+      codexAbort("unrelated-turn-2", "2026-03-14T09:02:00.004Z"),
+    ],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
+});
+
+test("a Claude agent stopped by its own coordinator raises no user abort", () => {
+  const root = scenario("claude-coordinator-stops", {
+    "stops.jsonl": [claudeTaskStop("stops", "a1", "2026-03-14T09:01:00.000Z"), claudeTaskStop("stops", "a2", "2026-03-14T09:02:00.000Z")],
+    "stops/subagents/agent-a1.jsonl": [claudeAbort("stops", "a1-abort", "2026-03-14T09:01:00.019Z", "a1")],
+    "stops/subagents/agent-a2.jsonl": [claudeAbort("stops", "a2-abort", "2026-03-14T09:02:00.007Z", "a2")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 1);
+  assert.deepStrictEqual(report.flagged, []);
+});
+
+test("a Claude agent's user interrupts still count beside a coordinator stop of the same agent", () => {
+  const root = scenario("claude-mixed-stops", {
+    "mixed.jsonl": [claudeTaskStop("mixed", "a1", "2026-03-14T09:01:00.000Z")],
+    "mixed/subagents/agent-a1.jsonl": [
+      claudeAbort("mixed", "stopped", "2026-03-14T09:01:00.019Z", "a1"),
+      claudeAbort("mixed", "user-1", "2026-03-14T09:01:01.500Z", "a1"),
+      claudeAbort("mixed", "user-2", "2026-03-14T09:05:00.000Z", "a1"),
+    ],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
+  const agent = join(root, "mixed/subagents/agent-a1.jsonl");
+  assert.deepStrictEqual(abortEvidence(report), [{ path: agent, line: 2 }, { path: agent, line: 3 }]);
+});
+
+test("Claude interrupts in the main conversation or beside another agent's stop still count", () => {
+  const scenarios = {
+    main: { "main.jsonl": [
+      claudeTaskStop("main", "a1", "2026-03-14T09:01:00.000Z"), claudeAbort("main", "main-1", "2026-03-14T09:01:00.010Z"),
+      claudeAbort("main", "main-2", "2026-03-14T09:05:00.000Z"),
+    ] },
+    other: {
+      "other.jsonl": [claudeTaskStop("other", "a2", "2026-03-14T09:01:00.000Z"), claudeTaskStop("other", "a2", "2026-03-14T09:05:00.000Z")],
+      "other/subagents/agent-a1.jsonl": [claudeAbort("other", "other-1", "2026-03-14T09:01:00.010Z", "a1"), claudeAbort("other", "other-2", "2026-03-14T09:05:00.010Z", "a1")],
+    },
+  };
+  for (const [name, files] of Object.entries(scenarios)) {
+    const { report } = runTriage(["--since", "2026-03-10", scenario(`claude-unrelated-stops-${name}`, files)]);
+    assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }], name);
+  }
+});
+
+test("one interrupt that stops a Claude conversation and its agents counts once", () => {
+  const root = scenario("claude-joint-interrupt", {
+    "joint.jsonl": [claudeAbort("joint", "main-1", "2026-03-14T09:01:00.003Z")],
+    "joint/subagents/agent-a1.jsonl": [claudeAbort("joint", "a1-abort", "2026-03-14T09:01:00.000Z", "a1")],
+    "joint/subagents/agent-a2.jsonl": [claudeAbort("joint", "a2-abort", "2026-03-14T09:01:00.001Z", "a2")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 1);
+  assert.deepStrictEqual(report.flagged, []);
+});
+
+test("a joint Claude interrupt keeps every record as evidence beside a later interrupt", () => {
+  const root = scenario("claude-joint-then-later", {
+    "later.jsonl": [claudeAbort("later", "main-1", "2026-03-14T09:01:00.003Z"), claudeAbort("later", "main-2", "2026-03-14T09:05:00.000Z")],
+    "later/subagents/agent-a1.jsonl": [claudeAbort("later", "a1-abort", "2026-03-14T09:01:00.000Z", "a1")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
+  assert.strictEqual(abortEvidence(report).length, 3);
+});
+
+test("Claude main and agent interrupts more than a second apart count separately", () => {
+  const root = scenario("claude-separate-interrupts", {
+    "separate.jsonl": [claudeAbort("separate", "main-1", "2026-03-14T09:01:00.000Z")],
+    "separate/subagents/agent-a1.jsonl": [claudeAbort("separate", "a1-abort", "2026-03-14T09:01:02.000Z", "a1")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(report.flagged.map(({ classes }) => classes), [{ "user-abort": 2 }]);
 });
 
 test("Claude sidechains group by explicit agent identity and directory relationships", () => {
@@ -1252,6 +1427,47 @@ test("an otherwise unflagged parent conversation sample is deterministic, separa
   assert.strictEqual(report.conversations, 7);
   const withChild = report.sampled.find((entry) => entry.paths.some((path) => path.endsWith("parent-0.jsonl")));
   assert.strictEqual(withChild?.paths.length, 2);
+});
+
+test("scripted runs take no sample slot while interactive conversations can fill it", () => {
+  const root = scenario("sample-interactive-first", {
+    "a-print.jsonl": [claudeTask("a-print", "sdk-cli")],
+    "b-exec.jsonl": codexTask("b-exec", "exec"),
+    "c-claude.jsonl": [claudeTask("c-claude", "cli")],
+    "d-codex.jsonl": codexTask("d-codex", "cli"),
+    "e-unmarked.jsonl": [claudeTask("e-unmarked")],
+    "f-claude.jsonl": [claudeTask("f-claude", "cli")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(sampledNames(report), ["c-claude.jsonl", "d-codex.jsonl", "e-unmarked.jsonl"]);
+  assert.strictEqual(report.sampleOmitted, 3);
+});
+
+test("scripted runs fill sample slots that no interactive conversation can take", () => {
+  const root = scenario("sample-scripted-fill", {
+    "a-print.jsonl": [claudeTask("a-print", "sdk-cli")],
+    "b-exec.jsonl": codexTask("b-exec", "exec"),
+    "c-print.jsonl": [claudeTask("c-print", "sdk-cli")],
+    "d-claude.jsonl": [claudeTask("d-claude", "cli")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.deepStrictEqual(sampledNames(report), ["d-claude.jsonl", "a-print.jsonl", "b-exec.jsonl"]);
+  assert.strictEqual(report.sampleOmitted, 1);
+});
+
+test("one interactive transcript with an in-window request makes a conversation interactive", () => {
+  const root = scenario("sample-mixed-entry", {
+    "a-print.jsonl": [claudeTask("a-print", "sdk-cli")],
+    "b-old.jsonl": [claudeTask("b-group", "sdk-cli")],
+    "b-old-interactive.jsonl": [{ ...claudeTask("b-group", "cli", "old"), timestamp: "2026-03-01T09:00:00.000Z" }],
+    "c-mixed.jsonl": [claudeTask("c-group", "sdk-cli")],
+    "c-mixed-interactive.jsonl": [claudeTask("c-group", "cli", "followup", "05")],
+  });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 3);
+  assert.deepStrictEqual(report.sampled.map(({ paths }) => paths.map((path) => path.split("/").at(-1))), [
+    ["c-mixed-interactive.jsonl", "c-mixed.jsonl"], ["a-print.jsonl"], ["b-old-interactive.jsonl", "b-old.jsonl"],
+  ]);
 });
 
 test("unreviewed candidate coverage includes every member path of a grouped conversation", () => {
@@ -1442,6 +1658,18 @@ test("conflicting message IDs stay distinct before turn and adjacency pairing", 
   assert.strictEqual(report.conversations, cases.length);
   assert.strictEqual(report.sampled.length, 3);
   assert.strictEqual(report.sampleOmitted, 1);
+});
+
+test("repeated /login commands are housekeeping, not a repeated request or sampled activity", () => {
+  const login = (uuid: string, timestamp: string) => ({
+    type: "user", sessionId: "login", uuid, timestamp,
+    message: { content: "<command-name>/login</command-name>\n            <command-message>login</command-message>\n            <command-args></command-args>" },
+  });
+  const root = scenario("login-repeat", { "login.jsonl": [login("login-1", "2026-03-14T09:00:00.000Z"), login("login-2", "2026-03-14T09:01:00.000Z")] });
+  const { report } = runTriage(["--since", "2026-03-10", root]);
+  assert.strictEqual(report.conversations, 1);
+  assert.deepStrictEqual(report.flagged, []);
+  assert.deepStrictEqual(report.sampled, []);
 });
 
 test("housekeeping-only commands do not qualify for sampling while actual skill and task requests do", () => {
