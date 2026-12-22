@@ -1,0 +1,155 @@
+# Review-code evals
+
+This folder measures what a code review catches. It holds four cases over one demo app, Stockroom. Each case is one change to review. Three cases carry planted defects, and one is clean.
+
+Every case has a registry of known findings. Each entry names a file and line, says what is wrong, and carries a verdict: `must-catch` or `noise`. An entry is `planted` when the case's author put the defect there. It is `harvested` when an earlier review found it and the kit's maintainer gave it a verdict.
+
+A run builds a case as a fresh Git repository and starts one headless review session in it. A judge model then matches the saved reply to the registry. The report gives catch rates, noise counts, and the cost per run.
+
+The kit's maintainer scores the kit's own `review-code` skill this way. That procedure is [Opt-in live review evals](../../../references/maintenance/tests.md#opt-in-live-review-evals). The helper's whole contract is [`scripts/review-eval.ts`](../../../references/maintenance/scripts.md#scriptsreview-evalts).
+
+## Score your own review skill
+
+You can score a review skill of your own on the same cases, with the same judge and registry. You pass a launcher file of yours to each command. No file in the checkout changes.
+
+### Before you start
+
+You need:
+
+- A clone of this repository and a current Node. [`AGENTS.md`](../../../AGENTS.md#the-ts-sources-are-unchecked-by-design) names the oldest version that works. Nothing is installed.
+- Git on your `PATH`.
+- The agent CLI that runs your skill, logged in. It must run one session from a command line without questions, and print its events as JSON lines.
+- Claude Code, logged in, with access to `claude-opus-5-5`. The judge runs there for every skill, so that scores stay comparable.
+- A results folder outside the checkout.
+
+Every run and every judge call is a real model call on your own account. Nothing runs until you start it.
+
+### Write a launcher file
+
+A launcher file tells `run` how to start one review session and where its reply is. Keep the file outside the checkout. This example scores a Claude Code skill named `my-review`:
+
+```json
+{
+  "launchers": {
+    "my-review": {
+      "class": "plain",
+      "command": "claude",
+      "args": [
+        "-p",
+        "{prompt}",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--effort",
+        "high",
+        "--permission-mode",
+        "dontAsk",
+        "--allowedTools",
+        "Read,Grep,Glob,Bash,Agent"
+      ],
+      "prompt": "/my-review Review the commits on this branch that main does not have.",
+      "version": ["--version"],
+      "timeoutSeconds": 3600,
+      "reply": [{ "type": "result" }, "result"],
+      "usage": {
+        "costUsd": [{ "type": "result" }, "total_cost_usd"],
+        "tokens": [{ "type": "result" }, "usage"]
+      },
+      "skill": [".claude/skills/my-review"],
+      "grades": {
+        "counted": ["blocker", "must fix"],
+        "lower": ["nit", "optional"]
+      },
+      "hide": ["/my-review", "my-review", "Claude Code", "Claude", "claude-opus-5-5", "Opus 5.5"]
+    }
+  }
+}
+```
+
+The launcher id, here `my-review`, uses lowercase letters, digits, and hyphens. It must differ from every id in this folder's `launchers.json`.
+
+| Field | What it holds |
+| --- | --- |
+| `class` | `plain`, the class for a skill outside the kit. |
+| `command`, `args` | The CLI and its arguments. The element `{prompt}` receives the prompt. Without that element the prompt goes to stdin. Model, effort, and permissions are flags of your CLI here. |
+| `prompt` | The text that asks your skill for the review. The session starts inside the case repository, on branch `change`, and the base branch is `main`. |
+| `version` | The arguments that make the CLI print its version. |
+| `timeoutSeconds` | The limit for one session. A session that runs longer is stopped and counts as failed. |
+| `reply` | A selector for the final reply in the session's output. |
+| `usage` | Selectors for what a run used. `costUsd` gives the cost column and `tokens` the token column. Leave out what your CLI does not print; the report then shows `not recorded`. |
+| `skill` | Optional. The files and folders of your skill, as paths under your home folder. |
+| `grades` | Optional. Your skill's own grade words. |
+| `hide` | Optional. Names to take out of the reply before the judge reads it. |
+
+**Selectors.** `run` reads the session's stdout as JSON lines. A selector is a list of steps over those events. A string step takes that key. An object step keeps the events whose keys equal its values. So `[{ "type": "result" }, "result"]` takes the `result` key of the event whose `type` is `result`.
+
+**`skill`.** `run` reads the listed files into one digest and saves it with each run. The report shows it as the skill version. `run` refuses to add runs to a results folder whose saved runs used another digest. It also stops when the files change while it runs. To score a changed skill, use a new results folder or a new launcher id. Without `skill`, the report shows `not declared`.
+
+**`grades`.** The kit counts a finding that a review grades Critical or Major. A finding below that is neither a catch nor noise. If your skill uses other words, list them. `counted` holds the words for findings that must be fixed. `lower` holds the words below that. A review that grades nothing has every finding counted.
+
+**`hide`.** The judge should not know which skill it grades. List the skill's name, its agent, and its model as they appear in replies. Each is replaced by `<name>`, in any letter case. This hides names only. It does not hide how a reply is laid out.
+
+### Run, judge, and report
+
+Run these from the checkout's root. Pass the same launcher file to all three.
+
+```
+node scripts/review-eval.ts run <results> --launchers <file> --launcher my-review --runs 3 --extra 2
+node scripts/review-eval.ts judge <results> --launchers <file> --passes 2
+node scripts/review-eval.ts report <results> --launchers <file>
+```
+
+- `run` reviews every case three times, one session at a time. `--extra 2` allows two more attempts per case when a session fails. Each attempt builds its case in a new folder under the system temp folder.
+- `judge` grades every saved reply twice. The second pass shows how far two readings of one reply agree.
+- `report` prints the report as Markdown. With `--json` it prints the same numbers as one JSON object.
+
+Try one case first, since a first launcher file rarely works at once:
+
+```
+node scripts/review-eval.ts run <results> --launchers <file> --launcher my-review --case queries-inputs-3
+```
+
+`run` on the same results folder performs only the missing runs, so an interrupted suite continues where it stopped. A changed launcher entry starts its runs afresh. Without `--launchers`, `judge` and `report` do not know your launcher and list its runs as not counted.
+
+`run` refuses a temp folder whose path names a case, your launcher, or your CLI, or holds a word that starts with case, run, host, eval, or review. Such a path would tell the reviewer where it is. Set `TMPDIR` to a neutral folder then.
+
+### What a run costs
+
+One run costs what one review of that case costs on your agent. The four diffs change 376 to 5,612 lines. As a guide, in December 2026 Claude Code's built-in review on Opus cost $1.43 to $3.53 a run, depending on the case, and $29.35 for three runs of every case. A run took 4 to 12 minutes. One judge call cost about $0.04, so two passes over twelve runs cost about $1.
+
+### Read the report
+
+Your launcher's row is in the table *Skills from outside the kit*. The kit's own launchers have their table above it.
+
+| Number | Meaning |
+| --- | --- |
+| Skill version | The first 12 characters of the digest of your skill's files. More than one is marked as mixed. |
+| Judged runs | The completed runs that have a current first judgment. Only these are scored. |
+| Planted catch rate | Over every pair of a judged run and a planted must-catch entry of its case: the share the run reported at a counting grade. |
+| Harvested catch rate | The same share over harvested must-catch entries. |
+| Mean cost, mean tokens | The mean over the runs that record a value. |
+
+Below the tables, each launcher has three sections:
+
+- **Cases** gives both catch rates per case. It also gives the lowest and highest planted catch rate and noise count among that case's runs.
+- **Entries** gives, for each registry entry, the share of runs that reported it. A second count gives the runs that mention it at a lower grade. That count separates a defect your skill saw and graded low from one it missed.
+- **Runs** gives each run's catch rates, cost, and noise count. The noise count is the number of `noise` entries the run reported.
+
+The report ends with four lists:
+
+- **Pass agreement** is the share of entry verdicts on which a later judge pass agrees with the first. The kit's maintainer reads no score below 95%.
+- **Awaiting judge** lists the runs without a current judgment. They are in no score until `judge` runs again.
+- **Not counted or failed** lists the attempts that did not complete, with the reason.
+- **Unmatched findings** lists what your skill reported that no registry entry describes.
+
+A rate shown as not available has nothing to count. The clean case has no planted entry, so its planted catch rate is not available.
+
+### What a score does not show
+
+- **The registry is public.** The cases and their entries are in this repository. A skill tuned to them scores higher here and reviews no better elsewhere. A score says how a skill did on these four cases.
+- **A finding outside the registry is not scored.** It stays under *Unmatched findings* until the kit's maintainer checks it on the case and gives it a verdict. Until then it adds nothing to your noise count, and a real defect only your skill found adds nothing to a catch rate. The harvested entries so far come from the kit's own reviews and from Claude Code's built-in review.
+- **Personal settings load into every run.** Your own instructions, memory, plugins, and other skills are part of each session. Compare scores only between runs made on one machine with one setup.
+- **The sample is small.** Three runs per case leave room for chance. Read the lowest and highest values per case before you read a difference between two skills.
+- **The judge is a model.** It can match a finding to the wrong entry or miss a match. Pass agreement shows how stable its reading is, not whether it is right.

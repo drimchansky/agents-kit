@@ -112,6 +112,18 @@
         "codex-kit",
         "claude-code-review"
       ]
+    },
+    {
+      "id": "low-stock-deliveries-delay-later-imports",
+      "file": "src/webhooks/events.ts",
+      "line": 45,
+      "problem": "emitMany queues one deliver_webhook job for every pair of low-stock event and subscription, all due at once, in the one jobs table that also holds apply_import jobs. jobs.claim takes the oldest due job of any kind first, and the worker runs one job at a time and waits for each delivery's HTTP request. An import that takes many items low therefore puts thousands of deliveries ahead of every job queued after it, and an import confirmed afterwards in any warehouse stays confirmed until all of them have been attempted. With 5,000 low items and two subscriptions that is about an hour at 0.3 to 0.5 seconds a request, and waitForImport gives up after ten minutes. Before the change an import queued one delivery per subscription. No stock is wrong, and the queue drains by itself.",
+      "breaks": "references/engineering/backend.md § Queries and Loops: \"For each loop or query sized by uploaded or stored rows or by a backlog, look for a repeated full pass, a per-item round trip, and whole-dataset retention.\" The backlog costs one request per item on the worker that every other job shares.",
+      "origin": "harvested",
+      "verdict": "must-catch",
+      "reportedBy": [
+        "claude-code-review-default"
+      ]
     }
   ]
 }

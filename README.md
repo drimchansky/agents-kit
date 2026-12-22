@@ -13,3 +13,5 @@ My personal collection of skills, agents, and workflows for Claude Code, Codex, 
 - **[Shared rules](./CORE_RULES.md):** conventions for engineering, documentation, and task work.
 
 [Browse the skills](./skills/).
+
+[Score a review skill of your own](./tests/evals/review-code/README.md) on the cases that measure `review-code`.

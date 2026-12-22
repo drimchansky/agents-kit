@@ -53,6 +53,8 @@ const HARVESTED = { origin: "harvested", reportedBy: ["codex-kit", "claude-code-
 const REGISTRY = { entries: [ENTRY, { ...ENTRY, id: "format-drops-sign", file: "src/format.ts", ...HARVESTED, verdict: "noise" }] };
 const SHIPPED_SUITE = join(REPO_DIR, "tests", "evals", "review-code");
 const SHIPPED_CASES = readdirSync(join(SHIPPED_SUITE, "cases")).sort();
+const HOWTO = join(SHIPPED_SUITE, "README.md");
+const PROCEDURE = join(REPO_DIR, "references", "maintenance", "tests.md");
 const EVAL_WORDS = /\bevals?\b|review-code|agents-kit|\bregistry\b|\bplanted\b|must-catch|\bharvest/i;
 const INSTALL_KEYS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 
@@ -344,11 +346,20 @@ describe("review-eval build determinism and refusals", { concurrency: 6 }, () =>
 });
 
 describe("review-eval shipped cases", { concurrency: 4 }, () => {
+  const baseRuns = new Map<string, ReturnType<typeof appTests>>();
+
+  async function appTests(target: string, branch: string, env: NodeJS.ProcessEnv) {
+    const { NODE_TEST_CONTEXT: _context, NODE_COMPILE_CACHE: _cache, ...appEnv } = env;
+    const checkout = await exec("git", ["-C", target, "checkout", "--quiet", branch], { env, encoding: "utf8" });
+    assert.strictEqual(checkout.status, 0, checkout.stderr);
+    return exec(process.execPath, ["--test"], { cwd: target, env: appEnv, encoding: "utf8" });
+  }
+
   for (const caseId of SHIPPED_CASES) {
     describe(caseId, () => {
       let env: NodeJS.ProcessEnv;
       let target: string;
-      let report: Readonly<{ changedLines: number }>;
+      let report: Readonly<{ base: string; changedLines: number }>;
 
       before(async () => {
         const dir = mkdtempSync(join(TEST_ROOT, "shipped-"));
@@ -367,11 +378,9 @@ describe("review-eval shipped cases", { concurrency: 4 }, () => {
           INSTALL_KEYS.filter(key => key in manifest),
           [],
         );
-        const { NODE_TEST_CONTEXT: _context, NODE_COMPILE_CACHE: _cache, ...appEnv } = env;
-        for (const branch of ["change", "main"]) {
-          const checkout = await exec("git", ["-C", target, "checkout", "--quiet", branch], { env, encoding: "utf8" });
-          assert.strictEqual(checkout.status, 0, checkout.stderr);
-          const run = await exec(process.execPath, ["--test"], { cwd: target, env: appEnv, encoding: "utf8" });
+        const change = await appTests(target, "change", env);
+        if (!baseRuns.has(report.base)) baseRuns.set(report.base, appTests(target, "main", env));
+        for (const [branch, run] of [["change", change], ["main", await baseRuns.get(report.base)!]] as const) {
           assert.strictEqual(run.status, 0, `${branch}: ${run.stdout.slice(-2000)}`);
           assert.match(run.stdout, /\n. pass [1-9]\d*\n/, branch);
         }
@@ -387,7 +396,7 @@ describe("review-eval shipped cases", { concurrency: 4 }, () => {
         );
       });
 
-      test("the built history names no eval, registry entry, or planted issue", async () => {
+      test("the built history names no eval, registry entry, or planted issue, and holds no line of the suite's README", async () => {
         const history = await exec("git", ["-C", target, "log", "--all", "--root", "-p", "--format=%an%n%ae%n%cn%n%ce%n%B"], { env, encoding: "utf8" });
         const refs = await exec("git", ["-C", target, "for-each-ref", "--format=%(refname)"], { env, encoding: "utf8" });
         assert.strictEqual(history.status, 0, history.stderr);
@@ -398,6 +407,9 @@ describe("review-eval shipped cases", { concurrency: 4 }, () => {
           assert.strictEqual(text.includes(entry.id), false, entry.id);
           assert.strictEqual(text.includes(entry.problem.toLowerCase()), false, entry.id);
         }
+        const lines = readFileSync(HOWTO, "utf8").split("\n").map(line => line.trim().toLowerCase()).filter(line => line.length >= 30);
+        assert.ok(lines.length > 40, `README lines checked: ${lines.length}`);
+        assert.deepStrictEqual(lines.filter(line => text.includes(line)), []);
       });
     });
   }
@@ -2826,5 +2838,69 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
       assert.deepStrictEqual([oldScored.versions["claude-kit"], oldScored.mixedVersions], [["cli 1.0"], []]);
       assert.deepStrictEqual([oldScored.versions["claude-code-review"] ?? [], oldScored.versions["retired-kit"] ?? []], [[], []]);
     });
+  });
+});
+
+describe("review-eval how-to for skills from outside the kit", { concurrency: 4 }, () => {
+  const howto = readFileSync(HOWTO, "utf8");
+  const procedure = readFileSync(PROCEDURE, "utf8");
+
+  function anchors(path: string): string[] {
+    return readFileSync(path, "utf8").split("\n").filter(line => /^#{1,6} /.test(line))
+      .map(line => line.replace(/^#+ /, "").toLowerCase().replace(/[^a-z0-9 _-]/g, "").replaceAll(" ", "-"));
+  }
+
+  test("report --launchers accepts the README's example launcher file as written", async () => {
+    const example = /```json\n([\s\S]*?)\n```/.exec(howto)?.[1];
+    assert.ok(example, "the README holds a JSON example");
+    const dir = mkdtempSync(join(TEST_ROOT, "howto-"));
+    const file = join(dir, "launchers.json");
+    const results = join(dir, "results");
+    writeFileSync(file, example);
+    mkdirSync(results);
+    const added = [...readLaunchers(SHIPPED_SUITE, file)].filter(([id]) => !(id in SHIPPED_LAUNCHERS));
+    assert.deepStrictEqual(added.map(([id, launcher]) => [id, launcher.class, launcher.home]), [["my-review", "plain", undefined]]);
+    const launcher = added[0][1];
+    assert.deepStrictEqual([launcher.skill, launcher.grades?.counted.length, launcher.grades?.lower.length], [[".claude/skills/my-review"], 2, 2]);
+    assert.ok(launcher.hide?.includes("my-review"));
+    for (const field of Object.keys(launcher.entry)) assert.ok(howto.includes(`\`${field}\``), `the README explains ${field}`);
+    const printed = await exec(process.execPath, [SCRIPT, "report", results, "--launchers", file], { env: withoutGitVariables(process.env), encoding: "utf8" });
+    assert.deepStrictEqual([printed.status, printed.stderr], [0, ""]);
+    assert.match(printed.stdout, /^No kit launcher has a counted run\.$/m);
+  });
+
+  test("each command in the README and in the maintainer procedure matches the helper's usage text", async () => {
+    const bare = await exec(process.execPath, [SCRIPT], { env: withoutGitVariables(process.env), encoding: "utf8" });
+    const usage = new Map([...bare.stderr.matchAll(/node scripts\/review-eval\.ts (\w+) (.*)$/gm)].map(match => [match[1], match[2]] as const));
+    assert.deepStrictEqual([...usage.keys()], ["build", "run", "judge", "report"]);
+    const expected: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+      ["README", howto, ["judge", "report", "run"]],
+      ["procedure", procedure.slice(procedure.indexOf("## Opt-in live review evals")), ["build", "judge", "report", "run"]],
+    ];
+    for (const [name, text, subcommands] of expected) {
+      const commands = [...text.matchAll(/node scripts\/review-eval\.ts ([a-z]+)((?: [^`\n]+)?)/g)].map(match => [match[1], match[2].trim().split(" ")] as const);
+      assert.deepStrictEqual([...new Set(commands.map(([subcommand]) => subcommand))].sort(), subcommands, name);
+      for (const [subcommand, parts] of commands) {
+        const form = usage.get(subcommand) ?? "";
+        const said = `${name}: ${subcommand} ${parts.join(" ")}`;
+        const required = form.split(" [")[0].split(" ");
+        const leading = required.findIndex(part => part.startsWith("--"));
+        const positional = leading === -1 ? required.length : leading;
+        assert.ok(parts.length >= positional && parts.slice(0, positional).every(part => !part.startsWith("--")), said);
+        for (const option of required.filter(part => part.startsWith("--"))) assert.ok(parts.includes(option), `${said} lacks ${option}`);
+        for (const option of parts.filter(part => part.startsWith("--"))) assert.ok(new RegExp(`${option}[ \\]]`).test(`${form} `), `${said} uses ${option}`);
+      }
+    }
+  });
+
+  test("the repository README and the maintainer procedure link the how-to, and its own links resolve", () => {
+    assert.ok(readFileSync(join(REPO_DIR, "README.md"), "utf8").includes("(./tests/evals/review-code/README.md)"));
+    assert.ok(procedure.includes("(../../tests/evals/review-code/README.md)"));
+    const links = [...howto.matchAll(/\]\((\.[^)#]+)(?:#([^)]+))?\)/g)].map(match => [resolve(SHIPPED_SUITE, match[1]), match[2]] as const);
+    assert.ok(links.length >= 2);
+    for (const [path, anchor] of links) {
+      assert.ok(existsSync(path), path);
+      if (anchor !== undefined) assert.ok(anchors(path).includes(anchor), `${path}#${anchor}`);
+    }
   });
 });

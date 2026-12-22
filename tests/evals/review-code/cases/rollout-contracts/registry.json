@@ -104,6 +104,18 @@
       "reportedBy": [
         "claude-code-review"
       ]
+    },
+    {
+      "id": "location-index-build-holds-movements-lock",
+      "file": "migrations/008_add_location_columns.sql",
+      "line": 3,
+      "problem": "Migration 008 runs in one transaction, as every migration does. Its first statement adds a column to stock_movements and takes that table's exclusive lock, and the lock is held while the next statement builds stock_movements_location_idx over every stored movement, without CONCURRENTLY. docs/upgrading.md step 1 has the operator run this migration with 0.9 still running and says that 0.9 keeps working. A 0.9 worker that applies an import inserts into stock_movements, so it waits until the migration commits. On a large movements table, imports are late for the length of the index build. Nothing is lost, and work goes on after the commit.",
+      "breaks": "references/engineering/backend.md § Concurrency: \"For each lock, list its mode, acquisition order, hold time, NOWAIT or blocking wait, and other takers.\" and § Migrations and Rollout: \"When two processes or deploy steps read the same setting or table, walk a rolling deploy and a mode that never publishes.\"",
+      "origin": "harvested",
+      "verdict": "noise",
+      "reportedBy": [
+        "claude-code-review-default"
+      ]
     }
   ]
 }
