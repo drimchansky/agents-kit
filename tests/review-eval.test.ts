@@ -1468,6 +1468,19 @@ describe("review-eval run validity of a reply and its pins", { concurrency: 6 },
     assert.strictEqual(classify(claude, pins, completed, "Review pass: delegated (claude-sonnet-5)", []).class, "not-counted");
   });
 
+  test("takes a pinned model alias for any version of its family, on the line and in saved sessions", () => {
+    const pins = { model: "opus", effort: "xhigh" };
+    const session = (model: string) => [{ id: "r1", files: ["r1.jsonl"], events: [{ type: "assistant", message: { model }, effort: "xhigh" }] }];
+    const classed = (line: string, model: string) => classify(claude, pins, completed, `Review pass: delegated (${line})`, [], session(model) as never);
+    assert.deepStrictEqual(classed("claude-opus-5-6[1m]", "claude-opus-5-6"), { class: "counted", reason: null });
+    assert.deepStrictEqual(classed("opus", "claude-opus-5-6-20261101"), { class: "counted", reason: null });
+    assert.deepStrictEqual(classed("claude-sonnet-5-6", "claude-opus-5-6"), { class: "not-counted", reason: "reviewer model claude-sonnet-5-6, pinned opus" });
+    assert.deepStrictEqual(classed("opus (unconfirmed)", "claude-opus-5-6"), { class: "not-counted", reason: "reviewer model opus (unconfirmed), pinned opus" });
+    assert.deepStrictEqual(classed("claude-opus-5-6", "claude-sonnet-5-6"), {
+      class: "not-counted", reason: "reviewer r1's saved session shows model claude-sonnet-5-6, pinned opus",
+    });
+  });
+
   test("counts a line that names the pinned model without its [1m] suffix", () => {
     const pins = { model: "claude-opus-5-5[1m]", effort: "xhigh" };
     assert.deepStrictEqual(classify(claude, pins, completed, "Review pass: delegated (claude-opus-5-5)", [], CLAUDE_REVIEWED), { class: "counted", reason: null });
@@ -1496,13 +1509,13 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
     const scoredEntry = readLaunchers(SHIPPED_SUITE).get("claude-code-review-default")!;
     assert.deepStrictEqual([scoredEntry.class, scoredEntry.prompt, scoredEntry.skill], ["plain", "/code-review xhigh --max-findings default", undefined]);
     assert.deepStrictEqual(scoredEntry.grades, { counted: ["important"], lower: ["nit", "pre-existing", "pre_existing"] });
-    assert.deepStrictEqual(scoredEntry.hide, ["/code-review", "code-review", "Claude Code", "Claude", "Anthropic", "claude-opus-5-5", "Opus 5.5"]);
+    assert.deepStrictEqual(scoredEntry.hide, ["/code-review", "code-review", "Claude Code", "Claude", "Anthropic"]);
     const { grades: _grades, hide: _hide, ...rest } = SHIPPED_LAUNCHERS["claude-code-review-default"];
     const { findings: _findings, ...harvest } = SHIPPED_LAUNCHERS["claude-code-review"];
     assert.deepStrictEqual(rest, { ...harvest, class: "plain", prompt: "/code-review xhigh --max-findings default" });
     assert.strictEqual(SHIPPED_LAUNCHERS["claude-code-review"].prompt, "/code-review xhigh --max-findings all");
-    const masked = judgeInput("Claude Code's /code-review on Opus 5.5 (claude-opus-5-5) found nothing. Anthropic's CLAUDE.md applies.", [], scoredEntry.hide);
-    assert.strictEqual(masked, "<name>'s <name> on <name> (<name>) found nothing. <name>'s <name>.md applies.");
+    const masked = judgeInput("Claude Code's /code-review on Opus 5.6 (claude-opus-5-6) found nothing. Anthropic's CLAUDE.md applies.", ["opus"], scoredEntry.hide);
+    assert.strictEqual(masked, "<name>'s <name> on <model> 5.6 (<model>) found nothing. <name>'s <name>.md applies.");
   });
 
   test("each five-pass entry equals its one-pass entry apart from the pass count and the prompt's -n 5", () => {
@@ -1843,7 +1856,7 @@ describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
   });
 
   test("the shipped judge sends the prompt on stdin to its pinned model with no tools and a JSON schema", () => {
-    assert.strictEqual(shippedJudge.model, "claude-opus-5-5");
+    assert.strictEqual(shippedJudge.model, "opus");
     assert.strictEqual(shippedJudge.command, "claude");
     assert.deepStrictEqual(SHIPPED_JUDGE.args, [
       "-p", "--output-format", "stream-json", "--verbose", "--model", "{model}", "--effort", "high", "--tools", "", "--disable-slash-commands",
@@ -2088,7 +2101,7 @@ describe("review-eval judge", { concurrency: 8 }, () => {
       "the answer leaves out format-drops-sign",
       "the answer is not JSON",
       "session exit status 3",
-      "the event log shows model claude-sonnet-5, judge.json names claude-opus-5-5",
+      "the event log shows model claude-sonnet-5, judge.json names opus",
     ];
     assert.deepStrictEqual(judgedList(failed.stdout), reasons.map((reason, index) => ["claude-kit", index + 1, 1, "failed", reason]));
     assert.match(failed.stderr, /^judgment failed: tax-rounding claude-kit 1 pass 1: the answer leaves out format-drops-sign$/m);
@@ -2284,6 +2297,34 @@ describe("review-eval hidden names", { concurrency: 4 }, () => {
     assert.strictEqual(judgeInput(reply, PINNED_MODELS, [...hide].reverse()), hidden);
     assert.strictEqual(judgeInput(reply, PINNED_MODELS), reply.trim().replace("gpt-6.2-sol", "<model>").replace("Claude-Opus-5-5", "<model>"));
     assert.strictEqual(judgeInput("Claude Code and claude-opus-5-5[1m].", PINNED_MODELS, ["claude"]), "<name> Code and <model>.");
+  });
+
+  test("masks every version of a pinned alias's family and the alias as a word", () => {
+    const said = "Found by claude-opus-5-6[1m], confirmed on Claude-Opus-5-6-20261101 and by Opus; gpt-6.2-sol agreed. The magnum opuscule stays.";
+    assert.strictEqual(judgeInput(said, ["opus", "gpt-6.2-sol"]), "Found by <model>, confirmed on <model> and by <model>; <model> agreed. The magnum opuscule stays.");
+  });
+
+  test("judge takes any version of its entry's model alias and saves the version that ran", async () => {
+    const fixture = makeOutsideFixture({ "outside-skill": OUTSIDE_ENTRY }, { judge: [
+      { answer: answer("unstated", false), model: "claude-opus-5-6[1m]" }, { answer: answer("unstated", false), model: "claude-sonnet-5-6" },
+      { answer: answer("unstated", false), model: "claude-opus-5-7" },
+    ] });
+    const results = join(fixture.dir, "results");
+    const scored = () => report({ suite: fixture.suite, results, cases: [], kit: fixture.kit });
+    const saved = (attempt: number) => JSON.parse(readFileSync(join(judgmentFolder(results, "outside-skill", attempt), "judgment.json"), "utf8"));
+    for (const attempt of [1, 2]) savedAttempt({ suite: fixture.suite, results }, "outside-skill", attempt, { kitCommit: null }, { "reply.md": OUTSIDE_REPLY });
+    const judged = await outsideHelper(fixture, "judge", results);
+    assert.strictEqual(judged.status, 1, judged.stderr);
+    assert.deepStrictEqual([1, 2].map(saved).map(item => [item.outcome, item.model, item.reason]), [
+      ["judged", "claude-opus-5-6", null],
+      ["failed", "opus", "the event log shows model claude-sonnet-5-6, judge.json names opus"],
+    ]);
+    assert.deepStrictEqual([scored().judgeModels, scored().mixedJudgeModels], [["claude-opus-5-6"], false]);
+    const again = await outsideHelper(fixture, "judge", results);
+    assert.strictEqual(again.status, 0, again.stderr);
+    assert.deepStrictEqual([saved(2).outcome, saved(2).model], ["judged", "claude-opus-5-7"]);
+    assert.deepStrictEqual([scored().judgeModels, scored().mixedJudgeModels], [["claude-opus-5-6", "claude-opus-5-7"], true]);
+    assert.ok(renderReport(scored()).includes("- Judge model: claude-opus-5-6, claude-opus-5-7 (**mixed judge models**)"));
   });
 
   test("keeps masking the models an attempt ran under after the reviewer pins move on", () => {
@@ -2746,6 +2787,7 @@ describe("review-eval report", { concurrency: 6 }, () => {
       `- Kit commit: ${OLD_KIT}, ${NEW_KIT} (**mixed kit commits**)`,
       `- CLI version, claude-kit: ${CLAUDE_VERSION}`,
       "- CLI version, codex-kit: codex-cli 0.179.0, codex-cli 0.180.0 (**mixed CLI versions**)",
+      "- Judge model: claude-opus-5-5",
       `- End-of-suite install check: **the kit changed during a suite**: ${KIT_CHANGE}`,
       "| claude-kit | 2 | 75% (3/4) | 50% (1/2) | $2.0000 | input_tokens 15, output_tokens 6 |",
       "| codex-kit | 2 | 50% (2/4) | 50% (1/2) | not recorded | input_tokens 1650, cached_input_tokens 980, output_tokens 90, total_tokens 1050 |",

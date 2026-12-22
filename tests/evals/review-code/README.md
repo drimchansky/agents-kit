@@ -19,7 +19,7 @@ You need:
 - A clone of this repository and a current Node. [`AGENTS.md`](../../../AGENTS.md#the-ts-sources-are-unchecked-by-design) names the oldest version that works. Nothing is installed.
 - Git on your `PATH`.
 - The agent CLI that runs your skill, logged in. It must run one session from a command line without questions, and print its events as JSON lines.
-- Claude Code, logged in, with access to `claude-opus-5-5`. The judge runs there for every skill, so that scores stay comparable.
+- Claude Code, logged in, with access to its current Opus model. The judge runs there for every skill, on the `opus` alias, so Claude Code picks the version.
 - A results folder outside the checkout.
 
 Every run and every judge call is a real model call on your own account. Nothing runs until you start it.
@@ -119,7 +119,7 @@ node scripts/review-eval.ts run <results> --launchers <file> --launcher my-revie
 
 ### What a run costs
 
-One run costs what one review of that case costs on your agent. The four diffs change 376 to 5,612 lines. As a guide, in December 2026 Claude Code's built-in review on Opus cost $1.43 to $3.53 a run, depending on the case, and $29.35 for three runs of every case. A run took 4 to 12 minutes. One judge call cost about $0.04, so two passes over twelve runs cost about $1.
+One run costs what one review of that case costs on your agent. The four diffs change 376 to 5,612 lines. As a guide, in December 2026 Claude Code's built-in review on Opus 5.5 cost $1.43 to $3.53 a run, depending on the case, and $29.35 for three runs of every case. A run took 4 to 12 minutes. One judge call cost about $0.04, so two passes over twelve runs cost about $1.
 
 ### Read the report
 
@@ -154,4 +154,4 @@ A rate shown as not available has nothing to count. The clean case has no plante
 - **A finding outside the registry is not scored.** It stays under *Unmatched findings* until the kit's maintainer checks it on the case and gives it a verdict. Until then it adds nothing to your noise count, and a real defect only your skill found adds nothing to a catch rate. The harvested entries so far come from the kit's own reviews and from Claude Code's built-in review.
 - **Personal settings load into every run.** Your own instructions, memory, plugins, and other skills are part of each session. Compare scores only between runs made on one machine with one setup.
 - **The sample is small.** Three runs per case leave room for chance. Read the lowest and highest values per case before you read a difference between two skills.
-- **The judge is a model.** It can match a finding to the wrong entry or miss a match. Pass agreement shows how stable its reading is, not whether it is right.
+- **The judge is a model.** It can match a finding to the wrong entry or miss a match. Pass agreement shows how stable its reading is, not whether it is right. Its version moves when Claude Code moves the `opus` alias. The report's header names each version that judged and marks a mix. Compare scores only when one version judged them.

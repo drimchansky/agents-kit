@@ -801,6 +801,19 @@ function normalModel(model: string): string {
   return model.trim().replace(/\[1m\]$/, "");
 }
 
+function escaped(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isAlias(model: string): boolean {
+  return !/\d/.test(model);
+}
+
+function sameModel(pinned: string, found: string): boolean {
+  const [pin, model] = [normalModel(pinned), normalModel(found)];
+  return model === pin || (isAlias(pin) && new RegExp(`(^|[^a-z0-9])claude-${escaped(pin)}-\\d`, "i").test(model));
+}
+
 export function readPins(kitRoot: string, pin: string): Pins {
   const path = join(kitRoot, pin);
   let text: string;
@@ -842,7 +855,7 @@ function reviewPass(reply: string, passes: number, pinned: string): string | num
   const [head, ...entries] = delegated === null ? [""] : delegated.split("; ");
   const named = /^(.+?)(?: ×(\d+))?$/.exec(head);
   if (named === null) return `unreadable Review pass line: ${line}`;
-  if (normalModel(named[1]) !== normalModel(pinned)) return `reviewer model ${named[1]}, pinned ${pinned}`;
+  if (!sameModel(pinned, named[1])) return `reviewer model ${named[1]}, pinned ${pinned}`;
   const slices = Number(entries.map(entry => /^(\d+) slices$/.exec(entry)?.[1]).find(found => found !== undefined) ?? 1);
   const completion = entries.map(entry => /^completed (\d+)\/(\d+)$/.exec(entry)).find(found => found !== null);
   const inlineSlices = entries.filter(entry => /^slice \d+ inline\b/.test(entry));
@@ -878,7 +891,7 @@ function pinReason(
     const pinned = field === "model" ? normalModel(pins.model) : pins.effort;
     const found = texts(select(events, selector));
     if (found.length === 0) return `${missing} ${field} record`;
-    const other = found.find(value => (field === "model" ? normalModel(value) : value) !== pinned);
+    const other = found.find(value => (field === "model" ? !sameModel(pins.model, value) : value !== pinned));
     if (other !== undefined) return `${shown} ${field} ${other}, pinned ${pinned}`;
   }
   return null;
@@ -1616,14 +1629,19 @@ export function readJudge(suite: string): Judge {
   return parseJudge(readRecord(path), name => readText(join(resolve(suite), name)), path);
 }
 
-function masked(text: string, names: readonly string[], mask: string): string {
-  return [...new Set(names)].sort((left, right) => right.length - left.length)
-    .reduce((kept, name) => kept.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), () => mask), text);
+function masked(text: string, patterns: readonly string[], mask: string): string {
+  return [...new Set(patterns)].sort((left, right) => right.length - left.length)
+    .reduce((kept, pattern) => kept.replace(new RegExp(pattern, "gi"), () => mask), text);
+}
+
+function modelPattern(model: string): string {
+  const name = escaped(normalModel(model));
+  return isAlias(model) ? `(?<![a-z0-9])(?:claude-)?${name}(?:-\\d+)*(?:\\[1m\\])?(?![a-z0-9])` : `${name}(?:\\[1m\\])?`;
 }
 
 export function judgeInput(text: string, models: readonly string[], hide: readonly string[] = []): string {
   const kept = text.split(/\r?\n/).filter(line => !REVIEW_PASS_LINE.test(line) && !REVIEWED_LINE.test(line)).join("\n").trim();
-  return masked(masked(kept, models.flatMap(model => [`${normalModel(model)}[1m]`, normalModel(model)]), MODEL_MASK), hide, NAME_MASK);
+  return masked(masked(kept, models.map(modelPattern), MODEL_MASK), hide.map(escaped), NAME_MASK);
 }
 
 function wordList(words: readonly string[]): string {
@@ -1711,10 +1729,14 @@ function isCurrent(judgment: Judgment | undefined, digest: string): judgment is 
   return judgment !== undefined && judgment.outcome === "judged" && judgment.digest === digest;
 }
 
+function shownModels(judge: Judge, events: readonly unknown[]): string[] {
+  return [...new Set(judge.modelRecords.flatMap(selector => texts(select(events, selector))).map(normalModel))];
+}
+
 function modelReason(judge: Judge, events: readonly unknown[]): string | null {
-  const found = judge.modelRecords.flatMap(selector => texts(select(events, selector)));
+  const found = shownModels(judge, events);
   if (found.length === 0) return "the event log names no judge model";
-  const other = found.find(model => normalModel(model) !== normalModel(judge.model));
+  const other = found.find(model => !sameModel(judge.model, model));
   return other === undefined ? null : `the event log shows model ${other}, judge.json names ${judge.model}`;
 }
 
@@ -1799,6 +1821,7 @@ async function judgeOnce(plan: JudgmentPlan, session: Session): Promise<Judgment
         judgment.reason = modelReason(judge, read.events) ?? checked.reason;
         if (judgment.reason === null && checked.answer !== null) {
           judgment.outcome = "judged";
+          judgment.model = shownModels(judge, read.events).join(", ");
           judgment.entries = [...checked.answer.entries];
           judgment.unmatched = [...checked.answer.unmatched];
         }
@@ -1962,6 +1985,8 @@ export interface Report {
   readonly kitChanges: readonly string[];
   readonly versions: Readonly<Record<string, readonly string[]>>;
   readonly mixedVersions: readonly string[];
+  readonly judgeModels: readonly string[];
+  readonly mixedJudgeModels: boolean;
   readonly launchers: readonly LauncherScore[];
   readonly agreement: readonly PassAgreement[];
   readonly awaiting: readonly Listed[];
@@ -2096,6 +2121,7 @@ export function report(request: ReportRequest): Report {
   const notCounted: Listed[] = [];
   const unmatched: ListedFinding[] = [];
   const tallies = new Map<number, { compared: number; agreed: number; disagreements: Disagreement[] }>();
+  const judges: string[] = [];
   for (const record of selected) {
     const named = { case: record.case, launcher: record.launcher, attempt: record.attempt };
     const changed = changeReason(context.launchers, commits, record);
@@ -2113,6 +2139,7 @@ export function report(request: ReportRequest): Report {
       continue;
     }
     unmatched.push(...(first.unmatched ?? []).map(finding => ({ ...named, class: record.class, ...finding })));
+    judges.push(...[...saved.values()].filter(judgment => isCurrent(judgment, digest)).map(judgment => judgment.model));
     if (record.class !== "counted") continue;
     const verdicts = new Map((first.entries ?? []).map(entry => [entry.id, standing(entry.grade)]));
     const standingAt = (wanted: Standing) => new Set([...verdicts].filter(([, held]) => held === wanted).map(([id]) => id));
@@ -2135,6 +2162,7 @@ export function report(request: ReportRequest): Report {
   const versions = Object.fromEntries(launcherIds.map(id => [id, distinct(records.filter(record => record.launcher === id).map(record => record.version))]));
   const kitCommits = distinct(records.map(record => record.kitCommit));
   const kitChanges = distinct(records.flatMap(record => record.kitChanges ?? []));
+  const judgeModels = distinct(judges);
   return {
     results,
     kitCommits,
@@ -2143,6 +2171,8 @@ export function report(request: ReportRequest): Report {
     kitChanges,
     versions,
     mixedVersions: launcherIds.filter(id => versions[id].length > 1),
+    judgeModels,
+    mixedJudgeModels: judgeModels.length > 1,
     launchers: distinct(records.filter(record => record.class === "counted").map(record => record.launcher)).flatMap(id => {
       const launcher = context.launchers.get(id);
       const own = records.filter(record => record.launcher === id);
@@ -2201,6 +2231,7 @@ export function renderReport(scored: Report): string {
   for (const [launcher, versions] of Object.entries(scored.versions)) {
     lines.push(`- CLI version, ${launcher}: ${versions.length === 0 ? "not recorded" : versions.join(", ")}${versions.length > 1 ? " (**mixed CLI versions**)" : ""}`);
   }
+  lines.push(`- Judge model: ${scored.judgeModels.length === 0 ? "not recorded" : scored.judgeModels.join(", ")}${scored.mixedJudgeModels ? " (**mixed judge models**)" : ""}`);
   const kit = scored.launchers.filter(item => item.class !== "plain");
   const outside = scored.launchers.filter(item => item.class === "plain");
   for (const item of outside) {

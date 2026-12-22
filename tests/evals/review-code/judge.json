@@ -1,6 +1,6 @@
 {
   "command": "claude",
-  "model": "claude-opus-5-5",
+  "model": "opus",
   "args": [
     "-p",
     "--output-format",
