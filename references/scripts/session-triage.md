@@ -27,7 +27,15 @@ Uncertain identities remain separate. Working directory and temporal proximity e
 Child prompts do not count as user interventions. Dated child records predating their creation metadata are inherited history.
 Codex child records up to and including the last developer `response_item` message starting with `You are now a newly spawned child agent` are also inherited history, whatever their timestamps.
 
-`sampled` selects at most three otherwise unflagged groups with parent user activity, ordered by parent path.
+An agent's interrupted turn does not count as a `user-abort` when its own coordinator stopped it.
+A record in the same group must name that agent within 1 second of the interrupt. For Codex, it is a completed `SubAgentActivity` item of kind `interrupted`. For Claude, it is an assistant `TaskStop` call whose `task_id` is the agent's ID.
+An interrupt without a usable timestamp or a matching record still counts.
+A Claude agent's interrupt within 1 second of one in its main conversation counts as the same event. Every record stays in `evidence`.
+
+`sampled` selects at most three otherwise unflagged groups with parent user activity. Interactive groups come first, then scripted ones, each ordered by parent path.
+A transcript is scripted when every Claude `entrypoint` is `sdk-cli`, or Codex's first session_meta has `source: "exec"`. `claude -p` and `codex exec` normally record those values.
+A `claude -p` run started inside a host app that sets its own `entrypoint` records the app's value and counts as interactive.
+One parent message inside the window from any other transcript makes its group interactive.
 `sampleOmitted` counts other eligible groups. Sampling is deterministic and offers no statistical or complete conversational coverage.
 `remainder` counts candidate groups beyond `--top`; `remainderPaths` includes every member path in those groups.
 
@@ -40,11 +48,13 @@ Tool-error presence alone does not select a conversation.
 User candidates come from actual user messages; known instruction injections and duplicate Codex message representations are excluded.
 Repeated requests compare consecutive unique parent messages across the group.
 Record time orders them; undated records use file modification time, with path and line breaking ties.
+Housekeeping commands are left out of the comparison, so the same request sent before and after one counts as repeated.
 Stable message IDs suppress copied user records; matching text does not establish a copied identity.
 Distinct explicit message IDs prevent Codex event/response pairing, even within one turn.
 Identical text otherwise pairs through shared message or turn identity.
 Adjacency within one second also pairs identical text when turn IDs do not conflict.
-Unique response-only turns remain eligible in mixed logs. Plain or wrapped `/clear` and `/model` commands are housekeeping.
+Unique response-only turns remain eligible in mixed logs. Plain or wrapped `/clear`, `/login` and `/model` commands are housekeeping.
+A wrapped command is judged by its name alone, ignoring its arguments. Plain `/login` is housekeeping only when it is the whole message.
 Host command-output wrappers do not establish user activity; actual skill invocations and task requests remain eligible.
 Phrase matching is conservative; the unflagged sample can reveal friction outside those patterns.
 
