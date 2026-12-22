@@ -429,7 +429,8 @@ const PARENT_IDS = {
   CODEX_THREAD_ID: "outer-thread",
   CLAUDE_CODE_EFFORT_LEVEL: "low",
 };
-const RECORDED_ENV = [...Object.keys(PARENT_IDS), "GIT_DIR", "KEEP_SETTING", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+const WITHHELD_ENV = [...Object.keys(PARENT_IDS), "GIT_DIR", "PWD", "OLDPWD"];
+const RECORDED_ENV = [...WITHHELD_ENV, "KEEP_SETTING", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 const GIT_PATH = (process.env.PATH ?? "").split(delimiter).map(folder => join(folder, "git")).find(path => {
   try {
     accessSync(path, constants.X_OK);
@@ -597,6 +598,8 @@ async function makeRunFixture(launchers: Record<string, unknown>, scenario: Scen
     PATH: bin,
     TMPDIR: CASE_TEMP,
     GIT_DIR: join(fixture.dir, "elsewhere.git"),
+    PWD: kit,
+    OLDPWD: kit,
     KEEP_SETTING: "kept",
     CLAUDE_INHERITED: "inherited",
   };
@@ -754,6 +757,7 @@ describe("review-eval run", { concurrency: 8 }, () => {
     });
 
     test("reads each reviewer's saved session and records its model, effort, and usage", () => {
+      assert.deepStrictEqual(attemptRecord(fixture, "claude-kit", 1).maskedModels, ["claude-opus-5-5", "gpt-6.2-sol"]);
       assert.deepStrictEqual(attemptRecord(fixture, "claude-kit", 1).reviewers, [{
         id: "claude-r0",
         files: [join(fixture.home, ".claude", "projects", "p", "s0", "subagents", "agent-claude-r0.jsonl")],
@@ -770,9 +774,9 @@ describe("review-eval run", { concurrency: 8 }, () => {
       }]);
     });
 
-    test("starts each CLI without the parent's session ids, effort variable, or Git variables", () => {
+    test("starts each CLI without the parent's session ids, effort variable, Git variables, or folder variables", () => {
       for (const call of calls(fixture).values()) {
-        assert.deepStrictEqual([...Object.keys(PARENT_IDS), "GIT_DIR"].filter(key => key in call.env), []);
+        assert.deepStrictEqual(WITHHELD_ENV.filter(key => key in call.env), []);
         assert.strictEqual(call.env.KEEP_SETTING, "kept");
         assert.deepStrictEqual(Object.keys(call.env).filter(key => !RECORDED_ENV.includes(key)), []);
       }
@@ -1115,6 +1119,7 @@ describe("review-eval run", { concurrency: 8 }, () => {
     }
     const harvest = attemptRecord(fixture, "claude-code-review", 1);
     assert.deepStrictEqual([harvest.class, harvest.classReason, harvest.kitChanges], ["harvest", null, changes]);
+    assert.deepStrictEqual(harvest.maskedModels, ["claude-opus-5-5", "gpt-6.2-sol"]);
   });
 
   test("refuses to resume after a commit to scripts or to installed files and names both commits", async () => {
@@ -1200,6 +1205,7 @@ describe("review-eval run", { concurrency: 8 }, () => {
       ["codex-kit", 2, "not-counted", "reviewer codex-r1's saved session shows model gpt-other, pinned gpt-6.2-sol"],
     ]);
     assert.deepStrictEqual(attemptRecord(fixture, "codex-kit", 1).reviewers, [{ id: "codex-r0", files: [], model: [], effort: [], usage: null }]);
+    assert.deepStrictEqual(attemptRecord(fixture, "codex-kit", 2).maskedModels, ["claude-opus-5-5", "gpt-6.2-sol", "gpt-other"]);
   });
 
   test("refuses an untracked runtime file that only the user's global excludes file hides", async () => {
@@ -1792,11 +1798,13 @@ describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
     });
   }
 
-  test("drops both lines as list items and as plain text and keeps a sentence that starts with Reviewed", () => {
+  test("drops both lines as list items, as plain text, and in code marks or emphasis after a bold label, and keeps a sentence that starts with Reviewed", () => {
     const reply = [
       "- **Reviewed:** Reviewed branch at abc (merge-base def) by gpt-6.2-sol",
       "* Review pass: delegated (gpt-6.2-sol ×2; completed 2/2; scripts: passed)",
       "Reviewed paths 0a1b at abc (3 files) by GPT-6.2-SOL",
+      "**Reviewed:** `Reviewed range at abc (merge-base def) by gpt-6.2-sol ×3`",
+      "**Reviewed:** *Reviewed range at abc (merge-base def) by gpt-6.2-sol*",
       "Review pass: inline (reviewer failed)",
       "Reviewed the migration by hand.",
     ].join("\n");
@@ -1987,7 +1995,7 @@ describe("review-eval judge", { concurrency: 8 }, () => {
         assert.strictEqual(dirname(call.cwd), CASE_TEMP);
         assert.deepStrictEqual(call.cwd.split(sep).filter(component => namesRun(component, names)), []);
         assert.strictEqual(existsSync(call.cwd), false);
-        assert.deepStrictEqual([...Object.keys(PARENT_IDS), "GIT_DIR"].filter(key => key in call.env), []);
+        assert.deepStrictEqual(WITHHELD_ENV.filter(key => key in call.env), []);
         assert.deepStrictEqual(Object.keys(call.env).filter(key => !RECORDED_ENV.includes(key)), []);
         assert.strictEqual(prompts.get(`${launcher}/${attempt}`)!.includes(fixture.results), false);
       }
@@ -2277,6 +2285,26 @@ describe("review-eval hidden names", { concurrency: 4 }, () => {
     assert.strictEqual(judgeInput(reply, PINNED_MODELS, [...hide].reverse()), hidden);
     assert.strictEqual(judgeInput(reply, PINNED_MODELS), reply.trim().replace("gpt-6.2-sol", "<model>").replace("Claude-Opus-5-5", "<model>"));
     assert.strictEqual(judgeInput("Claude Code and claude-opus-5-5[1m].", PINNED_MODELS, ["claude"]), "<name> Code and <model>.");
+  });
+
+  test("keeps masking the models an attempt ran under after the reviewer pins move on", () => {
+    const fixture = makeReportFixture(REGISTRY.entries);
+    const moved = join(dirname(fixture.kit), "moved-kit");
+    write(moved, {
+      ...KIT_FILES,
+      "agents/reviewer.md": KIT_FILES["agents/reviewer.md"].replace("claude-opus-5-5[1m]", "claude-opus-6"),
+      "agents/reviewer.toml": KIT_FILES["agents/reviewer.toml"].replace("gpt-6.2-sol", "gpt-7"),
+    });
+    const context = judgeContext(fixture.suite, moved, [CASE_ID]);
+    const said = "1. `src/tax.ts:1`: Tax is rounded once on the net total. Found by claude-opus-5-5[1m] and gpt-6.2-sol.\n";
+    for (const launcher of ["claude-kit", "claude-code-review"]) savedAttempt(fixture, launcher, 1, {}, { "reply.md": said });
+    const prompt = (launcher: string, runClass: "counted" | "harvest", fields: object) =>
+      judgeView(context, fixture.results, { case: CASE_ID, launcher, attempt: 1, class: runClass, ...fields }).prompt;
+    const savedList = { maskedModels: ["claude-opus-5-5[1m]", "gpt-6.2-sol"] };
+    const recorded = { reviewers: [["r1", "claude-opus-5-5"], ["r2", "gpt-6.2-sol"]].map(([id, model]) => ({ id, files: [], model: [model], effort: [], usage: null })) };
+    for (const text of [prompt("claude-kit", "counted", savedList), prompt("claude-code-review", "harvest", savedList), prompt("claude-kit", "counted", recorded)]) {
+      assert.ok(text.includes("Found by <model> and <model>."), text.slice(text.indexOf("<review>")));
+    }
   });
 
   test("judge sends a prompt without the launcher's hidden names and leaves the saved reply whole", async () => {

@@ -42,7 +42,7 @@ const HOME_VARIABLES: ReadonlyMap<string, string> = new Map([[".claude", "CLAUDE
 const UNOWNED = "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts";
 const USER_HOOK_ENTRY = /^hooks\.\w+\[\d+\] is not a kit entry\b/;
 const REVIEW_PASS_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Review pass[*_`]*:[*_`\s]*(.*?)[*_`\s]*$/;
-const REVIEWED_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Reviewed[*_`]*:?[*_`]*\s+(?:Reviewed\s+)?(?:branch|range|paths)\b/;
+const REVIEWED_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Reviewed[*_`]*:?[*_`\s]+(?:Reviewed\s+)?(?:branch|range|paths)\b/;
 const MODEL_MASK = "<model>";
 const NAME_MASK = "<name>";
 const JUDGE_FIELDS = ["command", "model", "args", "version", "timeoutSeconds", "answer", "modelRecords", "usage", "system", "template", "unmatched", "grades", "schema"];
@@ -71,6 +71,7 @@ const PARENT_SESSION_VARIABLES = [
   "CLAUDE_CODE_CHILD_NOTES_DIR",
   "CLAUDE_PID",
 ];
+const PARENT_FOLDER_VARIABLES = ["PWD", "OLDPWD"];
 const SIGNALS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
 const VERSION_TIMEOUT_SECONDS = 60;
 
@@ -217,6 +218,7 @@ interface AttemptRecord {
   unreadableEvents: number;
   usage: Record<string, unknown>;
   reviewers: Array<{ id: string; files: string[]; model: string[]; effort: string[]; usage: unknown }>;
+  maskedModels?: string[];
   findings: number | null;
   kitCommit: string | null;
   skillDigest: string | null;
@@ -238,6 +240,7 @@ interface AttemptPlan {
   readonly kitCommit: string | null;
   readonly skillDigest: string | null;
   readonly pins: Pins | undefined;
+  readonly masked: readonly string[];
   readonly performed: AttemptRecord[];
 }
 
@@ -790,7 +793,8 @@ function readAttempts(results: string): AttemptRecord[] {
 }
 
 function childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(withoutGitVariables(parent)).filter(([key]) => !PARENT_SESSION_VARIABLES.includes(key)));
+  const dropped = [...PARENT_SESSION_VARIABLES, ...PARENT_FOLDER_VARIABLES];
+  return Object.fromEntries(Object.entries(withoutGitVariables(parent)).filter(([key]) => !dropped.includes(key)));
 }
 
 function normalModel(model: string): string {
@@ -1150,6 +1154,7 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
     unreadableEvents: 0,
     usage: {},
     reviewers: [],
+    maskedModels: [...plan.masked],
     findings: null,
     kitCommit: plan.kitCommit,
     skillDigest: plan.skillDigest,
@@ -1195,6 +1200,7 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
           effort: [...new Set(texts(found(reviewer, files.effort)))],
           usage: found(reviewer, files.usage).at(-1) ?? null,
         }));
+        record.maskedModels = [...new Set([...plan.masked, ...record.reviewers.flatMap(reviewer => reviewer.model)])];
       }
       if (launcher.findings !== undefined) {
         const findings = select(events, launcher.findings);
@@ -1278,6 +1284,7 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
     }
     pins.set(launcher.id, pinned);
   }
+  const masked = pinnedModels(table.values(), kitRoot);
   const results = physical(resolve(request.results));
   for (const folder of [HELPER_ROOT, kitRoot, suiteDir]) {
     if (isInside(results, folder)) throw new Unrunnable(`the results folder must lie outside ${folder}: ${results}`);
@@ -1342,7 +1349,7 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
             const record = await attempt({
               suite: suiteDir, caseId, launcher, attempt: number, dir: join(folder, String(number)), taken, names,
               outside: [results, HELPER_ROOT, kitRoot, suiteDir], kitCommit: start?.commit ?? null, skillDigest: skills.get(launcher.id) ?? null, pins: pins.get(launcher.id),
-              performed,
+              masked, performed,
             }, session);
             const skillNow = launcher.skill === undefined ? null : skillDigest(homedir(), launcher.skill);
             if (skillNow !== record.skillDigest) {
@@ -1663,18 +1670,21 @@ export function checkAnswer(judge: Judge, ids: readonly string[], value: unknown
   return { answer: { entries: ids.flatMap(id => verdicts.get(id) ?? []), unmatched }, reason: null };
 }
 
+function pinnedModels(launchers: Iterable<Launcher>, kitRoot: string): string[] {
+  return [...launchers].flatMap(launcher => (launcher.class === "counted" && launcher.pin !== undefined ? [readPins(kitRoot, launcher.pin).model] : []));
+}
+
 export function judgeContext(suite: string, kit: string, caseIds: readonly string[], launcherFile?: string): JudgeContext {
   const launchers = readLaunchers(suite, launcherFile);
-  const kitRoot = physical(resolve(kit));
   return {
     judge: readJudge(suite),
-    models: [...launchers.values()].flatMap(launcher => (launcher.class === "counted" && launcher.pin !== undefined ? [readPins(kitRoot, launcher.pin).model] : [])),
+    models: pinnedModels(launchers.values(), physical(resolve(kit))),
     registries: new Map(caseIds.map(caseId => [caseId, readRegistry(suite, caseId)])),
     launchers,
   };
 }
 
-export function judgeView(context: JudgeContext, results: string, record: AttemptKey): JudgeView {
+export function judgeView(context: JudgeContext, results: string, record: AttemptKey & Partial<Pick<AttemptRecord, "maskedModels" | "reviewers">>): JudgeView {
   const dir = attemptDir(results, record);
   const entries = context.registries.get(record.case);
   if (entries === undefined) throw new Unrunnable(`case ${record.case} is not selected`);
@@ -1682,7 +1692,8 @@ export function judgeView(context: JudgeContext, results: string, record: Attemp
   const scope: Scope = record.class === "harvest" ? "all" : "graded";
   const text = readText(join(dir, source === "findings" ? "findings.json" : "reply.md"));
   const launcher = context.launchers.get(record.launcher);
-  const prompt = judgePrompt(context.judge, entries, judgeInput(text, context.models, launcher?.hide), scope, launcher?.grades);
+  const models = record.maskedModels ?? [...context.models, ...(record.reviewers ?? []).flatMap(reviewer => reviewer.model)];
+  const prompt = judgePrompt(context.judge, entries, judgeInput(text, models, launcher?.hide), scope, launcher?.grades);
   return { prompt, digest: sha256({ judge: context.judge.entry, prompt }), source, scope };
 }
 
