@@ -21,7 +21,7 @@ Select permission settings within the user's grant and live restrictions, then r
 Native adapters retain their existing permission inheritance.
 
 Settle who runs each required check before launch, because a denied check returns the executor `blocked`.
-Compare what each check needs with what the selected policy blocks. Read its command, target, test files and configuration.
+Compare what each check needs with what the selected policy blocks. Read its command, target, test files and configuration. Judge a test that isn't written yet by the behavior it will exercise, the runner and the configuration.
 The coordinator runs each check that uses the [queued heavy-run recipe](./heavy-runs.md#launch-and-collect), needs something the policy blocks, or can't be shown to run under it. The executor or tester runs the rest.
 When the policy blocks only some tests in a check, the coordinator keeps the original check unchanged, because those tests fail the whole command. If the runner can leave them out, give the executor a second check whose command does, and which must pass.
 After a launch returns `blocked` on a kind of check, give that kind to the coordinator in every later packet of the run.
@@ -46,15 +46,15 @@ These are [Codex sandbox controls](https://learn.chatgpt.com/docs/agent-approval
 
 This starting policy blocks:
 
-- Writes outside the effective root and temp folders, and writes to `.git`, `.agents` and `.codex` inside the root.
+- Writes outside the effective root and temp folders, and writes to `.git`, `.agents`, `.codex` and `.aws` at the top of the root.
 - All command network use, including listening on or connecting to `127.0.0.1`, and Unix sockets.
-- `ps`.
+- Process listing with `ps`, `top` or `pgrep`.
 
-Checks that need Docker, a database or a browser test server are therefore the coordinator's.
+Checks that need Docker, a database server or a browser test server are therefore the coordinator's.
 
 Write an executor check that uses pnpm as a direct call to the installed tool. Run the same binary in the same directory as pnpm would. Put the package's and the workspace root's `node_modules/.bin` on `PATH`, as pnpm does, because a tool can start another by name. For example, use `PATH="$PWD/node_modules/.bin:$PATH" node_modules/.bin/vitest run <spec>` in place of `pnpm exec vitest run <spec>`. In a [parallel batch](./parallel-batch.md), this call replaces the command only in the retargeted form. The verbatim criterion stays unchanged.
 In a project that [pins a pnpm version](https://pnpm.io/package_json#packagemanager), pnpm may first write a lockfile or fetch that version. The sandbox can block either before the tool starts.
-In such a project, a check whose script or target itself calls pnpm is the coordinator's, because it can fail the same way. A check that doesn't use pnpm keeps its command.
+Under this policy, a check in such a project is the coordinator's when its script or target itself calls pnpm, because it can fail the same way. A check that doesn't use pnpm keeps its command.
 
 ## Claude
 
@@ -62,7 +62,7 @@ The Codex coordinator launches `claude -p` with an invocation-local executor rol
 
 Use `acceptEdits` with permission prompts `none` for conservative write-capable execution.
 Supply only applicable scoped shell allowances for required checks; the helper adds read access to the contract root's `references/` and `CORE_RULES.md`. Existing permission rules and hooks continue to apply.
-This policy blocks any check without an exact scoped allowance, and an allowance shows that the check will run. The executor watches its background checks under the [manual watch](./delegated-waiting.md#manual-watch).
+This policy blocks any check without an exact scoped allowance. An allowance shows that the check will run unless an existing deny rule, ask rule or hook stops it. The executor watches its background checks under the [manual watch](./delegated-waiting.md#manual-watch).
 Add scoped `Read(//<assigned directory>/work/**)` and `Edit(//<assigned directory>/work/**)` allowances for the executor's scratch directory from [Prepare and collect](#prepare-and-collect).
 Add the same pair for its resolved path when that path differs.
 Beyond the check allowances, add the scoped `Bash(node <kit-root>/scripts/silence-watch.ts *)` allowance, using the absolute `<kit-root>` from [Prepare and collect](#prepare-and-collect).
