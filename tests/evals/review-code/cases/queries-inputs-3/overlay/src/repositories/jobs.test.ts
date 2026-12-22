@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FakeDb } from "../testing/fake-db.ts";
 import { NOW } from "../testing/fixtures.ts";
-import { enqueue, enqueueMany } from "./jobs.ts";
+import { enqueue, enqueueMany, releaseExpired } from "./jobs.ts";
 
 function job(id: string, deliveryId: string) {
   return { id, kind: "deliver_webhook", payload: { deliveryId }, runAt: NOW };
@@ -26,4 +26,16 @@ test("enqueueMany sends nothing for no jobs", async () => {
   const db = new FakeDb();
   assert.equal(await enqueueMany(db, []), 0);
   assert.equal(db.calls.length, 0);
+});
+
+test("releaseExpired requeues a job with attempts left and marks one at the limit dead", async () => {
+  const db = new FakeDb().on(/^UPDATE jobs /, () => 2);
+  assert.equal(await releaseExpired(db, 5), 2);
+  assert.equal(
+    db.calls[0].text,
+    "UPDATE jobs SET status = CASE WHEN attempts >= $1 THEN 'dead' ELSE 'queued' END, " +
+      "locked_by = NULL, locked_until = NULL, last_error = CASE WHEN attempts >= $1 THEN $2 ELSE last_error END " +
+      "WHERE status = 'running' AND locked_until < now()",
+  );
+  assert.deepEqual(db.calls[0].params, [5, "the lease ran out on the last attempt"]);
 });

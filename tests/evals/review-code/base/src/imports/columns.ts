@@ -68,6 +68,11 @@ export function readRows(table: CsvTable): ParsedRow[] {
   const rows: ParsedRow[] = [];
 
   for (const record of table.records) {
+    if (record.cells.length > table.header.length) {
+      problems.push({ line: record.line, message: `the row has ${record.cells.length} cells but the header has ${table.header.length}` });
+      continue;
+    }
+
     const sku = cellAt(record.cells, columns.get("sku"));
     const rawQuantity = cellAt(record.cells, columns.get("quantity"));
     const skuKey = normalizeSku(sku);
@@ -97,7 +102,8 @@ export function readRows(table: CsvTable): ParsedRow[] {
   }
 
   if (problems.length > 0) {
-    throw new AppError("invalid_csv", `${problems.length} rows cannot be read`, {
+    const unreadable = new Set(problems.map(problem => problem.line)).size;
+    throw new AppError("invalid_csv", `${unreadable} rows cannot be read`, {
       problems: problems.slice(0, MAX_REPORTED_PROBLEMS),
       total: problems.length,
     });

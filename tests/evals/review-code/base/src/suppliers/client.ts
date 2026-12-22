@@ -33,7 +33,7 @@ export function createSupplierClient(options: SupplierOptions): SupplierClient {
   async function lookupBatch(skus: readonly string[]): Promise<SupplierItem[]> {
     let response: Response;
     try {
-      response = await options.fetch(new URL("/v2/items/lookup", options.baseUrl), {
+      response = await options.fetch(new URL(options.baseUrl.replace(/\/+$/, "") + "/v2/items/lookup"), {
         method: "POST",
         headers: { authorization: `Bearer ${options.token}`, "content-type": "application/json" },
         body: JSON.stringify({ skus }),

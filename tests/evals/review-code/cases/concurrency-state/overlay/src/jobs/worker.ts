@@ -85,7 +85,7 @@ export async function runWorker(
 ): Promise<void> {
   const lastSweep = new Map<string, number>();
   while (!signal.aborted) {
-    await jobs.releaseExpired(deps.db);
+    await jobs.releaseExpired(deps.db, MAX_ATTEMPTS);
     await runSweeps(deps, options.sweeps ?? [], lastSweep);
     const outcome = await runNext(deps, options);
     if (outcome === "idle") await delay(pollMs, undefined, { signal }).catch(() => undefined);

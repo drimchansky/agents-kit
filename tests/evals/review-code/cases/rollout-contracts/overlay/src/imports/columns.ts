@@ -1,5 +1,5 @@
 import type { RowProblem } from "../csv/columns.ts";
-import { cellAt, indexColumns, optionalText, refuseProblems, requireRecords } from "../csv/columns.ts";
+import { cellAt, extraCells, indexColumns, optionalText, refuseProblems, requireRecords } from "../csv/columns.ts";
 import type { CsvTable } from "../csv/parse.ts";
 import { DEFAULT_LOCATION_CODE, codeKey, codeProblem } from "../locations/codes.ts";
 
@@ -44,6 +44,12 @@ export function readRows(table: CsvTable): ParsedRow[] {
   const rows: ParsedRow[] = [];
 
   for (const record of table.records) {
+    const tooWide = extraCells(table.header, record);
+    if (tooWide !== null) {
+      problems.push(tooWide);
+      continue;
+    }
+
     const sku = cellAt(record.cells, columns.get("sku"));
     const rawQuantity = cellAt(record.cells, columns.get("quantity"));
     const name = optionalText(record.cells, columns.get("name"));

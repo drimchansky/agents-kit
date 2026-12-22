@@ -1,3 +1,4 @@
+import type { Db } from "../db/handle.ts";
 import type { Deps } from "../deps.ts";
 import { parseCsv } from "../csv/parse.ts";
 import { AppError } from "../domain/errors.ts";
@@ -101,6 +102,12 @@ export async function confirmImport(deps: Deps, importId: string, fingerprint: s
   });
 }
 
+async function refuseImport(tx: Db, deps: Deps, warehouse: Warehouse, importId: string, reason: string): Promise<ImportRecord> {
+  const failed = await imports.markFailed(tx, importId, reason);
+  await emit(tx, deps, warehouse.id, "import.failed", { importId, warehouse: warehouse.code, reason: failed.error });
+  return failed;
+}
+
 export async function applyImport(deps: Deps, importId: string): Promise<ImportRecord> {
   return deps.db.transaction(async tx => {
     const record = await imports.lockById(tx, importId);
@@ -111,9 +118,7 @@ export async function applyImport(deps: Deps, importId: string): Promise<ImportR
     const warehouse = await warehouses.lockById(tx, record.warehouseId);
     if (!warehouse) throw new AppError("not_found", `warehouse ${record.warehouseId} does not exist`);
     if (warehouse.stockVersion !== record.baseStockVersion) {
-      const failed = await imports.markFailed(tx, importId, "stock changed after the preview; upload the count again");
-      await emit(tx, deps, warehouse.id, "import.failed", { importId, warehouse: warehouse.code, reason: failed.error });
-      return failed;
+      return refuseImport(tx, deps, warehouse, importId, "stock changed after the preview; upload the count again");
     }
 
     const now = deps.clock();
@@ -155,5 +160,15 @@ export async function applyImport(deps: Deps, importId: string): Promise<ImportR
     const applied = await imports.markApplied(tx, importId, now);
     await emit(tx, deps, warehouse.id, "import.applied", { importId, warehouse: warehouse.code, rows: record.rowCount });
     return applied;
+  });
+}
+
+export async function failImport(deps: Deps, importId: string): Promise<void> {
+  await deps.db.transaction(async tx => {
+    const record = await imports.lockById(tx, importId);
+    if (record?.status !== "confirmed") return;
+    const warehouse = await warehouses.findById(tx, record.warehouseId);
+    if (!warehouse) throw new AppError("not_found", `warehouse ${record.warehouseId} does not exist`);
+    await refuseImport(tx, deps, warehouse, importId, "the count could not be applied after repeated attempts; upload the count again");
   });
 }

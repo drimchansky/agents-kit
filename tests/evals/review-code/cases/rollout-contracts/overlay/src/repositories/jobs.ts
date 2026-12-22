@@ -102,9 +102,12 @@ export async function fail(db: Db, id: string, workerId: string, error: string, 
   return result.rowCount === 1;
 }
 
-export async function releaseExpired(db: Db): Promise<number> {
+export async function releaseExpired(db: Db, maxAttempts: number): Promise<number> {
   const result = await db.query(
-    "UPDATE jobs SET status = 'queued', locked_by = NULL, locked_until = NULL WHERE status = 'running' AND locked_until < now()",
+    "UPDATE jobs SET status = CASE WHEN attempts >= $1 THEN 'dead' ELSE 'queued' END, " +
+      "locked_by = NULL, locked_until = NULL, last_error = CASE WHEN attempts >= $1 THEN $2 ELSE last_error END " +
+      "WHERE status = 'running' AND locked_until < now()",
+    [maxAttempts, "the lease ran out on the last attempt"],
   );
   return result.rowCount;
 }

@@ -5,7 +5,7 @@ A subscription names an `https` URL and the events it wants for one warehouse.
 | Event | Sent when | `data` |
 | --- | --- | --- |
 | `import.applied` | An import finished writing stock | `{importId, warehouse, rows}` |
-| `import.failed` | An import was refused at apply time | `{importId, warehouse, reason}` |
+| `import.failed` | An import was refused at apply time, or its apply still failed on the job's last attempt | `{importId, warehouse, reason}` |
 | `transfer.dispatched` | The worker took a transfer's units from the source | `{transferId, source, destination, reference, units, dueAt}` |
 | `transfer.received` | The worker added a transfer's units at the destination | `{transferId, source, destination, reference, units, receivedUnits, shortUnits}` |
 | `transfer.returned` | An overdue transfer went back to the source | `{transferId, source, destination, reference, units, dueAt}` |
@@ -24,6 +24,6 @@ Any 2xx answer within 10 seconds counts as delivered. Redirects are not followed
 
 ## Retries and pauses
 
-A failed delivery is retried by the job queue, up to five attempts, with a delay that doubles from 30 seconds. After the last attempt the delivery is marked `abandoned`.
+A failed delivery is retried by the job queue, up to five attempts, with a delay that doubles from 30 seconds. After the last attempt the delivery is marked `abandoned`. A delivery whose worker dies during the last attempt stays `pending`, as [architecture.md](architecture.md) explains.
 
 Five failures in a row pause a subscription for 15 minutes. Attempts during the pause fail without a request. The first success clears the count and the pause.

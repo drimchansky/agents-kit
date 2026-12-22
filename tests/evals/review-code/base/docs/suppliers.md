@@ -11,6 +11,8 @@ Authorization: Bearer {SUPPLIER_TOKEN}
 { "skus": ["BX-100", "BX-200"] }
 ```
 
+`SUPPLIER_BASE_URL` may carry a path, such as a gateway prefix, with or without a closing slash.
+
 A request names 1 to 100 SKUs. An empty list is answered with 400.
 
 ```json

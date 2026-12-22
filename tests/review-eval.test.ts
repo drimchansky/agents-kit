@@ -569,10 +569,10 @@ async function install(fixture: Fixture, kit: string, home: string): Promise<voi
   write(home, { [KIT_CONFIG]: JSON.stringify({ kitRoot: kit }) });
 }
 
-async function makeRunFixture(launchers: Record<string, unknown>, scenario: Scenario): Promise<RunFixture> {
+async function makeRunFixture(launchers: Record<string, unknown>, scenario: Scenario, kitFiles: Files = KIT_FILES): Promise<RunFixture> {
   const fixture = makeSuite();
   const kit = join(fixture.dir, "kit");
-  write(kit, KIT_FILES);
+  write(kit, kitFiles);
   await kitGit(fixture, kit, "init", "--quiet", "--initial-branch=main");
   await kitGit(fixture, kit, "add", "--all");
   await kitGit(fixture, kit, "commit", "--quiet", "-m", "Add the runtime files");
@@ -613,6 +613,14 @@ function mirror(fixture: RunFixture, path: string, content: string): void {
 
 function shipped(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return { ...SHIPPED_LAUNCHERS[id], timeoutSeconds: 20, ...overrides };
+}
+
+function filledArgs(launcher: string, pins: Readonly<{ model: string; effort: string }>, prompt: string = SHIPPED_LAUNCHERS[launcher].prompt): string[] {
+  return SHIPPED_LAUNCHERS[launcher].args.map((arg: string) => (arg === "{prompt}" ? prompt : arg.replaceAll("{model}", pins.model).replaceAll("{effort}", pins.effort)));
+}
+
+function valuesAfter(args: readonly string[], flag: string): string[] {
+  return args.flatMap((arg, index) => (arg === flag ? [args[index + 1]] : []));
 }
 
 function runSuite(fixture: RunFixture, ...args: string[]) {
@@ -668,15 +676,14 @@ describe("review-eval run", { concurrency: 8 }, () => {
       third = Object.freeze(await runSuite(fixture, ...launchers, "--runs", "3", "--case", CASE_ID));
     });
 
-    test("passes each launcher's command line and prompt to the CLI verbatim", () => {
+    test("passes each launcher's command line, filled from the pins, and its prompt to the CLI", () => {
       assert.strictEqual(first.status, 0, first.stderr);
-      const prompt = SHIPPED_LAUNCHERS["claude-kit"].prompt;
       for (const [id, call] of calls(fixture)) {
         if (id.startsWith("claude-")) {
-          assert.deepStrictEqual(call.args, SHIPPED_LAUNCHERS["claude-kit"].args.map((arg: string) => (arg === "{prompt}" ? prompt : arg)));
+          assert.deepStrictEqual(call.args, filledArgs("claude-kit", { model: "claude-opus-5-5", effort: "xhigh" }));
           assert.strictEqual(call.input, "");
         } else {
-          assert.deepStrictEqual(call.args, SHIPPED_LAUNCHERS["codex-kit"].args);
+          assert.deepStrictEqual(call.args, filledArgs("codex-kit", { model: "gpt-6.2-sol", effort: "xhigh" }));
           assert.strictEqual(call.input, SHIPPED_LAUNCHERS["codex-kit"].prompt);
         }
       }
@@ -854,6 +861,45 @@ describe("review-eval run", { concurrency: 8 }, () => {
       assert.deepStrictEqual(afterDate.launchers.map(item => keys(item.perRun)), [[`${CASE_ID}/4`]]);
       assert.deepStrictEqual(keys(afterDate.awaiting), [`${LATER_CASE}/2`]);
     });
+  });
+
+  test("launches each counted session on the model and effort its pin file holds and saves the filled arguments", async () => {
+    const prompt = "/review-code main...change with {model} at {effort}";
+    const fixture = await makeRunFixture(
+      { "claude-kit": shipped("claude-kit", { prompt }), "codex-kit": shipped("codex-kit") },
+      { claude: [{ reviewer: { effort: "high" } }], codex: [{ reply: "Findings: none.\nReview pass: delegated (gpt-7)\n", reviewer: { model: "gpt-7", effort: "high" } }] },
+      {
+        ...KIT_FILES,
+        "agents/reviewer.md": KIT_FILES["agents/reviewer.md"].replace("effort: xhigh", "effort: high"),
+        "agents/reviewer.toml": KIT_FILES["agents/reviewer.toml"].replace("gpt-6.2-sol", "gpt-7").replace("xhigh", "high"),
+      },
+    );
+    const result = await runSuite(fixture, "--launcher", "claude-kit", "--launcher", "codex-kit");
+    assert.strictEqual(result.status, 0, result.stderr);
+    const [claude, codex] = ["claude-0", "codex-0"].map(id => calls(fixture).get(id)!);
+    assert.deepStrictEqual({
+      claudeEffort: valuesAfter(claude.args, "--effort"),
+      claudeSettingsEffort: valuesAfter(claude.args, "--settings").map(settings => JSON.parse(settings).env.CLAUDE_CODE_EFFORT_LEVEL),
+      codexModel: valuesAfter(codex.args, "--model"),
+      codexEffort: valuesAfter(codex.args, "-c").filter(setting => setting.startsWith("model_reasoning_effort=")),
+    }, { claudeEffort: ["high"], claudeSettingsEffort: ["high"], codexModel: ["gpt-7"], codexEffort: ['model_reasoning_effort="high"'] });
+    assert.deepStrictEqual(claude.args, filledArgs("claude-kit", { model: "claude-opus-5-5", effort: "high" }, prompt));
+    assert.deepStrictEqual(codex.args, filledArgs("codex-kit", { model: "gpt-7", effort: "high" }));
+    for (const [launcher, call] of [["claude-kit", claude], ["codex-kit", codex]] as const) {
+      const record = attemptRecord(fixture, launcher, 1);
+      assert.deepStrictEqual(record.command.args, call.args);
+      assert.deepStrictEqual([record.class, record.classReason], ["counted", null]);
+    }
+    assert.deepStrictEqual(attemptRecord(fixture, "codex-kit", 1).launcherEntry, shipped("codex-kit"));
+  });
+
+  test("refuses before any launch when a launcher's arguments take the effort and its pin file pins none", async () => {
+    const pin = "antigravity/agents/reviewer.md";
+    const entry = shipped("codex-kit", { pin, args: ["exec", "-c", 'model_reasoning_effort="{effort}"', "-"], reviewerFiles: undefined });
+    const fixture = await makeRunFixture({ "codex-kit": entry }, {});
+    const result = await runSuite(fixture, "--launcher", "codex-kit");
+    assert.deepStrictEqual([calls(fixture).size, result.status, result.stderr, result.stdout], [0, 2, `launcher codex-kit uses {effort} in its "args", but ${pin} pins none\n`, ""]);
+    assert.strictEqual(existsSync(fixture.results), false);
   });
 
   test("saves a failed and a timed-out session as failed, retries at a new path, and finishes the suite", async () => {
@@ -1476,9 +1522,22 @@ describe("review-eval run validity of a reply and its pins", { concurrency: 6 },
     assert.deepStrictEqual(classed("opus", "claude-opus-5-6-20261101"), { class: "counted", reason: null });
     assert.deepStrictEqual(classed("claude-sonnet-5-6", "claude-opus-5-6"), { class: "not-counted", reason: "reviewer model claude-sonnet-5-6, pinned opus" });
     assert.deepStrictEqual(classed("opus (unconfirmed)", "claude-opus-5-6"), { class: "not-counted", reason: "reviewer model opus (unconfirmed), pinned opus" });
+    for (const named of ["claude-opus-5-6 (unconfirmed)", "claude-sonnet-5 and claude-opus-5-6", "claude-opus-5-6 x5", "claude-sonnet-5 after claude-opus-5-6 failed"]) {
+      assert.deepStrictEqual(classed(named, "claude-opus-5-6"), { class: "not-counted", reason: `reviewer model ${named}, pinned opus` });
+    }
     assert.deepStrictEqual(classed("claude-opus-5-6", "claude-sonnet-5-6"), {
       class: "not-counted", reason: "reviewer r1's saved session shows model claude-sonnet-5-6, pinned opus",
     });
+  });
+
+  test("skips a model record the host wrote itself and still needs a model record in each saved session", () => {
+    const pins = { model: "opus", effort: "xhigh" };
+    const answered = { type: "assistant", message: { model: "claude-opus-5-6" }, effort: "xhigh" };
+    const synthetic = { type: "assistant", message: { model: "<synthetic>" }, isApiErrorMessage: true };
+    const classed = (...sessions: unknown[][]) =>
+      classify(claude, pins, completed, "Review pass: delegated (opus)", [], sessions.map((events, index) => ({ id: `a${index + 1}`, files: [`a${index + 1}.jsonl`], events })) as never);
+    assert.deepStrictEqual(classed([answered, synthetic, answered]), { class: "counted", reason: null });
+    assert.deepStrictEqual(classed([synthetic], [answered]), { class: "not-counted", reason: "reviewer a1's saved session holds no model record" });
   });
 
   test("counts a line that names the pinned model without its [1m] suffix", () => {
@@ -1524,6 +1583,24 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
     }
   });
 
+  test("each shipped counted entry takes its reviewer model and effort from the adapter it pins, with no literal copy", () => {
+    const counted = [...readLaunchers(SHIPPED_SUITE).values()].filter(launcher => launcher.class === "counted");
+    assert.strictEqual(counted.length, 4);
+    const pins = { model: "model-from-pin", effort: "effort-from-pin" };
+    for (const { id, command, pin } of counted) {
+      const adapter = readPins(REPO_DIR, pin!);
+      assert.ok(adapter.model !== "" && adapter.effort !== null, `${pin} pins ${adapter.model} at ${adapter.effort}`);
+      const args = filledArgs(id, pins);
+      if (command === "claude") {
+        assert.deepStrictEqual(valuesAfter(args, "--effort"), [pins.effort], id);
+        assert.deepStrictEqual(valuesAfter(args, "--settings").map(settings => JSON.parse(settings).env), [{ CLAUDE_CODE_EFFORT_LEVEL: pins.effort }], id);
+      } else {
+        assert.deepStrictEqual(valuesAfter(args, "--model"), [pins.model], id);
+        assert.deepStrictEqual(valuesAfter(args, "-c").filter(setting => setting.startsWith("model_reasoning_effort=")), [`model_reasoning_effort="${pins.effort}"`], id);
+      }
+    }
+  });
+
   test("a selector walks events, expands lists, and filters on values", () => {
     const events = [
       { type: "assistant", message: { content: [{ type: "text" }, { type: "tool_use", name: "ReportFindings", input: { findings: [{ severity: "important", id: 1 }, { severity: "nit", id: 2 }] } }] } },
@@ -1562,6 +1639,12 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
     { name: "a field the table does not define", entry: { ...valid, model: "opus" }, message: /unsupported fields: model/ },
     { name: "an unknown run class", entry: { ...valid, class: "scored" }, message: /"class" must be one of counted, plain, harvest/ },
     { name: "a prompt placeholder used twice", entry: { ...valid, args: ["{prompt}", "{prompt}"] }, message: /may hold \{prompt\} once/ },
+    { name: "a pinned effort slot on a harvest launcher", entry: { ...valid, args: ["{prompt}", "--effort={effort}"] }, message: /launcher fixture-launcher: only a counted launcher may use \{effort\} in "args"$/ },
+    {
+      name: "pin slots on a plain launcher",
+      entry: { ...valid, class: "plain", findings: undefined, args: ["{model}", "--effort={effort}"] },
+      message: /launcher fixture-launcher: only a counted launcher may use \{effort\}, \{model\} in "args"$/,
+    },
     { name: "a missing timeout", entry: { ...valid, timeoutSeconds: undefined }, message: /positive "timeoutSeconds"/ },
     { name: "an empty version probe", entry: { ...valid, version: [] }, message: /"version" must name the arguments/ },
     { name: "a reply selector that is not a list", entry: { ...valid, reply: "result" }, message: /"reply" must be a non-empty list of steps/ },
@@ -2815,7 +2898,7 @@ describe("review-eval report", { concurrency: 6 }, () => {
     assert.deepStrictEqual([first.mixedKitCommits, first.mixedVersions, first.kitChanged, first.agreement], [false, [], false, []]);
     write(small.suite, { [join("cases", CASE_ID, "registry.json")]: JSON.stringify({ entries: [ENTRY, { ...REGISTRY.entries[1], verdict: "must-catch" }] }) });
     const relabeled = report({ suite: small.suite, results: small.results, cases: [CASE_ID], kit: small.kit });
-    assert.deepStrictEqual([relabeled.launchers[0].harvested, relabeled.launchers[0].perRun[0].noise, relabeled.awaiting], [rateOf(1, 1), 0, []]);
+    assert.deepStrictEqual([relabeled.launchers[0].harvested, relabeled.launchers[0].perRun[0].noise, relabeled.awaiting], [rateOf(1, 1), null, []]);
   });
 });
 
@@ -3220,7 +3303,7 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
     assert.deepStrictEqual(relabeled.awaiting.map(scoreKey).sort(), scored.awaiting.map(scoreKey).sort());
   });
 
-  test("gives not-available rates for missing entry kinds and an empty registry, all and none reported, and tokens without a main session total", () => {
+  test("gives not-available rates and noise counts for missing entry kinds and an empty registry, all and none reported, and tokens without a main session total", () => {
     const edges = makeScoreFixture({
       [CASE_ID]: [scoreEntry("p-1", "planted", "must-catch"), scoreEntry("p-2", "planted", "must-catch")],
       "empty-case": [],
@@ -3236,17 +3319,20 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
     assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested], [3, rateOf(2, 4), rateOf(0, 0)]);
     const planted = caseScore(scores, "claude-kit", CASE_ID);
     assert.deepStrictEqual([planted?.runs, planted?.planted, planted?.harvested, planted?.plantedPerRun, planted?.noisePerRun],
-      [2, rateOf(2, 4), rateOf(0, 0), { lowest: 0, highest: 1 }, { lowest: 0, highest: 0 }]);
+      [2, rateOf(2, 4), rateOf(0, 0), { lowest: 0, highest: 1 }, null]);
     const empty = caseScore(scores, "claude-kit", "empty-case");
-    assert.deepStrictEqual([empty?.runs, empty?.planted, empty?.harvested, empty?.noisePerRun], [1, rateOf(0, 0), rateOf(0, 0), { lowest: 0, highest: 0 }]);
+    assert.deepStrictEqual([empty?.runs, empty?.planted, empty?.harvested, empty?.noisePerRun], [1, rateOf(0, 0), rateOf(0, 0), null]);
     assert.deepStrictEqual(claude?.entries.map(entry => [entry.case, entry.id, entry.reported, entry.of]), [[CASE_ID, "p-1", 1, 2], [CASE_ID, "p-2", 1, 2]]);
     const run = (caseId: string, attempt: number) => {
       const item = runScore(scores, "claude-kit", caseId, attempt);
       return [item?.planted, item?.harvested, item?.noise, item?.costUsd, item?.tokens];
     };
-    assert.deepStrictEqual(run(CASE_ID, 1), [rateOf(2, 2), rateOf(0, 0), 0, 3, { input_tokens: 4, output_tokens: 6 }]);
-    assert.deepStrictEqual(run(CASE_ID, 2), [rateOf(0, 2), rateOf(0, 0), 0, null, null]);
-    assert.deepStrictEqual(run("empty-case", 1), [rateOf(0, 0), rateOf(0, 0), 0, null, { input_tokens: 8 }]);
+    assert.deepStrictEqual(run(CASE_ID, 1), [rateOf(2, 2), rateOf(0, 0), null, 3, { input_tokens: 4, output_tokens: 6 }]);
+    assert.deepStrictEqual(run(CASE_ID, 2), [rateOf(0, 2), rateOf(0, 0), null, null, null]);
+    assert.deepStrictEqual(run("empty-case", 1), [rateOf(0, 0), rateOf(0, 0), null, null, { input_tokens: 8 }]);
+    const shown = renderReport(scores).split("\n");
+    assert.ok(shown.includes("| empty-case | 1 | not available | not available | not available | not available |"), shown.join("\n"));
+    assert.ok(shown.includes("| empty-case | 1 | not available | not available | not available | not recorded | input_tokens 8 |"), shown.join("\n"));
     assert.deepStrictEqual([claude?.meanCostUsd, claude?.meanTokens], [3, { input_tokens: 6, output_tokens: 6 }]);
     assert.deepStrictEqual([scores.mixedKitCommits, scores.mixedVersions, scores.kitChanged, scores.kitChanges], [false, [], false, []]);
   });

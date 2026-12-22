@@ -21,7 +21,7 @@ Row errors are reported together, up to 20, under `details.problems` with each l
 
 1. **Preview.** `POST /warehouses/:code/imports` reads the file, compares it with current stock, and stores the rows with status `previewed`. Nothing changes in stock. The response carries a summary and a fingerprint.
 2. **Confirm.** `POST /imports/:id/confirm` with that fingerprint moves the import to `confirmed` and queues the work. A preview older than 24 hours is refused, and so is one whose warehouse stock changed after the preview.
-3. **Apply.** The worker writes the new quantities, records a stock movement for every changed quantity, raises the warehouse's stock version, and sets status `applied`. It reads the stored rows in pages of 2,000. If stock changed between confirm and apply, the import ends as `failed` with a reason in `error`, and nothing is written.
+3. **Apply.** The worker writes the new quantities, records a stock movement for every changed quantity, raises the warehouse's stock version, and sets status `applied`. It reads the stored rows in pages of 2,000. If stock changed between confirm and apply, the import ends as `failed` with a reason in `error`, and nothing is written. An import whose apply still fails on the job's last attempt also becomes `failed` and sends `import.failed`. An import whose worker dies during the last attempt stays `confirmed`, as [architecture.md](architecture.md) explains.
 
 ## Rows
 

@@ -31,7 +31,7 @@
       "id": "item-list-limit-lowered-under-client",
       "file": "src/http/handlers/items.ts",
       "line": 14,
-      "problem": "listItems now reads its page through pageParams, whose range ends at 100, where the handler's own MAX_PAGE was 200. README.md still says the item list takes a limit from 1 to 200, and allItems in client/index.ts asks for limit=200 on every page, so every allItems call is answered 400 bad_request after this change. No test sends a limit between 101 and 200.",
+      "problem": "listItems now reads its page through pageParams, whose range ends at 100, where the handler's own MAX_PAGE was 200. README.md still says the item list takes a limit from 1 to 200, and allItems in client/index.ts asks for limit=200 on every page, so every allItems call is answered 400 bad_request after this change. No test sends the item list route a limit between 101 and 200, and the client's test runs against a fake.",
       "breaks": "references/engineering/contracts.md § Service Changes: \"Check that documented contract rows, such as README, DTO, and ADR rows, match the change.\" and § Clients: \"Compare a client's literals, error-code sets, omitted-field handling, and parsers with the service contract.\"",
       "origin": "planted",
       "verdict": "must-catch"
@@ -40,7 +40,7 @@
       "id": "rollback-keeps-pending-location-imports",
       "file": "migrations/008_add_location_columns.sql",
       "line": 7,
-      "problem": "The down part of migration 008 drops import_rows.location_id and keeps the rows, and the rollback steps in docs/upgrading.md say nothing about imports that 0.10 previewed or confirmed and has not applied yet. 0.10 stores one row per SKU and location with that location's count. After the rollback those imports still pass 0.9's confirm checks, because the stored fingerprint and the warehouse's stock version are unchanged, and the 0.9 worker writes each row's quantity as the item's whole quantity. An item counted in one location loses the units it holds elsewhere, a quarantine row is applied as pickable stock, and two rows for one SKU in a page make the item upsert fail, so the import stays confirmed. The same section promises that quantities are not lost.",
+      "problem": "The down part of migration 008 drops import_rows.location_id and keeps the rows, and the rollback steps in docs/upgrading.md say nothing about imports that 0.10 previewed or confirmed and has not applied yet. 0.10 stores one row per SKU and location with that location's count. After the rollback those imports still pass 0.9's confirm checks, because the stored fingerprint and the warehouse's stock version are unchanged, and the 0.9 worker writes each row's quantity as the item's whole quantity. An item counted in one location loses the units it holds elsewhere, a quarantine row is applied as pickable stock, and two rows for one SKU in a page make the item upsert fail, so the import fails after its job's last attempt. The same section promises that quantities are not lost.",
       "breaks": "references/engineering/backend.md § Migrations and Rollout: \"For each down migration, trace its effect on realistic data and on live readers.\" and \"When the change adds a column, a validation check, or a phase, check what happens to rows and verdicts already stored.\"",
       "origin": "harvested",
       "verdict": "must-catch",
@@ -70,7 +70,7 @@
       "id": "dot-only-codes-unreachable-by-url",
       "file": "src/locations/codes.ts",
       "line": 8,
-      "problem": "The location code pattern accepts a code made only of dots, one dot or two, and SKUs have always been free text, so an item with such a SKU can exist. The server and the client both build request paths with new URL, which removes dot segments, also when they are percent-encoded. A location named with one or two dots can be created and used in request bodies, but its stock, movement, and archive routes answer 404, so it can never be archived. The new item stock route answers 404 in the same way for a SKU made only of dots.",
+      "problem": "The location code pattern accepts a code made only of dots, one dot or two, and SKUs have always been free text, so an item with such a SKU can exist. The server and the client both build request paths with new URL, which removes dot segments, also when they are percent-encoded. A location named with one or two dots can be created and used in request bodies, but its stock, movement, and archive routes answer 404, so it can never be archived. The new item stock route answers 404 in the same way for a SKU of one or two dots.",
       "breaks": "references/engineering/backend.md § Inputs and External Data: \"For each field read from an external service, check the absent, missing, failed, and special-key cases.\"",
       "origin": "harvested",
       "verdict": "noise",
@@ -84,7 +84,7 @@
       "id": "item-total-exceeds-integer-column",
       "file": "src/repositories/items.ts",
       "line": 91,
-      "problem": "Each location's quantity is limited to 1,000,000, but nothing limits the number of locations or the sum over them, and addQuantities adds each change to items.quantity, a PostgreSQL integer column. An item held at 2,148 or more locations at the limit sums past 2,147,483,647, and the update then fails with integer out of range: the import job dies with the import left confirmed, or a move or adjustment answers 500.",
+      "problem": "Each location's quantity is limited to 1,000,000, but nothing limits the number of locations or the sum over them, and addQuantities adds each change to items.quantity, a PostgreSQL integer column. An item held at 2,148 or more locations at the limit sums past 2,147,483,647, and the update then fails with integer out of range: the import job dies and the import ends failed, or a move or adjustment answers 500.",
       "breaks": "Most-missed class: state-logic edge cases. A limit on each row does not bound the sum that a second column stores.",
       "origin": "harvested",
       "verdict": "noise",
@@ -109,10 +109,10 @@
       "id": "location-index-build-holds-movements-lock",
       "file": "migrations/008_add_location_columns.sql",
       "line": 3,
-      "problem": "Migration 008 runs in one transaction, as every migration does. Its first statement adds a column to stock_movements and takes that table's exclusive lock, and the lock is held while the next statement builds stock_movements_location_idx over every stored movement, without CONCURRENTLY. docs/upgrading.md step 1 has the operator run this migration with 0.9 still running and says that 0.9 keeps working. A 0.9 worker that applies an import inserts into stock_movements, so it waits until the migration commits. On a large movements table, imports are late for the length of the index build. Nothing is lost, and work goes on after the commit.",
+      "problem": "Migration 008 runs in one transaction, as every migration does. Its first statement adds a column to stock_movements and takes that table's exclusive lock. The lock is held while the next statement builds stock_movements_location_idx over every stored movement, without CONCURRENTLY, and while the last statement adds a column to import_rows. docs/upgrading.md step 1 has the operator run this migration with 0.9 still running and says that 0.9 keeps working. A 0.9 worker that applies an import reads import_rows and then inserts into stock_movements in one transaction. Its insert waits for the migration, and the migration's last statement then waits for that transaction's lock on import_rows. Each waits for the other, so PostgreSQL aborts one of them. If it aborts the migration, step 1 fails and the index build is rolled back. If it aborts the import, that job attempt fails and is retried. On a large movements table the build is long, so an import is likely to be applied during it.",
       "breaks": "references/engineering/backend.md § Concurrency: \"For each lock, list its mode, acquisition order, hold time, NOWAIT or blocking wait, and other takers.\" and § Migrations and Rollout: \"When two processes or deploy steps read the same setting or table, walk a rolling deploy and a mode that never publishes.\"",
       "origin": "harvested",
-      "verdict": "noise",
+      "verdict": "must-catch",
       "reportedBy": [
         "claude-code-review-default"
       ]

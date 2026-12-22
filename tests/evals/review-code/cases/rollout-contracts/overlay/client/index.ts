@@ -213,7 +213,7 @@ export function createClient(options: ClientOptions): StockroomClient {
     const headers: Record<string, string> = { "x-api-key": options.apiKey };
     if (options.actor) headers["x-actor"] = options.actor;
     if (body) headers["content-type"] = body.type;
-    const response = await send(new URL(path, options.baseUrl), { method, headers, body: body?.text });
+    const response = await send(new URL(options.baseUrl.replace(/\/+$/, "") + path), { method, headers, body: body?.text });
     const parsed: unknown = await response.json().catch(() => null);
     if (!response.ok) throw toApiError(response.status, parsed);
     return parsed as T;

@@ -1,5 +1,5 @@
 import type { RowProblem } from "../csv/columns.ts";
-import { cellAt, indexColumns, refuseProblems, requireRecords } from "../csv/columns.ts";
+import { cellAt, extraCells, indexColumns, refuseProblems, requireRecords } from "../csv/columns.ts";
 import type { CsvTable } from "../csv/parse.ts";
 import { parseCsv } from "../csv/parse.ts";
 import type { Deps } from "../deps.ts";
@@ -27,6 +27,12 @@ export function readLocations(table: CsvTable): NewLocation[] {
   const rows: NewLocation[] = [];
 
   for (const record of table.records) {
+    const tooWide = extraCells(table.header, record);
+    if (tooWide !== null) {
+      problems.push(tooWide);
+      continue;
+    }
+
     const code = cellAt(record.cells, columns.get("code"));
     const kind = readKind(cellAt(record.cells, columns.get("kind")));
     const before = problems.length;

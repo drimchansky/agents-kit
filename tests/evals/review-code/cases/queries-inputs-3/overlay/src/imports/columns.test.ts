@@ -86,6 +86,28 @@ test("reports every unreadable row with its line", () => {
   ]);
 });
 
+test("refuses a row with more cells than the header", () => {
+  const error = refusal("sku,quantity\nAB-1,1,000\n");
+  assert.equal(error.code, "invalid_csv");
+  assert.deepEqual(error.details, { problems: [{ line: 2, message: "the row has 3 cells but the header has 2" }], total: 1 });
+});
+
+test("reports a row with more cells than the header once, whatever else is wrong with it", () => {
+  const error = refusal("sku,quantity\nAB-1,3\nAB-2,4,\n,x,9,9\n");
+  assert.equal(error.code, "invalid_csv");
+  assert.equal(error.details.total, 2);
+  assert.deepEqual(error.details.problems, [
+    { line: 3, message: "the row has 3 cells but the header has 2" },
+    { line: 4, message: "the row has 4 cells but the header has 2" },
+  ]);
+});
+
+test("counts a row with several problems once in the message", () => {
+  const error = refusal("sku,quantity\n,\nAB-2,x\n");
+  assert.equal(error.message, "2 rows cannot be read");
+  assert.equal(error.details.total, 3);
+});
+
 test("caps the reported problems and keeps the full count", () => {
   const lines = Array.from({ length: 30 }, (_, index) => `AB-${index},x`);
   const error = refusal(`sku,quantity\n${lines.join("\n")}\n`);

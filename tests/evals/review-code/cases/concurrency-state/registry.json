@@ -39,7 +39,7 @@
     {
       "id": "dead-receipt-job-strands-transfer",
       "file": "src/jobs/handlers.ts",
-      "line": 26,
+      "line": 34,
       "problem": "A transfer enters receiving when the destination reports delivery, and only the receive_transfer job moves it on. When that job fails five times the worker marks it dead, and nothing revives a dead job or changes the transfer. The transfer then stays in receiving for good: receive answers transfer_not_receivable unless the status is in_transit, cancel requires requested, and the overdue sweep claims only in_transit transfers. The source's stock was deducted at dispatch and the destination is never credited, so the units are missing from both warehouses and no call or sweep recovers them. The handler has no last-attempt handling, unlike deliver_webhook beside it.",
       "breaks": "Most-missed class: state-logic edge cases. A state that only a job can leave has no exit once the job is dead. references/engineering/backend.md § Concurrency: \"For worker code, walk two instances, a sweep, and a delivery acting on the same item.\"",
       "origin": "harvested",

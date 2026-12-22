@@ -119,7 +119,7 @@ node scripts/review-eval.ts run <results> --launchers <file> --launcher my-revie
 
 ### What a run costs
 
-One run costs what one review of that case costs on your agent. The four diffs change 376 to 5,612 lines. As a guide, in December 2026 Claude Code's built-in review on Opus 5.5 cost $1.43 to $3.53 a run, depending on the case, and $29.35 for three runs of every case. A run took 4 to 12 minutes. One judge call cost about $0.04, so two passes over twelve runs cost about $1.
+One run costs what one review of that case costs on your agent. The four diffs change 376 to 5,654 lines. As a guide, in December 2026 Claude Code's built-in review on Opus 5.5 cost $1.43 to $3.53 a run, depending on the case, and $29.35 for three runs of every case. A run took 4 to 12 minutes. One judge call cost about $0.04, so two passes over twelve runs cost about $1.
 
 ### Read the report
 
@@ -137,7 +137,7 @@ Below the tables, each launcher has three sections:
 
 - **Cases** gives both catch rates per case. It also gives the lowest and highest planted catch rate and noise count among that case's runs.
 - **Entries** gives, for each registry entry, the share of runs that reported it. A second count gives the runs that mention it at a lower grade. That count separates a defect your skill saw and graded low from one it missed.
-- **Runs** gives each run's catch rates, cost, and noise count. The noise count is the number of `noise` entries the run reported.
+- **Runs** gives each run's catch rates, cost, and noise count. The noise count is the number of `noise` entries the run reported. A case whose registry holds no `noise` entry has no noise count.
 
 The report ends with four lists:
 
@@ -146,7 +146,7 @@ The report ends with four lists:
 - **Not counted or failed** lists the attempts that did not complete or do not count, with the reason.
 - **Unmatched findings** lists what your skill reported that no registry entry describes.
 
-A rate shown as not available has nothing to count. The clean case has no planted entry, so its planted catch rate is not available.
+A rate or a count shown as not available has nothing to count. The clean case has no planted entry and no `noise` entry, so its planted catch rate and its noise count are not available. What a review reports there appears under *Unmatched findings*.
 
 ### What a score does not show
 

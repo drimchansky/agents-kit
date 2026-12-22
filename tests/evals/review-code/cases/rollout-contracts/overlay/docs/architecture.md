@@ -50,7 +50,7 @@ Each warehouse has a `stock_version`. Applying an import, a move, and an adjustm
 
 ## Jobs
 
-`jobs` is a queue table. A worker claims the oldest due job with `FOR UPDATE SKIP LOCKED`, which also counts the attempt and sets a lease. The worker renews the lease while the handler runs. Each loop first returns jobs whose lease ran out to the queue.
+`jobs` is a queue table. A worker claims the oldest due job with `FOR UPDATE SKIP LOCKED`, which also counts the attempt and sets a lease. The worker renews the lease while the handler runs. Each loop first returns jobs whose lease ran out to the queue, or marks them `dead` if that was their fifth attempt. A job that goes `dead` this way has no handler left to record the failure, so a webhook delivery stays `pending` and an import stays `confirmed`.
 
 A handler that throws sends its job back with a delay that doubles from 30 seconds up to one hour. After five attempts the job is marked `dead`. Handlers are safe to run twice: applying an import checks the import's status under a row lock, delivering a webhook checks the delivery's status, and placing stock checks the warehouse's default location under the warehouse lock.
 

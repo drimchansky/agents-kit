@@ -1,5 +1,5 @@
 import { AppError } from "../domain/errors.ts";
-import type { CsvTable } from "./parse.ts";
+import type { CsvRecord, CsvTable } from "./parse.ts";
 
 export const MAX_REPORTED_PROBLEMS = 20;
 
@@ -40,6 +40,11 @@ export function requireRecords(table: CsvTable, maxRows: number, noun: string): 
   }
 }
 
+export function extraCells(header: readonly string[], record: CsvRecord): RowProblem | null {
+  if (record.cells.length <= header.length) return null;
+  return { line: record.line, message: `the row has ${record.cells.length} cells but the header has ${header.length}` };
+}
+
 export function cellAt(cells: readonly string[], index: number | undefined): string {
   return index === undefined ? "" : (cells[index] ?? "").trim();
 }
@@ -51,7 +56,8 @@ export function optionalText(cells: readonly string[], index: number | undefined
 
 export function refuseProblems(problems: readonly RowProblem[]): void {
   if (problems.length === 0) return;
-  throw new AppError("invalid_csv", `${problems.length} rows cannot be read`, {
+  const unreadable = new Set(problems.map(problem => problem.line)).size;
+  throw new AppError("invalid_csv", `${unreadable} rows cannot be read`, {
     problems: problems.slice(0, MAX_REPORTED_PROBLEMS),
     total: problems.length,
   });

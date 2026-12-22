@@ -42,6 +42,18 @@ test("lookup returns the known items by SKU", async () => {
   ]);
 });
 
+test("lookup keeps a path in the base URL, with or without a closing slash", async () => {
+  for (const baseUrl of ["https://gw.example/catalogue", "https://gw.example/catalogue/"]) {
+    const urls: string[] = [];
+    const fetchFake: typeof fetch = async url => {
+      urls.push(String(url));
+      return Response.json({ items: [] });
+    };
+    await createSupplierClient({ baseUrl, token: "tok-1", fetch: fetchFake }).lookup(["BX-100"]);
+    assert.deepEqual(urls, ["https://gw.example/catalogue/v2/items/lookup"]);
+  }
+});
+
 test("lookup asks in batches and makes no request for no SKUs", async () => {
   const asked: Asked[] = [];
   const client = catalogue(skus => Response.json({ items: skus.map(sku => ({ sku, name: sku })) }), asked);

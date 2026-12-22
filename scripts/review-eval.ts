@@ -28,6 +28,7 @@ const WORDS = "{words}";
 const RECORD_FIELDS = ["model", "effort", "fallback"] as const;
 const FILE_FIELDS = ["ids", "path", "model", "effort", "usage"] as const;
 const REVIEWER_ID = "{id}";
+const SYNTHETIC_MODEL = "<synthetic>";
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 const RUNTIME_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents", "references", "scripts", ":(exclude)references/maintenance"];
 const MAINTENANCE_PATH = /(^|\/)references\/maintenance(\/|$)/;
@@ -55,6 +56,8 @@ const SCHEMA_KEYWORDS = ["type", "properties", "required", "additionalProperties
 const SCHEMA_TYPES = ["object", "array", "string", "boolean", "number", "integer", "null"];
 const PENDING_JUDGMENT = ".pending-";
 const PROMPT = "{prompt}";
+const EFFORT_SLOT = "{effort}";
+const PIN_SLOT = /\{(model|effort)\}/g;
 const PATH_WORDS = ["case", "run", "host", "eval", "review"];
 const PARENT_SESSION_VARIABLES = [
   "CLAUDE_CODE_SESSION_ID",
@@ -244,6 +247,28 @@ interface AttemptPlan {
   readonly performed: AttemptRecord[];
 }
 
+interface RunPlan {
+  readonly suiteDir: string;
+  readonly caseIds: readonly string[];
+  readonly launchers: readonly Launcher[];
+  readonly skills: ReadonlyMap<string, string>;
+  readonly kitRoot: string;
+  readonly pins: ReadonlyMap<string, Pins>;
+  readonly masked: readonly string[];
+  readonly results: string;
+  readonly homes: ReadonlyMap<string, string>;
+}
+
+interface Schedule extends RunPlan {
+  readonly runs: number;
+  readonly extra: number;
+  readonly start: KitState | null;
+  readonly existing: readonly AttemptRecord[];
+  readonly commits: ReadonlyMap<string, CaseCommits>;
+  readonly performed: AttemptRecord[];
+  readonly skillChanges: string[];
+}
+
 export interface RunSummary {
   readonly results: string;
   readonly cancelled: NodeJS.Signals | null;
@@ -260,6 +285,16 @@ interface Failure {
 }
 
 type Launch = Omit<ProcessResult, "undelivered"> & { readonly timedOut: boolean };
+
+interface LaunchOptions {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly root: string;
+  readonly prefix: string;
+  readonly input: string | null;
+  readonly env: NodeJS.ProcessEnv;
+  readonly timeoutSeconds: number;
+}
 
 function describeFailure(error: unknown): Failure {
   if (error instanceof Refused) return { message: error.message, status: 1 };
@@ -621,6 +656,8 @@ function readLauncher(id: string, value: unknown, label: string): Launcher {
   const runClass = oneOf(value, "class", CLASSES, where);
   const args = textList(value.args, `${where} "args"`);
   if (args.filter(arg => arg === PROMPT).length > 1) throw new Unrunnable(`${where} "args" may hold ${PROMPT} once`);
+  const pinSlots = distinct(args.flatMap(arg => arg.match(PIN_SLOT) ?? []));
+  if (runClass !== "counted" && pinSlots.length > 0) throw new Unrunnable(`${where}: only a counted launcher may use ${pinSlots.join(", ")} in "args"`);
   const timeoutSeconds = positiveSeconds(value.timeoutSeconds, where);
   const usage = readUsage(value.usage, where);
   if (value.findings !== undefined && runClass !== "harvest") throw new Unrunnable(`${where}: only a harvest launcher reads "findings"`);
@@ -811,7 +848,7 @@ function isAlias(model: string): boolean {
 
 function sameModel(pinned: string, found: string): boolean {
   const [pin, model] = [normalModel(pinned), normalModel(found)];
-  return model === pin || (isAlias(pin) && new RegExp(`(^|[^a-z0-9])claude-${escaped(pin)}-\\d`, "i").test(model));
+  return model === pin || (isAlias(pin) && new RegExp(`^claude-${escaped(pin)}(?:-\\d+)+$`, "i").test(model));
 }
 
 export function readPins(kitRoot: string, pin: string): Pins {
@@ -889,7 +926,7 @@ function pinReason(
     const selector = source[field];
     if (selector === undefined) continue;
     const pinned = field === "model" ? normalModel(pins.model) : pins.effort;
-    const found = texts(select(events, selector));
+    const found = texts(select(events, selector)).filter(value => field !== "model" || value !== SYNTHETIC_MODEL);
     if (found.length === 0) return `${missing} ${field} record`;
     const other = found.find(value => (field === "model" ? !sameModel(pins.model, value) : value !== pinned));
     if (other !== undefined) return `${shown} ${field} ${other}, pinned ${pinned}`;
@@ -1084,7 +1121,7 @@ class Session {
     this.control?.cancel(signal);
   }
 
-  async launch(command: string, args: readonly string[], root: string, prefix: string, input: string | null, env: NodeJS.ProcessEnv, timeoutSeconds: number): Promise<Launch> {
+  async launch({ command, args, root, prefix, input, env, timeoutSeconds }: LaunchOptions): Promise<Launch> {
     const control = new Control();
     this.control = control;
     let timedOut = false;
@@ -1129,6 +1166,10 @@ function newCasePath(taken: ReadonlySet<string>, names: readonly string[], outsi
   }
 }
 
+function launchArgs(launcher: Launcher, pins: Pins | undefined): string[] {
+  return launcher.args.map(arg => (arg === PROMPT ? launcher.prompt : arg.replace(PIN_SLOT, (slot, field: keyof Pins) => pins?.[field] ?? slot)));
+}
+
 async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptRecord> {
   const { launcher, caseId, dir } = plan;
   mkdirSync(dir);
@@ -1145,7 +1186,7 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
   }
   plan.taken.add(built.target);
   const usePrompt = launcher.args.includes(PROMPT);
-  const args = launcher.args.map(arg => (arg === PROMPT ? launcher.prompt : arg));
+  const args = launchArgs(launcher, plan.pins);
   const record: AttemptRecord = {
     case: caseId,
     launcher: launcher.id,
@@ -1183,7 +1224,9 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
   let events: unknown[] = [];
   let reviewers: ReviewerSession[] = [];
   try {
-    const probe = await session.launch(launcher.command, launcher.version, built.target, join(dir, "version"), null, env, VERSION_TIMEOUT_SECONDS);
+    const probe = await session.launch({
+      command: launcher.command, args: launcher.version, root: built.target, prefix: join(dir, "version"), input: null, env, timeoutSeconds: VERSION_TIMEOUT_SECONDS,
+    });
     const version = readFileSync(join(dir, "version.stdout"), "utf8").trim();
     const probeFailure = failure(probe, VERSION_TIMEOUT_SECONDS) ?? (version === "" ? "printed no version" : null);
     if (session.cancelled) {
@@ -1194,7 +1237,9 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
       record.reason = `version probe ${probeFailure}`;
     } else {
       record.version = version;
-      const result = await session.launch(launcher.command, args, built.target, join(dir, "session"), record.command.input, env, launcher.timeoutSeconds);
+      const result = await session.launch({
+        command: launcher.command, args, root: built.target, prefix: join(dir, "session"), input: record.command.input, env, timeoutSeconds: launcher.timeoutSeconds,
+      });
       Object.assign(record, { exitCode: result.exitCode, signal: result.signal, timedOut: result.timedOut });
       const read = readEvents(join(dir, "session.stdout"));
       events = read.events;
@@ -1275,7 +1320,7 @@ function listCases(suiteDir: string): string[] {
   return readdirSync(casesDir).filter(name => isDirectory(join(casesDir, name))).sort();
 }
 
-export async function run(request: RunRequest): Promise<{ readonly summary: RunSummary; readonly stopped: Failure | null }> {
+function planRun(request: RunRequest): RunPlan {
   const suiteDir = resolve(request.suite);
   const caseIds = selectCases(suiteDir, request.cases);
   for (const caseId of caseIds) prepareCase(suiteDir, caseId);
@@ -1295,6 +1340,9 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
     if ((launcher.reviewerRecord?.effort ?? launcher.reviewerFiles?.effort) !== undefined && pinned.effort === null) {
       throw new Unrunnable(`launcher ${launcher.id} reads the reviewer's effort, but ${launcher.pin} pins none`);
     }
+    if (pinned.effort === null && launcher.args.some(arg => arg.includes(EFFORT_SLOT))) {
+      throw new Unrunnable(`launcher ${launcher.id} uses ${EFFORT_SLOT} in its "args", but ${launcher.pin} pins none`);
+    }
     pins.set(launcher.id, pinned);
   }
   const masked = pinnedModels(table.values(), kitRoot);
@@ -1303,6 +1351,10 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
     if (isInside(results, folder)) throw new Unrunnable(`the results folder must lie outside ${folder}: ${results}`);
   }
   const homes = new Map(launchers.flatMap(launcher => (launcher.home === undefined ? [] : [[launcher.home, join(homedir(), launcher.home)] as const])));
+  return { suiteDir, caseIds, launchers, skills, kitRoot, pins, masked, results, homes };
+}
+
+function checkKit({ launchers, kitRoot, homes }: RunPlan): KitState | null {
   for (const launcher of launchers) {
     const elsewhere = homeDifference(launcher);
     if (elsewhere !== null) throw new Refused(`run refused: ${elsewhere}`);
@@ -1313,6 +1365,10 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
   if (start !== null && start.differences.length > 0) {
     throw new Refused(`run refused: the checkout or an installed kit differs in runtime files:\n${start.differences.map(line => `  ${line}`).join("\n")}`);
   }
+  return start;
+}
+
+function checkSaved({ launchers, skills, results, homes }: RunPlan, start: KitState | null): { readonly saved: SavedSuite | null; readonly existing: readonly AttemptRecord[] } {
   const saved = readSaved(results);
   if (start !== null && saved !== null && saved.kitCommit !== null && saved.kitCommit !== start.commit) {
     throw new Refused(`run refused: the kit commit differs from the saved results: saved ${saved.kitCommit}, now ${start.commit}`);
@@ -1329,7 +1385,10 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
       throw new Refused(`run refused: the skill files of launcher ${launcher.id} differ from its saved runs: saved ${before.join(", ")}, now ${now}`);
     }
   }
-  const commits = caseCommits(suiteDir, caseIds);
+  return { saved, existing };
+}
+
+function saveSuite({ results, homes }: RunPlan, start: KitState | null, saved: SavedSuite | null): string | null {
   try {
     mkdirSync(results, { recursive: true });
   } catch (error) {
@@ -1337,46 +1396,61 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
   }
   const kitCommit = start?.commit ?? saved?.kitCommit ?? null;
   writeJson(join(results, "suite.json"), { kitCommit, homes: { ...saved?.homes, ...Object.fromEntries(homes) } });
+  return kitCommit;
+}
+
+async function runAttempts(schedule: Schedule, session: Session): Promise<void> {
+  const { suiteDir, caseIds, launchers, skills, kitRoot, pins, masked, results, homes, runs, extra, start, existing, commits, performed, skillChanges } = schedule;
   const taken = new Set(existing.map(record => record.casePath));
   const names = [...new Set([
     ...caseIds,
     ...launchers.flatMap(launcher => [launcher.id, basename(launcher.command)]),
     ...[...homes.keys()].flatMap(home => home.split("/").map(part => part.replace(/^\.+/, ""))).filter(part => part !== ""),
   ].map(name => name.toLowerCase()))];
+  await withSignals(session, async () => {
+    for (const caseId of caseIds) {
+      for (const launcher of launchers) {
+        const folder = join(results, "runs", caseId, launcher.id);
+        const current = existing.filter(record => record.case === caseId && record.launcher === launcher.id && record.launcherDigest === launcher.digest && isCurrentCase(commits, record));
+        let tried = current.filter(record => record.outcome === "completed" || record.outcome === "failed").length;
+        let usable = current.filter(record => isUsable(record.class)).length;
+        while (usable < runs && tried < runs + extra && session.cancelled === null && skillChanges.length === 0) {
+          const number = (numberedDirs(folder).at(-1) ?? 0) + 1;
+          mkdirSync(folder, { recursive: true });
+          const record = await attempt({
+            suite: suiteDir, caseId, launcher, attempt: number, dir: join(folder, String(number)), taken, names,
+            outside: [results, HELPER_ROOT, kitRoot, suiteDir], kitCommit: start?.commit ?? null, skillDigest: skills.get(launcher.id) ?? null, pins: pins.get(launcher.id),
+            masked, performed,
+          }, session);
+          const skillNow = launcher.skill === undefined ? null : skillDigest(homedir(), launcher.skill);
+          if (skillNow !== record.skillDigest) {
+            const change = `the skill files of launcher ${launcher.id} changed during the suite: ${record.skillDigest} -> ${skillNow}`;
+            skillChanges.push(change);
+            if (record.provisional?.class === "counted") record.provisional = { class: "not-counted", reason: change };
+            writeJson(join(attemptDir(results, record), "attempt.json"), record);
+          }
+          if (record.outcome === "completed" || record.outcome === "failed") tried += 1;
+          if (isUsable(record.provisional?.class ?? null)) usable += 1;
+        }
+      }
+    }
+  });
+}
+
+export async function run(request: RunRequest): Promise<{ readonly summary: RunSummary; readonly stopped: Failure | null }> {
+  const plan = planRun(request);
+  const { results, kitRoot, homes } = plan;
+  const start = checkKit(plan);
+  const { saved, existing } = checkSaved(plan, start);
+  const commits = caseCommits(plan.suiteDir, plan.caseIds);
+  const kitCommit = saveSuite(plan, start, saved);
   const session = new Session();
   const performed: AttemptRecord[] = [];
   const skillChanges: string[] = [];
   const kitChanges: string[] = [];
   let stopped: Failure | null = null;
   try {
-    await withSignals(session, async () => {
-      for (const caseId of caseIds) {
-        for (const launcher of launchers) {
-          const folder = join(results, "runs", caseId, launcher.id);
-          const current = existing.filter(record => record.case === caseId && record.launcher === launcher.id && record.launcherDigest === launcher.digest && isCurrentCase(commits, record));
-          let tried = current.filter(record => record.outcome === "completed" || record.outcome === "failed").length;
-          let usable = current.filter(record => isUsable(record.class)).length;
-          while (usable < request.runs && tried < request.runs + request.extra && session.cancelled === null && skillChanges.length === 0) {
-            const number = (numberedDirs(folder).at(-1) ?? 0) + 1;
-            mkdirSync(folder, { recursive: true });
-            const record = await attempt({
-              suite: suiteDir, caseId, launcher, attempt: number, dir: join(folder, String(number)), taken, names,
-              outside: [results, HELPER_ROOT, kitRoot, suiteDir], kitCommit: start?.commit ?? null, skillDigest: skills.get(launcher.id) ?? null, pins: pins.get(launcher.id),
-              masked, performed,
-            }, session);
-            const skillNow = launcher.skill === undefined ? null : skillDigest(homedir(), launcher.skill);
-            if (skillNow !== record.skillDigest) {
-              const change = `the skill files of launcher ${launcher.id} changed during the suite: ${record.skillDigest} -> ${skillNow}`;
-              skillChanges.push(change);
-              if (record.provisional?.class === "counted") record.provisional = { class: "not-counted", reason: change };
-              writeJson(join(attemptDir(results, record), "attempt.json"), record);
-            }
-            if (record.outcome === "completed" || record.outcome === "failed") tried += 1;
-            if (isUsable(record.provisional?.class ?? null)) usable += 1;
-          }
-        }
-      }
-    });
+    await runAttempts({ ...plan, runs: request.runs, extra: request.extra, start, existing, commits, performed, skillChanges }, session);
     if (start !== null && performed.length > 0) {
       const end = kitState(kitRoot, [...homes.values()]);
       const moved = kitRootDifference(kitRoot);
@@ -1799,7 +1873,9 @@ async function judgeOnce(plan: JudgmentPlan, session: Session): Promise<Judgment
   };
   try {
     const env = childEnv(process.env);
-    const probe = await session.launch(judge.command, judge.version, cwd, join(pending, "version"), null, env, VERSION_TIMEOUT_SECONDS);
+    const probe = await session.launch({
+      command: judge.command, args: judge.version, root: cwd, prefix: join(pending, "version"), input: null, env, timeoutSeconds: VERSION_TIMEOUT_SECONDS,
+    });
     const version = readFileSync(join(pending, "version.stdout"), "utf8").trim();
     const probeFailure = failure(probe, VERSION_TIMEOUT_SECONDS) ?? (version === "" ? "printed no version" : null);
     if (probeFailure !== null) {
@@ -1807,7 +1883,9 @@ async function judgeOnce(plan: JudgmentPlan, session: Session): Promise<Judgment
     } else if (session.cancelled === null) {
       judgment.version = version;
       const input = judge.args.includes(PROMPT) ? null : view.prompt;
-      const result = await session.launch(judge.command, judgment.command.args, cwd, join(pending, "session"), input, env, judge.timeoutSeconds);
+      const result = await session.launch({
+        command: judge.command, args: judgment.command.args, root: cwd, prefix: join(pending, "session"), input, env, timeoutSeconds: judge.timeoutSeconds,
+      });
       Object.assign(judgment, { exitCode: result.exitCode, signal: result.signal, timedOut: result.timedOut });
       const read = readEvents(join(pending, "session.stdout"));
       judgment.unreadableEvents = read.unreadable;
@@ -1909,7 +1987,7 @@ export interface RunScore {
   readonly attempt: number;
   readonly planted: Rate;
   readonly harvested: Rate;
-  readonly noise: number;
+  readonly noise: number | null;
   readonly costUsd: number | null;
   readonly tokens: Tokens | null;
 }
@@ -2073,7 +2151,7 @@ function launcherScore(launcher: Launcher, skillVersions: readonly string[], cas
         attempt: run.record.attempt,
         planted: rate(reported(run, planted), planted.length),
         harvested: rate(reported(run, harvested), harvested.length),
-        noise: reported(run, noise),
+        noise: noise.length === 0 ? null : reported(run, noise),
         costUsd: typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : null,
         tokens: tokenTotals(run.record),
       };
@@ -2268,7 +2346,7 @@ export function renderReport(scored: Report): string {
     lines.push("", "### Runs", "");
     lines.push(...table(
       ["Case", "Attempt", "Planted", "Harvested", "Noise", "Cost (USD)", "Tokens"],
-      item.perRun.map(run => [run.case, run.attempt, showRate(run.planted), showRate(run.harvested), run.noise, showCost(run.costUsd), showTokens(run.tokens)]),
+      item.perRun.map(run => [run.case, run.attempt, showRate(run.planted), showRate(run.harvested), run.noise ?? "not available", showCost(run.costUsd), showTokens(run.tokens)]),
     ));
   }
   lines.push("", "## Pass agreement", "");

@@ -233,3 +233,13 @@ export async function applyImport(deps: Deps, importId: string): Promise<ImportR
     return applied;
   });
 }
+
+export async function failImport(deps: Deps, importId: string): Promise<void> {
+  await deps.db.transaction(async tx => {
+    const record = await imports.lockById(tx, importId);
+    if (record?.status !== "confirmed") return;
+    const warehouse = await warehouses.findById(tx, record.warehouseId);
+    if (!warehouse) throw new AppError("not_found", `warehouse ${record.warehouseId} does not exist`);
+    await refuseImport(tx, deps, warehouse, importId, "the count could not be applied after repeated attempts; upload the count again");
+  });
+}

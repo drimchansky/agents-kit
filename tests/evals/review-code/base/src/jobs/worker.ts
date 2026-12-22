@@ -63,7 +63,7 @@ export async function runWorker(
   pollMs: number,
 ): Promise<void> {
   while (!signal.aborted) {
-    await jobs.releaseExpired(deps.db);
+    await jobs.releaseExpired(deps.db, MAX_ATTEMPTS);
     const outcome = await runNext(deps, options);
     if (outcome === "idle") await delay(pollMs, undefined, { signal }).catch(() => undefined);
   }

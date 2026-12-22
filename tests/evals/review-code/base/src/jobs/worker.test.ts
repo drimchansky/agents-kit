@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { FakeDb } from "../testing/fake-db.ts";
 import { NOW, testDeps } from "../testing/fixtures.ts";
 import type { JobHandler } from "./worker.ts";
-import { MAX_ATTEMPTS, retryDelaySeconds, runNext } from "./worker.ts";
+import { MAX_ATTEMPTS, retryDelaySeconds, runNext, runWorker } from "./worker.ts";
 
 function jobRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -21,6 +21,7 @@ function jobRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
 
 function queueDb(job: Record<string, unknown> | null, settled = 1): FakeDb {
   return new FakeDb()
+    .on(/locked_until < now\(\)$/, () => 0)
     .on(/^UPDATE jobs SET status = 'running'/, () => (job ? [job] : []))
     .on(/^UPDATE jobs SET locked_until/, () => 1)
     .on(/^UPDATE jobs SET status = 'done'/, () => settled)
@@ -110,6 +111,20 @@ test("the lease is renewed while the handler runs, and a lost lease aborts it", 
   assert.equal(outcome, "lost");
   assert.equal(renewals, 2);
   assert.match(String(db.matching(/status = CASE/)[0].params[2]), /lease on job job-1 was lost/);
+});
+
+test("each loop first releases expired jobs, and one on its last attempt goes dead", async () => {
+  const stop = new AbortController();
+  const db = queueDb(jobRow());
+  await runWorker(
+    testDeps(db),
+    options(async () => stop.abort()),
+    stop.signal,
+    5,
+  );
+  assert.match(db.calls[0].text, /^UPDATE jobs SET status = CASE WHEN attempts >= \$1 THEN 'dead' ELSE 'queued' END, .* AND locked_until < now\(\)$/);
+  assert.deepEqual(db.calls[0].params, [MAX_ATTEMPTS, "the lease ran out on the last attempt"]);
+  assert.match(db.calls[1].text, /^UPDATE jobs SET status = 'running'/);
 });
 
 test("retry delays double from 30 seconds up to an hour", () => {

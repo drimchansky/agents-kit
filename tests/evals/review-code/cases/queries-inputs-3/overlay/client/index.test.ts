@@ -29,6 +29,18 @@ test("listItems sends the key, the actor, and the paging query", async () => {
   assert.deepEqual(sent[0].headers, { "x-api-key": "k".repeat(24), "x-actor": "dana" });
 });
 
+test("a path in the base URL is kept, with or without a closing slash", async () => {
+  for (const baseUrl of ["https://gw.example/stock", "https://gw.example/stock/"]) {
+    const urls: string[] = [];
+    const fetchFake: typeof fetch = async url => {
+      urls.push(String(url));
+      return Response.json({ items: [], nextCursor: null });
+    };
+    await createClient({ baseUrl, apiKey: "k".repeat(24), fetch: fetchFake }).listItems("north", { limit: 20 });
+    assert.deepEqual(urls, ["https://gw.example/stock/warehouses/north/items?limit=20"]);
+  }
+});
+
 test("allItems follows cursors to the last page", async () => {
   const sent: Sent[] = [];
   const client = clientWith(

@@ -36,6 +36,17 @@ test("reports bad codes, bad kinds, and repeated codes together", () => {
   ]);
 });
 
+test("refuses a row with more cells than the header", () => {
+  const error = refusal("code\nA-01\nA-02,quarantine\n");
+  assert.equal(error.code, "invalid_csv");
+  assert.deepEqual(error.details, { problems: [{ line: 3, message: "the row has 2 cells but the header has 1" }], total: 1 });
+});
+
+test("reports a row with more cells than the header once, whatever else is wrong with it", () => {
+  const error = refusal("code\nA-01\nB 01,\n");
+  assert.deepEqual(error.details, { problems: [{ line: 3, message: "the row has 2 cells but the header has 1" }], total: 1 });
+});
+
 test("refuses unknown and missing columns, an empty list, and a list that is too long", () => {
   assert.deepEqual(refusal("code,zone\nA-01,north\n").details, { unknown: ["zone"] });
   assert.deepEqual(refusal("kind\nstorage\n").details, { missing: ["code"] });

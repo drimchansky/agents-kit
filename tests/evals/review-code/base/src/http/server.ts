@@ -33,11 +33,21 @@ function send(response: ServerResponse, result: HttpResponse): void {
   response.end(payload);
 }
 
+function requestUrl(message: IncomingMessage): URL {
+  try {
+    return new URL(message.url ?? "/", "http://localhost");
+  } catch {
+    throw new AppError("bad_request", "the request target cannot be read as a path");
+  }
+}
+
 export function createHttpServer(route: (request: IncomingRequest) => Promise<HttpResponse>): Server {
   return createServer((message, response) => {
-    const url = new URL(message.url ?? "/", "http://localhost");
     readBody(message)
-      .then(body => route({ method: message.method ?? "GET", path: url.pathname, query: url.searchParams, headers: headerMap(message), body }))
+      .then(body => {
+        const url = requestUrl(message);
+        return route({ method: message.method ?? "GET", path: url.pathname, query: url.searchParams, headers: headerMap(message), body });
+      })
       .catch(error => errorResponse(error instanceof AppError ? error : new AppError("internal", "the request could not be read")))
       .then(result => send(response, result));
   });

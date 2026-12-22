@@ -21,6 +21,7 @@ function jobRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
 
 function queueDb(job: Record<string, unknown> | null, settled = 1): FakeDb {
   return new FakeDb()
+    .on(/locked_until < now\(\)$/, () => 0)
     .on(/^UPDATE jobs SET status = 'running'/, () => (job ? [job] : []))
     .on(/^UPDATE jobs SET locked_until/, () => 1)
     .on(/^UPDATE jobs SET status = 'done'/, () => settled)
@@ -165,7 +166,7 @@ test("a sweep that throws is logged, and the next sweep still runs", async () =>
 
 test("the worker runs its sweeps after it returns expired jobs and before it takes one", async () => {
   const stop = new AbortController();
-  const db = queueDb(null).on(/^UPDATE jobs SET status = 'queued'/, () => 0);
+  const db = queueDb(null);
   const order: string[] = [];
   const sweeps = [
     {
@@ -180,10 +181,23 @@ test("the worker runs its sweeps after it returns expired jobs and before it tak
   await runWorker(testDeps(db), { ...options(async () => undefined), sweeps }, stop.signal, 5);
 
   assert.deepEqual(order, ["sweep after 1 statements"]);
-  assert.deepEqual(
-    db.calls.map(call => /status = '(\w+)'/.exec(call.text)?.[1]),
-    ["queued", "running"],
+  assert.equal(db.calls.length, 2);
+  assert.match(db.calls[0].text, /locked_until < now\(\)$/);
+  assert.match(db.calls[1].text, /^UPDATE jobs SET status = 'running'/);
+});
+
+test("each loop first releases expired jobs, and one on its last attempt goes dead", async () => {
+  const stop = new AbortController();
+  const db = queueDb(jobRow());
+  await runWorker(
+    testDeps(db),
+    options(async () => stop.abort()),
+    stop.signal,
+    5,
   );
+  assert.match(db.calls[0].text, /^UPDATE jobs SET status = CASE WHEN attempts >= \$1 THEN 'dead' ELSE 'queued' END, .* AND locked_until < now\(\)$/);
+  assert.deepEqual(db.calls[0].params, [MAX_ATTEMPTS, "the lease ran out on the last attempt"]);
+  assert.match(db.calls[1].text, /^UPDATE jobs SET status = 'running'/);
 });
 
 test("retry delays double from 30 seconds up to an hour", () => {

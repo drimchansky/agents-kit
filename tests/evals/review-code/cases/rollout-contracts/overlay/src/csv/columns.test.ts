@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AppError } from "../domain/errors.ts";
-import { MAX_REPORTED_PROBLEMS, cellAt, columnName, indexColumns, optionalText, refuseProblems, requireRecords } from "./columns.ts";
+import { MAX_REPORTED_PROBLEMS, cellAt, columnName, extraCells, indexColumns, optionalText, refuseProblems, requireRecords } from "./columns.ts";
 import { parseCsv } from "./parse.ts";
 
 const SPEC = { required: ["code"], optional: ["kind", "shelf_note"] };
@@ -42,6 +42,26 @@ test("requireRecords refuses a file with no rows and one with too many", () => {
   assert.equal(large.message, "a list holds at most 2 rows");
   assert.deepEqual(large.details, { rows: 3 });
   requireRecords(parseCsv("code\nA\nB\n"), 2, "a list");
+});
+
+test("extraCells reports a row with more cells than the header and passes the others", () => {
+  const { header, records } = parseCsv("code,kind\nA-1\nA-2,bin\nA-3,bin,\n");
+  assert.deepEqual(
+    records.map(record => extraCells(header, record)),
+    [null, null, { line: 4, message: "the row has 3 cells but the header has 2" }],
+  );
+});
+
+test("refuseProblems counts a row with several problems once in the message", () => {
+  const error = refusal(() =>
+    refuseProblems([
+      { line: 2, message: "code is required" },
+      { line: 2, message: "kind is not one a location may have" },
+      { line: 4, message: "code is required" },
+    ]),
+  );
+  assert.equal(error.message, "2 rows cannot be read");
+  assert.equal(error.details.total, 3);
 });
 
 test("cellAt and optionalText trim cells and read a missing column as blank", () => {
