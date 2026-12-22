@@ -250,5 +250,10 @@
       },
       "hide": ["/code-review", "code-review", "Claude Code", "Claude", "Anthropic"]
     }
+  },
+  "reviews": {
+    "kit-on-claude-code": ["claude-kit", "claude-kit-n5"],
+    "kit-on-codex": ["codex-kit", "codex-kit-n5"],
+    "built-in-code-review": ["claude-code-review", "claude-code-review-default"]
   }
 }

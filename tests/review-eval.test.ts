@@ -1577,6 +1577,42 @@ describe("review-eval launcher table", { concurrency: 6 }, () => {
     assert.strictEqual(masked, "<name>'s <name> on <model> 5.6 (<model>) found nothing. <name>'s <name>.md applies.");
   });
 
+  test("the shipped table groups each review's launchers, and a launcher in no group is a review of its own", () => {
+    assert.deepStrictEqual([...readLaunchers(SHIPPED_SUITE).values()].map(launcher => [launcher.id, launcher.sameReview]), [
+      ["claude-kit", ["claude-kit", "claude-kit-n5"]],
+      ["codex-kit", ["codex-kit", "codex-kit-n5"]],
+      ["claude-kit-n5", ["claude-kit", "claude-kit-n5"]],
+      ["codex-kit-n5", ["codex-kit", "codex-kit-n5"]],
+      ["claude-code-review", ["claude-code-review", "claude-code-review-default"]],
+      ["claude-code-review-default", ["claude-code-review", "claude-code-review-default"]],
+    ]);
+    const alone = parseLaunchers({ launchers: { "claude-kit": SHIPPED_LAUNCHERS["claude-kit"] } }, "fixture table");
+    assert.deepStrictEqual(alone.get("claude-kit")!.sameReview, ["claude-kit"]);
+  });
+
+  test("a review group changes no launcher's digest", () => {
+    const entries = { "claude-kit": SHIPPED_LAUNCHERS["claude-kit"], "claude-kit-n5": SHIPPED_LAUNCHERS["claude-kit-n5"] };
+    const digests = (table: object) => [...parseLaunchers(table, "fixture table").values()].map(launcher => [launcher.id, launcher.digest]);
+    assert.deepStrictEqual(digests({ launchers: entries, reviews: { kit: ["claude-kit", "claude-kit-n5"] } }), digests({ launchers: entries }));
+    assert.deepStrictEqual(digests({ launchers: entries, reviews: { other: ["claude-kit-n5"] } }), digests({ launchers: entries }));
+  });
+
+  test("refuses a review group that is no list of this table's launcher ids, or that shares a launcher with another group", () => {
+    const entries = { "claude-kit": SHIPPED_LAUNCHERS["claude-kit"], "codex-kit": SHIPPED_LAUNCHERS["codex-kit"] };
+    const refusals: ReadonlyArray<readonly [unknown, RegExp]> = [
+      [["claude-kit"], /"reviews" must be an object of launcher id lists/],
+      [{ kit: "claude-kit" }, /review kit must be a list of non-empty strings/],
+      [{ kit: [] }, /review kit must name at least one launcher/],
+      [{ kit: ["claude-kit", "codex-cloud"] }, /review kit names unknown launcher codex-cloud/],
+      [{ kit: ["claude-kit"], other: ["codex-kit", "claude-kit"] }, /launcher claude-kit is in reviews kit and other/],
+      [{ kit: ["claude-kit", "claude-kit"] }, /review kit names launcher claude-kit twice/],
+    ];
+    for (const [reviews, message] of refusals) {
+      assert.throws(() => parseLaunchers({ launchers: entries, reviews }, "fixture table"), message);
+    }
+    assert.throws(() => parseLaunchers({ launchers: entries, groups: {} }, "fixture table"), /unsupported fields: groups/);
+  });
+
   test("each five-pass entry equals its one-pass entry apart from the pass count and the prompt's -n 5", () => {
     for (const id of ["claude-kit", "codex-kit"]) {
       assert.deepStrictEqual(SHIPPED_LAUNCHERS[`${id}-n5`], { ...SHIPPED_LAUNCHERS[id], passes: 5, prompt: `${SHIPPED_LAUNCHERS[id].prompt} -n 5` });
@@ -2315,6 +2351,20 @@ describe("review-eval launcher file", { concurrency: 4 }, () => {
     assert.deepStrictEqual([...readLaunchers(fixture.suite).keys()], ["claude-kit"]);
   });
 
+  test("a launcher file may group its own entries into a review, and may not name the suite's launchers there", () => {
+    const grouped = launcherFile("grouped.json", JSON.stringify({
+      launchers: { "outside-skill": OUTSIDE_ENTRY, "outside-skill-deep": OUTSIDE_ENTRY },
+      reviews: { outside: ["outside-skill", "outside-skill-deep"] },
+    }));
+    assert.deepStrictEqual([...readLaunchers(fixture.suite, grouped).values()].map(launcher => [launcher.id, launcher.sameReview]), [
+      ["claude-kit", ["claude-kit"]],
+      ["outside-skill", ["outside-skill", "outside-skill-deep"]],
+      ["outside-skill-deep", ["outside-skill", "outside-skill-deep"]],
+    ]);
+    const reaching = launcherFile("reaching.json", JSON.stringify({ launchers: { "outside-skill": OUTSIDE_ENTRY }, reviews: { mixed: ["outside-skill", "claude-kit"] } }));
+    assert.throws(() => readLaunchers(fixture.suite, reaching), { message: `${reaching}: review mixed names unknown launcher claude-kit` });
+  });
+
   test("run, judge, and report each stop on a refused launcher file before any launch", async () => {
     const taken = launcherFile("taken-run.json", JSON.stringify({ launchers: { "claude-kit": OUTSIDE_ENTRY } }));
     const absent = launcherFile("absent-judge.json", null);
@@ -2770,6 +2820,17 @@ describe("review-eval report", { concurrency: 6 }, () => {
     ]);
   });
 
+  test("gives any-grade shares equal to the catch rates when no run mentions an entry at a lower grade", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => [item.launcher, item.plantedAnyGrade, item.harvestedAnyGrade]), [
+      ["claude-kit", rateOf(3, 4), rateOf(1, 2)],
+      ["codex-kit", rateOf(2, 4), rateOf(1, 2)],
+    ]);
+  });
+
+  test("gives the harvested rate over other reviews' entries, not available for a launcher whose review supplied every one", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => [item.launcher, item.harvestedOthers]), [["claude-kit", rateOf(1, 2)], ["codex-kit", rateOf(0, 0)]]);
+  });
+
   test("gives each entry's catch rate across a launcher's judged runs of its case", () => {
     const rates = (launcher: string) => scored.launchers.find(item => item.launcher === launcher)!.entries.map(entry => [entry.id, entry.origin, entry.verdict, entry.reported, entry.of]);
     assert.deepStrictEqual(rates("claude-kit"), [
@@ -2864,6 +2925,10 @@ describe("review-eval report", { concurrency: 6 }, () => {
     assert.strictEqual(markdown.status, 0, markdown.stderr);
     assert.strictEqual(json.status, 0, json.stderr);
     assert.deepStrictEqual(JSON.parse(json.stdout), JSON.parse(JSON.stringify(scored)));
+    assert.deepStrictEqual(
+      JSON.parse(json.stdout).launchers.map((item: { launcher: string; plantedAnyGrade: object; harvestedAnyGrade: object }) => [item.launcher, item.plantedAnyGrade, item.harvestedAnyGrade]),
+      [["claude-kit", rateOf(3, 4), rateOf(1, 2)], ["codex-kit", rateOf(2, 4), rateOf(1, 2)]],
+    );
     const lines = markdown.stdout.split("\n");
     for (const line of [
       "# Review eval report",
@@ -2872,10 +2937,11 @@ describe("review-eval report", { concurrency: 6 }, () => {
       "- CLI version, codex-kit: codex-cli 0.179.0, codex-cli 0.180.0 (**mixed CLI versions**)",
       "- Judge model: claude-opus-5-5",
       `- End-of-suite install check: **the kit changed during a suite**: ${KIT_CHANGE}`,
-      "| claude-kit | 2 | 75% (3/4) | 50% (1/2) | $2.0000 | input_tokens 15, output_tokens 6 |",
-      "| codex-kit | 2 | 50% (2/4) | 50% (1/2) | not recorded | input_tokens 1650, cached_input_tokens 980, output_tokens 90, total_tokens 1050 |",
+      "| Launcher | Judged runs | Planted catch rate | Planted, any grade | Harvested catch rate | Harvested, any grade | Harvested, other reviews' entries | Mean cost (USD) | Mean tokens |",
+      "| claude-kit | 2 | 75% (3/4) | 75% (3/4) | 50% (1/2) | 50% (1/2) | 50% (1/2) | $2.0000 | input_tokens 15, output_tokens 6 |",
+      "| codex-kit | 2 | 50% (2/4) | 50% (2/4) | 50% (1/2) | 50% (1/2) | not available | not recorded | input_tokens 1650, cached_input_tokens 980, output_tokens 90, total_tokens 1050 |",
       `| ${CASE_ID} | 2 | 75% (3/4) | 50% (1/2) | 50% to 100% | 1 to 2 |`,
-      `| ${CASE_ID} | n2 | harvested | noise | 50% (1/2) | 0 |`,
+      `| ${CASE_ID} | n2 | harvested | noise | 50% (1/2) | 0 | no |`,
       `| ${CASE_ID} | 1 | 100% (2/2) | 0% (0/1) | 1 | $1.5000 | input_tokens 10, output_tokens 5 |`,
       "- Pass 1 and pass 2: 90% (9/10) of entry verdicts agree",
       `  - ${CASE_ID} · claude-kit · attempt 2 · p2: pass 1 not reported, pass 2 reported`,
@@ -2895,10 +2961,13 @@ describe("review-eval report", { concurrency: 6 }, () => {
     const first = report({ suite: small.suite, results: small.results, cases: [CASE_ID], kit: small.kit });
     assert.deepStrictEqual([first.launchers[0].planted, first.launchers[0].harvested, first.launchers[0].perRun[0].noise], [rateOf(0, 1), rateOf(0, 0), 1]);
     assert.strictEqual(first.launchers[0].harvested.rate, null);
+    assert.deepStrictEqual([first.launchers[0].plantedAnyGrade, first.launchers[0].harvestedAnyGrade], [rateOf(0, 1), rateOf(0, 0)]);
+    assert.ok(renderReport(first).split("\n").includes("| claude-kit | 1 | 0% (0/1) | 0% (0/1) | not available | not available | not available | not recorded | not recorded |"));
     assert.deepStrictEqual([first.mixedKitCommits, first.mixedVersions, first.kitChanged, first.agreement], [false, [], false, []]);
     write(small.suite, { [join("cases", CASE_ID, "registry.json")]: JSON.stringify({ entries: [ENTRY, { ...REGISTRY.entries[1], verdict: "must-catch" }] }) });
     const relabeled = report({ suite: small.suite, results: small.results, cases: [CASE_ID], kit: small.kit });
     assert.deepStrictEqual([relabeled.launchers[0].harvested, relabeled.launchers[0].perRun[0].noise, relabeled.awaiting], [rateOf(1, 1), null, []]);
+    assert.deepStrictEqual(relabeled.launchers[0].harvestedAnyGrade, rateOf(1, 1));
   });
 });
 
@@ -2914,6 +2983,8 @@ describe("review-eval report grades", { concurrency: 6 }, () => {
     savedVerdicts(fixture, "claude-kit", 1, "counted", 2, [], { grades: { p1: "major", p2: "absent", h1: "lower", n1: "lower", n2: "unstated" } });
     savedAttempt(fixture, "claude-kit", 2, { version: CLAUDE_VERSION }, claude);
     savedVerdicts(fixture, "claude-kit", 2, "counted", 1, [], { grades: { p1: "lower", p2: "major", h1: "absent", n1: "absent", n2: "lower" } });
+    savedAttempt(fixture, "codex-kit", 1, { version: "codex-cli 0.179.0" }, { "reply.md": CODEX_REPLY });
+    savedVerdicts(fixture, "codex-kit", 1, "counted", 1, [], { grades: { p1: "absent", p2: "absent", h1: "lower", n1: "lower", n2: "lower" } });
     scored = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
   });
 
@@ -2925,6 +2996,13 @@ describe("review-eval report grades", { concurrency: 6 }, () => {
 
   test("counts a noise entry as noise when it is reported, never when it is mentioned at a lower grade", () => {
     assert.deepStrictEqual(scored.launchers[0].perRun.map(run => run.noise), [1, 0]);
+  });
+
+  test("gives the share of must-catch entries reported or mentioned at any grade, above the catch rate by the lower-grade mentions and without noise entries", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => [item.launcher, item.planted, item.plantedAnyGrade, item.harvested, item.harvestedAnyGrade]), [
+      ["claude-kit", rateOf(2, 4), rateOf(4, 4), rateOf(1, 2), rateOf(1, 2)],
+      ["codex-kit", rateOf(0, 2), rateOf(0, 2), rateOf(0, 1), rateOf(1, 1)],
+    ]);
   });
 
   test("gives each entry the runs that mention it at a lower grade apart from the runs that report it", () => {
@@ -2946,9 +3024,12 @@ describe("review-eval report grades", { concurrency: 6 }, () => {
   test("prints the lower-grade column and names a lower-grade verdict in a disagreement", () => {
     const lines = renderReport(scored).split("\n");
     for (const line of [
-      "| Case | Entry | Origin | Verdict | Reported | Runs with a lower-grade mention |",
-      `| ${CASE_ID} | n1 | harvested | noise | 0% (0/2) | 1 |`,
-      `| ${CASE_ID} | h1 | harvested | must-catch | 50% (1/2) | 0 |`,
+      "| Launcher | Judged runs | Planted catch rate | Planted, any grade | Harvested catch rate | Harvested, any grade | Harvested, other reviews' entries | Mean cost (USD) | Mean tokens |",
+      "| claude-kit | 2 | 50% (2/4) | 100% (4/4) | 50% (1/2) | 50% (1/2) | 50% (1/2) | not recorded | not recorded |",
+      "| codex-kit | 1 | 0% (0/2) | 0% (0/2) | 0% (0/1) | 100% (1/1) | not available | not recorded | not recorded |",
+      "| Case | Entry | Origin | Verdict | Reported | Runs with a lower-grade mention | Supplied by this review |",
+      `| ${CASE_ID} | n1 | harvested | noise | 0% (0/2) | 1 | no |`,
+      `| ${CASE_ID} | h1 | harvested | must-catch | 50% (1/2) | 0 | no |`,
       `  - ${CASE_ID} · claude-kit · attempt 1 · p2: pass 1 reported at a lower grade, pass 2 not reported`,
       `  - ${CASE_ID} · claude-kit · attempt 1 · h1: pass 1 reported, pass 2 reported at a lower grade`,
     ]) {
@@ -2982,7 +3063,7 @@ describe("review-eval report on skills from outside the kit", { concurrency: 6 }
     savedVerdicts(fixture, "claude-kit", 1, "counted", 1, ["p1", "h1"]);
     kitOnly = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
     savedAttempt(fixture, "outside-one", 1, { version: CLAUDE_VERSION, skillDigest: first, usage: { costUsd: 1 } }, reply);
-    savedVerdicts(fixture, "outside-one", 1, "counted", 1, ["p1", "p2", "n1"]);
+    savedVerdicts(fixture, "outside-one", 1, "counted", 1, ["p1", "p2", "n1"], { grades: { h1: "lower" } });
     savedAttempt(fixture, "outside-two", 1, { version: CLAUDE_VERSION, skillDigest: first }, reply);
     savedVerdicts(fixture, "outside-two", 1, "counted", 1, ["p1"]);
     savedAttempt(fixture, "outside-two", 2, { version: CLAUDE_VERSION, skillDigest: second, class: "not-counted", classReason: "session exit status 1" }, reply);
@@ -3001,22 +3082,31 @@ describe("review-eval report on skills from outside the kit", { concurrency: 6 }
     ]);
   });
 
+  test("gives a plain launcher the any-grade shares a kit launcher gets", () => {
+    assert.deepStrictEqual(scored.launchers.map(item => [item.launcher, item.plantedAnyGrade, item.harvestedAnyGrade]), [
+      ["claude-kit", { reported: 1, of: 2, rate: 0.5 }, { reported: 1, of: 1, rate: 1 }],
+      ["outside-bare", { reported: 0, of: 2, rate: 0 }, { reported: 0, of: 1, rate: 0 }],
+      ["outside-one", { reported: 2, of: 2, rate: 1 }, { reported: 1, of: 1, rate: 1 }],
+      ["outside-two", { reported: 1, of: 2, rate: 0.5 }, { reported: 0, of: 1, rate: 0 }],
+    ]);
+  });
+
   test("leaves a kit launcher's scores and rows as they are without the outside runs", () => {
     assert.deepStrictEqual(scored.launchers[0], kitOnly.launchers[0]);
     const without = renderReport(kitOnly).split("\n");
     const scores = section("## Scores");
     assert.deepStrictEqual(scores, without.slice(without.indexOf("## Scores") + 1, without.indexOf("## claude-kit")));
-    assert.deepStrictEqual(rows("## Scores").slice(1), ["| claude-kit | 1 | 50% (1/2) | 100% (1/1) | $2.0000 | not recorded |"]);
+    assert.deepStrictEqual(rows("## Scores").slice(1), ["| claude-kit | 1 | 50% (1/2) | 50% (1/2) | 100% (1/1) | 100% (1/1) | 100% (1/1) | $2.0000 | not recorded |"]);
     assert.deepStrictEqual(section("## claude-kit"), without.slice(without.indexOf("## claude-kit") + 1, without.indexOf("## Pass agreement")));
     assert.strictEqual(without.includes("## Skills from outside the kit"), false);
   });
 
   test("shows a plain launcher only in the table for skills from outside the kit, with its skill version, a mixed mark, or not declared", () => {
     assert.deepStrictEqual(rows("## Skills from outside the kit"), [
-      "| Launcher | Skill version | Judged runs | Planted catch rate | Harvested catch rate | Mean cost (USD) | Mean tokens |",
-      "| outside-bare | not declared | 1 | 0% (0/2) | 0% (0/1) | not recorded | not recorded |",
-      `| outside-one | ${first.slice(0, 12)} | 1 | 100% (2/2) | 0% (0/1) | $1.0000 | not recorded |`,
-      `| outside-two | ${first.slice(0, 12)}, ${second.slice(0, 12)} (**mixed skill versions**) | 1 | 50% (1/2) | 0% (0/1) | not recorded | not recorded |`,
+      "| Launcher | Skill version | Judged runs | Planted catch rate | Planted, any grade | Harvested catch rate | Harvested, any grade | Harvested, other reviews' entries | Mean cost (USD) | Mean tokens |",
+      "| outside-bare | not declared | 1 | 0% (0/2) | 0% (0/2) | 0% (0/1) | 0% (0/1) | 0% (0/1) | not recorded | not recorded |",
+      `| outside-one | ${first.slice(0, 12)} | 1 | 100% (2/2) | 100% (2/2) | 0% (0/1) | 100% (1/1) | 0% (0/1) | $1.0000 | not recorded |`,
+      `| outside-two | ${first.slice(0, 12)}, ${second.slice(0, 12)} (**mixed skill versions**) | 1 | 50% (1/2) | 50% (1/2) | 0% (0/1) | 0% (0/1) | 0% (0/1) | not recorded | not recorded |`,
     ]);
     for (const line of [
       "- Skill version, outside-bare: not declared",
@@ -3038,7 +3128,115 @@ describe("review-eval report on skills from outside the kit", { concurrency: 6 }
     savedVerdicts(fixture, "outside-bare", 1, "counted", 1, ["p1"]);
     const alone = renderReport(report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit })).split("\n");
     assert.ok(alone.includes("No kit launcher has a counted run."));
-    assert.ok(alone.includes("| outside-bare | not declared | 1 | 50% (1/2) | 0% (0/1) | not recorded | not recorded |"));
+    assert.ok(alone.includes("| outside-bare | not declared | 1 | 50% (1/2) | 50% (1/2) | 0% (0/1) | 0% (0/1) | 0% (0/1) | not recorded | not recorded |"));
+  });
+});
+
+describe("review-eval report on other reviews' entries", { concurrency: 6 }, () => {
+  const rateOf = (reported: number, of: number) => ({ reported, of, rate: of === 0 ? null : reported / of });
+  const planted = { ...ENTRY, id: "p1", origin: "planted", verdict: "must-catch" };
+  const harvestedBy = (id: string, verdict: string, ...reportedBy: string[]) => ({ ...ENTRY, id, origin: "harvested", reportedBy, verdict });
+  const launchers = { "claude-kit": shipped("claude-kit"), "claude-kit-n5": shipped("claude-kit-n5"), "codex-kit": shipped("codex-kit") };
+  const rates = (scores: ReturnType<typeof report>) => scores.launchers.map(item => [item.launcher, item.harvested, item.harvestedOthers]);
+  let fixture: ReportFixture;
+  let ungrouped: ReturnType<typeof report>;
+  let scored: ReturnType<typeof report>;
+
+  before(() => {
+    const base = makeReportFixture([
+      planted, harvestedBy("h-a", "must-catch", "claude-kit"), harvestedBy("h-b", "must-catch", "claude-kit-n5"), harvestedBy("h-c", "must-catch", "codex-kit"),
+      harvestedBy("n-a", "noise", "codex-kit"), harvestedBy("n-b", "noise", "claude-kit"),
+    ]);
+    write(base.suite, { "launchers.json": JSON.stringify({ launchers }) });
+    fixture = { ...base, context: judgeContext(base.suite, base.kit, [CASE_ID]) };
+    const claude = { "reply.md": CLAUDE_REPLY };
+    savedAttempt(fixture, "claude-kit", 1, { version: CLAUDE_VERSION }, claude);
+    savedVerdicts(fixture, "claude-kit", 1, "counted", 1, ["p1", "h-a", "h-c", "n-a"]);
+    savedAttempt(fixture, "claude-kit", 2, { version: CLAUDE_VERSION }, claude);
+    savedVerdicts(fixture, "claude-kit", 2, "counted", 1, ["h-b"]);
+    savedAttempt(fixture, "claude-kit-n5", 1, { version: CLAUDE_VERSION }, claude);
+    savedVerdicts(fixture, "claude-kit-n5", 1, "counted", 1, ["h-a", "h-b"]);
+    savedAttempt(fixture, "codex-kit", 1, { version: "codex-cli 0.179.0" }, { "reply.md": CODEX_REPLY });
+    savedVerdicts(fixture, "codex-kit", 1, "counted", 1, ["h-a", "h-c", "n-b"]);
+    ungrouped = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
+    write(fixture.suite, { "launchers.json": JSON.stringify({ launchers, reviews: { "kit-on-claude-code": ["claude-kit", "claude-kit-n5"] } }) });
+    scored = report({ suite: fixture.suite, results: fixture.results, cases: [], kit: fixture.kit });
+  });
+
+  test("an ungrouped launcher leaves out only the harvested entries it reported itself, and neither planted nor noise entries count", () => {
+    assert.deepStrictEqual(rates(ungrouped), [
+      ["claude-kit", rateOf(3, 6), rateOf(2, 4)],
+      ["claude-kit-n5", rateOf(2, 3), rateOf(1, 2)],
+      ["codex-kit", rateOf(2, 3), rateOf(1, 2)],
+    ]);
+  });
+
+  test("two grouped launchers each leave out the entries the other reported", () => {
+    assert.deepStrictEqual(rates(scored), [
+      ["claude-kit", rateOf(3, 6), rateOf(1, 2)],
+      ["claude-kit-n5", rateOf(2, 3), rateOf(0, 1)],
+      ["codex-kit", rateOf(2, 3), rateOf(1, 2)],
+    ]);
+  });
+
+  test("counts the same saved runs after a review group is added", () => {
+    const kept = (scores: ReturnType<typeof report>) => scores.launchers.map(item => [item.launcher, item.runs, item.planted, item.harvested, item.harvestedAnyGrade]);
+    assert.deepStrictEqual([ungrouped.notCounted, scored.notCounted, scored.awaiting], [[], [], []]);
+    assert.deepStrictEqual(kept(scored), kept(ungrouped));
+    assert.deepStrictEqual(kept(scored).map(([id, runs]) => [id, runs]), [["claude-kit", 2], ["claude-kit-n5", 1], ["codex-kit", 1]]);
+  });
+
+  test("says for each harvested entry whether the launcher's review supplied it, and for no planted entry", () => {
+    const marks = (scores: ReturnType<typeof report>, id: string) => scores.launchers.find(item => item.launcher === id)!.entries.map(entry => [entry.id, entry.suppliedByOwnReview]);
+    assert.deepStrictEqual(marks(scored, "claude-kit"), [["p1", null], ["h-a", true], ["h-b", true], ["h-c", false], ["n-a", false], ["n-b", true]]);
+    assert.deepStrictEqual(marks(scored, "claude-kit-n5"), marks(scored, "claude-kit"));
+    assert.deepStrictEqual(marks(scored, "codex-kit"), [["p1", null], ["h-a", false], ["h-b", false], ["h-c", true], ["n-a", true], ["n-b", false]]);
+    assert.deepStrictEqual(marks(ungrouped, "claude-kit"), [["p1", null], ["h-a", true], ["h-b", false], ["h-c", false], ["n-a", false], ["n-b", true]]);
+  });
+
+  test("shows the rate over one entry when the launcher's review supplied the other, and not available when it supplied every one", () => {
+    const pair = makeReportFixture([planted, harvestedBy("h-x", "must-catch", "codex-kit"), harvestedBy("h-y", "must-catch", "claude-code-review")]);
+    savedAttempt(pair, "codex-kit", 1, { version: "codex-cli 0.179.0" }, { "reply.md": CODEX_REPLY });
+    savedVerdicts(pair, "codex-kit", 1, "counted", 1, ["p1", "h-x"]);
+    const one = report({ suite: pair.suite, results: pair.results, cases: [], kit: pair.kit });
+    assert.deepStrictEqual([one.launchers[0].harvested, one.launchers[0].harvestedOthers], [rateOf(1, 2), rateOf(0, 1)]);
+    write(pair.suite, { [join("cases", CASE_ID, "registry.json")]: JSON.stringify({ entries: [
+      planted, harvestedBy("h-x", "must-catch", "codex-kit"), harvestedBy("h-y", "must-catch", "codex-kit", "claude-code-review"),
+    ] }) });
+    const every = report({ suite: pair.suite, results: pair.results, cases: [], kit: pair.kit });
+    assert.deepStrictEqual([every.launchers[0].harvested, every.launchers[0].harvestedOthers, every.awaiting], [rateOf(1, 2), rateOf(0, 0), []]);
+    assert.ok(renderReport(every).split("\n").includes("| codex-kit | 1 | 100% (1/1) | 100% (1/1) | 50% (1/2) | 50% (1/2) | not available | not recorded | not recorded |"));
+  });
+
+  test("prints the rate in the score table and the mark in the entries table, and report --json carries both", async () => {
+    const lines = renderReport(scored).split("\n");
+    for (const line of [
+      "| Launcher | Judged runs | Planted catch rate | Planted, any grade | Harvested catch rate | Harvested, any grade | Harvested, other reviews' entries | Mean cost (USD) | Mean tokens |",
+      "| claude-kit | 2 | 50% (1/2) | 50% (1/2) | 50% (3/6) | 50% (3/6) | 50% (1/2) | not recorded | not recorded |",
+      "| claude-kit-n5 | 1 | 0% (0/1) | 0% (0/1) | 66.7% (2/3) | 66.7% (2/3) | 0% (0/1) | not recorded | not recorded |",
+      "| codex-kit | 1 | 0% (0/1) | 0% (0/1) | 66.7% (2/3) | 66.7% (2/3) | 50% (1/2) | not recorded | not recorded |",
+      "| Case | Entry | Origin | Verdict | Reported | Runs with a lower-grade mention | Supplied by this review |",
+      `| ${CASE_ID} | p1 | planted | must-catch | 50% (1/2) | 0 | not harvested |`,
+      `| ${CASE_ID} | h-b | harvested | must-catch | 50% (1/2) | 0 | yes |`,
+      `| ${CASE_ID} | h-c | harvested | must-catch | 50% (1/2) | 0 | no |`,
+      `| ${CASE_ID} | h-c | harvested | must-catch | 100% (1/1) | 0 | yes |`,
+      `| ${CASE_ID} | n-b | harvested | noise | 100% (1/1) | 0 | no |`,
+    ]) {
+      assert.ok(lines.includes(line), line);
+    }
+    const env = { ...withoutGitVariables(process.env), HOME: join(dirname(fixture.suite), "home") };
+    const json = await exec(process.execPath, [SCRIPT, "report", fixture.results, "--suite", fixture.suite, "--kit", fixture.kit, "--json"], { env, encoding: "utf8" });
+    assert.strictEqual(json.status, 0, json.stderr);
+    const printed = JSON.parse(json.stdout);
+    assert.deepStrictEqual(printed, JSON.parse(JSON.stringify(scored)));
+    assert.deepStrictEqual(
+      printed.launchers.map((item: { launcher: string; harvestedOthers: object }) => [item.launcher, item.harvestedOthers]),
+      [["claude-kit", rateOf(1, 2)], ["claude-kit-n5", rateOf(0, 1)], ["codex-kit", rateOf(1, 2)]],
+    );
+    assert.deepStrictEqual(
+      printed.launchers[2].entries.map((entry: { id: string; suppliedByOwnReview: boolean | null }) => [entry.id, entry.suppliedByOwnReview]),
+      [["p1", null], ["h-a", false], ["h-b", false], ["h-c", true], ["n-a", true], ["n-b", false]],
+    );
   });
 });
 
@@ -3173,6 +3371,7 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
   test("pools planted and harvested catch rates over every judged run and entry pair across cases of different sizes", () => {
     const claude = launcher(scored, "claude-kit");
     assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested], [3, rateOf(4, 7), rateOf(3, 5)]);
+    assert.deepStrictEqual([claude?.plantedAnyGrade, claude?.harvestedAnyGrade], [rateOf(4, 7), rateOf(3, 5)]);
   });
 
   test("gives each case's rates and its lowest and highest per-run planted rate and noise count, a single run giving both", () => {
@@ -3314,9 +3513,14 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
     scoreJudgment(edges, CASE_ID, "claude-kit", 2, "counted", 1, []);
     scoreAttempt(edges, "empty-case", "claude-kit", 1, { usage: { tokens: { input_tokens: 8 } }, reviewers: reviewerUsage(null) });
     scoreJudgment(edges, "empty-case", "claude-kit", 1, "counted", 1, []);
+    scoreAttempt(edges, "empty-case", "codex-kit", 1, {}, { "reply.md": CODEX_REPLY });
+    scoreJudgment(edges, "empty-case", "codex-kit", 1, "counted", 1, []);
     const scores = report({ suite: edges.suite, results: edges.results, cases: [], kit: edges.kit });
     const claude = launcher(scores, "claude-kit");
     assert.deepStrictEqual([claude?.runs, claude?.planted, claude?.harvested], [3, rateOf(2, 4), rateOf(0, 0)]);
+    assert.deepStrictEqual([claude?.plantedAnyGrade, claude?.harvestedAnyGrade], [rateOf(2, 4), rateOf(0, 0)]);
+    const codex = launcher(scores, "codex-kit");
+    assert.deepStrictEqual([codex?.runs, codex?.planted, codex?.plantedAnyGrade, codex?.harvested, codex?.harvestedAnyGrade], [1, rateOf(0, 0), rateOf(0, 0), rateOf(0, 0), rateOf(0, 0)]);
     const planted = caseScore(scores, "claude-kit", CASE_ID);
     assert.deepStrictEqual([planted?.runs, planted?.planted, planted?.harvested, planted?.plantedPerRun, planted?.noisePerRun],
       [2, rateOf(2, 4), rateOf(0, 0), { lowest: 0, highest: 1 }, null]);
@@ -3333,6 +3537,8 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
     const shown = renderReport(scores).split("\n");
     assert.ok(shown.includes("| empty-case | 1 | not available | not available | not available | not available |"), shown.join("\n"));
     assert.ok(shown.includes("| empty-case | 1 | not available | not available | not available | not recorded | input_tokens 8 |"), shown.join("\n"));
+    assert.ok(shown.includes("| claude-kit | 3 | 50% (2/4) | 50% (2/4) | not available | not available | not available | $3.0000 | input_tokens 6, output_tokens 6 |"), shown.join("\n"));
+    assert.ok(shown.includes("| codex-kit | 1 | not available | not available | not available | not available | not available | not recorded | not recorded |"), shown.join("\n"));
     assert.deepStrictEqual([claude?.meanCostUsd, claude?.meanTokens], [3, { input_tokens: 6, output_tokens: 6 }]);
     assert.deepStrictEqual([scores.mixedKitCommits, scores.mixedVersions, scores.kitChanged, scores.kitChanges], [false, [], false, []]);
   });

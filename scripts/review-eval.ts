@@ -163,6 +163,7 @@ export interface Launcher {
   readonly skill: readonly string[] | undefined;
   readonly grades: Readonly<Record<(typeof GRADE_SIDES)[number], readonly string[]>> | undefined;
   readonly hide: readonly string[] | undefined;
+  readonly sameReview: readonly string[];
   readonly entry: Record<string, unknown>;
   readonly digest: string;
 }
@@ -648,7 +649,7 @@ function readUsage(value: unknown, where: string): Record<string, Selector> {
   return Object.fromEntries(Object.entries(value).map(([name, selector]) => [name, readSelector(selector, `${where} usage "${name}"`)]));
 }
 
-function readLauncher(id: string, value: unknown, label: string): Launcher {
+function readLauncher(id: string, value: unknown, label: string, sameReview: readonly string[]): Launcher {
   if (!CASE_ID.test(id)) throw new Unrunnable(`${label}: launcher id must use lowercase letters, digits, and hyphens: ${id}`);
   const where = `${label}: launcher ${id}`;
   if (!isRecord(value)) throw new Unrunnable(`${where} must be an object`);
@@ -724,15 +725,37 @@ function readLauncher(id: string, value: unknown, label: string): Launcher {
     skill,
     grades,
     hide,
+    sameReview,
     entry: value,
     digest: createHash("sha256").update(canonical({ [id]: value })).digest("hex"),
   };
 }
 
+function readReviews(value: unknown, ids: readonly string[], label: string): Map<string, readonly string[]> {
+  const groups = new Map<string, readonly string[]>();
+  if (value === undefined) return groups;
+  if (!isRecord(value)) throw new Unrunnable(`${label} "reviews" must be an object of launcher id lists`);
+  const named = new Map<string, string>();
+  for (const [name, list] of Object.entries(value)) {
+    const members = textList(list, `${label}: review ${name}`);
+    if (members.length === 0) throw new Unrunnable(`${label}: review ${name} must name at least one launcher`);
+    for (const id of members) {
+      if (!ids.includes(id)) throw new Unrunnable(`${label}: review ${name} names unknown launcher ${id}`);
+      const other = named.get(id);
+      if (other === name) throw new Unrunnable(`${label}: review ${name} names launcher ${id} twice`);
+      if (other !== undefined) throw new Unrunnable(`${label}: launcher ${id} is in reviews ${other} and ${name}`);
+      named.set(id, name);
+      groups.set(id, members);
+    }
+  }
+  return groups;
+}
+
 export function parseLaunchers(source: unknown, label: string): Map<string, Launcher> {
   if (!isRecord(source) || !isRecord(source.launchers)) throw new Unrunnable(`${label} must hold a "launchers" object`);
-  onlyKeys(source, ["launchers"], label);
-  return new Map(Object.entries(source.launchers).map(([id, value]) => [id, readLauncher(id, value, label)]));
+  onlyKeys(source, ["launchers", "reviews"], label);
+  const reviews = readReviews(source.reviews, Object.keys(source.launchers), label);
+  return new Map(Object.entries(source.launchers).map(([id, value]) => [id, readLauncher(id, value, label, reviews.get(id) ?? [id])]));
 }
 
 export function readLaunchers(suite: string, launcherFile?: string): Map<string, Launcher> {
@@ -2007,6 +2030,7 @@ export interface EntryScore extends Rate {
   readonly origin: RegistryEntry["origin"];
   readonly verdict: RegistryEntry["verdict"];
   readonly lower: number;
+  readonly suppliedByOwnReview: boolean | null;
 }
 
 export interface LauncherScore {
@@ -2015,7 +2039,10 @@ export interface LauncherScore {
   readonly skillVersions: readonly string[];
   readonly runs: number;
   readonly planted: Rate;
+  readonly plantedAnyGrade: Rate;
   readonly harvested: Rate;
+  readonly harvestedAnyGrade: Rate;
+  readonly harvestedOthers: Rate;
   readonly cases: readonly CaseScore[];
   readonly entries: readonly EntryScore[];
   readonly perRun: readonly RunScore[];
@@ -2137,13 +2164,22 @@ function launcherScore(launcher: Launcher, skillVersions: readonly string[], cas
   const cases: CaseScore[] = [];
   const entries: EntryScore[] = [];
   const perRun: RunScore[] = [];
+  const plantedAnyGrade: Rate[] = [];
+  const harvestedAnyGrade: Rate[] = [];
+  const harvestedOthers: Rate[] = [];
+  const supplied = (entry: RegistryEntry) => entry.reportedBy.some(id => launcher.sameReview.includes(id));
   for (const caseId of caseIds) {
     const registry = registries.get(caseId) ?? [];
     const planted = entryIds(registry, entry => entry.origin === "planted" && entry.verdict === "must-catch");
     const harvested = entryIds(registry, entry => entry.origin === "harvested" && entry.verdict === "must-catch");
+    const others = entryIds(registry, entry => entry.origin === "harvested" && entry.verdict === "must-catch" && !supplied(entry));
     const noise = entryIds(registry, entry => entry.verdict === "noise");
     const runs = scored.filter(run => run.record.launcher === launcher.id && run.record.case === caseId);
     const reported = (run: ScoredRun, ids: readonly string[]) => ids.filter(id => run.reported.has(id)).length;
+    const anyGrade = (ids: readonly string[]) => sumRates(runs.map(run => rate(ids.filter(id => run.reported.has(id) || run.lower.has(id)).length, ids.length)));
+    plantedAnyGrade.push(anyGrade(planted));
+    harvestedAnyGrade.push(anyGrade(harvested));
+    harvestedOthers.push(sumRates(runs.map(run => rate(reported(run, others), others.length))));
     const caseRuns = runs.map(run => {
       const costUsd = run.record.usage?.costUsd;
       return {
@@ -2168,6 +2204,7 @@ function launcherScore(launcher: Launcher, skillVersions: readonly string[], cas
     entries.push(...registry.map(entry => ({
       case: caseId, id: entry.id, origin: entry.origin, verdict: entry.verdict, ...rate(runs.filter(run => run.reported.has(entry.id)).length, runs.length),
       lower: runs.filter(run => run.lower.has(entry.id)).length,
+      suppliedByOwnReview: entry.origin === "harvested" ? supplied(entry) : null,
     })));
   }
   const costs = perRun.flatMap(run => (run.costUsd === null ? [] : [run.costUsd]));
@@ -2177,7 +2214,10 @@ function launcherScore(launcher: Launcher, skillVersions: readonly string[], cas
     skillVersions,
     runs: perRun.length,
     planted: sumRates(cases.map(item => item.planted)),
+    plantedAnyGrade: sumRates(plantedAnyGrade),
     harvested: sumRates(cases.map(item => item.harvested)),
+    harvestedAnyGrade: sumRates(harvestedAnyGrade),
+    harvestedOthers: sumRates(harvestedOthers),
     cases,
     entries,
     perRun,
@@ -2289,13 +2329,26 @@ function table(headers: readonly string[], rows: ReadonlyArray<readonly (string 
   return [`| ${headers.join(" | ")} |`, `|${headers.map(() => " --- |").join("")}`, ...rows.map(row => `| ${row.map(cell).join(" | ")} |`)];
 }
 
+function showSupplied(value: boolean | null): string {
+  if (value === null) return "not harvested";
+  return value ? "yes" : "no";
+}
+
 function showSkill(versions: readonly string[]): string {
   if (versions.length === 0) return "not declared";
   return `${versions.map(version => version.slice(0, 12)).join(", ")}${versions.length > 1 ? " (**mixed skill versions**)" : ""}`;
 }
 
+const SCORE_HEADERS = [
+  "Judged runs", "Planted catch rate", "Planted, any grade", "Harvested catch rate", "Harvested, any grade", "Harvested, other reviews' entries",
+  "Mean cost (USD)", "Mean tokens",
+];
+
 function scoreRow(item: LauncherScore): Array<string | number> {
-  return [item.runs, showRate(item.planted), showRate(item.harvested), showCost(item.meanCostUsd), showTokens(item.meanTokens)];
+  return [
+    item.runs, showRate(item.planted), showRate(item.plantedAnyGrade), showRate(item.harvested), showRate(item.harvestedAnyGrade), showRate(item.harvestedOthers),
+    showCost(item.meanCostUsd), showTokens(item.meanTokens),
+  ];
 }
 
 function listing(items: readonly Listed[]): string[] {
@@ -2320,15 +2373,17 @@ export function renderReport(scored: Report): string {
     ? `- End-of-suite install check: **the kit changed during a suite**: ${scored.kitChanges.join("; ")}`
     : "- End-of-suite install check: no change found");
   lines.push("", "## Scores", "", "Scores count each counted run's first judgment against the registry as it stands now.");
-  lines.push("A run reports an entry when its review gives the finding as Critical or Major, or states no grades. A mention at a lower grade adds to no rate and no noise count.", "");
+  lines.push("A run reports an entry when its review gives the finding as Critical or Major, or states no grades. A mention at a lower grade adds to no catch rate and no noise count.");
+  lines.push("The any-grade columns count those mentions with the reports, over the same runs and entries as the catch rate beside them.");
+  lines.push("The last harvested column leaves out the entries that a launcher of the same review reported at harvest.", "");
   lines.push(...(kit.length === 0 ? ["No kit launcher has a counted run."] : table(
-    ["Launcher", "Judged runs", "Planted catch rate", "Harvested catch rate", "Mean cost (USD)", "Mean tokens"],
+    ["Launcher", ...SCORE_HEADERS],
     kit.map(item => [item.launcher, ...scoreRow(item)]),
   )));
   if (outside.length > 0) {
     lines.push("", "## Skills from outside the kit", "", "These launchers run a review skill the kit does not own, on the same cases, judge, and registry.", "");
     lines.push(...table(
-      ["Launcher", "Skill version", "Judged runs", "Planted catch rate", "Harvested catch rate", "Mean cost (USD)", "Mean tokens"],
+      ["Launcher", "Skill version", ...SCORE_HEADERS],
       outside.map(item => [item.launcher, showSkill(item.skillVersions), ...scoreRow(item)]),
     ));
   }
@@ -2340,8 +2395,8 @@ export function renderReport(scored: Report): string {
     ));
     lines.push("", "### Entries", "");
     lines.push(...table(
-      ["Case", "Entry", "Origin", "Verdict", "Reported", "Runs with a lower-grade mention"],
-      item.entries.map(entry => [entry.case, entry.id, entry.origin, entry.verdict, showRate(entry), entry.lower]),
+      ["Case", "Entry", "Origin", "Verdict", "Reported", "Runs with a lower-grade mention", "Supplied by this review"],
+      item.entries.map(entry => [entry.case, entry.id, entry.origin, entry.verdict, showRate(entry), entry.lower, showSupplied(entry.suppliedByOwnReview)]),
     ));
     lines.push("", "### Runs", "");
     lines.push(...table(

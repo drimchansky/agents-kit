@@ -93,6 +93,8 @@ The launcher id, here `my-review`, uses lowercase letters, digits, and hyphens. 
 
 **`hide`.** The judge should not know which skill it grades. List the skill's name, its agent, and its model as they appear in replies. Each is replaced by `<name>`, in any letter case. This hides names only. It does not hide how a reply is laid out.
 
+**`reviews`.** Optional, and only for a file with several entries that run one skill, such as one entry per effort level. Beside `launchers`, add `"reviews": { "my-review": ["my-review", "my-review-deep"] }` with a name of your choice and those entries' ids. The report then treats a harvested entry that any of them reported as that review's own. An entry in no group stands alone.
+
 ### Run, judge, and report
 
 Run these from the checkout's root. Pass the same launcher file to all three.
@@ -130,13 +132,18 @@ Your launcher's row is in the table *Skills from outside the kit*. The kit's own
 | Skill version | The first 12 characters of the digest of your skill's files. More than one is marked as mixed. |
 | Judged runs | The completed runs that have a current first judgment. Only these are scored. |
 | Planted catch rate | Over every pair of a judged run and a planted must-catch entry of its case: the share the run reported at a counting grade. |
+| Planted, any grade | The same pairs as the planted catch rate, also counting a run that mentions the entry at a lower grade. |
 | Harvested catch rate | The same share over harvested must-catch entries. |
+| Harvested, any grade | The same pairs as the harvested catch rate, also counting a lower-grade mention. |
+| Harvested, other reviews' entries | The harvested catch rate without the entries your own review reported when they were harvested. If it reported none of them, both rates are equal. |
 | Mean cost, mean tokens | The mean over the runs that record a value. |
+
+An any-grade share above its catch rate means your skill saw those defects and graded them below the counting grade. Equal values mean it missed the rest.
 
 Below the tables, each launcher has three sections:
 
 - **Cases** gives both catch rates per case. It also gives the lowest and highest planted catch rate and noise count among that case's runs.
-- **Entries** gives, for each registry entry, the share of runs that reported it. A second count gives the runs that mention it at a lower grade. That count separates a defect your skill saw and graded low from one it missed.
+- **Entries** gives, for each registry entry, the share of runs that reported it. A second count gives the runs that mention it at a lower grade. That count separates a defect your skill saw and graded low from one it missed. A last column says whether your review supplied a harvested entry.
 - **Runs** gives each run's catch rates, cost, and noise count. The noise count is the number of `noise` entries the run reported. A case whose registry holds no `noise` entry has no noise count.
 
 The report ends with four lists:
