@@ -23,8 +23,7 @@ Native adapters retain their existing permission inheritance.
 Settle who runs each required check before launch, because a denied check returns the executor `blocked`.
 Compare what each check needs with what the selected policy blocks. Read its command, target, test files and configuration.
 The coordinator runs each check that uses the [queued heavy-run recipe](./heavy-runs.md#launch-and-collect), needs something the policy blocks, or can't be shown to run under it. The executor or tester runs the rest.
-When the policy blocks only some tests in a check, the coordinator keeps the original check unchanged, because those tests fail the whole command. Give the executor a second check whose command leaves them out and must pass.
-If the runner can't leave them out, name the blocked kind of test in the second check's passing condition. The executor then lists each blocked test by name.
+When the policy blocks only some tests in a check, the coordinator keeps the original check unchanged, because those tests fail the whole command. If the runner can leave them out, give the executor a second check whose command does, and which must pass.
 After a launch returns `blocked` on a kind of check, give that kind to the coordinator in every later packet of the run.
 Leave the coordinator's checks out of a tester's packet, because the tester contract covers only checks the tester runs.
 
@@ -53,7 +52,7 @@ This starting policy blocks:
 
 Checks that need Docker, a database or a browser test server are therefore the coordinator's.
 
-Write an executor check that uses pnpm as a direct call to the installed tool. Run the same binary in the same directory as pnpm would. Put the package's and the workspace root's `node_modules/.bin` on `PATH`, as pnpm does, because a tool can start another by name. For example, use `PATH="$PWD/node_modules/.bin:$PATH" node_modules/.bin/vitest run <spec>` in place of `pnpm exec vitest run <spec>`.
+Write an executor check that uses pnpm as a direct call to the installed tool. Run the same binary in the same directory as pnpm would. Put the package's and the workspace root's `node_modules/.bin` on `PATH`, as pnpm does, because a tool can start another by name. For example, use `PATH="$PWD/node_modules/.bin:$PATH" node_modules/.bin/vitest run <spec>` in place of `pnpm exec vitest run <spec>`. In a [parallel batch](./parallel-batch.md), this call replaces the command only in the retargeted form. The verbatim criterion stays unchanged.
 In a project that [pins a pnpm version](https://pnpm.io/package_json#packagemanager), pnpm may first write a lockfile or fetch that version. The sandbox can block either before the tool starts.
 In such a project, a check whose script or target itself calls pnpm is the coordinator's, because it can fail the same way. A check that doesn't use pnpm keeps its command.
 
