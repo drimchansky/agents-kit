@@ -53,9 +53,9 @@ This starting policy blocks:
 
 Checks that need Docker, a database or a browser test server are therefore the coordinator's.
 
-Write each executor check as a direct call to the installed tool, from the same directory. For example, use `node_modules/.bin/vitest run <spec>` in place of `pnpm exec vitest run <spec>`.
-pnpm [records a project's pinned version in a lockfile](https://pnpm.io/package_json#packagemanager). For an older pin that file is in pnpm's home folder, so the sandbox can deny the write before the tool starts.
-A check whose script or target calls the package manager is the coordinator's, because it can fail the same way. A check that calls no package manager keeps its command.
+Write an executor check that uses pnpm as a direct call to the installed tool. Run the same binary in the same directory as pnpm would. Put the package's and the workspace root's `node_modules/.bin` on `PATH`, as pnpm does, because a tool can start another by name. For example, use `PATH="$PWD/node_modules/.bin:$PATH" node_modules/.bin/vitest run <spec>` in place of `pnpm exec vitest run <spec>`.
+In a project that [pins a pnpm version](https://pnpm.io/package_json#packagemanager), pnpm may first write a lockfile or fetch that version. The sandbox can block either before the tool starts.
+In such a project, a check whose script or target itself calls pnpm is the coordinator's, because it can fail the same way. A check that doesn't use pnpm keeps its command.
 
 ## Claude
 
