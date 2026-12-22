@@ -10,7 +10,8 @@ Sources:
 
 - Beyond the diff, use this conversation, a review run in it included, and the sources `../../skills/update-pr-description/SKILL.md` § *Sources* takes.
 - From a task, read only `ticket.md`, `CONTEXT.md`, the current decision in `approaches.md`, `plan.md` § *Approach*, and the `result.md` Current state Pointers line. Run no `task-state.ts --repair`, and change no task file.
-- Sources explain intent and supply links. The diff decides what the body claims. With `-s`, the commit messages and file list decide, and the diff is read only to settle an intent they leave unclear or a claim they leave unsupported, because `-s` exists to skip the full read. Leave out any claim that evidence does not show, including work a source discusses that no commit carries. Below the fence, name each source claim left out this way.
+- Sources explain intent and supply links. The diff decides what the title and body claim. With `-s`, the commit messages and file list decide, and the diff is read only to settle an intent they leave unclear or a claim they leave unsupported, because `-s` exists to skip the full read. Leave out any claim that evidence does not show, including work a source discusses that no commit carries and what a dependency changed between versions. Below the fence, name each source claim left out this way.
+- Open no outside page the user did not name to learn what the change does, such as the release notes or package contents behind a dependency update. Link it in the header instead, because a reviewer can check a link but not a claim the diff does not show.
 
 Print the `Title:` line on its own line, then the body in a fenced block below it. The `Title:` line never enters the fence.
 
@@ -51,6 +52,7 @@ Rendering:
 - Open with the Overview summary after any header, without an Overview heading. Give each other section a `###` heading, nested as needed inside a repository template.
 - Keep each section's one- or two-paragraph summary visible, followed by a collapsed `<details>` block. Use `<summary>Walkthrough</summary>` for Overview details.
 - Read closely and Compromises use one visible bullet per item, each with its own details block. Keep each likelihood line outside that block.
+- Write each paragraph and list item on one line, however long, because GitHub shows a newline inside one as a line break. Only the header's links take a line each.
 - Leave a blank line after `</summary>` so Markdown inside the block renders. Omit the `open` attribute.
 - Explain the code in prose inside the corresponding details block. Quote no changed lines. Name a file only when the reader needs to open it. Include no commit permalinks or links to the PR's Files tab.
 - Put a Mermaid diagram inside Overview details when it explains a changed flow or structure the prose cannot show. Omit it otherwise.
@@ -62,21 +64,15 @@ Example:
 Task: https://acme.atlassian.net/browse/CRM-123
 Docs: https://acme.notion.site/csv-export-spec
 
-Contacts export now streams rows to the download as they become available.
-People exporting large accounts can start receiving the file without
-waiting for every contact to load into server memory.
+Contacts export now streams rows to the download as they become available. People exporting large accounts can start receiving the file without waiting for every contact to load into server memory.
 
 <details><summary>Walkthrough</summary>
 
-Read the row iterator before the response handler. The handler forwards
-each chunk and passes a disconnect signal back to the iterator.
+Read the row iterator before the response handler. The handler forwards each chunk and passes a disconnect signal back to the iterator.
 
-The export used to load every contact with `loadAllContacts` before
-building the CSV. It now hands `iterContacts` to `streamCsv`, and the
-iterator reads contacts in batches until the abort signal fires.
+The export used to load every contact with `loadAllContacts` before building the CSV. It now hands `iterContacts` to `streamCsv`, and the iterator reads contacts in batches until the abort signal fires.
 
-The forward path carries rows; the return path stops database reads when
-the download closes.
+The forward path carries rows; the return path stops database reads when the download closes.
 
 ```mermaid
 flowchart LR
@@ -89,42 +85,33 @@ flowchart LR
 
 ### Interface changes
 
-The export helper returns a stream. Callers must forward it without
-collecting every row first.
+The export helper returns a stream. Callers must forward it without collecting every row first.
 
 <details><summary>Caller change</summary>
 
-`contactsCsv` now takes the request's abort signal as a second argument.
-It returns a stream instead of the complete CSV. The caller passes
-`request.signal`, no longer awaits the call, and hands the returned
-stream to the response without collecting rows.
+`contactsCsv` now takes the request's abort signal as a second argument. It returns a stream instead of the complete CSV. The caller passes `request.signal`, no longer awaits the call, and hands the returned stream to the response without collecting rows.
 
 </details>
 
 ### Read closely
 
-- A disconnected download must stop the row iterator. Otherwise large
-  exports keep the database busy after the caller has left. Check that
-  cancellation reaches the query and releases its cursor.
+- A disconnected download must stop the row iterator. Otherwise large exports keep the database busy after the caller has left. Check that cancellation reaches the query and releases its cursor.
 
   <details><summary>Cancellation check</summary>
 
-  Follow `request.signal` through `contactsCsv` to the iterator. Confirm
-  cursor cleanup runs when streaming stops before the last row.
+  Follow `request.signal` through `contactsCsv` to the iterator. Confirm cursor cleanup runs when streaming stops before the last row.
 
   </details>
 
 ### Compromises
 
-- Streaming bounds memory use, but a failure after the first chunk leaves
-  the caller with a partial file instead of a replacement error response.
+- Streaming bounds memory use, but a failure after the first chunk leaves the caller with a partial file instead of a replacement error response.
 
   Possible — a database read or connection can fail during a long export.
 
   <details><summary>Failure after streaming starts</summary>
 
-  The handler has already sent response headers by then. It closes the
-  stream on failure; the caller must retry the download.
+  The handler has already sent response headers by then. It closes the stream on failure; the caller must retry the download.
 
   </details>
 ````
