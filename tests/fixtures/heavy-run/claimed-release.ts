@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,7 +11,8 @@ const [mode, ...args] = process.argv.slice(2);
 if (mode === "contend") {
   const [caller, trigger, restored] = args;
   const name = `aside-${process.pid}-held.json`;
-  for (;;) {
+  const lapse = AbortSignal.timeout(600000);
+  while (!lapse.aborted) {
     const staged = readdirSync(store).find(entry => entry.startsWith(`lock.new-${caller}-`));
     try {
       if (staged !== undefined) {
@@ -24,7 +25,11 @@ if (mode === "contend") {
   const aside = join(homedir(), "planted-aside");
   renameSync(lock, aside);
   rmSync(aside, { recursive: true, force: true });
-  while (!existsSync(trigger)) await delay(25);
+  while (!lapse.aborted && !existsSync(trigger)) {
+    try { utimesSync(lock, new Date(), new Date()); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    await delay(25);
+  }
   const held = join(lock, name);
   const found = { entries: readdirSync(lock), pid: JSON.parse(readFileSync(held, "utf8")).pid };
   renameSync(held, join(lock, "owner.json"));

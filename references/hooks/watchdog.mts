@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, type Stats, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -38,11 +38,21 @@ function diagnostic(event: SilenceEvent) {
   return `Watchdog: ${phase} run ${id} ${status} (interval ${interval}, activity ${activity}).`;
 }
 
+const readable = (stat: Stats) => stat.isFile() && stat.size <= MAX_NOTICE_BYTES;
+
 function claim(path: string, pid: number) {
-  const stat = privateStat(path);
-  if (!stat.isFile() || stat.size > MAX_NOTICE_BYTES) return;
-  const contents = readFileSync(path, "utf8");
-  unlinkSync(path);
+  if (!readable(privateStat(path))) return;
+  const claimed = path + ".claimed-" + randomUUID();
+  renameSync(path, claimed);
+  let stat: Stats;
+  let contents: string;
+  try {
+    stat = privateStat(claimed);
+    if (!readable(stat)) return;
+    contents = readFileSync(claimed, "utf8");
+  } finally {
+    rmSync(claimed, { force: true });
+  }
   const event = JSON.parse(contents);
   const message = diagnostic(event);
   if (!message || Date.now() - stat.mtimeMs > MAX_AGE_MS) return;

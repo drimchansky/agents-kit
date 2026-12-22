@@ -1,6 +1,6 @@
 import "./fixtures/compile-cache.ts";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { fixture, installedWatchdog } from "./fixtures/watchdog/direct.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { delimiter, dirname, relative, resolve } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { exec } from "./fixtures/process.ts";
+import { exec, testAlive } from "./fixtures/process.ts";
 
 const script = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const direct = script("../scripts/direct-run.ts");
@@ -39,7 +39,8 @@ function managedLaunch({ file, options }: ReturnType<typeof fixture>, route: "di
 }
 
 const clock = "--import=" + new URL("./fixtures/watchdog/direct-clock.ts", import.meta.url);
-const gate = `const fs=require("node:fs");fs.writeFileSync(process.argv[1],"");const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},5);setTimeout(()=>clearInterval(t),15000).unref()`;
+const heldGate = `const fs=require("node:fs");fs.writeFileSync(process.argv[1],"");const t=setInterval(()=>{if(fs.existsSync(process.argv[2])||!${testAlive})clearInterval(t)},5)`;
+const gate = heldGate + ";setTimeout(()=>clearInterval(t),15000).unref()";
 
 async function wait(path: string) {
   const deadline = Date.now() + 10_000;
@@ -538,17 +539,54 @@ describe("direct checks", { concurrency: 3 }, () => {
   });
 
   for (const host of ["claude", "codex"] as const) {
-    test(`installed ${host} hooks deliver a quiet script's inner and later E2E stalls once each, excluding admission`, async t => {
+    test(`installed ${host} hooks deliver a quiet script's inner and later E2E stalls once each, excluding admission`, { timeout: 120_000 }, async t => {
       await replay(t, host);
     });
   }
 
+  function detached(args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) {
+    const child = spawn(process.execPath, args, { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", chunk => out.push(chunk));
+    child.stderr.on("data", chunk => err.push(chunk));
+    const done = new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", status => resolve({ status, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() }));
+    });
+    return { child, done };
+  }
+
   async function replay(t: TestContext, host: "claude" | "codex") {
+    const launches: ReturnType<typeof detached>[] = [];
+    const gates: string[] = [];
+    t.after(async () => {
+      const signal = (child: ChildProcess, name: NodeJS.Signals) => {
+        try { process.kill(-child.pid!, name); }
+        catch (error) { if (!["ESRCH", "EPERM"].includes((error as NodeJS.ErrnoException).code!)) throw error; }
+      };
+      const running = launches.filter(({ child }) => child.exitCode === null && child.signalCode === null);
+      for (const { child } of running) signal(child, "SIGTERM");
+      for (const gate of gates) writeFileSync(gate, "");
+      const escalation = setTimeout(() => {
+        for (const { child } of running) {
+          signal(child, "SIGKILL");
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }
+      }, 20_000);
+      try { await Promise.all(launches.map(launch => launch.done)); }
+      finally { clearTimeout(escalation); }
+    });
     const home = fixture(t);
-    const { file, read, options } = home;
-    const { env, collect, end } = await installedWatchdog(host, home);
-    const blocker = exec(process.execPath, [heavy, "run", "--label", "blocker", "--receipt", file("first"), "--",
-      process.execPath, "-e", gate, "ready", "release"], options);
+    const { file, read } = home;
+    const { timeout, ...options } = home.options;
+    gates.push(...["release", "next", "done"].map(file));
+    const wait = async (path: string) => { while (!existsSync(path)) await delay(5, undefined, { signal: t.signal }); };
+    const { env, collect, end } = await installedWatchdog(host, { ...home, options: { ...options, signal: t.signal } });
+    const blocker = detached([heavy, "run", "--label", "blocker", "--receipt", file("first"), "--",
+      process.execPath, "-e", heldGate, "ready", "release"], options);
+    launches.push(blocker);
     try {
       await wait(file("ready"));
       writeFileSync(file("check.sh"), [
@@ -562,9 +600,11 @@ describe("direct checks", { concurrency: 3 }, () => {
         '"$1" -e "$gate" e2e done',
         'exit "$status"'
       ].join("\n"));
-      const running = exec(process.execPath, [direct, "--log", file("e2e.log"), "--", "/bin/sh", "check.sh",
-        process.execPath, kitRoot, file("receipt"), script("./fixtures/watchdog/worker.ts"), gate],
-        { ...options, env: { ...env, clock, NODE_OPTIONS: clock } });
+      const launcher = detached([direct, "--log", file("e2e.log"), "--", "/bin/sh", "check.sh",
+        process.execPath, kitRoot, file("receipt"), script("./fixtures/watchdog/worker.ts"), heldGate],
+        { ...options, env: { ...env, clock, NODE_OPTIONS: clock, WATCHDOG_TEST_PID: String(process.pid) } });
+      launches.push(launcher);
+      const running = launcher.done;
       try {
         await wait(file("release"));
         await wait(file("599000"));
@@ -611,7 +651,7 @@ describe("direct checks", { concurrency: 3 }, () => {
       assert.deepEqual(readdirSync(file(".local/state/agents-kit/watchdog")), []);
     } finally {
       writeFileSync(file("release"), "");
-      assert.equal((await blocker).status, 0);
+      assert.equal((await blocker.done).status, 0);
     }
   }
 });

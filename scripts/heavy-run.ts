@@ -668,8 +668,8 @@ function mutate<T>(work: (state: State) => T, { skipUnchanged = false }: { skipU
   return withLock(join(dir(), "lock"), () => applyMutation(work, skipUnchanged));
 }
 
-function mutateAsync<T>(work: (state: State) => T, signal?: AbortSignal): Promise<T> {
-  return withLockAsync(join(dir(), "lock"), () => applyMutation(work, false), signal);
+function mutateAsync<T>(work: (state: State) => T, signal?: AbortSignal, { skipUnchanged = false }: { skipUnchanged?: boolean } = {}): Promise<T> {
+  return withLockAsync(join(dir(), "lock"), () => applyMutation(work, skipUnchanged), signal);
 }
 
 function entry(state: State, id: string): Run {
@@ -1102,15 +1102,6 @@ async function launch(id: string, argv: string[], { cancellation, barrier, nodeO
 
 const isBusy = (error: unknown) => error instanceof Error && error.message.startsWith(LOCK_BUSY);
 
-function unlessBusy<T>(work: () => T): T | null {
-  try {
-    return work();
-  } catch (error) {
-    if (isBusy(error)) return null;
-    throw error;
-  }
-}
-
 async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
   try {
     return await work();
@@ -1146,7 +1137,7 @@ async function reclaimAbandonedLock(stop: AbortSignal) {
   }
 }
 
-async function admit({ id, label, caller }: { id: string; label: string; caller: Identity }, clock: Clock, signal: AbortSignal) {
+async function admit({ id, label, caller }: { id: string; label: string; caller: Identity }, clock: Clock, signal: AbortSignal, joining: () => void) {
   let previous: Sample | null = null;
   let windows: Window[] = [];
   let generation: string | null = null;
@@ -1162,7 +1153,7 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       windows = typeof window === "string" || window.utilization >= policy.threshold ? [] : [...windows, window].slice(-2);
     }
     let inspection: unknown;
-    const decide = () => mutate(state => {
+    const decide = () => mutateAsync(state => {
       let cleared: Run[];
       try {
         cleared = reconcile(state);
@@ -1173,6 +1164,7 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       }
       const current = clock.now();
       if (!arrived) {
+        joining();
         state.active.push({ id, label, cwd: process.cwd(), arrivedAt: current.wall, caller, runner: null,
           ordinal: state.nextOrdinal++, reservedAt: null, waitingAt: null, admission: null, samplingReason: null,
           transitions: [], applied: null, startMono: null, durationMs: null, endedAt: null, finishedAt: null, clearedAt: null, cancellation: null, startedAt: null, commandPid: null, command: null, ownership: null, result: null });
@@ -1196,8 +1188,11 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       }
       generation = state.lastReservation?.id ?? null;
       return { admitted: false, sameGeneration, cleared };
-    }, { skipUnchanged: true });
-    const decision = arrived ? unlessBusy(decide) : decide();
+    }, signal, { skipUnchanged: true });
+    const decision = await (arrived ? unlessBusyAsync(decide) : decide().catch(error => {
+      if (isBusy(error)) signal.throwIfAborted();
+      throw error;
+    }));
     if (decision) uninspected = false;
     else if (inspection !== undefined && !uninspected) {
       uninspected = true;
@@ -1229,6 +1224,7 @@ export async function run({ label, receipt, argv, nodeOptions }: { label: string
     return [signal, handler] as const;
   });
   let result: Result;
+  let joined = false;
   let cleaned = false;
   let group: number | null = null;
   let command: Identity | null = null;
@@ -1237,7 +1233,7 @@ export async function run({ label, receipt, argv, nodeOptions }: { label: string
   try {
     mkdirSync(dir(), { mode: 0o700, recursive: true });
     const caller = callerWithAncestors() ?? identity(process.pid);
-    await admit({ id, label, caller }, timing, control.signal);
+    await admit({ id, label, caller }, timing, control.signal, () => { joined = true; });
     control.signal.throwIfAborted();
     ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions }));
   } catch (error) { result = failure(error); }
@@ -1265,8 +1261,8 @@ export async function run({ label, receipt, argv, nodeOptions }: { label: string
     retainTerminal(state, run, "finished", finish?.wall ?? Date.now());
   };
   try {
-    if (result.launch === "not-started") await mutateAsync(conclude, AbortSignal.timeout(NOT_STARTED_WRITE_MS));
-    else await writeWhenFree(conclude);
+    if (result.launch !== "not-started") await writeWhenFree(conclude);
+    else if (joined) await mutateAsync(conclude, AbortSignal.timeout(NOT_STARTED_WRITE_MS));
     for (let failures = 0; unlisted !== null; failures++) {
       if (failures === 0) warn(unlisted);
       if (result.launch === "not-started") break;

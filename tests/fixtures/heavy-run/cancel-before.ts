@@ -7,5 +7,5 @@ process.exitCode = await run({ label: "gated", receipt, argv: [process.execPath,
   if (stage !== "registered") return;
   process.once("SIGTERM", () => { signaled = true; });
   writeFileSync(ready, "registered");
-  while (!signaled) await delay(10);
+  for (const lapse = AbortSignal.timeout(600000); !lapse.aborted && !signaled;) await delay(10);
 } });

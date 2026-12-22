@@ -1,3 +1,4 @@
+import { ownerGone } from "../process.ts";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -5,10 +6,11 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const home = homedir();
-const deadline = Date.now() + 10_000;
+const deadline = process.argv[2] === "nested" ? Infinity : Date.now() + 10_000;
 async function waitFor(name: string) {
   while (!existsSync(join(home, name))) {
     if (Date.now() >= deadline) throw new Error("watchdog fixture timed out awaiting " + name);
+    if (ownerGone()) throw new Error("watchdog fixture lost its test process awaiting " + name);
     await delay(5);
   }
 }

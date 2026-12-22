@@ -10,6 +10,7 @@ export type ExecOptions = {
   timeout?: number;
   killSignal?: NodeJS.Signals | number;
   encoding?: BufferEncoding;
+  signal?: AbortSignal;
 };
 
 export type ExecResult<T extends Buffer | string = Buffer> = {
@@ -27,7 +28,9 @@ export function exec(command: string, args: readonly string[], options: ExecOpti
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: options.env,
-      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"]
+      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      signal: options.signal,
+      killSignal: "SIGKILL"
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -58,6 +61,19 @@ export function spawnLiveChild(t: TestContext) {
     if (child.kill("SIGKILL")) await once(child, "exit");
   });
   return child;
+}
+
+export const testAlive = `(()=>{try{return process.kill(${process.pid},0)}catch{return false}})()`;
+
+export function ownerGone(): boolean {
+  const owner = Number(process.env.WATCHDOG_TEST_PID);
+  if (!owner) return false;
+  try {
+    process.kill(owner, 0);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 export async function deadPid(): Promise<number> {
