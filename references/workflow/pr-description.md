@@ -11,7 +11,7 @@ Sources:
 - Beyond the diff, use this conversation, a review run in it included, and the sources `../../skills/update-pr-description/SKILL.md` § *Sources* takes.
 - From a task, read only `ticket.md`, `CONTEXT.md`, the current decision in `approaches.md`, `plan.md` § *Approach*, and the `result.md` Current state Pointers line. Run no `task-state.ts --repair`, and change no task file.
 - Sources explain intent and supply links. The diff decides what the title and body claim. With `-s`, the commit messages and file list decide, and the diff is read only to settle an intent they leave unclear or a claim they leave unsupported, because `-s` exists to skip the full read. Leave out any claim that evidence does not show, including work a source discusses that no commit carries and what a dependency changed between versions. Below the fence, name each source claim left out this way.
-- Open no outside page the user did not name to learn what the change does, such as the release notes or package contents behind a dependency update. Link it in the header instead, because a reviewer can check a link but not a claim the diff does not show.
+- Open no outside page the user did not name to learn what the change does, such as the release notes or package contents behind a dependency update. When its URL is among the gathered ones, link it in the header instead, because a reviewer can check a link but not a claim the diff does not show.
 
 Print the `Title:` line on its own line, then the body in a fenced block below it. The `Title:` line never enters the fence.
 
