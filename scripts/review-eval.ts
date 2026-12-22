@@ -58,6 +58,7 @@ const PENDING_JUDGMENT = ".pending-";
 const PROMPT = "{prompt}";
 const EFFORT_SLOT = "{effort}";
 const PIN_SLOT = /\{(model|effort)\}/g;
+const EFFORT_SETTING = /^model_reasoning_effort\s*=\s*"?([^"]+?)"?$/;
 const PATH_WORDS = ["case", "run", "host", "eval", "review"];
 const PARENT_SESSION_VARIABLES = [
   "CLAUDE_CODE_SESSION_ID",
@@ -2061,6 +2062,8 @@ export interface SummaryRow {
   readonly review: string;
   readonly launcher: string;
   readonly outside: boolean;
+  readonly models: readonly string[];
+  readonly efforts: readonly string[];
   readonly runs: number;
   readonly planted: Rate;
   readonly plantedMissed: number;
@@ -2258,7 +2261,25 @@ function launcherScore(launcher: Launcher, skillVersions: readonly string[], cas
   };
 }
 
-function summarize(table: ReadonlyMap<string, Launcher>, caseIds: readonly string[], scores: readonly LauncherScore[], registries: JudgeContext["registries"]): Summary {
+function flagValue(args: readonly string[], flag: string): string | null {
+  const value = args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+function reviewedWith(record: AttemptRecord): { models: string[]; efforts: string[] } {
+  const args = record.command?.args ?? [];
+  const reviewers = record.reviewers ?? [];
+  const named = (values: ReadonlyArray<string | null>) => distinct(values.map(value => (value === null ? null : normalModel(value))).filter(value => value !== SYNTHETIC_MODEL));
+  const session = isRecord(record.usage?.models) ? Object.keys(record.usage.models) : [];
+  const setting = args.map(arg => EFFORT_SETTING.exec(arg)?.[1] ?? null).find(value => value !== null) ?? null;
+  const recorded = distinct(reviewers.flatMap(reviewer => reviewer.effort ?? []));
+  return {
+    models: [reviewers.flatMap(reviewer => reviewer.model ?? []), session, [flagValue(args, "--model")]].map(named).find(found => found.length > 0) ?? [],
+    efforts: recorded.length > 0 ? recorded : distinct([flagValue(args, "--effort") ?? setting]),
+  };
+}
+
+function summarize(table: ReadonlyMap<string, Launcher>, caseIds: readonly string[], scores: readonly LauncherScore[], registries: JudgeContext["registries"], runs: readonly ScoredRun[]): Summary {
   const order = [...table.keys()];
   const byTable = (left: LauncherScore, right: LauncherScore) => order.indexOf(left.launcher) - order.indexOf(right.launcher);
   const judgedCases = (item: LauncherScore) => item.cases.filter(entry => entry.runs > 0).map(entry => entry.case);
@@ -2277,10 +2298,13 @@ function summarize(table: ReadonlyMap<string, Launcher>, caseIds: readonly strin
     const own = judgedCases(item);
     const harvested = item.entries.filter(entry => own.includes(entry.case) && entry.origin === "harvested" && entry.verdict === "must-catch");
     const noise = item.perRun.flatMap(run => (run.noise === null ? [] : [run.noise]));
+    const ran = runs.filter(run => run.record.launcher === item.launcher).map(run => reviewedWith(run.record));
     return {
       review: table.get(item.launcher)?.review ?? item.launcher,
       launcher: item.launcher,
       outside: item.class === "plain",
+      models: distinct(ran.flatMap(run => run.models)),
+      efforts: distinct(ran.flatMap(run => run.efforts)),
       runs: item.runs,
       planted: item.planted,
       plantedMissed: item.entries.filter(entry => entry.origin === "planted" && entry.verdict === "must-catch" && entry.reported < entry.of).length,
@@ -2370,7 +2394,7 @@ export function report(request: ReportRequest): Report {
     judgeModels,
     mixedJudgeModels: judgeModels.length > 1,
     launchers,
-    summary: summarize(context.launchers, caseIds, launchers, context.registries),
+    summary: summarize(context.launchers, caseIds, launchers, context.registries, scored),
     agreement: [...tallies].sort(([left], [right]) => left - right).map(([pass, tally]) => ({ pass, ...tally, share: tally.compared === 0 ? null : tally.agreed / tally.compared })),
     awaiting,
     notCounted,
@@ -2480,7 +2504,10 @@ function summaryBlock(scored: Report): string[] {
   const noise = aligned(["noise/run", ...rows.map(row => (row.meanNoise === null ? "n/a" : row.meanNoise.toFixed(1)))], "end");
   const cost = aligned(["cost/run", ...rows.map(row => (row.meanCostUsd === null ? "n/a" : `$${row.meanCostUsd.toFixed(2)}`))], "end");
   const runs = aligned(["runs", ...rows.map(row => String(row.runs))], "end");
-  lines.push(...left.map((cell, index) => `${cell}  ${noise[index]}  ${cost[index]}  ${runs[index]}`));
+  const listed = (values: readonly string[]) => (values.length === 0 ? "n/a" : values.join(", "));
+  const model = aligned(["model", ...rows.map(row => listed(row.models))], "start");
+  const effort = ["effort", ...rows.map(row => listed(row.efforts))];
+  lines.push(...left.map((cell, index) => `${cell}  ${noise[index]}  ${cost[index]}  ${runs[index]}  ${model[index]}  ${effort[index]}`));
   if (rows.some(row => row.outside)) lines.push(" * a review skill from outside the kit");
   lines.push(`Launchers read: ${rows.map(row => row.launcher).join(", ")}.`);
   for (const row of rows) {

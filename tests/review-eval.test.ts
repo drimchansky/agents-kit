@@ -3643,18 +3643,20 @@ function makeSummaryFixture(): ReportFixture {
     scoreAttempt(fixture, caseId, launcher, attempt, fields);
     scoreJudgment(fixture, caseId, launcher, attempt, "counted", 1, reported);
   };
-  judged(CASE_ID, "claude-kit", 1, ["p1", "p2", "h-a", "n1"], { usage: { costUsd: 1.5 } });
-  judged(CASE_ID, "claude-kit", 2, ["p1", "h-b"], { usage: { costUsd: 2.5 } });
+  const reviewer = (model: readonly string[], effort: readonly string[]) => ({ reviewers: [{ id: "r1", files: [], model, effort, usage: null }] });
+  const launched = (...args: string[]) => ({ command: { command: "cli", args, input: null } });
+  judged(CASE_ID, "claude-kit", 1, ["p1", "p2", "h-a", "n1"], { usage: { costUsd: 1.5 }, ...reviewer(["claude-opus-5-5"], ["xhigh"]) });
+  judged(CASE_ID, "claude-kit", 2, ["p1", "h-b"], { usage: { costUsd: 2.5 }, ...reviewer(["claude-opus-5-5[1m]", "<synthetic>"], ["high"]), ...launched("--model", "opus", "--effort", "max") });
   judged(SECOND_CASE, "claude-kit", 1, ["q1"]);
   judged(CASE_ID, "claude-kit-n5", 1, ["p1", "p2", "h-a", "h-b", "h-c"]);
   scoreAttempt(fixture, CASE_ID, "claude-kit-n5", 2, {});
   scoreAttempt(fixture, CASE_ID, "claude-kit-n5", 3, {});
   scoreAttempt(fixture, SECOND_CASE, "claude-kit-n5", 1, {});
   judged(CASE_ID, "codex-kit", 1, ["p1", "p2", "h-b", "h-c", "n1", "n2"]);
-  judged(CASE_ID, "codex-kit-n5", 1, ["p1", "p2", "h-a", "h-b", "h-c"]);
-  judged(CASE_ID, "outside-skill", 1, ["p1", "p2", "h-a"]);
-  judged(SECOND_CASE, "outside-skill", 1, ["q1"]);
-  judged(SECOND_CASE, "second-only", 1, []);
+  judged(CASE_ID, "codex-kit-n5", 1, ["p1", "p2", "h-a", "h-b", "h-c"], { ...reviewer(["gpt-6.2-sol"], []), ...launched("exec", "--model", "gpt-9", "-c", 'model_reasoning_effort="xhigh"') });
+  judged(CASE_ID, "outside-skill", 1, ["p1", "p2", "h-a"], { usage: { models: { "claude-opus-5-5[1m]": {} } }, ...launched("-p", "{prompt}", "--model", "opus", "--effort", "high") });
+  judged(SECOND_CASE, "outside-skill", 1, ["q1"], { usage: { models: { "claude-opus-5-5": {} } }, ...launched("-p", "{prompt}", "--model", "opus", "--effort", "high") });
+  judged(SECOND_CASE, "second-only", 1, [], launched("--model", "opus"));
   judged(SECOND_CASE, "second-only", 2, []);
   scoreAttempt(fixture, CASE_ID, "unjudged", 1, {});
   scoreAttempt(fixture, CASE_ID, "claude-code-review", 1, { class: "harvest" }, { "reply.md": "Reported." });
@@ -3718,6 +3720,15 @@ describe("review-eval report summary", { concurrency: 6 }, () => {
     ]);
   });
 
+  test("names each row's models and efforts from its runs' reviewer records, else from the session's models and the launch command", () => {
+    assert.deepStrictEqual(scored.summary.reviews.map(item => [item.review, item.models, item.efforts]), [
+      ["kit-on-codex", ["gpt-6.2-sol"], ["xhigh"]],
+      ["outside-skill", ["claude-opus-5-5"], ["high"]],
+      ["kit-on-claude-code", ["claude-opus-5-5"], ["high", "xhigh"]],
+      ["second-only", ["opus"], []],
+    ]);
+  });
+
   test("counts the cases with a judged run and their planted and harvested must-catch entries", () => {
     assert.deepStrictEqual([scored.summary.cases, scored.summary.planted, scored.summary.harvested], [2, 3, 3]);
   });
@@ -3771,11 +3782,11 @@ describe("review-eval report summary", { concurrency: 6 }, () => {
         "kit-on-claude-code missed 1, in 1 of 3 runs;",
         "second-only missed 1, in 2 of 2 runs.",
         "",
-        cells("Other real bugs caught (3 known)".padEnd(50), "noise/run", "cost/run", "runs"),
-        cells(" 1", "kit-on-codex      ", "█".repeat(20), "100%", "      0.0", "     n/a", "   1"),
-        cells(" 2", "outside-skill *   ", "█".repeat(7) + "░".repeat(13), " 33%", "      0.0", "     n/a", "   2"),
-        cells(" 3", "kit-on-claude-code", "█".repeat(7) + "░".repeat(13), " 33%", "      0.5", "   $2.00", "   3"),
-        cells(" 4", "second-only       ", " ".repeat(20), " n/a", "      n/a", "     n/a", "   2"),
+        cells("Other real bugs caught (3 known)".padEnd(50), "noise/run", "cost/run", "runs", "model          ", "effort"),
+        cells(" 1", "kit-on-codex      ", "█".repeat(20), "100%", "      0.0", "     n/a", "   1", "gpt-6.2-sol    ", "xhigh"),
+        cells(" 2", "outside-skill *   ", "█".repeat(7) + "░".repeat(13), " 33%", "      0.0", "     n/a", "   2", "claude-opus-5-5", "high"),
+        cells(" 3", "kit-on-claude-code", "█".repeat(7) + "░".repeat(13), " 33%", "      0.5", "   $2.00", "   3", "claude-opus-5-5", "high, xhigh"),
+        cells(" 4", "second-only       ", " ".repeat(20), " n/a", "      n/a", "     n/a", "   2", "opus           ", "n/a"),
         " * a review skill from outside the kit",
         "Launchers read: codex-kit-n5, outside-skill, claude-kit, second-only.",
         `Not every case: kit-on-codex has no judged run on ${SECOND_CASE}.`,
@@ -3787,10 +3798,15 @@ describe("review-eval report summary", { concurrency: 6 }, () => {
       ]);
     });
 
-    test("gives every row and the column header one length, and no line a reported/of pair", () => {
+    test("starts every column at one place in the header and each row, pads no line's end, and gives no line a reported/of pair", () => {
       const { body } = printed(scored);
       const header = body.find(line => line.startsWith("Other real bugs caught")) ?? "";
-      assert.deepStrictEqual([...new Set([header, ...rowLines(body)].map(line => line.length))], [77]);
+      const [model, effort] = [header.indexOf("  model") + 2, header.indexOf("  effort") + 2];
+      assert.deepStrictEqual([model, effort], [79, 96]);
+      for (const line of [header, ...rowLines(body)]) {
+        assert.match(`${line.slice(model - 3, model + 1)}|${line.slice(effort - 2, effort + 1)}`, /^\S {2}\S\| {2}\S$/, line);
+        assert.strictEqual(line, line.trimEnd());
+      }
       assert.deepStrictEqual(body.filter(line => /\d\/\d/.test(line)), []);
     });
 
@@ -3836,8 +3852,8 @@ describe("review-eval report summary", { concurrency: 6 }, () => {
         "",
         "Planted bugs (2 known): claude-kit caught all in every run.",
         "",
-        cells("Other real bugs caught (none known)".padEnd(41), "noise/run", "cost/run", "runs"),
-        cells(" 1", "claude-kit", " ".repeat(20), "n/a", "      n/a", "   $1.23", "   1"),
+        cells("Other real bugs caught (none known)".padEnd(41), "noise/run", "cost/run", "runs", "model", "effort"),
+        cells(" 1", "claude-kit", " ".repeat(20), "n/a", "      n/a", "   $1.23", "   1", "n/a  ", "n/a"),
         "Launchers read: claude-kit.",
       ]);
     });

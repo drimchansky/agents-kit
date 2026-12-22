@@ -133,10 +133,10 @@ Review eval · 3 cases · kit 0a1b2c3d
 Planted bugs (12 known): kit-on-codex and kit-on-claude-code caught all in every run;
 my-review missed 2, in 3 of 9 runs.
 
-Other real bugs caught (5 known)                   noise/run  cost/run  runs
- 1  kit-on-codex        ████████████░░░░░░░░  60%        1.2       n/a     9
- 2  my-review *         ████████░░░░░░░░░░░░  40%        0.3     $1.80     9
- 3  kit-on-claude-code  ████░░░░░░░░░░░░░░░░  20%        0.0     $4.10     9
+Other real bugs caught (5 known)                   noise/run  cost/run  runs  model            effort
+ 1  kit-on-codex        ████████████░░░░░░░░  60%        1.2       n/a     9  gpt-6.2-sol      xhigh
+ 2  my-review *         ████████░░░░░░░░░░░░  40%        0.3     $1.80     9  claude-opus-5-5  high
+ 3  kit-on-claude-code  ████░░░░░░░░░░░░░░░░  20%        0.0     $4.10     9  claude-opus-5-5  xhigh
  * a review skill from outside the kit
 Launchers read: codex-kit, my-review, claude-kit.
 
@@ -155,11 +155,12 @@ A review is one launcher, or the launchers that a `reviews` group joins. Each ro
 | `noise/run` | The mean number of `noise` entries a run reported, over the runs on cases that hold one. |
 | `cost/run` | The mean cost in USD over the runs that record one. |
 | `runs` | The judged runs the row reads. |
+| `model`, `effort` | The models and efforts the row's runs reviewed with. A kit row gives what its reviewer sessions recorded. Your row gives the `--model` and `--effort` values in your launcher's `args`, or a `model_reasoning_effort` setting there. With a `models` selector under `usage`, as this folder's Claude Code entries have, it names the models the session used instead. |
 | `*` | The review is a skill from outside the kit, such as yours. |
 | Launchers read | The launcher behind each row, in row order. |
 | Caveat | How many harvested entries each review supplied, and its catch rate over the entries other reviews supplied. A review catches its own entries more easily, so read the bar beside these two lines. |
 
-`n/a` means there is nothing to count. A line that starts `Not every case` names a review without a judged run on a case another row covers. Its rates then cover fewer entries.
+`n/a` means there is nothing to count, or that no run names a model or an effort. A line that starts `Not every case` names a review without a judged run on a case another row covers. Its rates then cover fewer entries.
 
 The tables below the summary give each launcher's numbers. Your launcher's row is in the table *Skills from outside the kit*. The kit's own launchers have their table above it.
 
