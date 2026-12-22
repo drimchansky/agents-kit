@@ -37,6 +37,7 @@ Supply one JSON object. All filesystem fields below are absolute paths.
 `contractRoot/references/workflow/<role>-contract.md` supplies the selected contract. A missing or empty contract refuses the run without substituting executor.
 
 Model settings are explicit strings with nonempty provenance. `inherit`, `default`, and unresolved placeholders are refused.
+An alias such as `opus` passes as written, so the receipt's `model` names the alias, not the version the CLI ran.
 The CLI determines whether the requested model and effort are available; a rejection preserves its diagnostics without retry.
 Claude runs with an empty `fallbackModel` chain through `--settings`, so user, project, and local chains cannot switch models.
 A switch reported as a `system` event with subtype `model_fallback` or `model_refusal_fallback` sets status `1`. It lists under `engineStatus.modelFallbacks`.

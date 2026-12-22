@@ -1,7 +1,7 @@
 ---
 name: verifier
 description: Verifies numbered findings for agents-kit's two triage-verify composites and verify-issue. Returns an evidence-backed verdict for each finding under the shared verifier contract.
-model: claude-opus-5-5[1m]
+model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, WebFetch, Monitor, TaskStop
 ---

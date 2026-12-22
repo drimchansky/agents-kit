@@ -8,6 +8,7 @@ Paths without `./` are relative to the source checkout. Entry rules and the supp
 
 - `skills/<name>/SKILL.md` owns the skill's protocol and direct reference citations.
 - `references/workflow/tester-contract.md` owns independent testing, coordinator intake, and the three implementation-consumer bindings. Its thin host adapters follow the existing agent distribution paths.
+- `agents/*.md` own the Claude adapters. Each names a model alias, `opus` or `sonnet`, so the host picks the version and a model release needs no kit edit. `inherit` would let the session's model change the family.
 - `references/workflow/verifier-contract.md` owns verifier permissions, packets, investigation, verdicts, and authorized callers. `references/workflow/verifier-session.md` owns native dispatch, intake, and inline fallback.
 - `references/hooks/` owns the installed compaction and watchdog programs. `setup.ts` owns their fixed commands.
 - `references/workflow/` owns shared workflow methodology. Its `references/workflow/domain-packs.md` defines the domain-pack interface.
