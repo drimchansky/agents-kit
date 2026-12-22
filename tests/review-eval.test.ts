@@ -772,6 +772,79 @@ describe("review-eval run", { concurrency: 8 }, () => {
     });
   });
 
+  describe("on saved runs of a case that changed since", () => {
+    const LATER_CASE = "tax-second";
+    const CASE_CHANGED = "the case changed since this run";
+    const LAUNCHER_CHANGED = "the launcher entry changed since this run";
+    const changedProblem = "Tax is rounded on the net total instead of on each line.";
+    type Item = Readonly<{ case: string; attempt: number }>;
+    const keys = (items: readonly Item[]) => items.map(item => `${item.case}/${item.attempt}`);
+    let fixture: OutsideFixture;
+    let results: string;
+    let oldJudgment: string;
+    let overlayRun: Readonly<{ status: number | null; stdout: string; stderr: string }>;
+    let judged: Readonly<{ status: number | null; stdout: string; stderr: string }>;
+    let dateRun: Readonly<{ status: number | null; stdout: string; stderr: string }>;
+    let afterOverlay: ReturnType<typeof report>;
+    let afterDate: ReturnType<typeof report>;
+
+    before(async () => {
+      const review = { reply: OUTSIDE_REPLY, reviewer: null };
+      const files = { "reply.md": OUTSIDE_REPLY };
+      fixture = makeOutsideFixture({ "outside-skill": OUTSIDE_ENTRY }, { claude: [review, review], judge: [1, 2].map(() => ({ answer: answer("major", false) })) });
+      results = join(fixture.dir, "results");
+      cpSync(join(fixture.suite, "cases", CASE_ID), join(fixture.suite, "cases", LATER_CASE), { recursive: true });
+      const saved = { suite: fixture.suite, kit: fixture.kit, results, context: judgeContext(fixture.suite, fixture.kit, [CASE_ID, LATER_CASE]) };
+      for (const [caseId, attempt, fields] of [[CASE_ID, 1, {}], [CASE_ID, 2, {}], [CASE_ID, 3, { launcherDigest: OLD_LAUNCHER_DIGEST }], [LATER_CASE, 1, {}]] as const) {
+        savedAttempt(saved, "outside-skill", attempt, fields, files, caseId);
+        if (attempt === 1) scoreJudgment(saved, caseId, "outside-skill", attempt, "counted", 1, [ENTRY.id, "format-drops-sign"]);
+      }
+      oldJudgment = readFileSync(join(judgmentFolder(results, "outside-skill", 1), "judgment.json"), "utf8");
+      write(join(fixture.suite, "cases"), {
+        [join(CASE_ID, "overlay", "src", "tax.ts")]: "export const tax = (cents: number, rate: number) => Math.trunc(cents * rate);\n",
+        [join(LATER_CASE, "registry.json")]: JSON.stringify({ entries: [{ ...ENTRY, problem: changedProblem }, REGISTRY.entries[1]] }),
+      });
+      const reported = () => report({ suite: fixture.suite, results, cases: [], kit: fixture.kit });
+      overlayRun = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill");
+      judged = await outsideHelper(fixture, "judge", results);
+      afterOverlay = reported();
+      write(join(fixture.suite, "cases", LATER_CASE), {
+        "case.json": JSON.stringify({ subject: CASE_SUBJECT, body: CASE_BODY, date: "2026-02-11T16:30:00+02:00", delete: DELETED }),
+      });
+      dateRun = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill");
+      afterDate = reported();
+    });
+
+    test("a changed overlay starts that case's runs afresh, and a registry edit keeps the other case's run", () => {
+      assert.strictEqual(overlayRun.status, 0, overlayRun.stderr);
+      assert.deepStrictEqual(keys(JSON.parse(overlayRun.stdout).attempts), [`${CASE_ID}/4`]);
+    });
+
+    test("a changed commit date starts that case's runs afresh and keeps the other case's new run", () => {
+      assert.strictEqual(dateRun.status, 0, dateRun.stderr);
+      assert.deepStrictEqual(keys(JSON.parse(dateRun.stdout).attempts), [`${LATER_CASE}/2`]);
+    });
+
+    test("judge judges the new run and the run whose registry changed, never a run of the changed case", () => {
+      assert.strictEqual(judged.status, 0, judged.stderr);
+      const summary = JSON.parse(judged.stdout);
+      assert.deepStrictEqual([keys(summary.judgments), summary.current], [[`${CASE_ID}/4`, `${LATER_CASE}/1`], 0]);
+      assert.strictEqual(readFileSync(join(judgmentFolder(results, "outside-skill", 1), "judgment.json"), "utf8"), oldJudgment);
+      assert.strictEqual(existsSync(dirname(judgmentFolder(results, "outside-skill", 2))), false);
+    });
+
+    test("report scores no run of a changed case and lists each with the reason, a changed launcher entry named first", () => {
+      const listed = (scored: ReturnType<typeof report>) => scored.notCounted.map(item => [...keys([item]), item.class, item.reason]);
+      const older = [[`${CASE_ID}/1`, "counted", CASE_CHANGED], [`${CASE_ID}/2`, "counted", CASE_CHANGED], [`${CASE_ID}/3`, "counted", LAUNCHER_CHANGED]];
+      assert.deepStrictEqual(listed(afterOverlay), older);
+      assert.deepStrictEqual(afterOverlay.launchers.map(item => keys(item.perRun)), [[`${CASE_ID}/4`, `${LATER_CASE}/1`]]);
+      assert.deepStrictEqual(afterOverlay.awaiting, []);
+      assert.deepStrictEqual(listed(afterDate), [...older, [`${LATER_CASE}/1`, "counted", CASE_CHANGED]]);
+      assert.deepStrictEqual(afterDate.launchers.map(item => keys(item.perRun)), [[`${CASE_ID}/4`]]);
+      assert.deepStrictEqual(keys(afterDate.awaiting), [`${LATER_CASE}/2`]);
+    });
+  });
+
   test("saves a failed and a timed-out session as failed, retries at a new path, and finishes the suite", async () => {
     const fixture = await makeRunFixture(
       { hangs: shipped("claude-kit", { timeoutSeconds: 1 }), works: shipped("claude-kit"), fails: shipped("codex-kit") },
@@ -808,6 +881,14 @@ describe("review-eval run", { concurrency: 8 }, () => {
     const again = await runSuite(fixture, "--launcher", "codex-kit", "--extra", "1");
     assert.deepStrictEqual(JSON.parse(again.stdout).attempts, []);
     assert.strictEqual(calls(fixture).size, 2);
+  });
+
+  test("reviews a repeated --case or --launcher value once", async () => {
+    const review = { reply: OUTSIDE_REPLY, reviewer: null };
+    const fixture = makeOutsideFixture({ "outside-skill": OUTSIDE_ENTRY }, { claude: [review, review, review, review] });
+    const result = await outsideHelper(fixture, "run", join(fixture.dir, "results"), "--case", CASE_ID, "--launcher", "outside-skill", "--case", CASE_ID, "--launcher", "outside-skill");
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.deepStrictEqual(JSON.parse(result.stdout).attempts.map((item: { case: string; launcher: string; attempt: number }) => [item.case, item.launcher, item.attempt]), [[CASE_ID, "outside-skill", 1]]);
   });
 
   test("a cancelled suite still classes every attempt it made", async () => {
@@ -1241,9 +1322,10 @@ describe("review-eval run classes", { concurrency: 6 }, () => {
     },
     { name: "two Review pass lines", launcher: "claude-kit", reply: `${CLAUDE_PASS}\n${CLAUDE_PASS}`, expected: ["not-counted", "the reply has 2 Review pass lines"] },
   ];
+  const tenReviewed = Array.from({ length: 10 }, (_, index) => ({ ...CLAUDE_REVIEWED[0], id: `r${index + 1}` }));
   for (const { name, launcher, reply, expected } of replies) {
     test(`classes ${name}`, () => {
-      const classed = classify(table.get(launcher)!, CLAUDE_PINS, completed, reply, [], CLAUDE_REVIEWED);
+      const classed = classify(table.get(launcher)!, CLAUDE_PINS, completed, reply, [], tenReviewed);
       assert.deepStrictEqual([classed.class, classed.reason], expected);
     });
   }
@@ -1324,6 +1406,15 @@ describe("review-eval run classes", { concurrency: 6 }, () => {
       assert.deepStrictEqual([classed.class, classed.reason], expected);
     });
   }
+
+  test("classes a pass whose line claims more reviewers than the event log names as not counted", () => {
+    const reply = `Review pass: delegated (${opus} ×5; completed 5/5; scripts: reviewer 1 passed)`;
+    const classed = (named: number) =>
+      classify(table.get("claude-five")!, CLAUDE_PINS, completed, reply, [], Array.from({ length: named }, (_, index) => saved(opus, "xhigh", `r${index + 1}`)) as never);
+    assert.deepStrictEqual(classed(4), { class: "not-counted", reason: "the event log names 4 reviewer sessions, the Review pass line claims 5" });
+    assert.deepStrictEqual(classed(5), { class: "counted", reason: null });
+    assert.deepStrictEqual(classed(6), { class: "counted", reason: null });
+  });
 });
 
 describe("review-eval run validity of a reply and its pins", { concurrency: 6 }, () => {
@@ -1649,10 +1740,26 @@ function judgedList(stdout: string) {
     [entry.launcher, entry.attempt, entry.pass, entry.outcome, entry.reason]);
 }
 
+const SAVED_COMMITS = new Map<string, Readonly<{ base: string; head: string }>>();
+
+function savedCommits(suite: string, caseId: string): Readonly<{ base: string; head: string }> {
+  const caseDir = join(suite, "cases", caseId);
+  const trees = [join(suite, "base"), join(caseDir, "overlay")].map(root => listFolder(root).map(path => [path, readFileSync(join(root, path), "utf8")]));
+  const key = JSON.stringify([...[join(suite, "suite.json"), join(caseDir, "case.json")].map(path => readFileSync(path, "utf8")), ...trees]);
+  const known = SAVED_COMMITS.get(key);
+  if (known !== undefined) return known;
+  const target = join(TEST_ROOT, `commits-${SAVED_COMMITS.size}`);
+  const { base, head } = build({ suite, caseId, target });
+  rmSync(target, { recursive: true, force: true });
+  SAVED_COMMITS.set(key, { base, head });
+  return { base, head };
+}
+
 function savedAttempt(fixture: Readonly<{ suite: string; results: string }>, launcher: string, attempt: number, fields: Record<string, unknown>, files: Files = {}, caseId = CASE_ID): void {
   write(join(fixture.results, "runs", caseId, launcher, String(attempt)), {
     "attempt.json": JSON.stringify({
-      case: caseId, launcher, attempt, outcome: "completed", reason: null, class: "counted", classReason: null, version: "fake 1.0.0",
+      case: caseId, launcher, attempt, ...(fields.head === undefined ? savedCommits(fixture.suite, caseId) : {}),
+      outcome: "completed", reason: null, class: "counted", classReason: null, version: "fake 1.0.0",
       kitCommit: OLD_KIT, kitChanges: [], usage: {}, reviewers: [], findings: null,
       launcherDigest: readLaunchers(fixture.suite).get(launcher)?.digest ?? OLD_LAUNCHER_DIGEST, ...fields,
     }),
@@ -1943,6 +2050,8 @@ describe("review-eval judge", { concurrency: 8 }, () => {
     const results = join(fixture.dir, "results");
     write(kit, KIT_FILES);
     mkdirSync(bin);
+    assert.ok(GIT_PATH, "git must be on PATH");
+    symlinkSync(GIT_PATH, join(bin, "git"));
     fakeJudge(bin, fixture.dir);
     writeJudge(fixture.suite);
     write(fixture.suite, { "launchers.json": JSON.stringify({ launchers: { "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit") } }) });
@@ -2878,7 +2987,7 @@ function makeSpreadFixture(): ReportFixture {
   scoreAttempt(fixture, CASE_ID, "claude-code-review", 2, { class: "harvest", version: "h 2.0" }, { "reply.md": "Reported." });
   scoreAttempt(fixture, SECOND_CASE, "codex-kit", 1, { usage: { costUsd: 20 } }, { "reply.md": CODEX_REPLY });
   scoreAttempt(fixture, SECOND_CASE, "claude-retry", 1, { outcome: "failed", class: "failed", reason: "no reply", classReason: "no reply" }, {});
-  scoreAttempt(fixture, RETIRED_CASE, "claude-kit", 1, { version: "cli 9.9", kitCommit: "9".repeat(40), kitChanges: ["a retired case's change"] });
+  scoreAttempt(fixture, RETIRED_CASE, "claude-kit", 1, { base: "7".repeat(40), head: "8".repeat(40), version: "cli 9.9", kitCommit: "9".repeat(40), kitChanges: ["a retired case's change"] });
   write(join(fixture.results, "runs", RETIRED_CASE, "claude-kit", "1", "judgments", "1"), { "judgment.json": JSON.stringify({
     case: RETIRED_CASE, launcher: "claude-kit", attempt: 1, pass: 1, outcome: "judged", reason: null, source: "reply", scope: "graded",
     digest: STALE_DIGEST, model: "claude-opus-5-5", entries: [], unmatched: [SPREAD_FINDINGS.notCounted],
@@ -3073,6 +3182,20 @@ describe("review-eval report scores across cases, runs, and passes", { concurren
     assert.deepStrictEqual([missing.status, missing.stdout], [2, ""], missing.stderr);
   });
 
+  test("leaves no case build behind and exits 2 on a case it cannot build", async () => {
+    const small = makeReportFixture(REGISTRY.entries);
+    const temp = join(dirname(small.suite), "temp");
+    mkdirSync(temp);
+    savedAttempt(small, "claude-kit", 1, {}, { "reply.md": CLAUDE_REPLY });
+    const env = { ...withoutGitVariables(process.env), HOME: join(dirname(small.suite), "home"), TMPDIR: temp };
+    const args = [SCRIPT, "report", small.results, "--suite", small.suite, "--kit", small.kit];
+    const built = await exec(process.execPath, args, { env, encoding: "utf8" });
+    assert.deepStrictEqual([built.status, readdirSync(temp)], [0, []], built.stderr);
+    write(small.suite, { [join("base", ".gitignore")]: "tax.ts\n" });
+    const failed = await exec(process.execPath, args, { env, encoding: "utf8" });
+    assert.deepStrictEqual([failed.status, failed.stdout, failed.stderr, readdirSync(temp)], [2, "", "the tree ignores a file it should commit: src/tax.ts\n", []]);
+  });
+
   describe("attempts made under an older or removed launcher entry", () => {
     let old: ReportFixture;
     let oldScored: ReturnType<typeof report>;
@@ -3147,7 +3270,7 @@ describe("review-eval how-to for skills from outside the kit", { concurrency: 4 
     assert.deepStrictEqual([launcher.skill, launcher.grades?.counted.length, launcher.grades?.lower.length], [[".claude/skills/my-review"], 2, 2]);
     assert.ok(launcher.hide?.includes("my-review"));
     for (const field of Object.keys(launcher.entry)) assert.ok(howto.includes(`\`${field}\``), `the README explains ${field}`);
-    const printed = await exec(process.execPath, [SCRIPT, "report", results, "--launchers", file], { env: withoutGitVariables(process.env), encoding: "utf8" });
+    const printed = await exec(process.execPath, [SCRIPT, "report", results, "--case", SHIPPED_CASES[0], "--launchers", file], { env: withoutGitVariables(process.env), encoding: "utf8" });
     assert.deepStrictEqual([printed.status, printed.stderr], [0, ""]);
     assert.match(printed.stdout, /^No kit launcher has a counted run\.$/m);
   });

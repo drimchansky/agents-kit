@@ -120,6 +120,8 @@ export interface BuildResult {
   readonly changedLines: number;
 }
 
+type CaseCommits = Pick<BuildResult, "base" | "head">;
+
 type Scalar = string | number | boolean | null;
 type Step = string | Readonly<Record<string, Scalar | readonly Scalar[]>>;
 type Selector = readonly Step[];
@@ -549,6 +551,14 @@ export function build(request: BuildRequest): BuildResult {
   }
 }
 
+function caseCommits(suite: string, caseIds: readonly string[]): Map<string, CaseCommits> {
+  return new Map([...new Set(caseIds)].map(caseId => {
+    const { target, base, head } = build({ suite, caseId, target: join(tmpdir(), randomBytes(6).toString("hex")) });
+    rmSync(target, { recursive: true, force: true });
+    return [caseId, { base, head }];
+  }));
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -809,7 +819,7 @@ function passForm(line: string, word: string): string | null {
   return null;
 }
 
-function reviewPassReason(reply: string, passes: number, pinned: string): string | null {
+function reviewPass(reply: string, passes: number, pinned: string): string | number {
   const lines = reply.split(/\r?\n/).flatMap(line => {
     const match = REVIEW_PASS_LINE.exec(line);
     return match === null ? [] : [match[1]];
@@ -840,7 +850,7 @@ function reviewPassReason(reply: string, passes: number, pinned: string): string
   if (requested !== passes * slices) {
     return `${requested} requested, ${passes * slices} expected (${passes} per slice over ${slices} slice${slices === 1 ? "" : "s"})`;
   }
-  return null;
+  return requested;
 }
 
 function texts(values: readonly unknown[]): string[] {
@@ -871,8 +881,11 @@ function recordReason(record: NonNullable<Launcher["reviewerRecord"]>, pins: Pin
   return pinReason(record, pins, events, "the event log holds no reviewer", "the reviewer record shows");
 }
 
-function filesReason(files: ReviewerFiles, pins: Pins, reviewers: readonly ReviewerSession[]): string | null {
+function filesReason(files: ReviewerFiles, pins: Pins, reviewers: readonly ReviewerSession[], requested: number): string | null {
   if (reviewers.length === 0) return "the event log names no reviewer session";
+  if (reviewers.length < requested) {
+    return `the event log names ${reviewers.length} reviewer session${reviewers.length === 1 ? "" : "s"}, the Review pass line claims ${requested}`;
+  }
   for (const reviewer of reviewers) {
     if (reviewer.files.length === 0) return `reviewer ${reviewer.id} has no saved session`;
     const reason = pinReason(files, pins, reviewer.events, `reviewer ${reviewer.id}'s saved session holds no`, `reviewer ${reviewer.id}'s saved session shows`);
@@ -914,9 +927,10 @@ export function classify(
   if (!completed) return { class: "not-counted", reason: attempt.reason ?? attempt.outcome };
   if (launcher.class === "plain") return { class: "counted", reason: null };
   if (pins === undefined) throw new Unrunnable(`launcher ${launcher.id} has no reviewer pins`);
-  const reason = reviewPassReason(reply ?? "", launcher.passes, pins.model) ??
+  const pass = reviewPass(reply ?? "", launcher.passes, pins.model);
+  const reason = typeof pass === "string" ? pass :
     (launcher.reviewerRecord === undefined ? null : recordReason(launcher.reviewerRecord, pins, events)) ??
-    (launcher.reviewerFiles === undefined ? null : filesReason(launcher.reviewerFiles, pins, reviewers));
+    (launcher.reviewerFiles === undefined ? null : filesReason(launcher.reviewerFiles, pins, reviewers, pass));
   return reason === null ? { class: "counted", reason: null } : { class: "not-counted", reason };
 }
 
@@ -1220,10 +1234,16 @@ function promote(results: string, record: AttemptRecord, kitChanges: string[]): 
   Object.assign(record, final);
 }
 
-function entryReason(launchers: ReadonlyMap<string, Launcher>, record: AttemptRecord): string | null {
+function isCurrentCase(commits: ReadonlyMap<string, CaseCommits>, record: AttemptRecord): boolean {
+  const now = commits.get(record.case);
+  return record.base === now?.base && record.head === now?.head;
+}
+
+function changeReason(launchers: ReadonlyMap<string, Launcher>, commits: ReadonlyMap<string, CaseCommits>, record: AttemptRecord): string | null {
   const launcher = launchers.get(record.launcher);
   if (launcher === undefined) return `launcher ${record.launcher} is not in the table`;
-  return record.launcherDigest === launcher.digest ? null : "the launcher entry changed since this run";
+  if (record.launcherDigest !== launcher.digest) return "the launcher entry changed since this run";
+  return isCurrentCase(commits, record) ? null : "the case changed since this run";
 }
 
 function listCases(suiteDir: string): string[] {
@@ -1234,11 +1254,11 @@ function listCases(suiteDir: string): string[] {
 
 export async function run(request: RunRequest): Promise<{ readonly summary: RunSummary; readonly stopped: Failure | null }> {
   const suiteDir = resolve(request.suite);
-  const caseIds = request.cases.length > 0 ? [...request.cases] : listCases(suiteDir);
+  const caseIds = selectCases(suiteDir, request.cases);
   for (const caseId of caseIds) prepareCase(suiteDir, caseId);
   const table = readLaunchers(suiteDir, request.launcherFile);
   if (request.launchers.length === 0) throw new Unrunnable(`run needs at least one --launcher\n${USAGE}`);
-  const launchers = request.launchers.map(id => {
+  const launchers = [...new Set(request.launchers)].map(id => {
     const launcher = table.get(id);
     if (launcher === undefined) throw new Unrunnable(`unknown launcher ${id}; the table holds ${[...table.keys()].join(", ")}`);
     return launcher;
@@ -1285,6 +1305,7 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
       throw new Refused(`run refused: the skill files of launcher ${launcher.id} differ from its saved runs: saved ${before.join(", ")}, now ${now}`);
     }
   }
+  const commits = caseCommits(suiteDir, caseIds);
   try {
     mkdirSync(results, { recursive: true });
   } catch (error) {
@@ -1308,7 +1329,7 @@ export async function run(request: RunRequest): Promise<{ readonly summary: RunS
       for (const caseId of caseIds) {
         for (const launcher of launchers) {
           const folder = join(results, "runs", caseId, launcher.id);
-          const current = existing.filter(record => record.case === caseId && record.launcher === launcher.id && record.launcherDigest === launcher.digest);
+          const current = existing.filter(record => record.case === caseId && record.launcher === launcher.id && record.launcherDigest === launcher.digest && isCurrentCase(commits, record));
           let tried = current.filter(record => record.outcome === "completed" || record.outcome === "failed").length;
           let usable = current.filter(record => isUsable(record.class)).length;
           while (usable < request.runs && tried < request.runs + request.extra && session.cancelled === null && skillChanges.length === 0) {
@@ -1794,7 +1815,8 @@ export async function judge(request: JudgeRequest): Promise<JudgeSummary> {
   const caseIds = selectCases(suiteDir, request.cases);
   const context = judgeContext(suiteDir, request.kit, caseIds, request.launcherFile);
   const results = resultsFolder(request.results);
-  const attempts = readAttempts(results).filter(record => caseIds.includes(record.case) && isUsable(record.class) && entryReason(context.launchers, record) === null);
+  const commits = caseCommits(suiteDir, caseIds);
+  const attempts = readAttempts(results).filter(record => caseIds.includes(record.case) && isUsable(record.class) && changeReason(context.launchers, commits, record) === null);
   const views = attempts.map(record => judgeView(context, results, record));
   const names = [...new Set([
     ...caseIds,
@@ -2051,8 +2073,9 @@ export function report(request: ReportRequest): Report {
   const caseIds = selectCases(suiteDir, request.cases);
   const context = judgeContext(suiteDir, request.kit, caseIds, request.launcherFile);
   const results = resultsFolder(request.results);
+  const commits = caseCommits(suiteDir, caseIds);
   const selected = readAttempts(results).filter(record => caseIds.includes(record.case));
-  const records = selected.filter(record => entryReason(context.launchers, record) === null);
+  const records = selected.filter(record => changeReason(context.launchers, commits, record) === null);
   const scored: ScoredRun[] = [];
   const awaiting: Listed[] = [];
   const notCounted: Listed[] = [];
@@ -2060,7 +2083,7 @@ export function report(request: ReportRequest): Report {
   const tallies = new Map<number, { compared: number; agreed: number; disagreements: Disagreement[] }>();
   for (const record of selected) {
     const named = { case: record.case, launcher: record.launcher, attempt: record.attempt };
-    const changed = entryReason(context.launchers, record);
+    const changed = changeReason(context.launchers, commits, record);
     if (changed !== null || !isUsable(record.class)) {
       const unchecked = record.class === null && record.provisional ? "the suite ended before its end checks" : null;
       notCounted.push({ ...named, class: record.class, reason: changed ?? unchecked ?? record.classReason ?? record.reason ?? record.outcome });

@@ -111,7 +111,7 @@ Try one case first, since a first launcher file rarely works at once:
 node scripts/review-eval.ts run <results> --launchers <file> --launcher my-review --case queries-inputs-3
 ```
 
-`run` on the same results folder performs only the missing runs, so a suite you cancel continues where it stopped. A suite that stops on an error or is killed counts none of the runs that command made. Raise `--extra` to replace them. A changed launcher entry starts its runs afresh. Without `--launchers`, `judge` and `report` do not know your launcher and list its runs as not counted.
+`run` on the same results folder performs only the missing runs, so a suite you cancel continues where it stopped. A suite that stops on an error or is killed counts none of the runs that command made. Raise `--extra` to replace them. A changed launcher entry starts its runs afresh. So does a case whose code changed, for example after you update your clone: `run` reviews it again, and `report` lists its older runs as not counted. Without `--launchers`, `judge` and `report` do not know your launcher and list its runs as not counted.
 
 `run` refuses a temp folder whose path names a case, your launcher, or your CLI, or holds a word that starts with case, run, host, eval, or review. Such a path would tell the reviewer where it is. Set `TMPDIR` to a neutral folder then.
 
