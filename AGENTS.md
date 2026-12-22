@@ -1,6 +1,6 @@
 # Maintaining agents-kit
 
-This guide applies to the agents-kit source repository. Read [CORE_RULES.md](./CORE_RULES.md) before task-specific sources.
+This guide applies to the agents-kit source repository. Without agents-kit's always-on core rules in context, read [CORE_RULES.md](./CORE_RULES.md) before task-specific sources.
 
 ## Writing standard
 

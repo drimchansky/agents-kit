@@ -51,6 +51,8 @@ const OPERATOR_HOME = resolve(homedir());
 const RULE_FILE = "agents-kit-core-rules.md";
 const ANTIGRAVITY_RULE_FRONTMATTER =
   "---\ntrigger: always_on\ndescription: \"Always-on core rules for agents-kit.\"\n---\n\n";
+const CODEX_BLOCK_NOTE =
+  "The rules below are agents-kit's `CORE_RULES.md`. When a file cites `CORE_RULES.md`, use them, and read the file only to edit, review, or compare it. A `<skill>` block whose path is under `~/.codex/skills/` holds that skill's full `SKILL.md`. Follow it without reading the file again, until a compaction removes it. When `spawn_agent` offers `fork_turns`, pass `\"none\"` in every call for an agent that agents-kit installs in `~/.codex/agents/`. The default, `\"all\"`, copies the whole conversation into the agent.\n\n";
 const REPO_REFERENCES_TARGET = "../../references";
 const ANTIGRAVITY_REFERENCES_TARGET = "../../../../.local/share/agents-kit/references";
 const LINKED_CONFIG_REFERENCES_TARGET = "../../../.local/share/agents-kit/references";
@@ -78,12 +80,13 @@ const MISSHAPEN_PRE_COMPACT_TEXT = '{\n  "hooks": {\n    "SubagentStart": [],\n 
 const SYNCED_CODEX_LINE = "Synced user line without a trailing newline.";
 const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
 const BLOCK_END = "<!-- agents-kit:core-rules:end -->";
-const CODEX_BLOCK = `${BLOCK_START}\n${readFileSync(join(REPO_DIR, "CORE_RULES.md"), "utf8")}${BLOCK_END}`;
+const CODEX_BLOCK = `${BLOCK_START}\n${CODEX_BLOCK_NOTE}${readFileSync(join(REPO_DIR, "CORE_RULES.md"), "utf8")}${BLOCK_END}`;
+const NOTELESS_CODEX_BLOCK = CODEX_BLOCK.replace(CODEX_BLOCK_NOTE, "");
 const BLOCK_SKIP = "Skipping the core-rules block: ";
 const USER_CODEX_LINE = "Prefer the user's own Codex instruction.\n";
 const USER_CODEX_HEAD = "# User instructions\n\nKeep this line above the kit block.\n\n";
 const USER_CODEX_TAIL = "\nKeep this line below the kit block.\n";
-const STALE_CODEX_BLOCK = `${BLOCK_START}\nstale core rules\n${BLOCK_END}`;
+const STALE_CODEX_BLOCK = `${BLOCK_START}\n${CODEX_BLOCK_NOTE}stale core rules\n${BLOCK_END}`;
 const UNMATCHED_MARKER_TEXT = `${USER_CODEX_LINE}${BLOCK_START}\nan unterminated kit block\n${USER_CODEX_TAIL}${STALE_CODEX_BLOCK}\n`;
 const REVERSED_MARKER_TEXT = `${USER_CODEX_HEAD}${BLOCK_END}\n${USER_CODEX_LINE}${BLOCK_START}\n${USER_CODEX_TAIL}`;
 const RULE_SKIP = "Skipping the rule file: ";
@@ -311,6 +314,7 @@ interface CodexBlockEdits {
   readonly appended: readonly string[];
   readonly rerun: readonly string[];
   readonly replaced: readonly string[];
+  readonly noteAdded: readonly string[];
 }
 
 function frozen<T>(value: T): T {
@@ -1647,13 +1651,14 @@ async function observeCodexBlockEdits(scenario: Scenario): Promise<CodexBlockEdi
   await runSetup(scenario.home);
   const appended = contentProblems(codexAgents, `${USER_CODEX_LINE}\n${CODEX_BLOCK}\n`);
   const rerun = await rerunProblems(scenario.home, [codexAgents]);
-  writeFileSync(codexAgents, `${USER_CODEX_HEAD}${STALE_CODEX_BLOCK}${USER_CODEX_TAIL}`);
-  await runSetup(scenario.home);
-  return {
-    appended,
-    rerun,
-    replaced: contentProblems(codexAgents, `${USER_CODEX_HEAD}${CODEX_BLOCK}${USER_CODEX_TAIL}`),
+  const replacing = async (block: string): Promise<string[]> => {
+    writeFileSync(codexAgents, `${USER_CODEX_HEAD}${block}${USER_CODEX_TAIL}`);
+    await runSetup(scenario.home);
+    return contentProblems(codexAgents, `${USER_CODEX_HEAD}${CODEX_BLOCK}${USER_CODEX_TAIL}`);
   };
+  const replaced = await replacing(STALE_CODEX_BLOCK);
+  const noteAdded = await replacing(NOTELESS_CODEX_BLOCK);
+  return { appended, rerun, replaced, noteAdded };
 }
 
 async function observeRenamedWrites(scenario: Scenario): Promise<string[]> {
@@ -3971,6 +3976,10 @@ describe("a Codex AGENTS.md holding user lines, rerun and then given a stale blo
 
   test("a stale core-rules block is replaced in place between the user's lines", () => {
     assertNoProblems(edits.replaced, "only the bytes between the kit markers may change");
+  });
+
+  test("a block without the Codex note gains it in place between the user's lines", () => {
+    assertNoProblems(edits.noteAdded, "an install from before the note must be updated without touching user lines");
   });
 });
 
