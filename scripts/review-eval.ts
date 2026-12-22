@@ -453,6 +453,7 @@ function commitEnv(author: Identity, date: string): NodeJS.ProcessEnv {
     GIT_CONFIG_GLOBAL: devNull,
     GIT_CONFIG_SYSTEM: devNull,
     GIT_CONFIG_NOSYSTEM: "1",
+    GIT_ATTR_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: author.name,
     GIT_AUTHOR_EMAIL: author.email,
     GIT_AUTHOR_DATE: stamp,
@@ -464,7 +465,7 @@ function commitEnv(author: Identity, date: string): NodeJS.ProcessEnv {
 
 function git(target: string, env: NodeJS.ProcessEnv, args: readonly string[]): string {
   try {
-    return execFileSync("git", ["-C", target, "-c", "commit.gpgsign=false", ...args], {
+    return execFileSync("git", ["-C", target, "-c", "commit.gpgsign=false", "-c", `core.excludesFile=${devNull}`, "-c", `core.attributesFile=${devNull}`, ...args], {
       env,
       stdio: ["ignore", "pipe", "pipe"],
       encoding: "utf8",
@@ -509,6 +510,9 @@ function prepareCase(suiteDir: string, caseId: string): PreparedCase {
   const suite = readSuite(suiteDir);
   const caseDir = join(suiteDir, "cases", caseId);
   const change = readCase(caseDir);
+  if (Date.parse(change.date) <= Date.parse(suite.date)) {
+    throw new Unrunnable(`${join(caseDir, "case.json")}: "date" must be later than the suite's date ${suite.date}: ${change.date}`);
+  }
   const baseDir = join(suiteDir, "base");
   if (!isDirectory(baseDir)) throw new Unrunnable(`${baseDir} is not a directory`);
   listFiles(baseDir);

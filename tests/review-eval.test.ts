@@ -125,6 +125,8 @@ function signingHome(fixture: Fixture): NodeJS.ProcessEnv {
       "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/gpg\n" +
       `[init]\n\tdefaultBranch = trunk\n[core]\n\texcludesFile = ${join(fixture.home, "ignore")}\n\tautocrlf = true\n`,
     ignore: "docs/\n",
+    ".config/git/ignore": "docs/\n",
+    ".config/git/attributes": "*.md working-tree-encoding=ISO-8859-1\n",
   });
   return {
     ...fixture.env,
@@ -196,8 +198,8 @@ describe("review-eval build of a synthetic case", () => {
 });
 
 describe("review-eval build determinism and refusals", { concurrency: 6 }, () => {
-  test("gives the same commits again under a home that signs commits, renames the default branch, and ignores files", async () => {
-    const fixture = makeSuite();
+  test("gives the same commits again under a home that signs commits, renames the default branch, ignores files, and sets attributes", async () => {
+    const fixture = makeSuite({ base: { ...BASE_FILES, "docs/keep.md": "Rounding rules live here: ½ cent rounds up.\n" } });
     const first = await runBuild(fixture, join(fixture.dir, "first"));
     const second = await runBuild(fixture, join(fixture.dir, "second"), signingHome(fixture));
     assert.strictEqual(first.status, 0, first.stderr);
@@ -273,6 +275,8 @@ describe("review-eval build determinism and refusals", { concurrency: 6 }, () =>
     { name: "a case that changes nothing", spec: { overlay: {}, deleted: [] }, message: /case changes nothing/ },
     { name: "a case date that is not a date", spec: { date: "soon" }, message: /"date" must be an ISO date and time with a zone: soon/ },
     { name: "a case date without a zone", spec: { date: "2026-02-10T16:30:00" }, message: /"date" must be an ISO date and time with a zone: 2026-02-10T16:30:00/ },
+    { name: "a case dated at the base commit's instant", spec: { date: "2026-02-03T12:00:00+02:00" }, message: /"date" must be later than the suite's date 2026-02-03T10:00:00Z: 2026-02-03T12:00:00\+02:00/ },
+    { name: "a case dated before the base commit in another zone", spec: { date: "2026-02-03T11:59:59+02:00" }, message: /"date" must be later than the suite's date 2026-02-03T10:00:00Z: 2026-02-03T11:59:59\+02:00/ },
     { name: "an overlay file inside the repository folder", spec: { overlay: { ...OVERLAY_FILES, ".git/config": "[core]\n" } }, message: /overlay must not hold \.git/ },
     { name: "a base that holds a repository folder", spec: { base: { ...BASE_FILES, ".git/HEAD": "ref: refs/heads/main\n" } }, message: /base must not hold \.git/ },
     { name: "a case without a registry file", spec: { registry: null }, message: /cannot read .*registry\.json: ENOENT/ },
