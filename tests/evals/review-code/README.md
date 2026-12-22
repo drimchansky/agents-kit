@@ -83,6 +83,8 @@ The launcher id, here `my-review`, uses lowercase letters, digits, and hyphens. 
 | `grades` | Optional. Your skill's own grade words. |
 | `hide` | Optional. Names to take out of the reply before the judge reads it. |
 
+**Permissions.** The example allows `Bash` without limits and sets no sandbox, as the kit's own Claude Code entries do. A review picks its own commands, so no fixed list covers them. Each session then runs any command it chooses, unattended, with your account, your network access, and your home folder. Where that is too much, scope the tools or turn on your CLI's sandbox in `args`. Then try one case first, to see that nothing the review needs is blocked.
+
 **Selectors.** `run` reads the session's stdout as JSON lines. A selector is a list of steps over those events. A string step takes that key. An object step keeps the events whose keys equal its values. So `[{ "type": "result" }, "result"]` takes the `result` key of the event whose `type` is `result`.
 
 **`skill`.** `run` reads the listed files into one digest and saves it with each run. The report shows it as the skill version. `run` refuses to add runs to a results folder whose saved runs used another digest. It also stops when the files change while it runs. To score a changed skill, use a new results folder or a new launcher id. Without `skill`, the report shows `not declared`.

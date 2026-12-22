@@ -425,6 +425,7 @@ const PARENT_IDS = {
   CODEX_THREAD_ID: "outer-thread",
   CLAUDE_CODE_EFFORT_LEVEL: "low",
 };
+const RECORDED_ENV = [...Object.keys(PARENT_IDS), "GIT_DIR", "KEEP_SETTING", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 const GIT_PATH = (process.env.PATH ?? "").split(delimiter).map(folder => join(folder, "git")).find(path => {
   try {
     accessSync(path, constants.X_OK);
@@ -501,7 +502,7 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", chunk => { input += chunk; });
 process.stdin.on("end", () => {
   const cwd = process.cwd();
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CLAUDE|CODEX|GIT_|KEEP)/.test(key)));
+  const env = Object.fromEntries(${JSON.stringify(RECORDED_ENV)}.filter(key => key in process.env).map(key => [key, process.env[key]]));
   fs.writeFileSync(path.join(calls, name + "-" + index + ".json"), JSON.stringify({
     args, input, cwd, env,
     head: fs.readFileSync(path.join(cwd, ".git", "HEAD"), "utf8"),
@@ -593,6 +594,7 @@ async function makeRunFixture(launchers: Record<string, unknown>, scenario: Scen
     TMPDIR: CASE_TEMP,
     GIT_DIR: join(fixture.dir, "elsewhere.git"),
     KEEP_SETTING: "kept",
+    CLAUDE_INHERITED: "inherited",
   };
   return { ...fixture, bin, kit, runtimeCommit, results: join(fixture.dir, "results"), runEnv };
 }
@@ -768,6 +770,7 @@ describe("review-eval run", { concurrency: 8 }, () => {
       for (const call of calls(fixture).values()) {
         assert.deepStrictEqual([...Object.keys(PARENT_IDS), "GIT_DIR"].filter(key => key in call.env), []);
         assert.strictEqual(call.env.KEEP_SETTING, "kept");
+        assert.deepStrictEqual(Object.keys(call.env).filter(key => !RECORDED_ENV.includes(key)), []);
       }
     });
   });
@@ -1700,7 +1703,7 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", chunk => { input += chunk; });
 process.stdin.on("end", () => {
   const cwd = process.cwd();
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CLAUDE|CODEX|GIT_|KEEP)/.test(key)));
+  const env = Object.fromEntries(${JSON.stringify(RECORDED_ENV)}.filter(key => key in process.env).map(key => [key, process.env[key]]));
   fs.writeFileSync(path.join(calls, "judge-" + index + ".json"), JSON.stringify({ args, input, cwd, env, files: fs.readdirSync(cwd) }));
   const model = behavior.model || "claude-opus-5-5";
   const emit = event => process.stdout.write(JSON.stringify(event) + "\\n");
@@ -1981,6 +1984,7 @@ describe("review-eval judge", { concurrency: 8 }, () => {
         assert.deepStrictEqual(call.cwd.split(sep).filter(component => namesRun(component, names)), []);
         assert.strictEqual(existsSync(call.cwd), false);
         assert.deepStrictEqual([...Object.keys(PARENT_IDS), "GIT_DIR"].filter(key => key in call.env), []);
+        assert.deepStrictEqual(Object.keys(call.env).filter(key => !RECORDED_ENV.includes(key)), []);
         assert.strictEqual(prompts.get(`${launcher}/${attempt}`)!.includes(fixture.results), false);
       }
       assert.strictEqual(new Set(firstCalls.map(call => call.cwd)).size, 4);
