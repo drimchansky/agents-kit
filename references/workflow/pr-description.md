@@ -26,13 +26,15 @@ Body format:
 ```
 Task: <primary ticket/issue link>
 <other relevant links — one per line, each prefixed with its kind: Docs:, Design:, Related PR:, Dashboard:, …>
+<closing lines kept from the open PR's body>
 
 <description body>
 ```
 
-- **Task line:** the primary ticket or issue link, sourced in order from a link the user gave, the open PR's current `Task:` line, an extracted link to the ticket or issue this change addresses, the ticket link recorded in the task the draft uses, or a ticket key in the branch name (the PR's `headRefName`, or `git branch --show-current` on the no-PR path) or commit trailers. Use the current line only when its value is neither empty nor a `<…>` placeholder. Otherwise continue with the next source. An issue quoted from a dependency's release notes belongs to that dependency, so it is never this line's link. Keep the current line's usable value as written, including an explicit `none`. Never fabricate a URL. With no source found, omit the line.
+- **Task line:** the primary ticket or issue link, sourced in order from a link the user gave, the open PR's current `Task:` line, an extracted link to the ticket or issue this change addresses (not one quoted from a dependency's release notes, which belongs to that dependency), the ticket link recorded in the task the draft uses, or a ticket key in the branch name (the PR's `headRefName`, or `git branch --show-current` on the no-PR path) or commit trailers. Use the current line only when its value is neither empty nor a `<…>` placeholder. Otherwise continue with the next source. Keep the current line's usable value as written, including an explicit `none`. Never fabricate a URL. With no source found, omit the line.
 - **Other links:** the remaining links the user passed and the other gathered URLs that explain this change, one per line, most important first, each prefixed with a short kind label. Leave out unrelated URLs from the conversation or task files, because the header goes public with the PR. Omit when there are none.
-- **Header:** the Task line, then the other links. When both are omitted, the body opens with the description and no blank line.
+- **Closing lines:** each closing keyword with its issue in the open PR's body, such as `Closes #12`, kept as written on its own line. Keep it whatever the diff shows, because the author chose it and the merge no longer closes the issue without it. Skip one inside an HTML comment, code, or quoted release notes, because a copy could close an unrelated issue.
+- **Header:** the Task line, the other links, then the closing lines. When all are omitted, the body opens with the description and no blank line.
 - **Body:** explain the change to an experienced engineer on the project who has not seen it. Use these sections in order: Overview, Try it, Data changes, Interface changes, Read closely, Compromises. Omit a section when the change has nothing to say there. A change with content only for Overview has only that section after any header. Name the change, not the task files behind it, under `../../CORE_RULES.md` § *Outside text*.
 - If the repo defines `.github/PULL_REQUEST_TEMPLATE.md`, retain its sections and place the explainer inside its main description section. Put Try it in the template's testing section when it has one. Keep any Task/links header at the top without duplicating a link the template has a field for.
 - No AI attribution footer, even if a harness default asks for one.
@@ -52,7 +54,7 @@ Rendering:
 - Open with the Overview summary after any header, without an Overview heading. Give each other section a `###` heading, nested as needed inside a repository template.
 - Keep each section's one- or two-paragraph summary visible, followed by a collapsed `<details>` block. Use `<summary>Walkthrough</summary>` for Overview details.
 - Read closely and Compromises use one visible bullet per item, each with its own details block. Keep each likelihood line outside that block.
-- Write each paragraph and list item on one line, however long, because GitHub shows a newline inside one as a line break. Only the header's links take a line each.
+- Write each paragraph and list item on one line, however long, because GitHub shows a newline inside one as a line break. Only the header's entries take a line each.
 - Leave a blank line after `</summary>` so Markdown inside the block renders. Omit the `open` attribute.
 - Explain the code in prose inside the corresponding details block. Quote no changed lines. Name a file only when the reader needs to open it. Include no commit permalinks or links to the PR's Files tab.
 - Put a Mermaid diagram inside Overview details when it explains a changed flow or structure the prose cannot show. Omit it otherwise.
