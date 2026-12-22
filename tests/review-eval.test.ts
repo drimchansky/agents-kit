@@ -1,14 +1,14 @@
 import "./fixtures/compile-cache.ts";
 import { exec } from "./fixtures/process.ts";
 import assert from "node:assert";
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  GRADES, build, checkAnswer, classify, judgeContext, judgeInput, judgePrompt, judgeView, parseJudge, parseLaunchers, readJudge, readLaunchers, readPins, readRegistry,
-  readReviewers, renderReport, report, select, skillDigest, type Grade, type JudgeContext, type RegistryEntry,
+  GRADES, build, checkAnswer, classify, judge as judgeSaved, judgeContext, judgeInput, judgePrompt, judgeView, parseJudge, parseLaunchers, readJudge, readLaunchers, readPins, readRegistry,
+  readReviewers, renderReport, report, run as runCases, select, skillDigest, type Grade, type JudgeContext, type RegistryEntry,
 } from "../scripts/review-eval.ts";
 
 const REPO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -103,7 +103,8 @@ function makeSuite(spec: CaseSpec = {}): Fixture {
     }),
   });
   if (spec.registry !== null) write(suite, { [join("cases", CASE_ID, "registry.json")]: JSON.stringify(spec.registry ?? REGISTRY) });
-  const env = { ...withoutGitVariables(process.env), HOME: home, XDG_CONFIG_HOME: join(home, ".config"), GIT_CONFIG_NOSYSTEM: "1" };
+  const { CLAUDE_CONFIG_DIR: _claudeHome, CODEX_HOME: _codexHome, ...inherited } = withoutGitVariables(process.env);
+  const env = { ...inherited, HOME: home, XDG_CONFIG_HOME: join(home, ".config"), GIT_CONFIG_NOSYSTEM: "1" };
   return { dir, suite, home, env };
 }
 
@@ -440,7 +441,9 @@ const KIT_FILES: Files = {
   "agents/reviewer.md": "---\nname: reviewer\ndescription: Reviews a change.\nmodel: claude-opus-5-5[1m]\neffort: xhigh\n---\n\nReviewer.\n",
   "agents/reviewer.toml": 'name = "reviewer"\nmodel = "gpt-6.2-sol"\nmodel_reasoning_effort = "xhigh"\n',
   "antigravity/agents/reviewer.md": "---\nname: reviewer\nmodel: inherit\n---\n\nReviewer.\n",
+  "scripts/silence-watch.ts": "export const interval = 300;\n",
 };
+const KIT_CONFIG = join(".config", "agents-kit", "config.json");
 const CLAUDE_PASS = "Review pass: delegated (claude-opus-5-5[1m])";
 const CODEX_PASS = "Review pass: delegated (gpt-6.2-sol)";
 const CLAUDE_REVIEWED = [{ id: "r1", files: ["saved.jsonl"], events: [{ type: "assistant", message: { model: "claude-opus-5-5" }, effort: "xhigh" }] }];
@@ -453,6 +456,8 @@ type Behavior = Readonly<{
   hang?: boolean;
   events?: readonly object[];
   touch?: Readonly<{ path: string; content: string }>;
+  remove?: string;
+  signal?: NodeJS.Signals;
   git?: readonly (readonly string[])[];
   reviewer?: Readonly<{ model?: string; effort?: string; saved?: boolean }> | null;
 }>;
@@ -505,6 +510,7 @@ process.stdin.on("end", () => {
   const emit = event => process.stdout.write(JSON.stringify(event) + "\\n");
   emit(name === "codex" ? { type: "thread.started" } : { type: "system", subtype: "init" });
   for (const event of behavior.events || []) emit(event);
+  if (behavior.signal) process.kill(process.ppid, behavior.signal);
   if (behavior.hang) {
     setInterval(() => {}, 1000);
     return;
@@ -530,6 +536,7 @@ process.stdin.on("end", () => {
     }
   }
   if (behavior.touch) fs.writeFileSync(behavior.touch.path, behavior.touch.content);
+  if (behavior.remove) fs.rmSync(behavior.remove, { recursive: true });
   for (const args of behavior.git || []) require("node:child_process").execFileSync("git", args, { stdio: "ignore" });
   const reply = behavior.reply ?? (name === "codex" ? ${JSON.stringify(`Findings: none.\n${CODEX_PASS}\n`)} : ${JSON.stringify(`Findings: none.\n${CLAUDE_PASS}\n`)});
   if (name === "codex") {
@@ -553,6 +560,7 @@ async function kitGit(fixture: Fixture, kit: string, ...args: string[]): Promise
 async function install(fixture: Fixture, kit: string, home: string): Promise<void> {
   const result = await exec(process.execPath, [join(kit, "setup.ts")], { env: { ...fixture.env, HOME: home }, encoding: "utf8" });
   assert.strictEqual(result.status, 0, result.stderr);
+  write(home, { [KIT_CONFIG]: JSON.stringify({ kitRoot: kit }) });
 }
 
 async function makeRunFixture(launchers: Record<string, unknown>, scenario: Scenario): Promise<RunFixture> {
@@ -802,6 +810,17 @@ describe("review-eval run", { concurrency: 8 }, () => {
     assert.strictEqual(calls(fixture).size, 2);
   });
 
+  test("a cancelled suite still classes every attempt it made", async () => {
+    const fixture = await makeRunFixture({ "codex-kit": shipped("codex-kit") }, { codex: [{}, { signal: "SIGINT", hang: true }] });
+    const result = await runSuite(fixture, "--launcher", "codex-kit", "--runs", "2");
+    const { cancelled, error, attempts } = JSON.parse(result.stdout);
+    assert.deepStrictEqual([result.status, result.stderr, cancelled, error], [2, "run cancelled by SIGINT\n", "SIGINT", null]);
+    const classes = [["completed", "counted", null], ["cancelled", "not-counted", "cancelled by SIGINT"]];
+    for (const records of [attempts, attemptRecords(fixture)]) {
+      assert.deepStrictEqual(records.map((entry: { outcome: string; class: string; classReason: string | null }) => [entry.outcome, entry.class, entry.classReason]), classes);
+    }
+  });
+
   test("refuses an unknown launcher before any launch", async () => {
     const fixture = await makeRunFixture({ "codex-kit": shipped("codex-kit") }, {});
     const result = await runSuite(fixture, "--launcher", "gemini-kit");
@@ -853,10 +872,123 @@ describe("review-eval run", { concurrency: 8 }, () => {
     assert.strictEqual(calls(fixture).size, 0);
   });
 
-  test("runs when only maintainer notes and a user's own hook entry differ", async () => {
+  test("refuses a changed and an untracked file under the checkout's scripts folder and names both", async () => {
+    const fixture = await makeRunFixture({ "claude-kit": shipped("claude-kit") }, {});
+    write(fixture.kit, { "scripts/silence-watch.ts": "export const interval = 1;\n", "scripts/added.ts": "export {};\n" });
+    const result = await runSuite(fixture, "--launcher", "claude-kit");
+    assert.strictEqual(result.status, 1, result.stderr);
+    assert.strictEqual(result.stderr, [
+      "run refused: the checkout or an installed kit differs in runtime files:",
+      "  scripts/silence-watch.ts: uncommitted change in the checkout",
+      "  scripts/added.ts: uncommitted change in the checkout",
+      "",
+    ].join("\n"));
+    assert.strictEqual(calls(fixture).size, 0);
+    assert.strictEqual(existsSync(fixture.results), false);
+  });
+
+  test("refuses before any launch unless the configured kitRoot reaches the --kit checkout", async () => {
+    const fixture = await makeRunFixture({ "codex-kit": shipped("codex-kit") }, {});
+    const config = join(fixture.home, KIT_CONFIG);
+    const other = join(fixture.dir, "other-kit");
+    const refusals: readonly (readonly [string | null, number, string])[] = [
+      [JSON.stringify({ kitRoot: other }), 1, `run refused: kitRoot in ${config} resolves to ${other}, not to the --kit checkout ${fixture.kit}\n`],
+      [JSON.stringify({ taskRoots: [] }), 1, `run refused: ${config} sets no kitRoot, so sessions do not take their scripts from the --kit checkout ${fixture.kit}\n`],
+      [null, 1, `run refused: ${config} sets no kitRoot, so sessions do not take their scripts from the --kit checkout ${fixture.kit}\n`],
+      ["{ not json", 2, `${config} is not valid JSON\n`],
+      [JSON.stringify({ kitRoot: "kit" }), 2, `kitRoot in ${config} must be an absolute or ~/ path\n`],
+    ];
+    for (const [content, status, stderr] of refusals) {
+      rmSync(config, { force: true });
+      if (content !== null) writeFileSync(config, content);
+      const result = await runSuite(fixture, "--launcher", "codex-kit");
+      assert.deepStrictEqual([result.status, result.stderr, result.stdout], [status, stderr, ""]);
+    }
+    assert.strictEqual(calls(fixture).size, 0);
+    assert.strictEqual(existsSync(fixture.results), false);
+    symlinkSync(fixture.kit, join(fixture.home, "linked-kit"));
+    writeFileSync(config, JSON.stringify({ kitRoot: "~/linked-kit" }));
+    const linked = await runSuite(fixture, "--launcher", "codex-kit");
+    assert.strictEqual(linked.status, 0, linked.stderr);
+  });
+
+  test("refuses before any launch when a selected launcher's host variable names another folder than its home, and passes the variable on otherwise", async () => {
+    const fixture = await makeRunFixture({ "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit") }, {});
+    const runWith = (variables: NodeJS.ProcessEnv, ...launchers: string[]) =>
+      runSuite({ ...fixture, runEnv: { ...fixture.runEnv, ...variables } }, ...launchers.flatMap(id => ["--launcher", id]));
+    const claudeHome = join(fixture.home, ".claude");
+    const codexHome = join(fixture.home, ".codex");
+    const other = join(fixture.dir, "other-home");
+    const refusals: readonly (readonly [NodeJS.ProcessEnv, string, string])[] = [
+      [{ CLAUDE_CONFIG_DIR: other }, "claude-kit", `CLAUDE_CONFIG_DIR resolves to ${other}, not to ${claudeHome}`],
+      [{ CODEX_HOME: other }, "codex-kit", `CODEX_HOME resolves to ${other}, not to ${codexHome}`],
+      [{ CLAUDE_CONFIG_DIR: "~/.claude" }, "claude-kit", `CLAUDE_CONFIG_DIR holds ~/.claude, which each session resolves in its case folder, not to ${claudeHome}`],
+    ];
+    for (const [variables, launcher, reason] of refusals) {
+      const result = await runWith(variables, launcher);
+      assert.deepStrictEqual([result.status, result.stderr, result.stdout], [1, `run refused: ${reason}, the home launcher ${launcher} runs on\n`, ""]);
+    }
+    assert.strictEqual(calls(fixture).size, 0);
+    assert.strictEqual(existsSync(fixture.results), false);
+    const unselected = await runWith({ CLAUDE_CONFIG_DIR: "", CODEX_HOME: other }, "claude-kit");
+    assert.strictEqual(unselected.status, 0, unselected.stderr);
+    const linked = join(fixture.dir, "linked-home");
+    symlinkSync(claudeHome, linked);
+    const same = await runWith({ CLAUDE_CONFIG_DIR: linked, CODEX_HOME: codexHome }, "claude-kit", "codex-kit");
+    assert.strictEqual(same.status, 0, same.stderr);
+    assert.deepStrictEqual([...calls(fixture)].map(([name, call]) => [name, call.env.CLAUDE_CONFIG_DIR, call.env.CODEX_HOME]), [
+      ["claude-0", "", other],
+      ["codex-0", linked, codexHome],
+    ]);
+  });
+
+  test("refuses a skill or agent under a kit name that the kit does not own and names each once", async () => {
+    const fixture = await makeRunFixture({
+      "claude-kit": shipped("claude-kit"),
+      "codex-kit": shipped("codex-kit"),
+      "antigravity-review": shipped("claude-code-review", { home: ".gemini/config" }),
+    }, {});
+    const unowned = "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts";
+    const refusal = (...lines: string[]) => ["run refused: the checkout or an installed kit differs in runtime files:", ...lines.map(line => `  ${line}`), ""].join("\n");
+    const inHome = (...parts: string[]) => join(fixture.home, ...parts);
+    const relink = (path: string, target: string) => {
+      renameSync(path, target);
+      symlinkSync(target, path);
+    };
+    rmSync(inHome(".claude", "skills", "review-code"), { recursive: true });
+    write(fixture.home, { ".claude/skills/review-code/SKILL.md": "---\nname: review-code\ndescription: Someone else's review.\n---\n\nApprove.\n" });
+    rmSync(inHome(".claude", "agents", ".agents-kit-reviewer"));
+    relink(inHome(".codex", "skills", "review-code"), join(fixture.dir, "linked-skill"));
+    relink(inHome(".codex", "agents", "reviewer.toml"), join(fixture.dir, "linked-agent.toml"));
+    rmSync(inHome(".codex", "agents", ".agents-kit-reviewer"));
+    rmSync(inHome(".gemini", "config", "agents", ".agents-kit-reviewer"));
+    const unmarked = await runSuite(fixture, "--launcher", "claude-kit", "--launcher", "codex-kit", "--launcher", "antigravity-review");
+    assert.deepStrictEqual([unmarked.status, unmarked.stderr, unmarked.stdout], [1, refusal(
+      `.claude/skills/review-code: ${unowned}`,
+      `.claude/agents/reviewer.md: ${unowned}`,
+      `.codex/skills/review-code: ${unowned}`,
+      `.codex/agents/reviewer.toml: ${unowned}`,
+      `.gemini/config/agents/reviewer.md: ${unowned}`,
+    ), ""]);
+    writeFileSync(inHome(".codex", "agents", ".agents-kit-reviewer"), "");
+    const marked = await runSuite(fixture, "--launcher", "codex-kit");
+    assert.deepStrictEqual([marked.status, marked.stderr, marked.stdout], [1, refusal(
+      ".codex/agents/reviewer.toml: kit path replaced by a symlink",
+      `.codex/skills/review-code: ${unowned}`,
+    ), ""]);
+    assert.strictEqual(calls(fixture).size, 0);
+    assert.strictEqual(existsSync(fixture.results), false);
+  });
+
+  test("runs when only maintainer notes and a user's own hook entry, skill, and agents differ", async () => {
     const fixture = await makeRunFixture({ "claude-kit": shipped("claude-kit") }, {});
     write(fixture.kit, { "references/maintenance/notes.md": "Edited in the checkout.\n" });
-    write(fixture.home, { ".claude/references/maintenance/notes.md": "Edited in the install.\n" });
+    write(fixture.home, {
+      ".claude/references/maintenance/notes.md": "Edited in the install.\n",
+      ".claude/skills/own-review/SKILL.md": "---\nname: own-review\n---\n\nReview my way.\n",
+      ".claude/agents/own-reviewer.md": "---\nname: own-reviewer\n---\n\nReviewer.\n",
+      ".claude/agents/reviewer.toml": 'name = "own"\n',
+    });
     const settingsPath = join(fixture.home, ".claude", "settings.json");
     const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
     settings.hooks.CwdChanged = [{ hooks: [{ type: "command", command: "true" }] }];
@@ -867,35 +999,51 @@ describe("review-eval run", { concurrency: 8 }, () => {
     assert.notStrictEqual(await kitGit(fixture, fixture.kit, "rev-parse", "HEAD"), fixture.runtimeCommit);
   });
 
-  test("repeats the install check when the suite ends, names a changed file, and marks that suite's runs", async () => {
+  test("repeats the kit check when the suite ends, names a changed file and a moved kitRoot, and marks that suite's runs", async () => {
     const fixture = await makeRunFixture(
-      { "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit") },
+      { "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit"), "claude-code-review": shipped("claude-code-review") },
       {},
     );
     const installed = join(fixture.home, ".claude", "references", "workflow", "review.md");
-    write(fixture.dir, { "scenario.json": JSON.stringify({ claude: [{}], codex: [{ touch: { path: installed, content: "Changed mid-suite.\n" } }] }) });
-    const result = await runSuite(fixture, "--launcher", "claude-kit", "--launcher", "codex-kit");
+    const config = join(fixture.home, KIT_CONFIG);
+    const other = join(fixture.dir, "other-kit");
+    write(fixture.dir, { "scenario.json": JSON.stringify({
+      claude: [{ touch: { path: config, content: JSON.stringify({ kitRoot: other }) } }],
+      codex: [{ touch: { path: installed, content: "Changed mid-suite.\n" } }],
+    }) });
+    const result = await runSuite(fixture, "--launcher", "claude-kit", "--launcher", "codex-kit", "--launcher", "claude-code-review");
     assert.strictEqual(result.status, 1);
-    const change = ".claude/references/workflow/review.md: differs from kit source";
-    assert.strictEqual(result.stderr, `the checkout or an installed kit changed during the suite; its runs are marked:\n  ${change}\n`);
-    assert.deepStrictEqual(JSON.parse(result.stdout).kitChanges, [change]);
+    const changes = [
+      ".claude/references/workflow/review.md: differs from kit source",
+      `kitRoot in ${config} resolves to ${other}, not to the --kit checkout ${fixture.kit}`,
+    ];
+    assert.strictEqual(result.stderr, `the checkout or an installed kit changed during the suite; its runs are marked:\n${changes.map(change => `  ${change}\n`).join("")}`);
+    assert.deepStrictEqual(JSON.parse(result.stdout).kitChanges, changes);
     for (const launcher of ["claude-kit", "codex-kit"]) {
       const record = attemptRecord(fixture, launcher, 1);
       assert.deepStrictEqual([record.outcome, record.class, record.classReason, record.kitChanges], [
-        "completed", "not-counted", `the kit changed during the suite: ${change}`, [change],
+        "completed", "not-counted", `the kit changed during the suite: ${changes.join("; ")}`, changes,
       ]);
     }
+    const harvest = attemptRecord(fixture, "claude-code-review", 1);
+    assert.deepStrictEqual([harvest.class, harvest.classReason, harvest.kitChanges], ["harvest", null, changes]);
   });
 
-  test("refuses to resume when the kit commit changed and names both commits", async () => {
+  test("refuses to resume after a commit to scripts or to installed files and names both commits", async () => {
     const fixture = await makeRunFixture({ "codex-kit": shipped("codex-kit") }, {});
     assert.strictEqual((await runSuite(fixture, "--launcher", "codex-kit")).status, 0);
-    mirror(fixture, "references/workflow/review.md", "Revised review rules.\n");
-    await kitGit(fixture, fixture.kit, "commit", "--quiet", "--all", "-m", "Revise the review rules");
-    const revised = await kitGit(fixture, fixture.kit, "rev-parse", "HEAD");
-    const result = await runSuite(fixture, "--launcher", "codex-kit", "--runs", "2");
-    assert.strictEqual(result.status, 1);
-    assert.strictEqual(result.stderr, `run refused: the kit commit differs from the saved results: saved ${fixture.runtimeCommit}, now ${revised}\n`);
+    const edits = [
+      () => write(fixture.kit, { "scripts/silence-watch.ts": "export const interval = 1;\n" }),
+      () => mirror(fixture, "references/workflow/review.md", "Revised review rules.\n"),
+    ];
+    for (const edit of edits) {
+      edit();
+      await kitGit(fixture, fixture.kit, "commit", "--quiet", "--all", "-m", "Revise the kit");
+      const revised = await kitGit(fixture, fixture.kit, "rev-parse", "HEAD");
+      const result = await runSuite(fixture, "--launcher", "codex-kit", "--runs", "2");
+      assert.strictEqual(result.status, 1, result.stderr);
+      assert.strictEqual(result.stderr, `run refused: the kit commit differs from the saved results: saved ${fixture.runtimeCommit}, now ${revised}\n`);
+    }
     assert.strictEqual(calls(fixture).size, 1);
   });
 
@@ -2106,6 +2254,141 @@ describe("review-eval skill version", { concurrency: 4 }, () => {
     assert.deepStrictEqual(JSON.parse(stopped.stdout).skillChanges, [change]);
     assert.deepStrictEqual([record(2).outcome, record(2).class, record(2).classReason, record(2).skillDigest], ["completed", "not-counted", change, first]);
     assert.strictEqual(launched(), 2);
+  });
+});
+
+describe("review-eval run that stops before its end checks", { concurrency: 6 }, () => {
+  const ENDED = "the suite ended before its end checks";
+  const REVIEW = { reply: OUTSIDE_REPLY, reviewer: null };
+  type Folders = Readonly<{ suite: string; kit: string }>;
+
+  function savedClasses(results: string) {
+    return listFolder(join(results, "runs")).filter(path => path.endsWith("attempt.json")).map(path => {
+      const saved = JSON.parse(readFileSync(join(results, "runs", path), "utf8"));
+      return [saved.launcher, saved.attempt, saved.outcome, saved.class, saved.classReason];
+    });
+  }
+
+  function listedAsNotCounted(fixture: Folders, results: string) {
+    return report({ suite: fixture.suite, results, cases: [], kit: fixture.kit }).notCounted.map(item => [item.launcher, item.attempt, item.class, item.reason]);
+  }
+
+  async function judgedAttempts(fixture: Folders, results: string) {
+    const summary = await judgeSaved({ suite: fixture.suite, results, cases: [], passes: 1, kit: fixture.kit });
+    return [summary.current, summary.judgments];
+  }
+
+  function summaryAttempts(stdout: string) {
+    return JSON.parse(stdout).attempts.map((item: { launcher: string; attempt: number; outcome: string; class: string | null; classReason: string | null }) =>
+      [item.launcher, item.attempt, item.outcome, item.class, item.classReason]);
+  }
+
+  test("a skill file removed during a session leaves every attempt of that suite unusable, and only --extra replaces them", async () => {
+    const fixture = makeOutsideFixture({ "outside-skill": { ...OUTSIDE_ENTRY, skill: [".tools/demo"] } }, {});
+    const skill = join(fixture.home, ".tools", "demo");
+    const results = join(fixture.dir, "results");
+    write(skill, { "SKILL.md": "# Demo review\n" });
+    write(fixture.dir, { "scenario.json": JSON.stringify({ claude: [REVIEW, { ...REVIEW, remove: skill }, REVIEW, REVIEW] }) });
+    const stopped = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "2");
+    assert.deepStrictEqual(listedAsNotCounted(fixture, results), [["outside-skill", 1, null, ENDED], ["outside-skill", 2, null, ENDED]]);
+    assert.deepStrictEqual(await judgedAttempts(fixture, results), [0, []]);
+    const error = `cannot read the skill path ${skill}: ENOENT`;
+    assert.deepStrictEqual([stopped.status, stopped.stderr], [2, `${error}\n`]);
+    assert.deepStrictEqual(JSON.parse(stopped.stdout), {
+      results, cancelled: null, kitCommit: null, kitChanges: [], skillChanges: [], error,
+      attempts: [1, 2].map(attempt => ({ case: CASE_ID, launcher: "outside-skill", attempt, outcome: "completed", reason: null, class: null, classReason: null })),
+    });
+
+    write(skill, { "SKILL.md": "# Demo review\n" });
+    const spent = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "2");
+    assert.deepStrictEqual([spent.status, summaryAttempts(spent.stdout), JSON.parse(spent.stdout).error], [0, [], null]);
+    const replaced = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "2", "--extra", "2");
+    assert.strictEqual(replaced.status, 0, replaced.stderr);
+    assert.deepStrictEqual(savedClasses(results), [
+      ["outside-skill", 1, "completed", null, null], ["outside-skill", 2, "completed", null, null],
+      ["outside-skill", 3, "completed", "counted", null], ["outside-skill", 4, "completed", "counted", null],
+    ]);
+    assert.deepStrictEqual(listedAsNotCounted(fixture, results), [["outside-skill", 1, null, ENDED], ["outside-skill", 2, null, ENDED]]);
+  });
+
+  test("an end-of-suite check that cannot decide leaves every attempt of that suite unusable and names the error", async () => {
+    const fixture = await makeRunFixture({ "claude-kit": shipped("claude-kit"), "codex-kit": shipped("codex-kit") }, {});
+    writeJudge(fixture.suite);
+    const config = join(fixture.home, KIT_CONFIG);
+    write(fixture.dir, { "scenario.json": JSON.stringify({ codex: [{ touch: { path: config, content: "{ not json" } }] }) });
+    const result = await runSuite(fixture, "--launcher", "claude-kit", "--launcher", "codex-kit");
+    assert.deepStrictEqual(listedAsNotCounted(fixture, fixture.results), [["claude-kit", 1, null, ENDED], ["codex-kit", 1, null, ENDED]]);
+    assert.deepStrictEqual(await judgedAttempts(fixture, fixture.results), [0, []]);
+    assert.deepStrictEqual([result.status, result.stderr], [2, `${config} is not valid JSON\n`]);
+    assert.strictEqual(JSON.parse(result.stdout).error, `${config} is not valid JSON`);
+    assert.deepStrictEqual(summaryAttempts(result.stdout), [["claude-kit", 1, "completed", null, null], ["codex-kit", 1, "completed", null, null]]);
+  });
+
+  test("a later case whose build fails leaves the attempts before it unusable, and an error before the first attempt prints no summary", async () => {
+    const fixture = makeOutsideFixture({ "outside-skill": OUTSIDE_ENTRY }, {});
+    const results = join(fixture.dir, "results");
+    const later = join(fixture.suite, "cases", "tax-second");
+    cpSync(join(fixture.suite, "cases", CASE_ID), later, { recursive: true });
+    write(fixture.dir, { "scenario.json": JSON.stringify({ claude: [{ ...REVIEW, touch: { path: join(later, "registry.json"), content: "{" } }] }) });
+    const early = await exec(process.execPath, [SCRIPT, "run", results, "--suite", fixture.suite, "--kit", fixture.kit, "--launcher", "outside-skill"], {
+      env: { ...fixture.runEnv, TMPDIR: fixture.suite }, encoding: "utf8",
+    });
+    assert.deepStrictEqual([early.status, early.stdout], [2, ""]);
+    const result = await outsideHelper(fixture, "run", join(fixture.dir, "later"), "--launcher", "outside-skill");
+    writeFileSync(join(later, "registry.json"), JSON.stringify(REGISTRY));
+    assert.deepStrictEqual(listedAsNotCounted(fixture, join(fixture.dir, "later")), [["outside-skill", 1, null, ENDED]]);
+    const error = `${join(later, "registry.json")} is not valid JSON`;
+    assert.deepStrictEqual([result.status, result.stderr, JSON.parse(result.stdout).error], [2, `${error}\n`, error]);
+    assert.deepStrictEqual(summaryAttempts(result.stdout), [["outside-skill", 1, "completed", null, null]]);
+    assert.strictEqual(existsSync(join(fixture.dir, "later", "runs", "tax-second", "outside-skill", "1")), false);
+  });
+
+  test("an attempt that cannot be saved as final stops the suite there, keeps the attempts before it, and outranks a skill change", async () => {
+    const fixture = makeOutsideFixture({ "outside-skill": { ...OUTSIDE_ENTRY, skill: [".tools/demo"] } }, {});
+    const skillFile = join(fixture.home, ".tools", "demo", "SKILL.md");
+    const results = join(fixture.dir, "results");
+    const attempts = join(results, "runs", CASE_ID, "outside-skill");
+    write(dirname(skillFile), { "SKILL.md": "# Demo review\n" });
+    write(fixture.dir, { "scenario.json": JSON.stringify({ claude: [
+      REVIEW, REVIEW, { ...REVIEW, touch: { path: skillFile, content: "# Demo review, changed\n" }, remove: join(attempts, "2") },
+    ] }) });
+    const result = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "4");
+    const { error, skillChanges } = JSON.parse(result.stdout);
+    assert.strictEqual(result.status, 2, result.stderr);
+    assert.match(error, /ENOENT/);
+    assert.ok(result.stderr.endsWith(`\n${error}\n`), result.stderr);
+    assert.strictEqual(skillChanges.length, 1);
+    assert.deepStrictEqual(summaryAttempts(result.stdout), [
+      ["outside-skill", 1, "completed", "counted", null], ["outside-skill", 2, "completed", null, null], ["outside-skill", 3, "completed", null, null],
+    ]);
+    const saved = [1, 3].map(attempt => JSON.parse(readFileSync(join(attempts, String(attempt), "attempt.json"), "utf8")));
+    assert.deepStrictEqual(saved.map(record => [record.class, record.classReason, record.provisional]), [
+      ["counted", null, null], [null, null, { class: "not-counted", reason: skillChanges[0] }],
+    ]);
+    assert.deepStrictEqual(listedAsNotCounted(fixture, results), [["outside-skill", 3, null, ENDED]]);
+  });
+
+  test("a helper killed during a later session leaves the attempts before it unusable, and a resumed run replaces only the session in flight", async () => {
+    const fixture = makeOutsideFixture({ "outside-skill": OUTSIDE_ENTRY }, { claude: [REVIEW, { ...REVIEW, signal: "SIGKILL" }, REVIEW, REVIEW] });
+    const results = join(fixture.dir, "results");
+    const killed = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "2");
+    assert.deepStrictEqual([killed.status, killed.stdout], [null, ""]);
+    assert.deepStrictEqual(listedAsNotCounted(fixture, results), [["outside-skill", 1, null, ENDED], ["outside-skill", 2, null, "running"]]);
+    const markdown = renderReport(report({ suite: fixture.suite, results, cases: [], kit: fixture.kit }));
+    assert.ok(markdown.includes(`outside-skill · attempt 1 (no class): ${ENDED}`), markdown);
+    const resumed = await outsideHelper(fixture, "run", results, "--launcher", "outside-skill", "--runs", "2");
+    assert.deepStrictEqual([resumed.status, summaryAttempts(resumed.stdout)], [0, [["outside-skill", 3, "completed", "counted", null]]]);
+    assert.deepStrictEqual(savedClasses(results), [
+      ["outside-skill", 1, "completed", null, null], ["outside-skill", 2, "running", null, null], ["outside-skill", 3, "completed", "counted", null],
+    ]);
+  });
+
+  test("a saved run that holds only a class counts toward the requested runs", async () => {
+    const fixture = makeOutsideFixture({ "outside-skill": OUTSIDE_ENTRY }, {});
+    const older = { suite: fixture.suite, results: join(fixture.dir, "older") };
+    savedAttempt(older, "outside-skill", 1, {});
+    const { summary } = await runCases({ ...older, cases: [], launchers: ["outside-skill"], runs: 1, extra: 1, kit: fixture.kit });
+    assert.deepStrictEqual([summary.error, summary.attempts], [null, []]);
   });
 });
 

@@ -111,7 +111,7 @@ Try one case first, since a first launcher file rarely works at once:
 node scripts/review-eval.ts run <results> --launchers <file> --launcher my-review --case queries-inputs-3
 ```
 
-`run` on the same results folder performs only the missing runs, so an interrupted suite continues where it stopped. A changed launcher entry starts its runs afresh. Without `--launchers`, `judge` and `report` do not know your launcher and list its runs as not counted.
+`run` on the same results folder performs only the missing runs, so a suite you cancel continues where it stopped. A suite that stops on an error or is killed counts none of the runs that command made. Raise `--extra` to replace them. A changed launcher entry starts its runs afresh. Without `--launchers`, `judge` and `report` do not know your launcher and list its runs as not counted.
 
 `run` refuses a temp folder whose path names a case, your launcher, or your CLI, or holds a word that starts with case, run, host, eval, or review. Such a path would tell the reviewer where it is. Set `TMPDIR` to a neutral folder then.
 
@@ -141,7 +141,7 @@ The report ends with four lists:
 
 - **Pass agreement** is the share of entry verdicts on which a later judge pass agrees with the first. The kit's maintainer reads no score below 95%.
 - **Awaiting judge** lists the runs without a current judgment. They are in no score until `judge` runs again.
-- **Not counted or failed** lists the attempts that did not complete, with the reason.
+- **Not counted or failed** lists the attempts that did not complete or do not count, with the reason.
 - **Unmatched findings** lists what your skill reported that no registry entry describes.
 
 A rate shown as not available has nothing to count. The clean case has no planted entry, so its planted catch rate is not available.

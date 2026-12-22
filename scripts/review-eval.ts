@@ -29,8 +29,17 @@ const RECORD_FIELDS = ["model", "effort", "fallback"] as const;
 const FILE_FIELDS = ["ids", "path", "model", "effort", "usage"] as const;
 const REVIEWER_ID = "{id}";
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
-const RUNTIME_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents", "references", ":(exclude)references/maintenance"];
+const RUNTIME_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents", "references", "scripts", ":(exclude)references/maintenance"];
 const MAINTENANCE_PATH = /(^|\/)references\/maintenance(\/|$)/;
+const KIT_MARKER = ".agents-kit";
+const AGENT_MARKER_PREFIX = ".agents-kit-";
+const AGENT_SOURCES = [
+  { home: ".claude", dir: "agents", extension: ".md" },
+  { home: ".codex", dir: "agents", extension: ".toml" },
+  { home: ".gemini/config", dir: "antigravity/agents", extension: ".md" },
+] as const;
+const HOME_VARIABLES: ReadonlyMap<string, string> = new Map([[".claude", "CLAUDE_CONFIG_DIR"], [".codex", "CODEX_HOME"]]);
+const UNOWNED = "present but not kit-owned — setup.ts never replaces it; move it aside and rerun setup.ts";
 const USER_HOOK_ENTRY = /^hooks\.\w+\[\d+\] is not a kit entry\b/;
 const REVIEW_PASS_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Review pass[*_`]*:[*_`\s]*(.*?)[*_`\s]*$/;
 const REVIEWED_LINE = /^\s*(?:[-*+>]\s+)?[*_`]*Reviewed[*_`]*:?[*_`]*\s+(?:Reviewed\s+)?(?:branch|range|paths)\b/;
@@ -170,6 +179,11 @@ export interface Pins {
 
 type RunClass = "counted" | "not-counted" | "harvest" | "failed";
 
+interface Classed {
+  readonly class: RunClass;
+  readonly reason: string | null;
+}
+
 interface KitState {
   readonly commit: string;
   readonly differences: readonly string[];
@@ -206,6 +220,7 @@ interface AttemptRecord {
   skillDigest: string | null;
   class: RunClass | null;
   classReason: string | null;
+  provisional: Classed | null;
   kitChanges: string[];
 }
 
@@ -221,6 +236,7 @@ interface AttemptPlan {
   readonly kitCommit: string | null;
   readonly skillDigest: string | null;
   readonly pins: Pins | undefined;
+  readonly performed: AttemptRecord[];
 }
 
 export interface RunSummary {
@@ -229,10 +245,22 @@ export interface RunSummary {
   readonly kitCommit: string | null;
   readonly kitChanges: readonly string[];
   readonly skillChanges: readonly string[];
+  readonly error: string | null;
   readonly attempts: ReadonlyArray<Pick<AttemptRecord, "case" | "launcher" | "attempt" | "outcome" | "reason" | "class" | "classReason">>;
 }
 
+interface Failure {
+  readonly message: string;
+  readonly status: number;
+}
+
 type Launch = Omit<ProcessResult, "undelivered"> & { readonly timedOut: boolean };
+
+function describeFailure(error: unknown): Failure {
+  if (error instanceof Refused) return { message: error.message, status: 1 };
+  if (error instanceof Unrunnable) return { message: error.message, status: 2 };
+  return { message: `review-eval failed: ${error instanceof Error ? error.message : String(error)}`, status: 2 };
+}
 
 function errorCode(error: unknown): string {
   const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
@@ -880,7 +908,7 @@ export function classify(
   reply: string | null,
   events: readonly unknown[],
   reviewers: readonly ReviewerSession[] = [],
-): { readonly class: RunClass; readonly reason: string | null } {
+): Classed {
   const completed = attempt.outcome === "completed";
   if (launcher.class === "harvest") return completed ? { class: "harvest", reason: null } : { class: "failed", reason: attempt.reason ?? attempt.outcome };
   if (!completed) return { class: "not-counted", reason: attempt.reason ?? attempt.outcome };
@@ -904,6 +932,20 @@ function kitGit(kitRoot: string, args: readonly string[]): string {
     const stderr = (error as { stderr?: string }).stderr?.trim().split("\n")[0];
     throw new Unrunnable(`git ${args[0]} in ${kitRoot} failed: ${stderr || errorCode(error)}`);
   }
+}
+
+function unownedItems(kitRoot: string, home: string): string[] {
+  const source = AGENT_SOURCES.find(entry => home.endsWith(sep + normalize(entry.home)));
+  const isPresent = (path: string) => lstatSync(join(home, path), { throwIfNoEntry: false }) !== undefined;
+  const skills = readdirSync(join(kitRoot, "skills"), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => join("skills", entry.name))
+    .filter(path => isPresent(path) && !(isDirectory(join(home, path)) && isFile(join(home, path, KIT_MARKER))));
+  const agents = source === undefined ? [] : readdirSync(join(kitRoot, source.dir))
+    .filter(name => name.endsWith(source.extension))
+    .filter(name => isPresent(join("agents", name)) && !isFile(join(home, "agents", AGENT_MARKER_PREFIX + basename(name, source.extension))))
+    .map(name => join("agents", name));
+  return [...skills.sort(), ...agents.sort()].map(path => `${join(source?.home ?? basename(home), path)}: ${UNOWNED}`);
 }
 
 function kitState(kitRoot: string, homes: readonly string[]): KitState {
@@ -940,7 +982,28 @@ function kitState(kitRoot: string, homes: readonly string[]): KitState {
     if (MAINTENANCE_PATH.test(finding.path) || USER_HOOK_ENTRY.test(finding.detail)) continue;
     differences.push(`${finding.path}: ${finding.detail}`);
   }
+  differences.push(...homes.flatMap(home => unownedItems(kitRoot, home)));
   return { commit, differences };
+}
+
+function kitRootDifference(kitRoot: string): string | null {
+  const config = join(homedir(), ".config", "agents-kit", "config.json");
+  const value = existsSync(config) ? readRecord(config).kitRoot : undefined;
+  if (value === undefined) return `${config} sets no kitRoot, so sessions do not take their scripts from the --kit checkout ${kitRoot}`;
+  const path = typeof value === "string" ? value.replace(/^~(?=\/|$)/, () => homedir()) : "";
+  if (!isAbsolute(path)) throw new Unrunnable(`kitRoot in ${config} must be an absolute or ~/ path`);
+  const configured = physical(path);
+  return configured === kitRoot ? null : `kitRoot in ${config} resolves to ${configured}, not to the --kit checkout ${kitRoot}`;
+}
+
+function homeDifference(launcher: Launcher): string | null {
+  if (launcher.home === undefined) return null;
+  const home = join(homedir(), launcher.home);
+  const variable = HOME_VARIABLES.get(relative(homedir(), home));
+  const value = variable === undefined ? "" : process.env[variable] ?? "";
+  if (value === "" || (isAbsolute(value) && physical(value) === physical(home))) return null;
+  const place = isAbsolute(value) ? `resolves to ${physical(value)}` : `holds ${value}, which each session resolves in its case folder`;
+  return `${variable} ${place}, not to ${home}, the home launcher ${launcher.id} runs on`;
 }
 
 function readSaved(results: string): SavedSuite | null {
@@ -1074,9 +1137,11 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
     skillDigest: plan.skillDigest,
     class: null,
     classReason: null,
+    provisional: null,
     kitChanges: [],
   };
   writeJson(join(dir, "attempt.json"), record);
+  plan.performed.push(record);
   const env = childEnv(process.env);
   let reply: string | undefined;
   let events: unknown[] = [];
@@ -1129,9 +1194,7 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
         record.reason = sessionFailure === null ? null : `session ${sessionFailure}`;
       }
     }
-    const classed = classify(launcher, plan.pins, record, reply ?? null, events, reviewers);
-    record.class = classed.class;
-    record.classReason = classed.reason;
+    record.provisional = classify(launcher, plan.pins, record, reply ?? null, events, reviewers);
   } finally {
     record.finishedAt = new Date().toISOString();
     writeJson(join(dir, "attempt.json"), record);
@@ -1140,8 +1203,21 @@ async function attempt(plan: AttemptPlan, session: Session): Promise<AttemptReco
   return record;
 }
 
-function isUsable(record: AttemptRecord): boolean {
-  return record.class === "counted" || record.class === "harvest";
+function isUsable(runClass: RunClass | null): boolean {
+  return runClass === "counted" || runClass === "harvest";
+}
+
+function promote(results: string, record: AttemptRecord, kitChanges: string[]): void {
+  const classed = record.provisional;
+  const downgraded = kitChanges.length > 0 && classed?.class === "counted";
+  const final = {
+    class: downgraded ? "not-counted" as const : classed?.class ?? null,
+    classReason: downgraded ? `the kit changed during the suite: ${kitChanges.join("; ")}` : classed?.reason ?? null,
+    provisional: null,
+    kitChanges,
+  };
+  writeJson(join(attemptDir(results, record), "attempt.json"), { ...record, ...final });
+  Object.assign(record, final);
 }
 
 function entryReason(launchers: ReadonlyMap<string, Launcher>, record: AttemptRecord): string | null {
@@ -1156,7 +1232,7 @@ function listCases(suiteDir: string): string[] {
   return readdirSync(casesDir).filter(name => isDirectory(join(casesDir, name))).sort();
 }
 
-export async function run(request: RunRequest): Promise<RunSummary> {
+export async function run(request: RunRequest): Promise<{ readonly summary: RunSummary; readonly stopped: Failure | null }> {
   const suiteDir = resolve(request.suite);
   const caseIds = request.cases.length > 0 ? [...request.cases] : listCases(suiteDir);
   for (const caseId of caseIds) prepareCase(suiteDir, caseId);
@@ -1183,6 +1259,12 @@ export async function run(request: RunRequest): Promise<RunSummary> {
     if (isInside(results, folder)) throw new Unrunnable(`the results folder must lie outside ${folder}: ${results}`);
   }
   const homes = new Map(launchers.flatMap(launcher => (launcher.home === undefined ? [] : [[launcher.home, join(homedir(), launcher.home)] as const])));
+  for (const launcher of launchers) {
+    const elsewhere = homeDifference(launcher);
+    if (elsewhere !== null) throw new Refused(`run refused: ${elsewhere}`);
+  }
+  const misplaced = homes.size === 0 ? null : kitRootDifference(kitRoot);
+  if (misplaced !== null) throw new Refused(`run refused: ${misplaced}`);
   const start = homes.size === 0 ? null : kitState(kitRoot, [...homes.values()]);
   if (start !== null && start.differences.length > 0) {
     throw new Refused(`run refused: the checkout or an installed kit differs in runtime files:\n${start.differences.map(line => `  ${line}`).join("\n")}`);
@@ -1219,61 +1301,62 @@ export async function run(request: RunRequest): Promise<RunSummary> {
   const session = new Session();
   const performed: AttemptRecord[] = [];
   const skillChanges: string[] = [];
-  await withSignals(session, async () => {
-    for (const caseId of caseIds) {
-      for (const launcher of launchers) {
-        const folder = join(results, "runs", caseId, launcher.id);
-        const current = existing.filter(record => record.case === caseId && record.launcher === launcher.id && record.launcherDigest === launcher.digest);
-        let tried = current.filter(record => record.outcome === "completed" || record.outcome === "failed").length;
-        let usable = current.filter(isUsable).length;
-        while (usable < request.runs && tried < request.runs + request.extra && session.cancelled === null && skillChanges.length === 0) {
-          const number = (numberedDirs(folder).at(-1) ?? 0) + 1;
-          mkdirSync(folder, { recursive: true });
-          const record = await attempt({
-            suite: suiteDir, caseId, launcher, attempt: number, dir: join(folder, String(number)), taken, names,
-            outside: [results, HELPER_ROOT, kitRoot, suiteDir], kitCommit: start?.commit ?? null, skillDigest: skills.get(launcher.id) ?? null, pins: pins.get(launcher.id),
-          }, session);
-          const skillNow = launcher.skill === undefined ? null : skillDigest(homedir(), launcher.skill);
-          if (skillNow !== record.skillDigest) {
-            const change = `the skill files of launcher ${launcher.id} changed during the suite: ${record.skillDigest} -> ${skillNow}`;
-            skillChanges.push(change);
-            if (record.class === "counted") Object.assign(record, { class: "not-counted", classReason: change });
-            writeJson(join(attemptDir(results, record), "attempt.json"), record);
+  const kitChanges: string[] = [];
+  let stopped: Failure | null = null;
+  try {
+    await withSignals(session, async () => {
+      for (const caseId of caseIds) {
+        for (const launcher of launchers) {
+          const folder = join(results, "runs", caseId, launcher.id);
+          const current = existing.filter(record => record.case === caseId && record.launcher === launcher.id && record.launcherDigest === launcher.digest);
+          let tried = current.filter(record => record.outcome === "completed" || record.outcome === "failed").length;
+          let usable = current.filter(record => isUsable(record.class)).length;
+          while (usable < request.runs && tried < request.runs + request.extra && session.cancelled === null && skillChanges.length === 0) {
+            const number = (numberedDirs(folder).at(-1) ?? 0) + 1;
+            mkdirSync(folder, { recursive: true });
+            const record = await attempt({
+              suite: suiteDir, caseId, launcher, attempt: number, dir: join(folder, String(number)), taken, names,
+              outside: [results, HELPER_ROOT, kitRoot, suiteDir], kitCommit: start?.commit ?? null, skillDigest: skills.get(launcher.id) ?? null, pins: pins.get(launcher.id),
+              performed,
+            }, session);
+            const skillNow = launcher.skill === undefined ? null : skillDigest(homedir(), launcher.skill);
+            if (skillNow !== record.skillDigest) {
+              const change = `the skill files of launcher ${launcher.id} changed during the suite: ${record.skillDigest} -> ${skillNow}`;
+              skillChanges.push(change);
+              if (record.provisional?.class === "counted") record.provisional = { class: "not-counted", reason: change };
+              writeJson(join(attemptDir(results, record), "attempt.json"), record);
+            }
+            if (record.outcome === "completed" || record.outcome === "failed") tried += 1;
+            if (isUsable(record.provisional?.class ?? null)) usable += 1;
           }
-          performed.push(record);
-          if (record.outcome === "completed" || record.outcome === "failed") tried += 1;
-          if (isUsable(record)) usable += 1;
         }
       }
+    });
+    if (start !== null && performed.length > 0) {
+      const end = kitState(kitRoot, [...homes.values()]);
+      const moved = kitRootDifference(kitRoot);
+      if (end.commit !== start.commit) kitChanges.push(`kit commit changed during the suite: ${start.commit} -> ${end.commit}`);
+      kitChanges.push(...end.differences);
+      if (moved !== null) kitChanges.push(moved);
     }
-  });
-  const kitChanges: string[] = [];
-  if (start !== null && performed.length > 0) {
-    const end = kitState(kitRoot, [...homes.values()]);
-    if (end.commit !== start.commit) kitChanges.push(`kit commit changed during the suite: ${start.commit} -> ${end.commit}`);
-    kitChanges.push(...end.differences);
+    for (const record of performed) promote(results, record, kitChanges);
+  } catch (error) {
+    if (performed.length === 0) throw error;
+    stopped = describeFailure(error);
   }
-  if (kitChanges.length > 0) {
-    for (const record of performed) {
-      record.kitChanges = kitChanges;
-      if (record.class === "counted") {
-        record.class = "not-counted";
-        record.classReason = `the kit changed during the suite: ${kitChanges.join("; ")}`;
-      }
-      writeJson(join(attemptDir(results, record), "attempt.json"), record);
-    }
-  }
-  return {
+  const summary = {
     results,
     cancelled: session.cancelled,
     kitCommit,
     kitChanges,
     skillChanges,
+    error: stopped?.message ?? null,
     attempts: performed.map(record => ({
       case: record.case, launcher: record.launcher, attempt: record.attempt, outcome: record.outcome, reason: record.reason,
       class: record.class, classReason: record.classReason,
     })),
   };
+  return { summary, stopped };
 }
 
 type Scope = (typeof SCOPES)[number];
@@ -1711,7 +1794,7 @@ export async function judge(request: JudgeRequest): Promise<JudgeSummary> {
   const caseIds = selectCases(suiteDir, request.cases);
   const context = judgeContext(suiteDir, request.kit, caseIds, request.launcherFile);
   const results = resultsFolder(request.results);
-  const attempts = readAttempts(results).filter(record => caseIds.includes(record.case) && isUsable(record) && entryReason(context.launchers, record) === null);
+  const attempts = readAttempts(results).filter(record => caseIds.includes(record.case) && isUsable(record.class) && entryReason(context.launchers, record) === null);
   const views = attempts.map(record => judgeView(context, results, record));
   const names = [...new Set([
     ...caseIds,
@@ -1978,8 +2061,9 @@ export function report(request: ReportRequest): Report {
   for (const record of selected) {
     const named = { case: record.case, launcher: record.launcher, attempt: record.attempt };
     const changed = entryReason(context.launchers, record);
-    if (changed !== null || !isUsable(record)) {
-      notCounted.push({ ...named, class: record.class, reason: changed ?? record.classReason ?? record.reason ?? record.outcome });
+    if (changed !== null || !isUsable(record.class)) {
+      const unchecked = record.class === null && record.provisional ? "the suite ended before its end checks" : null;
+      notCounted.push({ ...named, class: record.class, reason: changed ?? unchecked ?? record.classReason ?? record.reason ?? record.outcome });
       continue;
     }
     const { digest } = judgeView(context, results, record);
@@ -2182,7 +2266,7 @@ async function main(argv: readonly string[]): Promise<{ output: unknown; status:
   if (command === "run") {
     const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--launcher": "many", "--runs": "once", "--extra": "once", "--kit": "once", "--launchers": "once" });
     if (positional.length !== 1) throw new Unrunnable(USAGE);
-    const summary = await run({
+    const { summary, stopped } = await run({
       suite: values.get("--suite")?.[0] ?? DEFAULT_SUITE,
       results: positional[0],
       cases: values.get("--case") ?? [],
@@ -2199,7 +2283,8 @@ async function main(argv: readonly string[]): Promise<{ output: unknown; status:
       process.stderr.write(`a skill's files changed during the suite, so no further run was started:\n${summary.skillChanges.map(line => `  ${line}`).join("\n")}\n`);
     }
     if (summary.cancelled !== null) process.stderr.write(`run cancelled by ${summary.cancelled}\n`);
-    return { output: summary, status: summary.cancelled !== null ? 2 : summary.kitChanges.length + summary.skillChanges.length > 0 ? 1 : 0 };
+    if (stopped !== null) process.stderr.write(`${stopped.message}\n`);
+    return { output: summary, status: stopped !== null ? stopped.status : summary.cancelled !== null ? 2 : summary.kitChanges.length + summary.skillChanges.length > 0 ? 1 : 0 };
   }
   if (command === "judge") {
     const { positional, values } = parseOptions(rest, { "--suite": "once", "--case": "many", "--passes": "once", "--kit": "once", "--launchers": "once" });
@@ -2243,15 +2328,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.stdout.write(text ?? `${JSON.stringify(output)}\n`);
     process.exitCode = status;
   } catch (error) {
-    if (error instanceof Refused) {
-      process.stderr.write(`${error.message}\n`);
-      process.exitCode = 1;
-    } else if (error instanceof Unrunnable) {
-      process.stderr.write(`${error.message}\n`);
-      process.exitCode = 2;
-    } else {
-      process.stderr.write(`review-eval failed: ${error instanceof Error ? error.message : String(error)}\n`);
-      process.exitCode = 2;
-    }
+    const { message, status } = describeFailure(error);
+    process.stderr.write(`${message}\n`);
+    process.exitCode = status;
   }
 }
