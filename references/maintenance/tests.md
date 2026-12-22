@@ -197,7 +197,7 @@ Run this procedure only when live model calls are requested. Use disposable fixt
 
 ## Opt-in live verifier smoke
 
-Use § *Opt-in live executor smoke* for live-call authorization, candidate identification, protected-file fingerprints, and cleanup. Keep the installed kit intact. Check each authorized host separately.
+Use § *Opt-in live executor smoke* for live-call authorization, candidate identification, model alias matching, protected-file fingerprints, and cleanup. Keep the installed kit intact. Check each authorized host separately.
 
 1. Prepare a clean disposable Git repository with an ordinary functional defect and an exposed failing test. Record the initial status. Derive each `verifier` definition from the candidate, expanding only its install-root references. Supply Claude's named `verifier` through the executor smoke's invocation-local `--agents`. On Codex, place the definition outside every `.codex/agents/` folder, because a workspace `verifier` triggers the [shadow check](../workflow/verifier-session.md#native-launch). Load it with the executor smoke's invocation-only override, `-c 'agents.verifier.config_file="/absolute/fixture/verifier.toml"'`. Prepare two Antigravity fixtures with the same defect and failing test:
    - For the shadow case, place the candidate definition in the fixture's `.agents/agents/verifier.md`.
