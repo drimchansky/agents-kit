@@ -65,6 +65,8 @@ Choose the line from the slice coverage recorded at intake:
 
 In place of the ellipsis, list every `reviewer <i> (slice <s>) dropped (<reason>)` in reviewer order. On a usable review, follow the drops with `slice <s> inline (reviewer failed)` for each recovery, then the whole object's `scripts:` record from `./reviewer-fleet.md` § *Scripts on the Review pass line*. Separate entries with `; `. Use only the entries that apply.
 
+`passForm` and `reviewPass` in `scripts/review-eval.ts` mirror these forms, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*. Update them when a form changes.
+
 For a usable review, name every slice recovered inline and every oversized slice with its counted lines in the final Handoff's **Know** slot. When a caller suppresses the inner Handoff, retain that pass's disclosures for **Know** in the caller's final Handoff.
 
 When a usable review mixes delegated returns and inline recoveries, **Reviewed** names only the adapter model (`../../skills/review-code/SKILL.md` § *Output*). The published `Reviewed by` line inherits it (`../../skills/publish-pr-review/SKILL.md` step 2). This limit is accepted. Only **Know** discloses the session model's share, and publication does not carry **Know**.

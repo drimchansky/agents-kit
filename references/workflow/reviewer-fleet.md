@@ -26,6 +26,8 @@ Draw the `Summary` from all standing returns and any recovered slices. Merge the
 
 For a sliced review use `./review-slices.md` § *Review pass output*. For an unsliced review with `-n N` above 1, use `delegated (<model> ×<completed>; completed <completed>/<requested>)`, naming every dropped return as `reviewer <i> dropped (<reason>)`.
 
+`passForm` and `reviewPass` in `scripts/review-eval.ts` mirror this form, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*. Update them when it changes.
+
 ### Scripts on the Review pass line
 
 For either usable shape, prefix the local result from `../../skills/review-code/SKILL.md` § *Output* with `scripts: reviewer 1` or `scripts: session (reviewer 1 <reason>)`. For a safety-blocked reviewer 1 or a whole-object skip, use the form from § *Intake and verification* instead.

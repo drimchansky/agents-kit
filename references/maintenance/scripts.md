@@ -112,6 +112,8 @@ Mirror [each installed hook](./repository.md#source-contracts) and its display n
 
 **Why the delivery checks skip a markerless home.** A home with no kit marker never ran `setup.ts`. Per-item delivery findings would bury its one `never installed` line, the fact that tells the user what to do.
 
+**Wording another helper matches.** `scripts/review-eval.ts` skips the finding for a user's own hook entry by its detail, `hooks.<event>[<i>] is not a kit entry` (`USER_HOOK_ENTRY`). Change that text and the pattern together, or the eval refuses every home with such an entry. The registry entry is in `references/maintenance/repository.md` § *Consumer lists*.
+
 **Why an unknown option can drop the number after it.** The `oversized-record` check and its `--record-max-kb N` option were removed. A `maintain` skill installed before that removal can still pass the option to the current script. Without the drop, `N` would become a task root that does not exist. It would then appear in `unreadablePaths`, and `maintain` would read the store as partly unscanned. The drop applies only when no path named `N` exists, so a numerically named root stays reachable after any unknown option.
 
 ## `scripts/lifecycle-constants.ts`
