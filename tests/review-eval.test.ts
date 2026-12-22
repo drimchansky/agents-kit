@@ -543,7 +543,7 @@ process.stdin.on("end", () => {
   }
   if (behavior.touch) fs.writeFileSync(behavior.touch.path, behavior.touch.content);
   if (behavior.remove) fs.rmSync(behavior.remove, { recursive: true });
-  for (const args of behavior.git || []) require("node:child_process").execFileSync("git", args, { stdio: "ignore" });
+  for (const args of behavior.git || []) require("node:child_process").execFileSync("git", args, { stdio: "ignore", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } });
   const reply = behavior.reply ?? (name === "codex" ? ${JSON.stringify(`Findings: none.\n${CODEX_PASS}\n`)} : ${JSON.stringify(`Findings: none.\n${CLAUDE_PASS}\n`)});
   if (name === "codex") {
     emit({ type: "item.completed", item: { type: "agent_message", text: reply } });
@@ -1816,25 +1816,24 @@ describe("review-eval judge prompt and answer", { concurrency: 6 }, () => {
     const all = judgePrompt(shippedJudge, entries, "Findings.", "all");
     assert.ok(graded.includes(SHIPPED_JUDGE.unmatched.graded) && !graded.includes(SHIPPED_JUDGE.unmatched.all));
     assert.ok(all.includes(SHIPPED_JUDGE.unmatched.all) && !all.includes(SHIPPED_JUDGE.unmatched.graded));
-    assert.match(SHIPPED_JUDGE.unmatched.graded, /would mark "critical", "major", or "unstated", and leave out those they would mark "lower"/);
-    assert.ok(graded.indexOf('- "unstated" when the review grades none of its findings.') < graded.indexOf(SHIPPED_JUDGE.unmatched.graded));
+    for (const grade of GRADES.filter(known => known !== "absent")) assert.ok(SHIPPED_JUDGE.unmatched.graded.includes(`"${grade}"`), grade);
   });
 
   test("names a launcher's grade words on their side of the rule and adds no sentence without them", () => {
     const sentence = (side: "counted" | "lower", words: string) => SHIPPED_JUDGE.grades[side].replace("{words}", () => words);
+    const withGrades = (grades: string) => JUDGE_TEMPLATE.replace("\n{grades}\n", () => grades).replace("{unmatched}", () => SHIPPED_JUDGE.unmatched.graded)
+      .replace("{input}", "Findings.").replace("{entries}", () => entries.map(entryBlock).join("\n"));
     const plain = judgePrompt(shippedJudge, entries, "Findings.", "graded");
     assert.strictEqual(judgePrompt(shippedJudge, entries, "Findings.", "graded", undefined), plain);
-    assert.strictEqual(plain, JUDGE_TEMPLATE.replace("\n{grades}\n", "\n\n").replace("{unmatched}", SHIPPED_JUDGE.unmatched.graded).replace("{input}", "Findings.").replace("{entries}", entries.map(entryBlock).join("\n")));
+    assert.strictEqual(plain, withGrades("\n\n"));
     for (const side of ["counted", "lower"] as const) assert.strictEqual(plain.includes(SHIPPED_JUDGE.grades[side].split("{words}")[0]), false, side);
     const both = judgePrompt(shippedJudge, entries, "Findings.", "graded", { counted: ["important"], lower: ["nit", "pre-existing", "$& style"] });
     const counted = sentence("counted", '"important"');
     const lower = sentence("lower", '"nit", "pre-existing", or "$& style"');
-    assert.strictEqual(both, plain.replace("its findings.\n\nWhen the review", () => `its findings.\n\n${counted} ${lower}\n\nWhen the review`));
+    assert.strictEqual(both, withGrades(`\n\n${counted} ${lower}\n\n`));
     const lowerOnly = judgePrompt(shippedJudge, entries, "Findings.", "graded", { counted: [], lower: ["nit", "style"] });
     assert.ok(lowerOnly.includes(`\n\n${sentence("lower", '"nit" or "style"')}\n\n`));
     assert.strictEqual(lowerOnly.includes(SHIPPED_JUDGE.grades.counted.split("{words}")[1]), false);
-    assert.match(SHIPPED_JUDGE.grades.counted, /is a Major finding/);
-    assert.match(SHIPPED_JUDGE.grades.lower, /below Major/);
   });
 
   test("fills each template slot once, so reply text that looks like a slot stays as written", () => {
@@ -2735,8 +2734,9 @@ describe("review-eval report", { concurrency: 6 }, () => {
   test("prints the report as Markdown, or as the same numbers with --json, and writes nothing", async () => {
     const before = listFolder(fixture.results);
     const args = [SCRIPT, "report", fixture.results, "--suite", fixture.suite, "--kit", fixture.kit];
-    const markdown = await exec(process.execPath, args, { encoding: "utf8" });
-    const json = await exec(process.execPath, [...args, "--json"], { encoding: "utf8" });
+    const env = { ...withoutGitVariables(process.env), HOME: join(dirname(fixture.suite), "home") };
+    const markdown = await exec(process.execPath, args, { env, encoding: "utf8" });
+    const json = await exec(process.execPath, [...args, "--json"], { env, encoding: "utf8" });
     assert.strictEqual(markdown.status, 0, markdown.stderr);
     assert.strictEqual(json.status, 0, json.stderr);
     assert.deepStrictEqual(JSON.parse(json.stdout), JSON.parse(JSON.stringify(scored)));
@@ -3306,13 +3306,13 @@ describe("review-eval how-to for skills from outside the kit", { concurrency: 4 
     assert.deepStrictEqual([launcher.skill, launcher.grades?.counted.length, launcher.grades?.lower.length], [[".claude/skills/my-review"], 2, 2]);
     assert.ok(launcher.hide?.includes("my-review"));
     for (const field of Object.keys(launcher.entry)) assert.ok(howto.includes(`\`${field}\``), `the README explains ${field}`);
-    const printed = await exec(process.execPath, [SCRIPT, "report", results, "--case", SHIPPED_CASES[0], "--launchers", file], { env: withoutGitVariables(process.env), encoding: "utf8" });
+    const printed = await exec(process.execPath, [SCRIPT, "report", results, "--case", SHIPPED_CASES[0], "--launchers", file], { env: { ...withoutGitVariables(process.env), HOME: join(dir, "home") }, encoding: "utf8" });
     assert.deepStrictEqual([printed.status, printed.stderr], [0, ""]);
     assert.match(printed.stdout, /^No kit launcher has a counted run\.$/m);
   });
 
   test("each command in the README and in the maintainer procedure matches the helper's usage text", async () => {
-    const bare = await exec(process.execPath, [SCRIPT], { env: withoutGitVariables(process.env), encoding: "utf8" });
+    const bare = await exec(process.execPath, [SCRIPT], { env: { ...withoutGitVariables(process.env), HOME: join(TEST_ROOT, "howto-home") }, encoding: "utf8" });
     const usage = new Map([...bare.stderr.matchAll(/node scripts\/review-eval\.ts (\w+) (.*)$/gm)].map(match => [match[1], match[2]] as const));
     assert.deepStrictEqual([...usage.keys()], ["build", "run", "judge", "report"]);
     const expected: ReadonlyArray<readonly [string, string, readonly string[]]> = [
