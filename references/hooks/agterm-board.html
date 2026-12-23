@@ -70,9 +70,12 @@ function sessionAgents({ id, name, title, foreground, splitForeground, status, s
   const [first] = panes;
   const isAsking = info.startsWith(WAITING_LINE);
   const isBlocked = status === "blocked";
-  const quietPane = panes.find((pane) => !activePanes.includes(pane)) ?? statusPane;
+  const quietPanes = panes.filter((pane) => !activePanes.includes(pane));
+  const activeAgents = panes.filter((pane) => activePanes.includes(pane));
+  const quietPane = quietPanes.includes(statusPane) ? statusPane : quietPanes[0] ?? statusPane;
   const waitingPane = panes.length === 1 ? first : isBlocked ? statusPane : quietPane;
-  const linePane = panes.length === 1 ? first : isAsking ? waitingPane : "left";
+  const taskPane = infoHideAfter > 0 && activeAgents.length === 1 ? activeAgents[0] : "left";
+  const linePane = panes.length === 1 ? first : isAsking ? waitingPane : taskPane;
   const workingPanes = infoHideAfter > 0 ? [...activePanes, linePane] : activePanes;
   return panes.map((pane) => ({
     key: `${id} ${pane}`,

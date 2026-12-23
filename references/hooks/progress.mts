@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { currentTerminal, showLine, waitUntilBlocked, waitUntilIdle, waitUntilNotIdle, waitUntilUnblocked, type StatusWait, type Terminal } from "./agterm.mts";
+import { agtermStartedAt, currentTerminal, showLine, waitUntilBlocked, waitUntilIdle, waitUntilNotIdle, waitUntilUnblocked, type StatusWait, type Terminal } from "./agterm.mts";
 import { pendingQuestion, shortLine } from "./progress-question.mts";
 import { records, removeUnused, type Facts } from "./progress-records.mts";
 import { namedTask, shownTask, taskCommand, taskLabel, type TaskCommand } from "./progress-task.mts";
@@ -113,7 +113,7 @@ async function findPaneAgent(): Promise<PaneAgent> {
       if (!found || PANE_EDGE.test(programName(found.command.split(" ")[0]))) break;
       const name = agentName(found.command);
       if (name && name !== previous) {
-        if (owner !== undefined) return { nested: true };
+        if (owner !== undefined) return { nested: true, pid: owner };
         owner = pid;
       }
       previous = name;
@@ -224,7 +224,8 @@ async function refresh(terminal: Terminal): Promise<void> {
     const facts = screen.read();
     const line = terminalLine(facts);
     if (sent && isSameLine(sent, line)) return;
-    const { at, value: shown } = facts.get("line") ?? { at: 0, value: EMPTY_LINE };
+    const saved = facts.get("line");
+    const { at, value: shown } = saved && saved.at > micros(agtermStartedAt()) ? saved : { at: 0, value: EMPTY_LINE };
     const age = micros(Date.now()) - at;
     const isCurrent = isSameLine(shown, line) && (!line.expires || age < REPEAT_AFTER_MICROS);
     if (!sent && isCurrent && age > LINE_SETTLED_MICROS) return;
@@ -243,9 +244,10 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
   const screen = records("terminals", digest(terminal.session));
   const paneName = `pane-${digest(terminal.pane)}`;
   const at = micros(performance.timeOrigin);
-  const known = starting ? undefined : own.read().get("agent");
-  const paneAgent: PaneAgent = known?.value ?? await findOwnAgent();
-  if (!known) own.put("agent", paneAgent, at);
+  const saved: PaneAgent | undefined = starting ? undefined : own.read().get("agent")?.value;
+  const isSavedRunning = saved && (saved.pid === undefined || isAlive(saved.pid));
+  const paneAgent = isSavedRunning ? saved : await findOwnAgent();
+  if (!isSavedRunning) own.put("agent", paneAgent, at);
   if (paneAgent.nested) return;
 
   async function findOwnAgent(): Promise<PaneAgent> {

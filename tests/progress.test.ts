@@ -145,6 +145,33 @@ describe("the task line", { concurrency: 8 }, () => {
     assert.equal(screen.line(), "step 2/2");
   });
 
+  testOnBothHosts("a prompt that arrives with a resume shows the line at once", async (t, host) => {
+    const screen = terminal(t);
+    screen.task("store/add-export", [true, false]);
+    const gone = await deadPid();
+    const before = screen.agent(host, { PROCESSES: screen.write(screen.file("before"), `${process.pid} ${gone} sh\n${gone} 1 ${host}\n`) });
+    await before.command("implement-task", "add-export");
+    await before.send("SessionEnd", { reason: "other" });
+    const resumed = screen.agent(host, {}, before.id);
+    await resumed.say("go on");
+    assert.equal(screen.line(), "step 2/2");
+  });
+
+  test("the line is sent again after agterm restarts", async (t) => {
+    const screen = terminal(t);
+    screen.task("store/add-export", [true, false]);
+    const claude = screen.agent("claude");
+    await claude.command("implement-task", "add-export");
+    await claude.stop();
+    screen.age("terminals", "line", 1);
+    const event = () => claude.send("SubagentStop", { agent_id: "r1", agent_type: "" });
+    await event();
+    const sent = screen.lineCalls().length;
+    screen.write(screen.environment.AGTERM_SOCKET, "");
+    await event();
+    assert.deepEqual([sent, ...screen.lineCalls().slice(sent).map(([, , text]) => text)], [2, "stopped at step 2/2"]);
+  });
+
   testOnBothHosts("a new conversation clears the old line, and the old one's late end leaves the new line", async (t, host) => {
     const screen = terminal(t);
     screen.task("store/add-export", [true, false]);
@@ -267,6 +294,40 @@ describe("panes and nested agents", { concurrency: 8 }, () => {
     await orphan.send("SessionStart", { source: "startup" });
     await orphan.stop("Shall I go on?");
     assert.deepEqual(screen.shownTexts(), ["step 2/2"]);
+  });
+
+  testOnBothHosts("a conversation that began in a nested agent shows its task once the user resumes it", async (t, host) => {
+    const screen = terminal(t);
+    screen.task("store/add-export", [true, false]);
+    const gone = await deadPid();
+    const nested = screen.agent(host, { PROCESSES: screen.write(screen.file("nested"), `${process.pid} ${gone} sh\n${gone} 32 ${host} task\n32 33 /bin/zsh\n33 1 claude\n`) });
+    await nested.send("SessionStart", { source: "startup" });
+    await nested.say("go on");
+    assert.equal(screen.line(), undefined);
+    await screen.agent(host, {}, nested.id).command("implement-task", "add-export");
+    assert.equal(screen.line(), "step 2/2");
+  });
+
+  test("a nested agent never looks for its pane again", async (t) => {
+    const screen = terminal(t);
+    screen.task("store/add-export", [true, false]);
+    const nested = screen.agent("claude", { PROCESSES: screen.write(screen.file("nested"), `${process.pid} 31 claude -p task\n31 32 /bin/zsh\n32 1 claude\n`) });
+    await nested.send("SessionStart", { source: "startup" });
+    rmSync(screen.file("processes"));
+    await nested.command("implement-task", "add-export");
+    assert.equal(screen.line(), undefined);
+  });
+
+  test("the main pane's line stays in front of an overlay's", async (t) => {
+    const screen = terminal(t);
+    screen.task("store/add-export", [true, false]);
+    const overlay = screen.agent("claude", { AGTERM_PANE_ID: undefined, AGTERM_PANE: undefined });
+    await overlay.command("plan-task");
+    assert.equal(screen.line(), "planning");
+    const main = screen.agent("claude");
+    await main.command("implement-task", "add-export");
+    await overlay.tool("Read");
+    assert.equal(screen.line(), "step 2/2");
   });
 
   test("a launcher with its agent's name counts once", async (t) => {

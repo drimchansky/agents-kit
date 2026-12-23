@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 
 export interface Terminal {
   readonly session: string;
@@ -12,8 +12,12 @@ const REPLY_TIMEOUT_MS = 2_000;
 const TIMED_OUT = 124;
 
 export function currentTerminal(): Terminal | undefined {
-  const { AGTERM_SESSION_ID: session, AGTERM_PANE_ID: id, AGTERM_PANE: role = "left" } = process.env;
+  const { AGTERM_SESSION_ID: session, AGTERM_PANE_ID: id, AGTERM_PANE: role = "overlay" } = process.env;
   if (session) return { session, pane: id || `${session}-${role}`, main: role === "left" };
+}
+
+export function agtermStartedAt(): number {
+  return statSync(process.env.AGTERM_SOCKET ?? "", { throwIfNoEntry: false })?.birthtimeMs ?? 0;
 }
 
 function controlPath(): string {

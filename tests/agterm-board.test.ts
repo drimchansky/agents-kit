@@ -122,6 +122,14 @@ test("a split lists both agents and gives the line to the one it describes", () 
     ["pair · right pane", "waiting", "waiting for you: Ready?"],
     ["pair · left pane", "working", ""],
   ]);
+  assert.deepEqual(split({ status: "completed", statusPane: "right", info: "waiting for you: Ready?" }), [
+    ["pair · right pane", "waiting", "waiting for you: Ready?"],
+    ["pair · left pane", "idle", ""],
+  ]);
+  assert.deepEqual(split({ status: "active", statusPane: "right", activePanes: ["right"], info: "step 1/2", infoHideAfter: 14_400 }), [
+    ["pair · right pane", "working", "step 1/2"],
+    ["pair · left pane", "idle", ""],
+  ]);
   assert.deepEqual(split({ status: "blocked", statusPane: "right", activePanes: ["left"], info: "waiting for you: approve Bash" }), [
     ["pair · right pane", "waiting", "waiting for you: approve Bash"],
     ["pair · left pane", "working", ""],
