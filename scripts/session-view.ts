@@ -46,7 +46,8 @@ const LONG_PATH = /(?<="(?:file_|notebook_)?path":")\/[^"]+|(?<![\w:/.~$}])(?:\/
 const CODEX_FORK_MESSAGE = "You are now a newly spawned child agent";
 const CODEX_OUTPUT_HEADER = /^(?:(?:(?:Chunk ID|Wall time|Original token count|Total token count):[^\n]*|(?:Process exited with code|Exit code:) -?\d+[ \t]*)(?:\n|$))+(?:Output:(?:\n|$))?/;
 const CODEX_EXIT_CODE = /^(?:Process exited with code|Exit code:) (-?\d+)[ \t]*$/gm;
-const CODEX_FAILURE = /^(?:(?:[a-z_]+ ){1,3}failed\b|This action was rejected\b|(?:<tool_use_error>)?InputValidationError\b)/i;
+const CODEX_FAILURE = /^(?:(?:exec_command|apply_patch verification|write_stdin(?: approval)?|collab (?:spawn|tool)|Script) failed\b|(?:exec command|patch) rejected by user\b|This action was rejected\b|(?:<tool_use_error>)?InputValidationError\b)/;
+const TEXT_BLOCKS = new Set(["input_text", "output_text", "text", "inputText", "Text"]);
 
 class Exit extends Error {
   code: number;
@@ -178,7 +179,7 @@ function number(value: unknown): number {
 function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";
-  return value.map(object).filter((block) => ["input_text", "output_text", "text"].includes(string(block.type)))
+  return value.map(object).filter((block) => TEXT_BLOCKS.has(string(block.type)))
     .map((block) => string(block.text)).join("\n");
 }
 
@@ -367,6 +368,10 @@ function cutInput(input: string): string {
   return cut(input.replace(LONG_PATH, (path) => path.split("/").length > 4 ? `…/${path.split("/").slice(-2).join("/")}` : path), INPUT_LIMIT);
 }
 
+function said(speaker: string, text: string): string {
+  return `${speaker}: ${cut(text, speaker === "injected" ? INPUT_LIMIT : TEXT_LIMIT)}`;
+}
+
 function hostMessage(text: string): string[] | null {
   const message = AGENT_MESSAGE.exec(text.trim());
   if (message) {
@@ -415,7 +420,7 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
     const text = textOf(attachment.prompt);
     const sender = attachment.isMeta === true ? "injected" : "queued";
     const speaker = attachment.commandMode === "task-notification" ? "task" : sender;
-    return hostMessage(text) ?? [`${speaker}: ${cut(text, TEXT_LIMIT)}`];
+    return hostMessage(text) ?? [said(speaker, text)];
   }
   if (record.type !== "user" && record.type !== "assistant") return claudeEvents(record);
   const isInjected = record.type === "user" && (record.isMeta === true || record.isCompactSummary === true);
@@ -425,7 +430,7 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
     if (block.type === "text" && string(block.text).trim()) {
       const text = string(block.text);
       const speaker = isInjected || (record.type === "user" && HOST_WRAPPER.test(text)) ? "injected" : string(record.type);
-      return (record.type === "user" ? hostMessage(text) : null) ?? [`${speaker}: ${cut(text, TEXT_LIMIT)}`];
+      return (record.type === "user" ? hostMessage(text) : null) ?? [said(speaker, text)];
     }
     if (block.type === "tool_use") {
       tools.set(string(block.id), string(block.name));
@@ -442,21 +447,31 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
   });
 }
 
-function codexEntries(record: JsonObject, tools: Map<string, string>): string[] {
+function codexEvents(payload: JsonObject, tools: ReadonlyMap<string, string>, reported: Set<string>): string[] {
+  const type = string(payload.type);
+  const item = object(payload.item);
+  if (type === "agent_message" && payload.delivery !== undefined) return [`assistant: ${cut(string(payload.message), TEXT_LIMIT)}`];
+  if (type === "item_completed" && item.type === "AgentMessage" && item.delivery !== undefined) return [`assistant: ${cut(textOf(item.content), TEXT_LIMIT)}`];
+  if (type === "item_completed" && (item.status === "failed" || item.status === "declined")) {
+    const id = string(item.id);
+    reported.add(id);
+    const label = `${item.status} ${tools.get(id) ?? string(item.type)}`;
+    if (item.status === "declined") return [`${label}: ${cutInput([item.command ?? Object.keys(object(item.changes))].flat().join(" "))}`];
+    const reason = string(item.aggregated_output) || string(item.stderr) || string(item.error) || string(object(item.error).message) ||
+      textOf(object(item.result).content) || textOf(item.content_items);
+    const code = typeof item.exit_code === "number" ? `exit ${item.exit_code} ` : "";
+    return [`${label}: ${cut(`${code}${reason}`, FAILURE_LIMIT)}`];
+  }
+  if (type === "turn_aborted" && payload.reason !== "replaced") return [`event: turn aborted ${cut(string(payload.reason), TEXT_LIMIT)}`];
+  if (type === "error" || type === "stream_error") return [`event: ${type} ${cut(string(payload.message), TEXT_LIMIT)}`];
+  return [];
+}
+
+function codexEntries(record: JsonObject, tools: Map<string, string>, reported: Set<string>): string[] {
   if (record.type === "compacted") return ["event: compacted"];
   const payload = object(record.payload);
   const type = string(payload.type);
-  if (record.type === "event_msg") {
-    const item = object(payload.item);
-    if (type === "item_completed" && item.status === "failed") {
-      const reason = string(item.aggregated_output) || string(object(item.error).message);
-      const code = typeof item.exit_code === "number" ? `exit ${item.exit_code} ` : "";
-      return [`failed ${string(item.type)}: ${cut(`${code}${reason}`, FAILURE_LIMIT)}`];
-    }
-    if (type === "turn_aborted" && payload.reason !== "replaced") return [`event: turn aborted ${cut(string(payload.reason), TEXT_LIMIT)}`];
-    if (type === "error" || type === "stream_error") return [`event: ${type} ${cut(string(payload.message), TEXT_LIMIT)}`];
-    return [];
-  }
+  if (record.type === "event_msg") return codexEvents(payload, tools, reported);
   if (record.type !== "response_item") return [];
   if (type === "message" || type === "agent_message") {
     if (payload.role === "developer" || payload.role === "system") return [];
@@ -464,13 +479,13 @@ function codexEntries(record: JsonObject, tools: Map<string, string>): string[] 
     const injected = payload.role === "user" ? blocks.filter((block) => HOST_WRAPPER.test(string(block.text))) : [];
     const text = textOf(blocks.filter((block) => !injected.includes(block)));
     const speaker = type === "message" ? string(payload.role) : `agent ${string(payload.author)} to ${string(payload.recipient)}`;
-    return [...injected.map((block) => `injected: ${cut(string(block.text), TEXT_LIMIT)}`), ...(text.trim() ? [`${speaker}: ${cut(text, TEXT_LIMIT)}`] : [])];
+    return [...injected.map((block) => said("injected", string(block.text))), ...(text.trim() ? [said(speaker, text)] : [])];
   }
   if (type.endsWith("_call_output")) {
     const tool = tools.get(string(payload.call_id)) ?? "tool";
     const answers = QUESTION_TOOLS.has(tool) ? codexAnswers(payload.output) : "";
     if (answers) return [`user (answered ${tool}): ${cut(answers, TEXT_LIMIT)}`];
-    const failure = codexFailure(payload.output);
+    const failure = reported.has(string(payload.call_id)) ? null : codexFailure(payload.output);
     return failure === null ? [] : [`failed ${tool}: ${cut(failure, FAILURE_LIMIT)}`];
   }
   if (!type.endsWith("_call")) return [];
@@ -541,6 +556,7 @@ function readTranscript(file: SessionFile, period: Period, tally: Index): Transc
 
   const usage = new Map<string, number>();
   const tools = new Map<string, string>();
+  const reported = new Set<string>();
   const entries: Entry[] = [];
   let firstMs = Infinity;
   let lastMs = -Infinity;
@@ -550,7 +566,7 @@ function readTranscript(file: SessionFile, period: Period, tally: Index): Transc
     if (isMessage && entry.timeMs === null) tally.undatedRecords++;
     previousMs = entry.timeMs ?? previousMs;
     const timeMs = previousMs ?? file.mtimeMs;
-    const shown = host === "codex" ? codexEntries(entry.record, tools) : claudeEntries(entry.record, tools);
+    const shown = host === "codex" ? codexEntries(entry.record, tools, reported) : claudeEntries(entry.record, tools);
     const inherited = isChild && (entry.line <= forkLine || (createdMs !== null && timeMs < createdMs));
     if (inherited || timeMs < period.sinceMs || timeMs >= period.untilMs) continue;
     const spent = usageOf(entry, file.path);

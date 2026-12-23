@@ -468,15 +468,17 @@ test("text a host adds in the user's name is injected, while a user who quotes i
       user("<local-command-stdout> is the tag I mean"), queued({ isMeta: true }), queued({ commandMode: "prompt" }),
     ],
     "codex/a.jsonl": [
-      codexMeta("p"), message("# AGENTS.md instructions for /a\n<INSTRUCTIONS>rules</INSTRUCTIONS>", "<environment_context>zsh</environment_context>", "Fix it"),
+      codexMeta("p"), message(`# AGENTS.md instructions for /a\n<INSTRUCTIONS>${"r".repeat(400)}</INSTRUCTIONS>`, "<environment_context>zsh</environment_context>", "Fix it"),
       message("<skill>\n<name>commit</name>\n</skill>"), message("<skill> loads twice"), message("<user_shell_command>ls</user_shell_command>"),
     ],
   });
-  const rows = Object.values(views(root).texts).map((text) => text.split("\n").slice(2, -1).map((row) => row.replace(/^f1:(\d+) ([a-z]+): .*$/, "$1 $2")));
+  const lines = Object.values(views(root).texts).map((text) => text.split("\n").slice(2, -1));
+  const rows = lines.map((entries) => entries.map((row) => row.replace(/^f1:(\d+) ([a-z]+): .*$/, "$1 $2")));
   assert.deepStrictEqual(rows, [
     ["1 injected", "2 injected", "3 injected", "4 user", "5 user", "6 user", "7 injected", "8 queued"],
     ["2 injected", "2 injected", "2 user", "3 injected", "4 user", "5 user"],
   ]);
+  assert.strictEqual(lines[1][0], `f1:2 injected: # AGENTS.md instructions for /a <INSTRUCTIONS>${"r".repeat(74)}…`);
 });
 
 test("a Claude view shows compactions, failed hooks and turns a hook stopped, and no hook that passed", () => {
@@ -552,6 +554,70 @@ test("a Codex view shows calls, failures and stops, and a child's starts after i
     "f1:18 event: compacted", "f1:19 agent /root to /root/r1: Review this",
     `f2 = ${join(root, "b-child.jsonl")} (subagent, from 2026-03-11 13:00, unknown tokens)`, "f2:4 assistant: Child work", "",
   ]);
+});
+
+function codexCall(id: string, name: string): object {
+  return codex("response_item", { type: "function_call", call_id: id, name, arguments: "{}" });
+}
+
+function codexOutput(id: string, output: unknown): object {
+  return codex("response_item", { type: "function_call_output", call_id: id, output });
+}
+
+function codexItem(item: object): object {
+  return codex("event_msg", { type: "item_completed", item });
+}
+
+function codexRows(name: string, records: readonly object[]): string[] {
+  const { texts } = views(corpus(name, { "a.jsonl": [codexMeta("p"), codexMessage("user", "Go"), ...records] }));
+  return texts["c001.txt"].split("\n").slice(3, -1).filter((row) => !/^f1:\d+ tool /.test(row));
+}
+
+test("a declined Codex command or patch shows once, with what was declined", () => {
+  const rows = codexRows("codex-declined", [
+    codexCall("d1", "exec_command"), codexItem({ type: "CommandExecution", id: "d1", status: "declined", command: ["/bin/zsh", "-lc", "rm x"] }), codexOutput("d1", "exec command rejected by user"),
+    codexItem({ type: "CommandExecution", id: "nested", status: "declined", command: ["git", "push"] }),
+    codexCall("p1", "apply_patch"), codexItem({ type: "FileChange", id: "p1", status: "declined", changes: { "/a/b.ts": {}, "/a/c.ts": {} } }), codexOutput("p1", "patch rejected by user"),
+    codexCall("d2", "exec_command"), codexOutput("d2", "exec command rejected by user"), codexCall("p2", "apply_patch"), codexOutput("p2", "patch rejected by user"),
+  ]);
+  assert.deepStrictEqual(rows, [
+    "f1:4 declined exec_command: /bin/zsh -lc rm x", "f1:6 declined CommandExecution: git push", "f1:8 declined apply_patch: /a/b.ts /a/c.ts",
+    "f1:11 failed exec_command: exec command rejected by user", "f1:13 failed apply_patch: patch rejected by user",
+  ]);
+});
+
+test("a failed Codex call shows once, under its tool's name and with the reason its record holds", () => {
+  const rows = codexRows("codex-failed-once", [
+    codexCall("k1", "exec_command"), codexItem({ type: "CommandExecution", id: "k1", status: "failed", exit_code: 2, aggregated_output: "no such file" }),
+    codexOutput("k1", "Process exited with code 2\nOutput:\nno such file"), codexCall("k2", "exec_command"), codexOutput("k2", "Process exited with code 3\nOutput:\nlater"),
+    codexItem({ type: "FileChange", id: "f1", status: "failed", stderr: "hunk did not apply" }), codexItem({ type: "McpToolCall", id: "m1", status: "failed", error: "server closed" }),
+    codexItem({ type: "McpToolCall", id: "m2", status: "failed", error: { message: "timed out" } }),
+    codexItem({ type: "McpToolCall", id: "m3", status: "failed", result: { content: [{ type: "text", text: "not found" }] } }),
+    codexItem({ type: "DynamicToolCall", id: "t1", status: "failed", content_items: [{ type: "inputText", text: "bad input" }] }),
+  ]);
+  assert.deepStrictEqual(rows, [
+    "f1:4 failed exec_command: exit 2 no such file", "f1:7 failed exec_command: exit 3 later", "f1:8 failed FileChange: hunk did not apply",
+    "f1:9 failed McpToolCall: server closed", "f1:10 failed McpToolCall: timed out", "f1:11 failed McpToolCall: not found", "f1:12 failed DynamicToolCall: bad input",
+  ]);
+});
+
+test("only Codex's own sentences mark a plain result as failed", () => {
+  const failures = [
+    "exec_command failed for `ls`: gone", "apply_patch verification failed: no match", "write_stdin failed: closed", "write_stdin approval failed: no",
+    "collab spawn failed: limit", "collab tool failed: gone", "Script failed\nboom", "This action was rejected due to risk", "<tool_use_error>InputValidationError: x",
+  ];
+  const outputs = ["No tests failed", "Two old checks failed before the fix", ...failures, "The log says exec_command failed"];
+  const rows = codexRows("codex-sentences", [codexCall("k", "shell"), ...outputs.map((output) => codexOutput("k", output))]);
+  assert.deepStrictEqual(rows, failures.map((output, position) => `f1:${position + 6} failed shell: ${output.replace("\n", " ")}`));
+});
+
+test("a Codex message sent while the turn goes on shows as the assistant's", () => {
+  const content = [{ type: "Text", text: "Which scope?" }];
+  const rows = codexRows("codex-async", [
+    codexItem({ type: "AgentMessage", id: "a1", content, delivery: "async" }), codexItem({ type: "AgentMessage", id: "a2", content }),
+    codex("event_msg", { type: "agent_message", message: "Still working", delivery: "async" }), codex("event_msg", { type: "agent_message", message: "Copied reply" }),
+  ]);
+  assert.deepStrictEqual(rows, ["f1:3 assistant: Which scope?", "f1:5 assistant: Still working"]);
 });
 
 test("an oversize view splits into parts that fit a batch, name their files and share no batch", () => {
