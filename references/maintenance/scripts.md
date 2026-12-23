@@ -296,6 +296,8 @@ At launch and each notice, a bounded `ps` sample follows parent links from the c
 
 **Why Codex approvals stay vague.** `blocked` names no request, and agterm also writes it when a turn ends with a question. The line names a tool only while one request is open, and an open question comes first. Any other status ends the approval, because agterm's watcher writes `active` when a dialog closes. With several requests open, the hook first gives the next dialog five seconds to appear. agterm also writes `active` for every Codex tool call. A call of another agent can therefore still end an approval early, and agterm's own status is wrong at that moment too.
 
+**Why each dialog question has its own record.** An agent can ask again while an earlier question is open, and a sub-agent can ask too. The oldest open question shows. It ends with its own answer, or with its agent, as an approval does. The question that closes a turn is a separate record, because only the user's reply, an interrupt or a new dialog of the main agent clears it. Codex also sends `UserPromptSubmit` for a sub-agent's prompt, which names that agent and is not a reply.
+
 **Why Codex questions end with the turn.** The question tool returns at once. Each answer arrives later as its own prompt, inside `<send_user_message_question_reply>` tags. Once the turn ends, Codex offers no way to answer the open ones.
 
 **Why events without a transcript are ignored.** Codex consolidates its memories in a conversation of its own inside the user's session. That conversation runs the same hooks and would take over the pane's line. Its `transcript_path` is `null`.

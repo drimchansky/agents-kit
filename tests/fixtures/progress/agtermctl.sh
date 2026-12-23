@@ -1,5 +1,6 @@
 #!/bin/sh
-{ printf '%s\t' "$@"; echo; } >> "$HOME/calls"
+call=$(printf '%s\t' "$@")
+printf '%s\n' "$call" >> "$HOME/calls"
 [ -e "$HOME/unreachable" ] && exit 1
 [ "$2" = info ] && exit
 shift 2

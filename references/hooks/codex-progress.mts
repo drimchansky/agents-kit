@@ -18,6 +18,7 @@ async function main() {
       session.start(input.source === "compact");
       break;
     case "UserPromptSubmit": {
+      if (agent.id !== undefined) break;
       const replies = QUESTION_REPLY.exec(input.prompt)?.[1];
       if (replies) {
         session.replied(JSON.parse(replies).map(({ question }: { question: unknown }) => question));
@@ -29,7 +30,7 @@ async function main() {
       break;
     }
     case "PreToolUse":
-      if (tool.name === QUESTION_TOOL) session.asks(input.tool_input.questions.map(({ title }: { title: unknown }) => title));
+      if (tool.name === QUESTION_TOOL) session.asks(input.tool_input.questions.map(({ title }: { title: unknown }) => title), agent.id);
       break;
     case "PermissionRequest":
       await session.approval(tool, agent.id, false);

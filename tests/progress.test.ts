@@ -489,12 +489,26 @@ describe("waiting for the user", { concurrency: 8 }, () => {
   test("a question dialog shows its first question until it is answered", async (t) => {
     const screen = terminal(t);
     const claude = screen.agent("claude");
-    await claude.send("PreToolUse", question("Which **database**\nshould I use?"));
+    const dialog = question("Which **database**\nshould I use?");
+    await claude.send("PreToolUse", dialog);
     assert.equal(screen.line(), "waiting for you: Which database should I use?");
-    await claude.send("PermissionRequest", question("Which database?"));
+    await claude.send("PermissionRequest", dialog);
     await claude.tool("Read", {}, {}, { agent_id: "r1", agent_type: "reviewer" });
     assert.equal(screen.line(), "waiting for you: Which database should I use?");
-    await claude.send("PostToolUse", { ...question("Which database?"), tool_response: { answers: {} } });
+    await claude.send("PostToolUse", { ...dialog, tool_response: { answers: {} } });
+    assert.equal(screen.line(), "");
+  });
+
+  test("a sub-agent's question ends with its answer, and the main agent's work leaves it open", async (t) => {
+    const screen = terminal(t);
+    const claude = screen.agent("claude");
+    const dialog = { ...question("Which one?"), ...reviewer("r1") };
+    await claude.send("PreToolUse", dialog);
+    await claude.tool("Read");
+    await claude.send("PostToolBatch", { tool_calls: [] });
+    await claude.stop("The reviewer runs.", [{ id: "r1", type: "subagent", status: "running", agent_type: "reviewer" }]);
+    assert.equal(screen.line(), "waiting for you: Which one?");
+    await claude.send("PostToolUse", { ...dialog, tool_response: { answers: {} } });
     assert.equal(screen.line(), "");
   });
 
@@ -711,6 +725,36 @@ describe("waiting for the user", { concurrency: 8 }, () => {
     assert.equal(screen.line(), "waiting for you: Tabs or spaces?");
     await codex.stop("I went on without an answer.");
     assert.equal(screen.line(), "");
+  });
+
+  test("codex keeps the open questions of an earlier call, oldest first", async (t) => {
+    const screen = terminal(t);
+    const codex = screen.agent("codex");
+    const asks = (...titles: string[]) => codex.send("PreToolUse", { tool_name: "request_user_input_async", tool_input: { questions: titles.map((title) => ({ title, options: [] })) } });
+    const answers = (question: string) => codex.say(`<send_user_message_question_reply>\n[${JSON.stringify({ question, answer: "x" })}]\n</send_user_message_question_reply>`);
+    await asks("Tabs or spaces?", "Red or blue?");
+    await answers("Tabs or spaces?");
+    await asks("Left or right?");
+    assert.equal(screen.line(), "waiting for you: Red or blue?");
+    await answers("Red or blue?");
+    assert.equal(screen.line(), "waiting for you: Left or right?");
+    await asks("Tabs or spaces?");
+    await answers("Left or right?");
+    assert.equal(screen.line(), "waiting for you: Tabs or spaces?");
+    await answers("Tabs or spaces?");
+    assert.equal(screen.line(), "");
+  });
+
+  test("a codex sub-agent's own prompt is not the user's reply", async (t) => {
+    const screen = terminal(t);
+    screen.task("store/add-export", [true, false]);
+    const codex = screen.agent("codex");
+    await codex.command("implement-task", "add-export");
+    await codex.stop("Which format?");
+    await codex.send("UserPromptSubmit", { prompt: "$plan-task other", ...reviewer("r1") });
+    assert.equal(screen.line(), "waiting for you: Which format?");
+    await codex.say("CSV");
+    assert.equal(screen.line(), "step 2/2");
   });
 
   test("a sub-agent's approval ends when the sub-agent does", async (t) => {

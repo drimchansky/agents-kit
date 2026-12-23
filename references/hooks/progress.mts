@@ -182,10 +182,16 @@ function openApprovals(facts: Facts): Approval[] {
     .map(([, { value }]) => value);
 }
 
+const isDialog = (name: string) => name.startsWith("dialog-");
+
+function isOpenDialog(facts: Facts, name: string): boolean {
+  const { at, value } = facts.get(name) ?? { at: 0, value: undefined };
+  return at > Math.max(answeredAt(facts, value?.agent), facts.get(`replied-${name.slice("dialog-".length)}`)?.at ?? 0);
+}
+
 function openQuestion(facts: Facts): string {
-  const { at, value } = facts.get("question") ?? { at: 0, value: undefined };
-  if (!value || (value.dialog && at < answeredAt(facts))) return "";
-  return value.texts.find((text: string) => (facts.get(`replied-${digest(text)}`)?.at ?? 0) < at) ?? "";
+  const [oldest] = [...facts].filter(([name]) => isDialog(name) && isOpenDialog(facts, name)).sort(([, a], [, b]) => a.at - b.at);
+  return oldest?.[1].value.text ?? facts.get("question")?.value.text ?? "";
 }
 
 function waitingText(facts: Facts): string {
@@ -336,7 +342,7 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       own.put("turn", { working: false }, at);
       own.put("agents", {}, at);
       own.put("answered", true, at);
-      own.remove((name) => /^(?:agent|approval|run)-/.test(name), at);
+      own.remove((name) => /^(?:agent|approval|dialog|replied|run)-/.test(name), at);
       removeUnused();
     },
     end() {
@@ -348,16 +354,16 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       own.put("turn", { working: true }, at);
       if (!isUsers) return;
       showHere();
-      own.put("question", { texts: [] }, at);
+      own.put("question", { text: "" }, at);
       own.put("answered", true, at);
     },
     command(name: unknown, args: unknown, cwd: unknown) {
       const command = taskCommand(name);
       if (command) startsTask(command, args, cwd);
     },
-    asks(questions: readonly unknown[]) {
-      own.put("question", { texts: questions.filter(isText).map(shortLine), dialog: true }, at);
-      own.remove((name) => name.startsWith("replied-"), at);
+    asks(questions: readonly unknown[], agent: unknown) {
+      if (askerOf(agent) === "") own.put("question", { text: "" }, at);
+      for (const [index, text] of questions.filter(isText).map(shortLine).entries()) own.put(`dialog-${digest(text)}`, { text, agent: askerOf(agent) }, at + index);
     },
     replied(questions: readonly unknown[]) {
       for (const question of questions.filter(isText)) own.put(`replied-${digest(shortLine(question))}`, true, at);
@@ -415,16 +421,16 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       if (agents) {
         own.put("agents", Object.fromEntries(agents.filter(isWatched).map(({ id: agent, type }) => [agentKey(agent), type])), at);
         const facts = own.read();
-        own.remove((name) => name.startsWith("agent-") || (isApproval(name) && !isOpenApproval(facts, name)), at - FORGET_AFTER_MICROS);
+        own.remove((name) => /^(?:agent|replied)-/.test(name) || (isApproval(name) && !isOpenApproval(facts, name)) || (isDialog(name) && !isOpenDialog(facts, name)), at - FORGET_AFTER_MICROS);
       }
       if (scheduled) own.put("schedule", scheduled.filter(isText).map((prompt) => prompt.slice(0, PROMPT_START)), at);
       const question = isText(message) ? pendingQuestion(message) : "";
-      if (question) own.put("question", { texts: [question] }, at);
+      if (question) own.put("question", { text: question }, at);
     },
     interrupted() {
       own.put("turn", { working: false }, at);
       own.put("agents", {}, at);
-      own.put("question", { texts: [] }, at);
+      own.put("question", { text: "" }, at);
       own.put("answered", true, at);
     },
     launched(run: string, role: string) {

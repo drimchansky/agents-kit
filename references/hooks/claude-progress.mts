@@ -21,6 +21,7 @@ async function main() {
   if (!session) return;
   const agent = { id: input.agent_id, type: input.agent_type };
   const tool = { name: input.tool_name, input: input.tool_input };
+  const questions = tool.name === QUESTION_TOOL ? [input.tool_input.questions[0].question] : [];
   const tasks: BackgroundTask[] = input.background_tasks ?? [];
   switch (event) {
     case "SessionStart":
@@ -34,7 +35,7 @@ async function main() {
       session.prompt(input.prompt);
       break;
     case "PreToolUse":
-      if (tool.name === QUESTION_TOOL) session.asks([input.tool_input.questions[0].question]);
+      if (questions.length > 0) session.asks(questions, agent.id);
       break;
     case "PermissionRequest":
       if (tool.name !== QUESTION_TOOL) await session.approval(tool, agent.id, true);
@@ -45,8 +46,8 @@ async function main() {
     case "PostToolUse":
     case "PostToolUseFailure":
       session.toolEnded(tool, agent);
+      session.replied(questions);
       if (agent.id !== undefined) break;
-      if (tool.name === QUESTION_TOOL) session.asks([]);
       if (event === "PostToolUseFailure") break;
       if (tool.name === "Skill") session.command(input.tool_input.skill, input.tool_input.args, input.cwd);
       else session.toolResult(input.tool_response);
