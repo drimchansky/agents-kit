@@ -144,68 +144,6 @@ Keep one `Reader` for the report. It shares the request limit across PR, compare
 
 GitHub's GraphQL and REST PR commit lists stop at 250 commits, while `totalCount` keeps the full count. Paginated REST compare of `baseRefOid...headRefOid` lists every commit. A short list that ended without another read problem therefore falls back to it. `Reader.compare` puts `per_page` and `page` in the path and sends no fields, because `gh api` switches to POST when given any. Its `--jq` projection keeps file patches, messages and authors out of stdout. Walking `Commit.history` from the head has no stopping point at the PR boundary. GraphQL `Ref.compare` needs refs that merged PRs often lose.
 
-## `scripts/review-bench.ts` and `scripts/review-bench-judge.ts`
-
-Maintainer-only: `review-bench.ts` scores the installed `review-code` on [ReviewBench](https://github.com/review-bench/ReviewBench), and this section is its contract. No skill calls it. Run it from the source checkout.
-
-```sh
-node scripts/review-bench.ts prepare
-node scripts/review-bench.ts review --host claude|codex [--pr <owner>/<repo>]... [--stop-at <percent>]
-node scripts/review-bench.ts judge <result set> [--pr <owner>/<repo>]...
-node scripts/review-bench.ts compare <result set> <result set>
-```
-
-A result set is named by its folder in `results/`, such as `codex-971c9598d852`.
-
-Exit 0 means that everything asked for is done, 1 that part of it failed or is left, and 2 that the command could not run. Progress goes to stdout, refusals to stderr.
-
-All state is under `~/.local/state/agents-kit/review-bench/<ReviewBench commit>/`, so a new commit starts a new series. `REVIEWBENCH_COMMIT` names the pinned commit.
-
-**`prepare`** downloads the benchmark into `benchmark/` and builds one repository per test PR in `repositories/<owner>_<repo>_<number>-<head>/`. Branch `main` is the PR's base, `change` its head and the checked-out branch. There is no remote. A repository appears under its final name only when its merge base is the listed base and its checkout is clean, so an existing folder is a finished one and the next run skips it.
-
-**Why the repositories come from ReviewBench's mirrors.** An original repository can be deleted or lose a PR's commits. The mirrors keep each listed base and head and serve both by SHA.
-
-**Why preparation reads no Git configuration.** A user's line-ending, filter or hook settings can change checked-out files. ReviewBench's judge refuses a checkout with any difference from its commit, ignored files included.
-
-**`review`** runs `review-code` on `main...change` headless on a fresh copy of each prepared repository, four at a time, for at most an hour each. `--pr` limits it to the named PRs. It writes one result set per host and kit version:
-
-- `results/<host>-<kit commit, 12 characters>/set.json`: the benchmark commit, the host and the kit version.
-- `<repository name>/run.json`: whether the review counted and why not, its duration, cost or token count, weekly usage before and after, and the reviewer's model and effort as its session log records them. `reply.md` holds the final reply, `session.stdout` the host's event stream.
-- `failed/<repository name>-<n>/`: attempts that did not count, kept for diagnosis.
-
-A review counts when its reply reports a complete delegated pass, the session and every reviewer ran on the model and effort of the kit's reviewer pin, and the installed kit did not change meanwhile. The same command skips counted reviews and repeats the rest. It also removes what an interrupted run left in the temporary folder and in `~/.claude/projects`.
-
-**The kit version is the last commit that changed an installed path.** `INSTALLED_PATHS` lists what `setup.ts` copies, without `references/maintenance/`, which no review loads. Update it when `setup.ts` starts to install another folder. The command refuses to start while an installed file differs from the checkout or an installed path has an uncommitted change. It repeats the check after each review, so also before the next launch. A change stops the run and fails every review still running, even when the kit is restored before they end.
-
-**The run stops at 85% of weekly usage**, or at `--stop-at`. Of several weekly windows, such as one for all models and one for a single model, the busiest counts. The run reads what running reviews have reported so far, and the saved values whose window is still open, so a restarted run does not begin four reviews before it learns the number.
-
-**What a review cannot reach.** The answer key is a public file, and earlier results, judge sessions and task notes quote it. The launch therefore blocks the kit's state folder, the registered task, runbook and meeting folders, the other host's home, the credential files, and other sessions' files. It allows no network or web access. The rest of the host's own home is blocked by default: `CLAUDE_READABLE` and `CODEX_READABLE` list what stays open, so a new kind of session file is blocked without an edit here.
-
-**Why Claude Code gets each block twice.** The sandbox covers shell commands, and `Read` deny rules cover the file tools. A `Read` deny rule takes no exception, while a review reads its own long outputs back from its folder in `~/.claude/projects`. The shell therefore gets all of `projects` blocked with that one folder reopened. The file tools get a rule for each folder that exists at launch.
-
-**Why each review gets its own temporary base.** `CLAUDE_CODE_TMPDIR` points into the review's work folder, so the shared `/tmp/claude-<uid>`, which holds other sessions' output, can be blocked whole. The settings file is in the work folder too, because the session sees its path. A path under `review-bench/` would tell the review that it is being scored.
-
-**Codex takes its limits from a permission profile.** The launch passes the profile through `-c`, with `--ignore-user-config`, because Codex ignores profiles when a loaded configuration sets `sandbox_mode`. That flag also drops the user's model, so the launch names the reviewer pin's model and effort for the session. A narrower `read` entry reopens a path inside a denied folder. `packages` stays open because Codex starts its own binary inside the sandbox. `CODEX_FEATURES_OFF` names the features that reach other apps, a browser or stored memories outside the sandbox.
-
-**Why Codex reviews are checked against their logs.** A Codex update could stop applying the profile without an error. Each `turn_context` record in `~/.codex/sessions` shows the profile in force, so a review fails when the log of the session or of an agent it started lacks a blocked path or the network block. The same logs hold each session's token total and the weekly usage. `codex exec` prints only the main session's tokens.
-
-**Why the environment is an allowlist.** Session variables of the calling agent change how a nested `claude` behaves, and an API key would move the run off the plan login.
-
-**`judge`** turns each counted review into findings and scores them, eight PRs at a time, longest review first. It writes next to the review:
-
-- `findings.json`: the findings in ReviewBench's candidate format, with the review's severity on each. `conversion.json` holds the cost and what a maintainer should check.
-- `judged/`: ReviewBench's `score.json` and `score.details.json`, the judge's output, and `calls.jsonl` with the cost of each call. The folder is `judging/` until the PR is done, so the next run repeats an unfinished PR.
-
-**The model splits the review, and code checks the split.** Claude Sonnet 5 returns each finding with the number of the review line it starts on. `reviewItems` finds the same lines by their severity label, by their numbering under a findings heading, or as a bullet under Improvements. The severity comes from there and never from the model. Entries for one line are one finding. When a line has no finding, or a finding has no line, the review is converted once more, and what remains is printed as a `check:` line.
-
-**Why paths are resolved in code.** ReviewBench matches findings only within the same file, so a wrong path scores as a missed problem. Asked for full paths, the model invented one. It now copies the path as written. When that is the label of a link, `linkTarget` takes the path from the link's target, because the label is often only a file name. Codex often puts the repository's folder in front, so a path is also read from that folder on. `fullPath` completes a shortened one when exactly one changed file, or else one file in the repository, ends with it. A finding with no such file is printed by name and still goes to the judge. When its location is a pattern or a folder, such as `publish-*.yml`, the first file it covers stands for it, changed files first, because the pattern itself could never match.
-
-**`review-bench-judge.ts` stands in for ReviewBench's model library.** ReviewBench's `eval.ts` runs unchanged, with nothing installed. The file is loaded through `--import`. It points the library's name at itself, maps ReviewBench's `.js` imports to their `.ts` sources, and answers each judge turn with one `claude -p` call. `eval.ts` needs `--experimental-transform-types` for one constructor. Each PR gets its own process, because ReviewBench writes a score only when every PR of a process succeeds. A failed call, in the conversion too, is tried three times, except at a usage limit.
-
-**Why judge sessions are deleted.** Resuming a session needs it saved, and a judge session quotes the answer key. `calls.jsonl` names each session before its first call, so the next run first removes what a killed run left for the PRs it was asked to judge. Two `judge` runs on one result set must therefore name different PRs with `--pr`. Otherwise the second removes the sessions of the first. `total_cost_usd` grows within a resumed session, so the cost of a PR adds up the last value of each session.
-
-**`compare`** prints one table ranked by the share of real problems found, over the PRs that both sets hold. It adds a row for the Critical and Major findings of a review that grades them. Under the table it prints the gap between the two sets with a 95% interval, for all problems and for high or medium severity. The interval comes from 10,000 resamples of the PRs with a fixed seed, so it repeats exactly. Below five shared PRs it prints no interval. It refuses a set scored on another ReviewBench commit.
-
 ## `scripts/secretary-state.ts`
 
 Contract: `references/scripts/secretary-state.md`.
