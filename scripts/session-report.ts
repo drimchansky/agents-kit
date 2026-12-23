@@ -18,6 +18,7 @@ const LENSES = {
   other: "Other insights",
 } as const;
 const LEVELS = ["high", "medium", "low"] as const;
+const MISS_TOTALS = ["atReviewedHead", "afterApproval", "ownThreads", "oldLineFindings", "laterRoundFindings", "approximateOldLineFindings"];
 const DATA_OPEN = '<script type="application/json" id="findings">';
 const DATA_CLOSE = "</script>";
 const CAVEATS = [
@@ -127,6 +128,10 @@ function isDate(value: unknown): value is string {
   return Number.isFinite(+date) && date.toISOString().startsWith(value);
 }
 
+function isInstant(value: unknown): value is string {
+  return isText(value) && Number.isFinite(Date.parse(value));
+}
+
 function problemsIn(value: unknown): string[] {
   const report = object(value);
   const problems: string[] = [];
@@ -136,7 +141,7 @@ function problemsIn(value: unknown): string[] {
   const needTexts = (texts: unknown, field: string) => need(Array.isArray(texts) && texts.every(isText), field, "a list of non-empty strings");
   need(isDate(report.date), "date", "a YYYY-MM-DD date");
   const period = object(report.period);
-  for (const edge of ["since", "until"]) need(isText(period[edge]) && Number.isFinite(Date.parse(String(period[edge]))), `period.${edge}`, "an instant");
+  for (const edge of ["since", "until"]) need(isInstant(period[edge]), `period.${edge}`, "an instant");
   need(isText(period.source), "period.source", "a non-empty string");
   const coverage = object(report.coverage);
   for (const name of ["conversations", "scripted", "scouted", "markedConversations", "deepRead"]) need(isCount(coverage[name]), `coverage.${name}`, "a count");
@@ -145,7 +150,7 @@ function problemsIn(value: unknown): string[] {
   for (const [position, entry] of list(report.findings).entries()) {
     const finding = object(entry);
     const field = `findings[${position}]`;
-    need(Object.hasOwn(LENSES, String(finding.lens)), `${field}.lens`, `one of ${Object.keys(LENSES).join(", ")}`);
+    need(isText(finding.lens) && Object.hasOwn(LENSES, finding.lens), `${field}.lens`, `one of ${Object.keys(LENSES).join(", ")}`);
     need((LEVELS as readonly unknown[]).includes(finding.level), `${field}.level`, `one of ${LEVELS.join(", ")}`);
     for (const name of ["behavior", "cause", "consequence", "nextStep"]) need(isText(finding[name]), `${field}.${name}`, "a non-empty string");
     for (const name of ["rule", "excerpt"]) need(finding[name] === undefined || isText(finding[name]), `${field}.${name}`, "a non-empty string when present");
@@ -168,6 +173,26 @@ function problemsIn(value: unknown): string[] {
   need(isText(misses.window), "reviewMisses.window", "a non-empty string");
   need(misses.skipped === undefined || isText(misses.skipped), "reviewMisses.skipped", "a non-empty reason when present");
   return problems;
+}
+
+function countProblems({ coverage, unscouted, unread }: Report): string[] {
+  const lists: [string, number, number][] = [
+    ["unscouted", unscouted.length, coverage.conversations - coverage.scouted], ["unread", unread.length, coverage.markedConversations - coverage.deepRead],
+  ];
+  return lists.filter(([, listed, left]) => listed !== left)
+    .map(([name, listed, left]) => `${name} must list ${plural(left, "conversation")} to match the coverage counts (got ${listed})`);
+}
+
+function missProblems(value: unknown): string[] {
+  const { until, complete, diagnostics, totals, pullRequests } = object(value);
+  const isPullRequest = ({ repository, number, role, size, threads }: JsonObject) =>
+    isText(repository) && isCount(number) && isText(role) && isCount(size) && Array.isArray(threads);
+  const checks: [string, boolean][] = [
+    ["until", isInstant(until)], ["complete", typeof complete === "boolean"], ["diagnostics", Array.isArray(diagnostics) && diagnostics.every(isText)],
+    ...MISS_TOTALS.map((name): [string, boolean] => [`totals.${name}`, isCount(object(totals)[name])]),
+    ["pullRequests", Array.isArray(pullRequests) && pullRequests.map(object).every(isPullRequest)],
+  ];
+  return checks.filter(([, isValid]) => !isValid).map(([field]) => `--review-misses has no valid ${field}`);
 }
 
 function escape(value: unknown): string {
@@ -346,10 +371,11 @@ function writePage(dir: string, date: string, html: string): string {
 function render(findingsPath: string, dir: string, missesPath: string | undefined): void {
   const value = readJson(findingsPath);
   const problems = problemsIn(value);
+  if (problems.length === 0) problems.push(...countProblems(value as Report));
   const misses = missesPath === undefined ? undefined : readJson(missesPath);
   const isSkipped = isText(object(object(value).reviewMisses).skipped);
   if (isSkipped === (missesPath !== undefined)) problems.push("give either reviewMisses.skipped or --review-misses");
-  if (missesPath !== undefined && !isCount(object(object(misses).totals).atReviewedHead)) problems.push("--review-misses must be a review-misses report");
+  if (missesPath !== undefined) problems.push(...missProblems(misses));
   if (problems.length > 0) throw new Exit(1, problems.join("\n"));
   const report = value as Report;
   let page;

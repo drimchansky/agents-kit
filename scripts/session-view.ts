@@ -718,12 +718,22 @@ function readArguments() {
   }
 }
 
+function requireDirectory(path: string): void {
+  let stats;
+  try {
+    stats = statSync(path);
+  } catch (err) {
+    throw new Exit(2, `--out cannot be used: ${path}: ${reasonOf(err)}`);
+  }
+  if (!stats.isDirectory()) throw new Exit(2, `--out is not a directory: ${path}`);
+}
+
 function main(): void {
   const { since, until, out, dirs } = readArguments();
   index.unreadableDirs = dirs;
   const period = parsePeriod(since, until, Date.now());
   if (dirs.length === 0) throw new Exit(2, "no session directory given");
-  if (out !== undefined && !statSync(out, { throwIfNoEntry: false })?.isDirectory()) throw new Exit(2, `--out is not a directory: ${out}`);
+  if (out !== undefined) requireDirectory(out);
   index.unreadableDirs = [];
   index.since = new Date(period.sinceMs).toISOString();
   index.until = new Date(period.untilMs).toISOString();

@@ -24,11 +24,23 @@ function finding(extra: object = {}): object {
   };
 }
 
+function missed(conversation: string, extra: object = {}): object {
+  return { conversation, reason: "no reader returned it", paths: ["/logs/c.jsonl"], marks: [], ...extra };
+}
+
 function findings(extra: object = {}): object {
   return {
     date: "2026-03-12", period: { since: "2026-03-10T20:00:00Z", until: "2026-03-11T20:00:00Z", source: "From the argument 1d" },
     coverage: { conversations: 9, scripted: 4, scouted: 8, marked: { kit: 1, workflow: 0, mistake: 2, cost: 0, other: 0 }, markedConversations: 3, deepRead: 2 },
-    findings: [finding()], unread: [], unscouted: [], uncertain: [], notes: [], reviewMisses: { window: "Since 2026-03-01", skipped: "declined" }, ...extra,
+    findings: [finding()], unread: [missed("c007")], unscouted: [missed("c008")], uncertain: [], notes: [], reviewMisses: { window: "Since 2026-03-01", skipped: "declined" }, ...extra,
+  };
+}
+
+function missReport(extra: object = {}): object {
+  return {
+    until: "2026-03-12T08:00:00.000Z", complete: true, diagnostics: [],
+    totals: { atReviewedHead: 3, afterApproval: 1, ownThreads: 4, oldLineFindings: 5, laterRoundFindings: 6, approximateOldLineFindings: 2 },
+    pullRequests: [], ...extra,
   };
 }
 
@@ -59,11 +71,11 @@ function section(html: string, id: string): string {
 test("markup and script from a transcript show as text everywhere in the page", () => {
   const hostile = `<script>alert("x")</script> & <img src=x onerror='go()'>`;
   const shown = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;img src=x onerror=&#39;go()&#39;&gt;";
-  const missed = { conversation: hostile, reason: hostile, paths: [hostile], marks: [hostile] };
+  const entry = missed(hostile, { reason: hostile, paths: [hostile], marks: [hostile] });
   const { html } = render(findings({
     period: { since: "2026-03-10T20:00:00Z", until: "2026-03-11T20:00:00Z", source: hostile },
     findings: [finding({ lens: "kit", behavior: hostile, cause: hostile, consequence: hostile, nextStep: hostile, rule: hostile, excerpt: hostile, locators: [`${hostile}:1`] })],
-    unread: [missed], unscouted: [missed], uncertain: [hostile], notes: [hostile], reviewMisses: { window: hostile, skipped: hostile },
+    unread: [entry], unscouted: [entry], uncertain: [hostile], notes: [hostile], reviewMisses: { window: hostile, skipped: hostile },
   }));
   assert.strictEqual(html.split(shown).length - 1, 20);
   assert.ok(!html.includes("<img"));
@@ -96,17 +108,16 @@ test("findings rank by level and then by conversations under their lens, with re
 
 test("unread and unscouted conversations are listed with their marks and paths", () => {
   const { html } = render(findings({
-    unread: [{ conversation: "c007", reason: "beyond the cap of 20", paths: ["/logs/c.jsonl"], marks: ["kit, high: asked twice"] }],
-    unscouted: [{ conversation: "c008", reason: "no scout returned it", paths: ["/logs/d.jsonl"], marks: [] }],
+    unread: [missed("c007", { reason: "beyond the cap of 20", marks: ["kit, high: asked twice"] })],
+    unscouted: [missed("c008", { reason: "no scout returned it", paths: ["/logs/d.jsonl"] })],
   }));
   for (const text of ["c007", "beyond the cap of 20", "/logs/c.jsonl", "kit, high: asked twice"]) assert.ok(section(html, "unread").includes(text), text);
   for (const text of ["c008", "no scout returned it", "/logs/d.jsonl"]) assert.ok(section(html, "unscouted").includes(text), text);
 });
 
 test("the review-miss section shows totals, PR lines and caveats, or the reason it was skipped", () => {
-  const misses = {
+  const misses = missReport({
     complete: false, diagnostics: ["o/r#7: reviews: page limit"],
-    totals: { atReviewedHead: 3, afterApproval: 1, ownThreads: 4, oldLineFindings: 5, laterRoundFindings: 6, approximateOldLineFindings: 2 },
     pullRequests: [{
       repository: "o/r", number: 7, role: "reviewed", url: "https://github.com/o/r/pull/7", size: 120,
       threads: [
@@ -115,7 +126,7 @@ test("the review-miss section shows totals, PR lines and caveats, or the reason 
         { url: "javascript:go()", path: "c.ts", line: null, class: "at-reviewed-head" },
       ],
     }],
-  };
+  });
   const read = section(render(findings({ reviewMisses: { window: "Since 2026-03-01" } }), misses).html, "review-misses");
   assert.match(read, /reviewed: 3, of which 1 followed/);
   assert.match(read, /own PRs: 4</);
@@ -154,11 +165,14 @@ test("an invalid findings file leaves no page and exits 1 with its problems", ()
     [{}, /date must be[\s\S]*findings must be a list/],
     [findings({ date: "2026-02-30" }), /date must be/],
     [findings({ findings: [finding({ lens: "speed" })] }), /findings\[0\]\.lens/],
+    [findings({ findings: [finding({ lens: ["mistake"] })] }), /findings\[0\]\.lens/],
     [findings({ findings: [finding({ level: "urgent" })] }), /findings\[0\]\.level/],
     [findings({ findings: [finding({ lens: "kit" })] }), /findings\[0\]\.rule/],
     [findings({ findings: [finding({ locators: ["/logs/a.jsonl"] })] }), /findings\[0\]\.locators/],
     [findings({ unread: [{ conversation: "c1" }] }), /unread\[0\]\.reason/],
     [findings({ reviewMisses: { window: "Since 2026-03-01" } }), /either reviewMisses\.skipped or --review-misses/],
+    [findings({ unscouted: [] }), /unscouted must list 1 conversation/],
+    [findings({ unread: [missed("c1"), missed("c2")] }), /unread must list 1 conversation/],
   ];
   for (const [value, problem] of cases) {
     const { path, dir } = store(value);
@@ -166,6 +180,28 @@ test("an invalid findings file leaves no page and exits 1 with its problems", ()
     assert.deepStrictEqual([status, stdout, existsSync(dir)], [1, "", false], String(problem));
     assert.match(stderr, problem);
   }
+});
+
+test("a malformed review-miss report leaves no page and exits 1 with each problem", () => {
+  const cases: [unknown, RegExp][] = [
+    [[], /until[\s\S]*complete[\s\S]*totals\.atReviewedHead[\s\S]*totals\.approximateOldLineFindings[\s\S]*pullRequests/],
+    [missReport({ until: "soon" }), /until/], [missReport({ complete: "yes" }), /complete/], [missReport({ diagnostics: [7] }), /diagnostics/],
+    [missReport({ totals: { atReviewedHead: 3 } }), /totals\.afterApproval/], [missReport({ pullRequests: [{ repository: "o/r", number: 7, role: "own", threads: [] }] }), /pullRequests/],
+  ];
+  for (const [value, problem] of cases) {
+    const { path, dir } = store(findings({ reviewMisses: { window: "Since 2026-03-01" } }));
+    const misses = store(value).path;
+    const { status, stdout, stderr } = run(["render", path, "--dir", dir, "--review-misses", misses]);
+    assert.deepStrictEqual([status, stdout, existsSync(dir)], [1, "", false], String(problem));
+    assert.match(stderr, problem);
+  }
+});
+
+test("an earlier page whose counts disagree with its lists still gives its data", () => {
+  const { page, html } = render(findings());
+  writeFileSync(page, html.replace('"scouted":8', '"scouted":6'));
+  const { status, stdout } = run(["data", page]);
+  assert.deepStrictEqual([status, JSON.parse(stdout).coverage.scouted], [0, 6]);
 });
 
 test("a page without findings data exits 1, and bad usage or an unreadable file exits 2", () => {

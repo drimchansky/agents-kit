@@ -264,7 +264,7 @@ test("the period takes days, dates and zoned instants, and an omitted end is the
   assert.ok(Date.parse(clamped.until ?? "") <= Date.now(), "a period never ends after the helper's start");
 });
 
-test("an invalid period or option exits 2 with every given directory unread", () => {
+test("an invalid period exits 2 with every given directory unread, and an unknown option exits 2", () => {
   const root = corpus("invalid", { "s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")] });
   const periods = [
     [], ["--since", "0d"], ["--since", "2026-02-30"], ["--since", "2026-03-10T08:00:00"], ["--since", "2999-01-01"],
@@ -643,6 +643,18 @@ test("an oversize view splits into parts that fit a batch, name their files and 
   assert.match(texts["c001-2.txt"], /\nf2:1 user: Child\n$/);
   assert.deepStrictEqual(index.batches.map((batch) => batch.views), [["c001-1.txt"], ["c001-2.txt", "c002.txt"]]);
   for (const { bytes } of index.batches) assert.ok(bytes <= BATCH_BYTES);
+});
+
+test("an output directory that cannot be checked exits 2 with its reason and still prints the index", { skip: process.getuid?.() === 0 }, () => {
+  const root = corpus("locked-out", { "s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")], "locked/keep.txt": ["x"] });
+  chmodSync(join(root, "locked"), 0o000);
+  try {
+    const { status, stderr, index } = run([...PERIOD, "--out", join(root, "locked", "views"), root]);
+    assert.deepStrictEqual([status, index.since, index.unreadableDirs], [2, null, [root]]);
+    assert.match(stderr, /^\[session-view\] --out [^\n]*EACCES\n$/);
+  } finally {
+    chmodSync(join(root, "locked"), 0o755);
+  }
 });
 
 test("views are private, sized the same without --out, and never overwrite a file", () => {

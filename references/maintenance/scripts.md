@@ -224,6 +224,8 @@ Contract: `references/scripts/session-report.md`.
 
 **Why a kit finding without a rule is refused.** A reader cannot act on kit friction without knowing which text to change.
 
+**Why only `render` compares counts with lists.** A gap between them means a conversation nobody read goes unnamed on the page. `data` skips the check, because the next run must still read a page made before it existed.
+
 ## `scripts/session-view.ts`
 
 Contract: `references/scripts/session-view.md`.

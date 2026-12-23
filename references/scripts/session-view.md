@@ -35,8 +35,8 @@ Each conversation has these fields:
 - `host`: `claude` or `codex`. `project`: the working directory it started in, or null.
 - `scripted`: true when every parent transcript comes from `claude -p` or `codex exec`. A `claude -p` run started inside another host app can carry that app's label and count as typed.
 - `startedAt`, `durationMs`: its first message in the period, and the time from there to its last one, idle time included.
-- `tokens`: input, cache and output tokens of the period's model responses, across every member. Each response counts once. It is null when no member recorded usage.
-- `uncountedPaths`: Codex members with no usage records, so `tokens` leaves them out.
+- `tokens`: input, cache and output tokens of the period's model responses, across every member. Each response counts once. It is null when `uncountedPaths` names every member with a message in the period.
+- `uncountedPaths`: Codex members with a message in the period and no usage record anywhere in the file, so `tokens` leaves them out. A Codex member with usage records only outside the period adds zero, and so does a Claude member without any.
 - `members`: every readable transcript, with the parent first and its subagents after it. One with no message in the period is still listed.
 - `views`: its view files, each with `file` and `bytes`. One file unless the view exceeds a batch.
 
@@ -65,4 +65,4 @@ A view above the batch limit splits into `c012-1.txt`, `c012-2.txt` and so on. E
 ## Exit status
 
 - 0: the index is complete for every file it could read.
-- 2: an argument is invalid, or a view could not be written. The reason is on stderr. After an invalid argument the index still prints, with a null period and the given directories under `unreadableDirs`. After a failed write, some views can be missing.
+- 2: an argument is invalid, or a view could not be written. The reason is on stderr. After an invalid argument the index still prints with a null period. It lists the given directories under `unreadableDirs`, unless the options themselves could not be parsed. After a failed write, some views can be missing.
