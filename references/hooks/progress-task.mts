@@ -21,7 +21,7 @@ const PLUGIN_PREFIX = "agents-kit:";
 const ROLE_FILE = /^(?:CONTEXT|goals|plan|result|ticket)\.md$|^.+\.(?:plan|result|spec|ticket)\.md$/;
 const CONTAINER = /^(?:archive|backlog)$/i;
 const TASK_STORE = ".agents";
-const SHOWN_TASK = /"taskDir"\s*:\s*("(?:[^"\\]|\\.)*")/g;
+const SHOWN_TASK = /"taskDir"\s*:\s*("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*")/g;
 const MAX_ARGUMENT_WORDS = 50;
 
 const FENCE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
@@ -29,7 +29,12 @@ const COMMENT_START = /^ {0,3}<!--/;
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*$/;
 const STEP_TITLE = /^Step[ \t]+\d+[a-z]*\b/i;
 const CHECKBOX = /^[ \t]*-[ \t]+\[([ xX])\]/;
-const STATUS = /^\*\*Status:?\*\*:?[ \t]*([a-z-]+)/i;
+const HEADER_END = /^#{2,6}[ \t]/;
+const STATUS_PATTERNS = [
+  /^\*\*Status\b[^:*\n]*:?\*\*:?[ \t]*(.+)$/im,
+  /^\*\*Status\b[^:\n]*:[ \t]*(.+)$/im,
+  /^Status:[ \t]*(.+)$/im,
+];
 const SETTLED_STATUSES: ReadonlyMap<string, string> = new Map([
   ["blocked", "blocked"],
   ["in-review", "in review"],
@@ -170,25 +175,32 @@ export interface PlanSteps {
   readonly checked: readonly boolean[];
 }
 
+function headerStatus(header: string): string | undefined {
+  for (const pattern of STATUS_PATTERNS) {
+    const value = pattern.exec(header)?.[1].replace(/[*_`]/g, "").trim();
+    if (value) return value.split(/[\s,;.]+/)[0].toLowerCase().replace(/[^a-z-]/g, "");
+  }
+}
+
 export function planSteps(text: string): PlanSteps {
   const checked: (boolean | undefined)[] = [];
-  let status: string | undefined;
+  const header: string[] = [];
   let inHeader = true;
   let inStep = false;
   for (const line of liveLines(text)) {
+    inHeader &&= !HEADER_END.test(line);
+    if (inHeader) header.push(line);
     const title = HEADING.exec(line)?.[1];
     if (title !== undefined) {
-      inHeader &&= !line.startsWith("##");
       inStep = STEP_TITLE.test(title);
       if (inStep) checked.push(undefined);
       continue;
     }
-    if (inHeader) status ??= STATUS.exec(line)?.[1].toLowerCase();
     if (!inStep || checked.at(-1) !== undefined) continue;
     const mark = CHECKBOX.exec(line)?.[1];
     if (mark !== undefined) checked[checked.length - 1] = mark !== " ";
   }
-  return { status, checked: checked.map((mark) => mark === true) };
+  return { status: headerStatus(header.join("\n")), checked: checked.map((mark) => mark === true) };
 }
 
 function planLabel(folder: string): TaskLabel | undefined {

@@ -96,7 +96,7 @@ Standard error names refused homes and each file left uninstalled or unmerged, w
 
 **Why the agterm line entries wrap their command.** Setup installs them for every kit user, and most terminals are not agterm.
 
-- The shell test on `AGTERM_SESSION_ID` keeps Node from starting elsewhere. `cat` then reads the payload, because a host can report a hook that exits with unread input as failed.
+- The shell test on `AGTERM_SESSION_ID` keeps Node from starting elsewhere. `cat` always runs last and reads what is left of the payload, because a host can report a hook that exits with unread input as failed. Node leaves it unread when the hook program does not load.
 - The command discards all output, since either host can show it in the conversation.
 - `async: true` keeps a hook from delaying a tool call. `SessionEnd` and `Interrupt` run in the foreground with a three-second timeout. Claude Code ignores `async` on `Interrupt`, and Codex ignores it on `SessionEnd`.
 - Codex cancels a background hook after 600 seconds by default. Its `PermissionRequest` entry sets 12 hours, because that hook waits for the user's answer. Claude Code sets no such limit on background hooks.
@@ -223,7 +223,7 @@ These seven homes carry ten mirror notes because scripts cannot consume prose de
 Both walkers receive recognition and prunes through `classifyWalkEntry`. Sweep-scope calls `holdsRoleFile` on the supplied task folder. Task-repair calls it on each subfolder to skip nested tasks, and imports `WALK_SKIP_DIRS` for the same prune. Sweep-scope and goal-structure call it with `NON_DELIVERABLE_FILES` to tell a deliverable from the fixed-name role files. Task-move imports `TASK_STORE_DIR` for `boundingRoot`'s `.agents/tasks` bound, not as a prune. Health-check and sweep-scope import `angledTargetText` to share angle-target trimming, which no prose home defines (`references/maintenance/scripts.md` § *`scripts/health-check.ts`*). Compare this registry to actual import symbols when changing it.
 
 - `references/hooks/progress-task.mts` copies the rules that find a task and read its plan, because installs carry no `scripts/`. A stale copy shows a wrong step or loses the session's task.
-    - `planSteps` and `liveLines` follow the step, checkbox, fence and comment rules of `scripts/task-state.ts` and its imports. `tests/progress.test.ts` compares both on the same plans.
+    - `planSteps` and `liveLines` follow the step, checkbox, status, fence and comment rules of `scripts/task-state.ts` and its imports. `tests/progress.test.ts` compares both on the same plans.
     - `ROLE_FILE` and `CONTAINER` follow the recognition set and container names in `scripts/lifecycle-constants.ts`.
     - `folderNamed`, `projectRoots` and `registeredRoots` follow `references/workflow/task-layout.md` § *Discovery rules for skills* and `references/workflow/task-store.md` § *The root registry*.
 - `references/workflow/review-delta.md` § *Coverage forms*: update `reviewKind` in `scripts/review-misses.ts` when the published full, delta, or range form changes.

@@ -120,6 +120,15 @@ describe("the task line", { concurrency: 8 }, () => {
     assert.equal(screen.line(), "step 3/3");
   });
 
+  test("text that only looks like a task path does not hide the real one", async (t) => {
+    const screen = terminal(t);
+    const folder = screen.task("elsewhere/add-export", [true, false]);
+    const claude = screen.agent("claude");
+    await claude.command("implement-task");
+    await claude.tool("Bash", {}, { stdout: `"taskDir": "a\\xb" "taskDir": "a\nb" ${JSON.stringify({ taskDir: folder })}` });
+    assert.equal(screen.line(), "step 2/2");
+  });
+
   testOnBothHosts("a group session has no task, even after it reads its tasks", async (t, host) => {
     const screen = terminal(t);
     const folder = screen.task("store/add-export", [false, false]);
@@ -457,6 +466,22 @@ describe("running sub-agents", { concurrency: 8 }, () => {
     assert.equal(line(), "step 2/2 · 1 reviewer");
     await stops("r1", "reviewer");
     assert.equal(line(), "stopped at step 2/2");
+  });
+
+  testOnBothHosts("the end of a turn removes old records that ended and keeps what still runs", async (t, host) => {
+    const { agent, starts, stops, line, age, recordFolder, recordNames, write } = await working(t, host);
+    await starts("r1", "reviewer");
+    await starts("r2", "reviewer");
+    await stops("r2", "reviewer");
+    await agent.tool("Bash");
+    for (const [run, running] of [["over", false], ["live", true]] as const) {
+      write(join(recordFolder("conversations"), `run-${run}~${String(Date.now() * 1_000).padStart(17, "0")}~1`), JSON.stringify({ role: "executor", pid: process.pid, running }));
+    }
+    age("conversations", "", 11);
+    await agent.stop("The reviewer runs.", [agentTask("r1", "reviewer")]);
+    assert.equal(line(), "step 2/2 · 1 executor · 1 reviewer");
+    const left = recordNames("conversations", "").map((name) => name.split("~")[0]).filter((name) => /^(?:agent|run|result)-/.test(name));
+    assert.deepEqual(left, host === "claude" ? ["run-live"] : ["agent-r1", "run-live"]);
   });
 
   test("a late event does not bring back a finished agent", async (t) => {
@@ -906,6 +931,11 @@ test("steps and status match task-state.ts", () => {
     "comment text in code": `# P\n\n**Status:** to-do\n\nWrite \`<!--\` first.\n\n${step("1", "x")}`,
     "a step without a box": `**Status:** executing\n\n### Step 1 — A\n\ntext\n\n${step("2", "x")}`,
     "no steps": "**Status:** done\n",
+    "a status inside the bold": `**Status: blocked**\n\n${step("1", " ")}`,
+    "a bold status": `**Status:** **blocked**\n\n${step("1", " ")}`,
+    "a status with a note": `**Status (paused):** blocked, waits for a key\n\n${step("1", " ")}`,
+    "a plain status": `Status: \`in-review\`\n\n${step("1", "x")}`,
+    "the bold status before a plain one": `Status: done\n**Status:** executing\n\n${step("1", " ")}`,
     "Windows line ends": planText([true, true, false]).replaceAll("\n", "\r\n"),
   };
   for (const [name, text] of Object.entries(plans)) {

@@ -1,7 +1,7 @@
 type Hooks = Readonly<Record<string, unknown>>;
 
 const command = (host: string) =>
-  `[ -n "$AGTERM_SESSION_ID" ] && env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-progress.mts"))}catch{}' >/dev/null 2>&1 || cat >/dev/null`;
+  `[ -n "$AGTERM_SESSION_ID" ] && env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-progress.mts"))}catch{}' >/dev/null 2>&1; cat >/dev/null`;
 const background = (host: string) => ({ type: "command", command: command(host), async: true });
 const waiting = (host: string) => ({ type: "command", command: command(host), timeout: 3 });
 

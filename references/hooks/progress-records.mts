@@ -61,8 +61,6 @@ export function records(kind: "conversations" | "terminals", id: string) {
   };
 }
 
-export type Records = ReturnType<typeof records>;
-
 export function removeUnused() {
   for (const kind of ["conversations", "terminals"]) {
     for (const id of latestFirst(join(directory, kind))) {

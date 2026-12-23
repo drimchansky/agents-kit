@@ -140,5 +140,5 @@ export function terminal(t: TestContext) {
     return folder;
   }
 
-  return { home, file, write, environment, processes, calls, lineCalls, waitsFor, line, shownTexts, settles, recordNames, age, agent, task, setStatus: (status: string) => write(file("status"), status) };
+  return { home, file, write, environment, processes, calls, lineCalls, waitsFor, line, shownTexts, settles, recordFolder, recordNames, age, agent, task, setStatus: (status: string) => write(file("status"), status) };
 }

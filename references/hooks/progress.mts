@@ -278,6 +278,18 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
     own.put(`agent-${agentKey(agent)}`, { role: type, running }, at);
   }
 
+  function removeEnded(areAgentsListed: boolean) {
+    const facts = own.read();
+    const isEnded = (name: string) => {
+      if (isApproval(name)) return !isOpenApproval(facts, name);
+      if (isDialog(name)) return !isOpenDialog(facts, name);
+      if (name.startsWith("agent-")) return areAgentsListed || facts.get(name)?.value.running === false;
+      if (name.startsWith("run-")) return facts.get(name)?.value.running === false;
+      return /^(?:replied|result|resolved)-/.test(name);
+    };
+    own.remove(isEnded, at - FORGET_AFTER_MICROS);
+  }
+
   function startsTask(command: TaskCommand, args: unknown, cwd: unknown) {
     const facts = own.read();
     own.put("command", { kind: command, named: command === "group" ? undefined : namedTask(args, cwd), previous: command === "group" ? undefined : currentTask(facts) }, at);
@@ -342,7 +354,7 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       own.put("turn", { working: false }, at);
       own.put("agents", {}, at);
       own.put("answered", true, at);
-      own.remove((name) => /^(?:agent|approval|dialog|replied|run)-/.test(name), at);
+      own.remove((name) => /^(?:agent|approval|dialog|replied|result|resolved|run)-/.test(name), at);
       removeUnused();
     },
     end() {
@@ -418,11 +430,8 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
     turnEnded({ message, agents, isBackgroundBusy = false, scheduled }: TurnEnd) {
       own.put("turn", { working: false, background: isBackgroundBusy }, at);
       own.put("turn-over", true, at);
-      if (agents) {
-        own.put("agents", Object.fromEntries(agents.filter(isWatched).map(({ id: agent, type }) => [agentKey(agent), type])), at);
-        const facts = own.read();
-        own.remove((name) => /^(?:agent|replied)-/.test(name) || (isApproval(name) && !isOpenApproval(facts, name)) || (isDialog(name) && !isOpenDialog(facts, name)), at - FORGET_AFTER_MICROS);
-      }
+      if (agents) own.put("agents", Object.fromEntries(agents.filter(isWatched).map(({ id: agent, type }) => [agentKey(agent), type])), at);
+      removeEnded(agents !== undefined);
       if (scheduled) own.put("schedule", scheduled.filter(isText).map((prompt) => prompt.slice(0, PROMPT_START)), at);
       const question = isText(message) ? pendingQuestion(message) : "";
       if (question) own.put("question", { text: question }, at);
@@ -441,5 +450,3 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
     },
   };
 }
-
-export type Conversation = NonNullable<Awaited<ReturnType<typeof conversation>>>;

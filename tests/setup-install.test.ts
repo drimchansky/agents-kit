@@ -2366,12 +2366,20 @@ describe("the installed agterm line commands", { concurrency: 4 }, () => {
     executable("failing", 'printf "%s\\n" "$*" >> "$HOME/$AGTERM_SESSION_ID-calls"; echo error >&2; exit 1');
   });
 
-  test("outside agterm no command prints anything or starts Node, and each reads its whole input", async () => {
-    const writer = join(scenario.root, "writer");
+  async function assertEachReadsItsInput(writer: string, env: NodeJS.ProcessEnv = {}) {
     for (const [event, { hooks: [{ command }] }] of [...Object.entries(CLAUDE_LINES), ...Object.entries(CODEX_LINES)]) {
-      await runHook('{ head -c 1000000 /dev/zero; echo "$?" > "$WRITER"; } | sh -c "$HOOK"', "", { PATH: `${bin}${delimiter}${process.env.PATH}`, HOOK: command, WRITER: writer });
+      await runHook('{ head -c 1000000 /dev/zero; echo "$?" > "$WRITER"; } | sh -c "$HOOK"', "", { PATH: `${bin}${delimiter}${process.env.PATH}`, HOOK: command, WRITER: writer, ...env });
       assert.strictEqual(readFileSync(writer, "utf8"), "0\n", `${event} must read the input the host writes`);
     }
+  }
+
+  test("a line program that fails to load leaves no input unread", async () => {
+    await assertEachReadsItsInput(join(scenario.root, "unloaded-writer"), { AGTERM_SESSION_ID: "unloaded", HOME: scenario.root });
+    assert.strictEqual(pathKind(join(scenario.root, "node-ran")), "file");
+  });
+
+  test("outside agterm no command prints anything or starts Node, and each reads its whole input", async () => {
+    await assertEachReadsItsInput(join(scenario.root, "writer"));
     assert.strictEqual(pathKind(join(scenario.home, "node-ran")), "absent", "a terminal outside agterm must not pay for a Node start");
   });
 

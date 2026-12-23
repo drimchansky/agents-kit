@@ -79,7 +79,7 @@ function lineHook(host: "claude" | "codex", event: string, matcher?: string): Ki
   const watchesDialog = host === "codex" && event === "PermissionRequest";
   const hook = {
     type,
-    command: `${AGTERM_GUARD}${command} >/dev/null 2>&1 || cat >/dev/null`,
+    command: `${AGTERM_GUARD}${command} >/dev/null 2>&1; cat >/dev/null`,
     ...(waits ? { timeout: 3 } : { async: true }),
     ...(watchesDialog && { timeout: 43_200 }),
   };
