@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { run, reconciledSnapshot } from "../../../scripts/heavy-run.ts";
+import { releaseStateLock } from "./lock.ts";
 const [mode, receipt, marker] = process.argv.slice(2);
 const lock = join(homedir(), ".local/state/agents-kit/heavy-runs/lock");
 if (mode === "read") {
@@ -28,7 +29,7 @@ if (mode === "read") {
       mkdirSync(staged);
       writeFileSync(join(staged, "owner.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" }));
       renameSync(staged, lock);
-      setTimeout(() => rmSync(lock, { recursive: true, force: true }), 2500);
+      setTimeout(() => releaseStateLock(lock), 2500);
     } else {
       writeFileSync(lock, "");
     }

@@ -1,5 +1,6 @@
 import "./fixtures/compile-cache.ts";
 import { deadPid, exec, runWorker, spawnLiveChild } from "./fixtures/process.ts";
+import { releaseStateLock } from "./fixtures/heavy-run/lock.ts";
 import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
@@ -146,17 +147,6 @@ async function holdStateLock(f: ReturnType<typeof fixture>) {
   });
 }
 const assertNoStagedLock = (store: string) => assert.ok(readdirSync(store).every(name => !name.startsWith("lock.")));
-let releaseCount = 0;
-function releaseStateLock(lock: string) {
-  const aside = `${lock}.release-${process.pid}-${++releaseCount}`;
-  try {
-    renameSync(lock, aside);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
-  rmSync(aside, { recursive: true, force: true });
-}
 const heldStartFixture = fileURLToPath(new URL("./fixtures/heavy-run/held-start.ts", import.meta.url));
 const ignoringLeader = `
   const { spawn } = require("node:child_process");
