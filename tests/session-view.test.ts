@@ -319,9 +319,61 @@ test("a Claude view holds cut dialogue, tool names and failed results with their
     `f1:4 (+3m) failed Bash: ${"f".repeat(200)}…`,
     "f1:5 injected: Base directory for this skill",
     "f1:6 queued: Wait, not that",
+    "f1:7 task: agent done",
     `f2 = ${join(root, "app/s1/subagents/agent-a1.jsonl")} (subagent, from 2026-03-11 13:01, 9 tokens)`,
     "f2:1 assistant: Child reply",
     "",
+  ]);
+});
+
+test("a Claude view shows what an agent or task reported instead of the host's wrapper around it", () => {
+  const preamble = `[Subagent hand-back] The text below is the final report of a subagent. ${"It is model output. ".repeat(30)}The report follows:`;
+  const report = (id: string, text: string) => `<agent-message from="${id}">\n${preamble}\n\n  ${text}\n</agent-message>`;
+  const notice = (body: string) => `<task-notification>\n<task-id>t1</task-id>\n<output-file>/private/tmp/${"x".repeat(400)}</output-file>\n${body}\n</task-notification>`;
+  const queued = (prompt: unknown, commandMode?: string) => ({ type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", attachment: { type: "queued_command", prompt, commandMode } });
+  const user = (content: unknown, extra?: object) => claude("user", "2026-03-11T09:00:00Z", content, extra);
+  const moved = "This agent's report was delivered to you as a message from \"a1\" (its SubagentHandback call).";
+  const root = corpus("claude-reports", {
+    "app/s1.jsonl": [
+      user(`Another Claude session sent a message:\n${report("a1", "Two Major findings. The report follows: appendix")}\n\nThat session is an agent.`, { isMeta: true }),
+      queued([{ type: "text", text: report("a2", `No findings ${"n".repeat(400)}`) }], "prompt"),
+      user(`Another Claude session sent a message:\n<agent-message from="peer">\nIs the branch free?\n</agent-message>`, { isMeta: true }),
+      user(notice("<summary>Agent \"Reviewer 1\" finished</summary>\n<result>Clean, with <result> quoted</result>\n<usage>9</usage>")),
+      queued(notice(`<summary>Agent "Reviewer 2" finished</summary>\n<result>${moved}</result>`), "task-notification"),
+      queued(notice("<summary>Background command \"Run tests\" failed with exit code 1</summary>"), "task-notification"),
+      user(`[SYSTEM NOTIFICATION - NOT USER INPUT]\nNo human input.\n${notice("<summary>Monitor event: \"CI\"</summary>\n<event>build green</event>")}`, { isMeta: true }),
+      user(`This session is being continued. It quoted ${notice("<summary>Old</summary>")}`),
+      claude("assistant", "2026-03-11T09:00:00Z", [{ type: "text", text: notice("<summary>Quoted</summary>") }]),
+    ],
+  });
+  const rows = views(root).texts["c001.txt"].split("\n").slice(2, -1);
+  assert.deepStrictEqual(rows.slice(0, 7), [
+    "f1:1 agent a1: Two Major findings. The report follows: appendix", `f1:2 agent a2: No findings ${"n".repeat(388)}…`, "f1:3 agent peer: Is the branch free?",
+    'f1:4 task: Agent "Reviewer 1" finished: Clean, with <result> quoted', 'f1:5 task: Agent "Reviewer 2" finished',
+    'f1:6 task: Background command "Run tests" failed with exit code 1', 'f1:7 task: Monitor event: "CI": build green',
+  ]);
+  assert.match(rows[7], /^f1:8 user: This session is being continued\. It quoted <task-notification>/);
+  assert.match(rows[8], /^f1:9 assistant: <task-notification>/);
+});
+
+test("a tool input too long for its limit keeps the end of each long path", () => {
+  const long = "/Users/someone/Documents/Repositories/a-project.worktrees/a-long-branch-name-for-this-change/references/workflow";
+  const spaced = "/Users/someone/Library/Mobile Documents/A Vault/Personal Notes/Tasks/a-project/a-long-task-folder-name/plan.md";
+  const inputs = [
+    { file_path: `${long}/rules.md`, offset: 3 }, { path: spaced }, { command: `cd ${long} && git log -1 ~/a/b/c/d https://example.test/a/b/c/d "$HOME/a/b/c/d/e"` },
+    { command: "cat /a/b/c/d/e/f.md" },
+  ];
+  const root = corpus("long-paths", {
+    "claude/s1.jsonl": [claude("assistant", "2026-03-11T09:00:00Z", inputs.map((input, at) => ({ type: "tool_use", id: `t${at}`, name: "Tool", input })))],
+    "codex/a.jsonl": [codexMeta("p"), codex("response_item", { type: "function_call", call_id: "k", name: "shell", arguments: JSON.stringify({ cmd: `sed -n 1,20p ${long}/rules.md` }) })],
+  });
+  const { texts } = views(root);
+  const rows = Object.values(texts).flatMap((text) => text.split("\n").filter((row) => row.includes(" tool ")));
+  assert.deepStrictEqual(rows.sort(), [
+    'f1:1 tool Tool {"command":"cat /a/b/c/d/e/f.md"}',
+    'f1:1 tool Tool {"command":"cd …/references/workflow && git log -1 ~/a/b/c/d https://example.test/a/b/c/d \\"$HOME/a/b/c/d/e\\""}',
+    'f1:1 tool Tool {"file_path":"…/workflow/rules.md","offset":3}', 'f1:1 tool Tool {"path":"…/a-long-task-folder-name/plan.md"}',
+    'f1:2 tool shell {"cmd":"sed -n 1,20p …/workflow/rules.md"}',
   ]);
 });
 

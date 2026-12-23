@@ -49,12 +49,13 @@ Every entry is one line that starts with its transcript and source line. `f2:140
 
 - `user:`, `assistant:`: a message, cut to 400 characters.
 - `queued:`: a message sent to Claude while it was working. `injected:`: text the host added in the user's name, such as a skill body.
-- `agent <author> to <recipient>:`: a message between Codex agents.
-- `tool <name> <input>`: a call, with its input cut to 120 characters.
+- `agent <id>:`: a report or message from another Claude agent, without the text the host wraps around it. Between Codex agents the label is `agent <author> to <recipient>:`.
+- `task:`: a notice that a background command, a monitor or an agent stopped or has news, with the report the notice carries.
+- `tool <name> <input>`: a call, with its input cut to 120 characters. In a longer input, a long path keeps only its last two parts, as in `…/scripts/setup.ts`.
 - `failed <name>: <output>`: a failed result, cut to 200 characters.
 - `event:`: a stopped turn, a stream error or a compaction in a Codex log.
 
-Whitespace collapses to single spaces, and `…` ends a text that was cut. Successful results, reasoning, developer messages and copied Codex history are left out. Open the transcript at the named line to read the rest.
+Whitespace collapses to single spaces, and `…` ends a text that was cut. Reports and notices are cut at 400 characters too. Successful results, reasoning, developer messages and copied Codex history are left out. Open the transcript at the named line to read the rest.
 
 A view above the batch limit splits into `c012-1.txt`, `c012-2.txt` and so on. Each part repeats the heading and names its own files.
 

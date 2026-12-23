@@ -26,7 +26,7 @@ One JSON object. Every field is required unless it says otherwise, and a list ca
 - `coverage`: the counts `conversations`, `scripted`, `scouted`, `markedConversations` and `deepRead`, and `marked`, which holds the number of conversations marked under each lens.
 - `findings`: a list in any order. The page groups them by lens, then ranks by level and by `conversations`.
     - `lens`: `kit`, `workflow`, `mistake`, `cost` or `other`. `level`: `high`, `medium` or `low`.
-    - `behavior`, `cause`, `consequence`, `nextStep`: one plain sentence each.
+    - `behavior`, `cause`, `consequence`, `nextStep`: one plain sentence each, without Markdown, which the page would show as typed.
     - `rule`: the governing kit file and section. Required for `kit`, optional otherwise.
     - `locators`: one or more `<path>:<line>` strings. `conversations`: how many conversations show it.
     - `excerpt`: optional redacted quote. `repeatOf`: optional date of the earlier report that held the same finding.

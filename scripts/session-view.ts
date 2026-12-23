@@ -32,6 +32,11 @@ const TELEMETRY_TYPES = new Set([
   "artifact-autoreact-ledger", "bridge-session", "fork-context-ref",
 ]);
 const MESSAGE_TYPES = new Set(["assistant", "user", "response_item", "event_msg"]);
+const AGENT_MESSAGE = /^(?:Another Claude session sent a message:\s*)?<agent-message from="([^"]*)">([\s\S]*)<\/agent-message>/;
+const AGENT_REPORT_PREAMBLE = /^\s*\[Subagent hand-back\][\s\S]*?The report follows:/;
+const TASK_NOTICE = /^(?:\[SYSTEM NOTIFICATION[\s\S]*?)?<task-notification>([\s\S]*)<\/task-notification>/;
+const REPORT_SENT_APART = "This agent's report was delivered to you as a message";
+const LONG_PATH = /(?<="(?:file_|notebook_)?path":")\/[^"]+|(?<![\w:/.~$}])(?:\/[^\s"'\\:;|&<>()/]+){4,}/g;
 const CODEX_FORK_MESSAGE = "You are now a newly spawned child agent";
 const CODEX_OUTPUT_HEADER = /^(?:(?:(?:Chunk ID|Wall time|Original token count|Total token count):[^\n]*|(?:Process exited with code|Exit code:) -?\d+[ \t]*)(?:\n|$))+(?:Output:(?:\n|$))?/;
 const CODEX_EXIT_CODE = /^(?:Process exited with code|Exit code:) (-?\d+)[ \t]*$/gm;
@@ -329,20 +334,40 @@ function codexFailure(output: unknown): string | null {
   return CODEX_FAILURE.test(shown) ? shown : null;
 }
 
+function cutInput(input: string): string {
+  if (input.length <= INPUT_LIMIT) return cut(input, INPUT_LIMIT);
+  return cut(input.replace(LONG_PATH, (path) => path.split("/").length > 4 ? `…/${path.split("/").slice(-2).join("/")}` : path), INPUT_LIMIT);
+}
+
+function hostMessage(text: string): string | null {
+  const message = AGENT_MESSAGE.exec(text.trim());
+  if (message) return `agent ${message[1]}: ${cut(message[2].replace(AGENT_REPORT_PREAMBLE, ""), TEXT_LIMIT)}`;
+  const notice = TASK_NOTICE.exec(text.trim())?.[1];
+  if (notice === undefined) return null;
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(notice)?.[1] ?? "";
+  const report = /<(result|event)>([\s\S]*)<\/\1>/.exec(notice)?.[2].trim() ?? "";
+  return `task: ${cut(report && !report.startsWith(REPORT_SENT_APART) ? `${summary}: ${report}` : summary, TEXT_LIMIT)}`;
+}
+
 function claudeEntries(record: JsonObject, tools: Map<string, string>): string[] {
   const attachment = object(record.attachment);
-  if (record.type === "attachment" && attachment.type === "queued_command" && attachment.commandMode !== "task-notification") {
-    return [`queued: ${cut(textOf(attachment.prompt), TEXT_LIMIT)}`];
+  if (record.type === "attachment" && attachment.type === "queued_command") {
+    const text = textOf(attachment.prompt);
+    const speaker = attachment.commandMode === "task-notification" ? "task" : "queued";
+    return [hostMessage(text) ?? `${speaker}: ${cut(text, TEXT_LIMIT)}`];
   }
   if (record.type !== "user" && record.type !== "assistant") return [];
   const speaker = record.type === "user" && record.isMeta === true ? "injected" : string(record.type);
   const { content } = object(record.message);
   const blocks = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content.map(object) : [];
   return blocks.flatMap((block: JsonObject) => {
-    if (block.type === "text" && string(block.text).trim()) return [`${speaker}: ${cut(string(block.text), TEXT_LIMIT)}`];
+    if (block.type === "text" && string(block.text).trim()) {
+      const text = string(block.text);
+      return [(record.type === "user" ? hostMessage(text) : null) ?? `${speaker}: ${cut(text, TEXT_LIMIT)}`];
+    }
     if (block.type === "tool_use") {
       tools.set(string(block.id), string(block.name));
-      return [`tool ${string(block.name)} ${cut(JSON.stringify(block.input ?? {}), INPUT_LIMIT)}`];
+      return [`tool ${string(block.name)} ${cutInput(JSON.stringify(block.input ?? {}))}`];
     }
     if (block.type !== "tool_result" || block.is_error !== true) return [];
     return [`failed ${tools.get(string(block.tool_use_id)) ?? "tool"}: ${cut(textOf(block.content), FAILURE_LIMIT)}`];
@@ -379,7 +404,7 @@ function codexEntries(record: JsonObject, tools: Map<string, string>): string[] 
   const name = string(payload.name) || type.slice(0, -"_call".length);
   tools.set(string(payload.call_id), name);
   const input = string(payload.arguments) || string(payload.input) || JSON.stringify(payload.action ?? {});
-  return [`tool ${name} ${cut(input, INPUT_LIMIT)}`];
+  return [`tool ${name} ${cutInput(input)}`];
 }
 
 function readTranscript(file: SessionFile, period: Period): Transcript | null {
