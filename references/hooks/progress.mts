@@ -1,8 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { setTimeout as delay } from "node:timers/promises";
-import { currentTerminal, showLine, waitUntilBlocked, waitUntilUnblocked, type Terminal } from "./agterm.mts";
+import { currentTerminal, showLine, waitUntilBlocked, waitUntilIdle, waitUntilNotIdle, waitUntilUnblocked, type StatusWait, type Terminal } from "./agterm.mts";
 import { pendingQuestion, shortLine } from "./progress-question.mts";
 import { records, removeUnused, type Facts } from "./progress-records.mts";
 import { namedTask, shownTask, taskCommand, taskLabel, type TaskCommand } from "./progress-task.mts";
@@ -32,6 +31,14 @@ interface Line {
   readonly expires: boolean;
 }
 
+interface Approval {
+  readonly text: string;
+  readonly agent: string;
+  readonly certain: boolean;
+  readonly state: "expected" | "shown" | "closed";
+  readonly answered?: number;
+}
+
 interface PaneAgent {
   readonly nested: boolean;
   readonly detached?: boolean;
@@ -44,10 +51,11 @@ const FORGET_AFTER_MICROS = 10 * 60 * 1_000_000;
 const APPROVAL_SECONDS = 12 * 60 * 60;
 const PROMPT_SECONDS = 5;
 const REVIEW_SECONDS = 10 * 60;
-const REOPEN_SECONDS = 10;
+const REVIEWED_AFTER_MICROS = 30 * 1_000_000;
+const REOPEN_SECONDS = 5;
+const ANSWER_CHECK_SECONDS = 30;
 const LINE_SETTLED_MICROS = 5 * 1_000_000;
 const LATE_START_MICROS = 60 * 1_000_000;
-const STATUS_SETTLE_MS = 300;
 const SAME_MOMENT_MICROS = 2_000_000;
 const MAX_REFRESHES = 5;
 const MAX_ANCESTORS = 16;
@@ -58,6 +66,7 @@ const AGENT_NAMES = /^(?:claude|codex|agy|copilot|kimi|opencode|pi|gemini|cursor
 const RUNTIMES = /^(?:node|bun|deno|python3?)$/;
 const PANE_EDGE = /^(?:login|agterm)$/;
 const UNNAMED_APPROVAL = "approval-prompt";
+const UNNAMED_TEXT = "approve a request";
 const EMPTY_LINE: Line = { text: "", waiting: false, expires: false };
 
 const micros = (milliseconds: number) => Math.round(milliseconds * 1_000);
@@ -150,24 +159,40 @@ function agentCounts(roles: readonly string[]): string[] {
 }
 
 function answeredAt(facts: Facts, agent = ""): number {
-  const everyone = facts.get("answered")?.at ?? 0;
-  if (agent === "") return Math.max(everyone, facts.get("turn-over")?.at ?? 0);
-  const state = facts.get(`agent-${agent}`);
-  return Math.max(everyone, state?.value.running === false ? state.at : 0);
+  const timeOf = (name: string) => facts.get(name)?.at ?? 0;
+  const isStopped = facts.get(`agent-${agent}`)?.value.running === false;
+  return Math.max(timeOf("answered"), timeOf(`resolved-${agent}`), agent === "" ? timeOf("turn-over") : isStopped ? timeOf(`agent-${agent}`) : 0);
 }
+
+const isApproval = (name: string) => name.startsWith("approval-");
 
 function isOpenApproval(facts: Facts, name: string): boolean {
-  const { at, value } = facts.get(name) ?? { at: 0, value: undefined };
-  if (!value || value.state === "closed") return false;
-  return at > Math.max(answeredAt(facts, value.agent), name === UNNAMED_APPROVAL ? facts.get("result")?.at ?? 0 : 0);
+  const fact = facts.get(name);
+  if (!fact || fact.value.state === "closed") return false;
+  const { agent, state }: Approval = fact.value;
+  const resultAt = facts.get(`result-${agent}`)?.at ?? 0;
+  const endedAt = name === UNNAMED_APPROVAL ? resultAt : state === "expected" ? resultAt - REVIEWED_AFTER_MICROS : 0;
+  return fact.at > Math.max(answeredAt(facts, agent), endedAt);
 }
 
-function waitingText(facts: Facts): string {
-  const approval = [...facts].find(([name, { value }]) => name.startsWith("approval-") && value.state === "shown" && isOpenApproval(facts, name));
-  if (approval) return approval[1].value.text;
+function openApprovals(facts: Facts): Approval[] {
+  return [...facts]
+    .filter(([name]) => isApproval(name) && isOpenApproval(facts, name))
+    .sort(([, a], [, b]) => a.at - b.at)
+    .map(([, { value }]) => value);
+}
+
+function openQuestion(facts: Facts): string {
   const { at, value } = facts.get("question") ?? { at: 0, value: undefined };
   if (!value || (value.dialog && at < answeredAt(facts))) return "";
   return value.texts.find((text: string) => (facts.get(`replied-${digest(text)}`)?.at ?? 0) < at) ?? "";
+}
+
+function waitingText(facts: Facts): string {
+  const approvals = openApprovals(facts);
+  const shown = approvals.find(({ state }) => state === "shown");
+  if (shown?.certain) return shown.text;
+  return openQuestion(facts) || (approvals.length === 1 ? shown?.text : shown && UNNAMED_TEXT) || "";
 }
 
 function lineOf(facts: Facts): Line {
@@ -231,7 +256,8 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
   }
 
   const agentKey = (agent: unknown) => /^[\w-]{1,80}$/.test(String(agent)) ? String(agent) : digest(String(agent));
-  const requestKey = ({ name, input }: ToolCall, agent: unknown) => digest([name, input, isText(agent) ? agent : ""]);
+  const askerOf = (agent: unknown) => isText(agent) ? agentKey(agent) : "";
+  const requestKey = ({ name, input }: ToolCall, agent: unknown) => digest([name, input, askerOf(agent)]);
   const isWatched = ({ id: agent, type }: SubAgent) => isText(agent) && isText(type);
 
   function showHere() {
@@ -251,34 +277,53 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
   }
 
   async function followApproval(name: string, text: string, agent: string, isCertain: boolean, isEnded: () => boolean) {
-    const setState = (state: "expected" | "shown" | "closed", order: number) => own.put(name, { text, agent, state }, at + order);
+    const setState = (state: Approval["state"], order: number, answered?: number) =>
+      own.put(name, { text, agent, certain: isCertain, state, answered } satisfies Approval, at + order);
     const isOpen = () => {
       const facts = own.read();
       return (facts.get(name)?.at ?? Infinity) <= at + 1 && isOpenApproval(facts, name);
     };
-    const isDialogShown = async (seconds: number) => {
-      for (let waited = 0; waited < seconds && isOpen(); waited += PROMPT_SECONDS) {
-        const status = await waitUntilBlocked(terminal!, PROMPT_SECONDS);
+    async function waitWhileOpen(wait: StatusWait, seconds: number, checkSeconds = ANSWER_CHECK_SECONDS): Promise<boolean> {
+      for (let waited = 0; waited < seconds && isOpen(); waited += checkSeconds) {
+        const status = await wait(terminal!, checkSeconds);
         if (status !== "timed out") return status === "reached" && isOpen();
       }
       return false;
-    };
+    }
+    function olderAnswered(passed: ReadonlySet<string>): string | undefined {
+      const facts = own.read();
+      const now = micros(Date.now());
+      const [oldest] = [...facts]
+        .filter(([other, { at: askedAt, value }]) => isApproval(other) && askedAt < at && !passed.has(other) && (isOpenApproval(facts, other) || now - (value.answered ?? 0) < SAME_MOMENT_MICROS))
+        .sort(([, a], [, b]) => a.at - b.at);
+      return oldest?.[0];
+    }
+    async function isAnswered(): Promise<boolean> {
+      const passed = new Set<string>();
+      while (await waitWhileOpen(waitUntilIdle, APPROVAL_SECONDS)) {
+        const older = olderAnswered(passed);
+        if (older === undefined) return true;
+        passed.add(older);
+        if (!(await waitWhileOpen(waitUntilNotIdle, APPROVAL_SECONDS))) return false;
+      }
+      return false;
+    }
+    async function isDialogGone(): Promise<boolean> {
+      while (await waitWhileOpen(waitUntilUnblocked, APPROVAL_SECONDS)) {
+        const isOnly = openApprovals(own.read()).length === 1;
+        if (isOnly || !(await waitWhileOpen(waitUntilBlocked, REOPEN_SECONDS, REOPEN_SECONDS))) return isOpen();
+      }
+      return false;
+    }
     setState(isCertain ? "shown" : "expected", 0);
     if (isEnded()) return setState("closed", 2);
     if (isCertain) await refresh(terminal!);
-    if (!(await isDialogShown(isCertain ? PROMPT_SECONDS : REVIEW_SECONDS))) return;
+    if (!(await waitWhileOpen(waitUntilBlocked, isCertain ? PROMPT_SECONDS : REVIEW_SECONDS, PROMPT_SECONDS))) return;
     if (!isCertain) {
       setState("shown", 1);
       await refresh(terminal!);
     }
-    while ((await waitUntilUnblocked(terminal!, APPROVAL_SECONDS)) === "reached") {
-      const freedAt = micros(Date.now());
-      await delay(STATUS_SETTLE_MS);
-      const otherResultAt = own.read().get("result")?.at ?? 0;
-      if (freedAt - otherResultAt < SAME_MOMENT_MICROS && isOpen() && (await waitUntilBlocked(terminal!, REOPEN_SECONDS)) === "reached") continue;
-      setState("closed", 2);
-      return refresh(terminal!);
-    }
+    if (await (isCertain ? isAnswered() : isDialogGone())) setState("closed", 2, micros(Date.now()));
   }
 
   return {
@@ -320,24 +365,30 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       const action = name === "ExitPlanMode" ? "the plan" : name.slice(name.lastIndexOf("__") + 1).replace(/^_+/, "");
       const key = requestKey(tool, agent);
       const isEnded = () => (own.read().get(`ended-${key}`)?.at ?? 0) > at;
-      return followApproval(`approval-${key}`, `approve ${shortLine(action)}`, isText(agent) ? agentKey(agent) : "", isCertain, isEnded);
+      return followApproval(`approval-${key}`, `approve ${shortLine(action)}`, askerOf(agent), isCertain, isEnded);
     },
     async approvalPrompt() {
-      if (waitingText(own.read()) === "") await followApproval(UNNAMED_APPROVAL, "approve a request", "", true, () => false);
+      if (waitingText(own.read()) === "") await followApproval(UNNAMED_APPROVAL, UNNAMED_TEXT, "", true, () => false);
     },
     toolEnded(tool: ToolCall, agent: SubAgent) {
       const key = requestKey(tool, agent.id);
       own.put(`ended-${key}`, true, at);
       own.remove((name) => name.startsWith("ended-"), at - LATE_START_MICROS);
+      own.put(`result-${askerOf(agent.id)}`, true, at);
       const facts = own.read();
-      if (facts.has(`approval-${key}`)) own.put(`approval-${key}`, { state: "closed" }, at);
+      const request = facts.get(`approval-${key}`);
+      if (request && request.at < at && isOpenApproval(facts, `approval-${key}`)) {
+        own.put(`approval-${key}`, { ...request.value, state: "closed", answered: at } satisfies Approval, request.at + 2);
+      }
       if (isText(agent.id)) {
         const name = agentKey(agent.id);
         if (isWatched(agent) && !runningAgents(facts).has(name) && facts.get(`agent-${name}`)?.value.running !== false) setAgent(agent, true);
         return;
       }
       if (facts.get("turn")?.value.working === false) own.put("turn", { working: true }, at);
-      own.put("result", true, at);
+    },
+    toolsResolved(agent: unknown) {
+      own.put(`resolved-${askerOf(agent)}`, true, at);
     },
     toolResult(result: unknown) {
       const command = own.read().get("command");
@@ -358,12 +409,13 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
     },
     turnEnded({ message, agents, isBackgroundBusy = false, scheduled }: TurnEnd) {
       own.put("turn", { working: false, background: isBackgroundBusy }, at);
+      own.put("turn-over", true, at);
       if (agents) {
         own.put("agents", Object.fromEntries(agents.filter(isWatched).map(({ id: agent, type }) => [agentKey(agent), type])), at);
-        own.remove((name) => /^(?:agent|approval)-/.test(name), at - FORGET_AFTER_MICROS);
+        const facts = own.read();
+        own.remove((name) => name.startsWith("agent-") || (isApproval(name) && !isOpenApproval(facts, name)), at - FORGET_AFTER_MICROS);
       }
       if (scheduled) own.put("schedule", scheduled.filter(isText).map((prompt) => prompt.slice(0, PROMPT_START)), at);
-      own.put("turn-over", true, at);
       const question = isText(message) ? pendingQuestion(message) : "";
       if (question) own.put("question", { texts: [question] }, at);
     },

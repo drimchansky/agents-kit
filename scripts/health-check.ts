@@ -142,6 +142,7 @@ const KIT_HOOKS = {
       lineHook("claude", "Notification", "permission_prompt"),
       lineHook("claude", "PostToolUse"),
       lineHook("claude", "PostToolUseFailure"),
+      lineHook("claude", "PostToolBatch"),
       lineHook("claude", "SubagentStart"),
       lineHook("claude", "SubagentStop"),
       lineHook("claude", "Stop"),

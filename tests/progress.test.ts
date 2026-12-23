@@ -1,6 +1,6 @@
 import "./fixtures/compile-cache.ts";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -193,17 +193,10 @@ describe("the task line", { concurrency: 8 }, () => {
     screen.task("store/add-export", [true, false]);
     const claude = screen.agent("claude");
     await claude.command("implement-task", "add-export");
-    const terminals = screen.file(".local/state/agents-kit/progress/terminals");
-    const [folder] = readdirSync(terminals);
-    const age = (minutes: number) => {
-      const [record] = readdirSync(join(terminals, folder)).filter((name) => name.startsWith("line~"));
-      const [, , writer] = record.split("~");
-      renameSync(join(terminals, folder, record), join(terminals, folder, `line~${String((Date.now() - minutes * 60_000) * 1_000).padStart(17, "0")}~${writer}`));
-    };
-    age(1);
+    screen.age("terminals", "line", 1);
     await claude.tool("Bash");
     assert.equal(screen.lineCalls().length, 1);
-    age(31);
+    screen.age("terminals", "line", 31);
     await claude.tool("Bash");
     assert.equal(screen.lineCalls().length, 2);
   });
@@ -429,6 +422,7 @@ describe("running sub-agents", { concurrency: 8 }, () => {
 });
 
 describe("waiting for the user", { concurrency: 8 }, () => {
+  const reviewer = (agent_id: string) => ({ agent_id, agent_type: "reviewer" });
   const question = (text: string) => ({ tool_name: "AskUserQuestion", tool_input: { questions: [{ question: text, options: [] }] } });
 
   test("a question dialog shows its first question until it is answered", async (t) => {
@@ -473,35 +467,83 @@ describe("waiting for the user", { concurrency: 8 }, () => {
     assert.equal(screen.line(), "");
   });
 
-  test("an approval names the tool and ends when the status changes while the tool still runs", async (t) => {
+  test("an approval names the tool and ends when the user answers while the tool still runs", async (t) => {
     const screen = terminal(t);
     const claude = screen.agent("claude");
     screen.setStatus("blocked");
     const waiting = claude.send("PermissionRequest", { tool_name: "mcp__slack__send_message", tool_input: { text: "hi" } });
-    await screen.settles(() => screen.waitsFor("idle") === 1, "the hook waits for the status to change");
+    await screen.settles(() => screen.waitsFor("idle") === 1, "the hook waits for the answer");
     assert.equal(screen.line(), "waiting for you: approve send_message");
-    screen.setStatus("active");
+    screen.setStatus("idle");
     await waiting;
     assert.equal(screen.line(), "");
   });
 
-  test("another tool's result does not end an approval that is still open", async (t) => {
+  for (const [event, status, payload] of [
+    ["another tool's result", "active", { hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {} }],
+    ["the end of the main turn", "completed", { hook_event_name: "Stop", last_assistant_message: "The reviewer runs.", background_tasks: [{ id: "r1", type: "subagent", status: "running", agent_type: "reviewer" }] }],
+    ["another agent's report", "active", { hook_event_name: "UserPromptSubmit", prompt: "<task-notification>\nfinished" }],
+  ] as const) {
+    test(`a sub-agent's approval outlasts ${event}`, async (t) => {
+      const screen = terminal(t);
+      const claude = screen.agent("claude");
+      screen.setStatus("blocked");
+      const waiting = claude.send("PermissionRequest", { tool_name: "Bash", tool_input: { command: "deploy" }, ...reviewer("r1") });
+      await screen.settles(() => screen.waitsFor("idle") === 1, "the hook waits for the answer");
+      await claude.send(payload.hook_event_name, payload);
+      screen.setStatus(status);
+      await delay(500);
+      await claude.tool("Read", {}, {}, reviewer("r2"));
+      assert.equal(screen.line(), "waiting for you: approve Bash");
+      screen.setStatus("idle");
+      await waiting;
+      assert.equal(screen.line(), "");
+    });
+  }
+
+  test("each answer ends only the oldest of several open approvals", async (t) => {
     const screen = terminal(t);
     const claude = screen.agent("claude");
+    screen.write(screen.file("patient"), "");
     screen.setStatus("blocked");
-    const waiting = claude.send("PermissionRequest", { tool_name: "Bash", tool_input: { command: "deploy" } });
-    await screen.settles(() => screen.waitsFor("idle") === 1, "the hook waits for the status to change");
-    await claude.tool("Read");
-    screen.setStatus("active");
-    await screen.settles(() => screen.waitsFor("blocked") === 2, "the hook checks whether the dialog is still open");
-    screen.setStatus("blocked");
-    await screen.settles(() => screen.waitsFor("idle") === 2, "the hook waits for the next change");
+    const waiting: Promise<void>[] = [];
+    for (const [index, tool_name] of ["Bash", "Edit", "Write"].entries()) {
+      waiting.push(claude.send("PermissionRequest", { tool_name, tool_input: {}, ...reviewer(`r${index}`) }));
+      await screen.settles(() => screen.waitsFor("idle") === index + 1, "the hook waits for the answer");
+    }
+    for (const [index, next] of ["approve Edit", "approve Write", ""].entries()) {
+      const waits = screen.waitsFor("active");
+      screen.setStatus("idle");
+      await waiting[index];
+      await screen.settles(() => screen.waitsFor("active") >= waits + 2 - index, "the other hooks wait for the next dialog");
+      assert.equal(screen.line(), next && `waiting for you: ${next}`);
+      const answers = screen.waitsFor("idle");
+      screen.setStatus("blocked");
+      await screen.settles(() => screen.waitsFor("idle") >= answers + 2 - index, "the other hooks wait for the next answer");
+    }
+  });
+
+  test("a denied call stops waiting once its batch is over, and another agent's batch changes nothing", async (t) => {
+    const screen = terminal(t);
+    const claude = screen.agent("claude");
+    await claude.send("PermissionRequest", { tool_name: "Bash", tool_input: { command: "deploy" }, ...reviewer("r1") });
+    await claude.send("PostToolBatch", { tool_calls: [] });
+    await claude.send("PostToolBatch", { tool_calls: [], ...reviewer("r2") });
     assert.equal(screen.line(), "waiting for you: approve Bash");
-    await claude.tool("Bash", { command: "deploy" });
+    await claude.send("PostToolBatch", { tool_calls: [], ...reviewer("r1") });
     assert.equal(screen.line(), "");
-    screen.setStatus("active");
-    await waiting;
-    assert.equal(screen.line(), "");
+  });
+
+  test("the end of a turn keeps an old approval that is still open and removes the ended ones", async (t) => {
+    const screen = terminal(t);
+    const claude = screen.agent("claude");
+    await claude.send("PermissionRequest", { tool_name: "Edit", tool_input: {}, ...reviewer("r2") });
+    await claude.send("PermissionRequest", { tool_name: "Bash", tool_input: {}, ...reviewer("r1") });
+    await claude.send("SubagentStop", { ...reviewer("r2"), background_tasks: [] });
+    screen.age("conversations", "a", 11);
+    await claude.stop("One reviewer runs.", [{ id: "r1", type: "subagent", status: "running", agent_type: "reviewer" }]);
+    assert.equal(screen.line(), "waiting for you: approve Bash");
+    assert.equal(screen.recordNames("conversations", "approval-").length, 1);
   });
 
   test("without status hooks an approval ends with its tool's result", async (t) => {
@@ -525,6 +567,60 @@ describe("waiting for the user", { concurrency: 8 }, () => {
     screen.setStatus("active");
     await waiting;
     assert.equal(screen.line(), "");
+  });
+
+  test("codex names no tool while several requests are open, and waits until the last dialog is gone", async (t) => {
+    const screen = terminal(t);
+    const codex = screen.agent("codex");
+    screen.write(screen.file("patient"), "");
+    const requests = ["apply_patch", "Bash"].map((tool_name) => ({ tool_name, tool_input: { command: tool_name } }));
+    const waiting = requests.map((request) => codex.send("PermissionRequest", request));
+    await screen.settles(() => screen.waitsFor("blocked") > 1, "both hooks wait for a dialog");
+    screen.setStatus("blocked");
+    await screen.settles(() => screen.waitsFor("idle") === 2, "both hooks wait for the answer");
+    await screen.settles(() => screen.line() === "waiting for you: approve a request", "the line names no tool");
+    const checks = screen.waitsFor("blocked");
+    screen.setStatus("active");
+    await screen.settles(() => screen.waitsFor("blocked") === checks + 2, "both hooks check for another dialog");
+    screen.setStatus("blocked");
+    await screen.settles(() => screen.waitsFor("idle") === 4, "the next dialog keeps both open");
+    await codex.send("PostToolUse", { ...requests[0], tool_response: "Exit code: 0" });
+    assert.equal(screen.line(), "waiting for you: approve Bash");
+    screen.setStatus("active");
+    await Promise.all(waiting);
+    assert.equal(screen.line(), "");
+  });
+
+  test("in codex a closing question stays in front of an approval", async (t) => {
+    const screen = terminal(t);
+    const codex = screen.agent("codex");
+    const waiting = codex.send("PermissionRequest", { tool_name: "Bash", tool_input: {}, ...reviewer("r1") });
+    await screen.settles(() => screen.waitsFor("blocked") > 0, "the hook waits for a dialog");
+    await codex.stop("Which format?");
+    screen.setStatus("blocked");
+    await screen.settles(() => screen.waitsFor("idle") === 1, "the hook waits for the answer");
+    await codex.tool("Read", {}, {}, reviewer("r1"));
+    assert.equal(screen.line(), "waiting for you: Which format?");
+    screen.setStatus("active");
+    await waiting;
+    assert.equal(screen.line(), "waiting for you: Which format?");
+  });
+
+  test("the watch for a dialog ends with a later result of the same agent, but not with a parallel one", async (t) => {
+    const screen = terminal(t);
+    const codex = screen.agent("codex");
+    let isOver = false;
+    const waiting = codex.send("PermissionRequest", { tool_name: "Bash", tool_input: { command: "deploy" } }).then(() => (isOver = true));
+    await screen.settles(() => screen.waitsFor("blocked") > 0, "the hook waits for a dialog");
+    await codex.tool("Bash", { command: "ls" });
+    for (const prefix of ["result-", "approval-"]) screen.age("conversations", prefix, 1);
+    await codex.tool("Bash", { command: "ls" }, {}, reviewer("r1"));
+    const checks = screen.waitsFor("blocked");
+    await screen.settles(() => isOver || screen.waitsFor("blocked") > checks + 1, "the hook keeps waiting");
+    assert.equal(isOver, false);
+    await codex.tool("Bash", { command: "ls" });
+    await waiting;
+    assert.deepEqual(screen.shownTexts(), []);
   });
 
   test("the watch for a dialog ends with the request or without an answer from the terminal", async (t) => {

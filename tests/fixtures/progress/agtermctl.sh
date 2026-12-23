@@ -12,6 +12,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+[ -e "$HOME/patient" ] && turns=$((turns * 10))
 while [ "$turns" -gt 0 ] && [ -d "$HOME" ]; do
   status=$(cat "$HOME/status")
   case "$wanted" in *" $status "*) exit 0 ;; esac

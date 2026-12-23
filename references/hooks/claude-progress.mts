@@ -51,6 +51,9 @@ async function main() {
       if (tool.name === "Skill") session.command(input.tool_input.skill, input.tool_input.args, input.cwd);
       else session.toolResult(input.tool_response);
       break;
+    case "PostToolBatch":
+      session.toolsResolved(agent.id);
+      break;
     case "SubagentStart":
       session.agentStarted(agent);
       break;

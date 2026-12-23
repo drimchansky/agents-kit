@@ -14,6 +14,7 @@ export const CLAUDE_LINES = {
   Notification: { matcher: "permission_prompt", hooks: [background("claude")] },
   PostToolUse: { hooks: [background("claude")] },
   PostToolUseFailure: { hooks: [background("claude")] },
+  PostToolBatch: { hooks: [background("claude")] },
   SubagentStart: { hooks: [background("claude")] },
   SubagentStop: { hooks: [background("claude")] },
   Stop: { hooks: [background("claude")] },

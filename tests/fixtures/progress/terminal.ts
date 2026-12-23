@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
@@ -120,11 +120,25 @@ export function terminal(t: TestContext) {
     };
   }
 
+  function recordFolder(kind: "conversations" | "terminals") {
+    const [id] = readdirSync(file(".local/state/agents-kit/progress", kind));
+    return file(".local/state/agents-kit/progress", kind, id);
+  }
+
+  const recordNames = (kind: "conversations" | "terminals", prefix: string) => readdirSync(recordFolder(kind)).filter((name) => name.startsWith(prefix));
+
+  function age(kind: "conversations" | "terminals", prefix: string, minutes: number) {
+    for (const record of recordNames(kind, prefix)) {
+      const [name, at, writer] = record.split("~");
+      renameSync(join(recordFolder(kind), record), join(recordFolder(kind), `${name}~${String(Number(at) - minutes * 60_000_000).padStart(17, "0")}~${writer}`));
+    }
+  }
+
   function task(path: string, checked: readonly boolean[], status?: string) {
     const folder = file(path);
     write(join(folder, "plan.md"), planText(checked, status));
     return folder;
   }
 
-  return { home, file, write, environment, processes, calls, lineCalls, waitsFor, line, shownTexts, settles, agent, task, setStatus: (status: string) => write(file("status"), status) };
+  return { home, file, write, environment, processes, calls, lineCalls, waitsFor, line, shownTexts, settles, recordNames, age, agent, task, setStatus: (status: string) => write(file("status"), status) };
 }
