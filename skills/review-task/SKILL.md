@@ -113,7 +113,7 @@ Check failure modes and boundaries, actor transitions, required inputs, dependen
 
 For Due/Lead time, confirm each lead time fits its own and dependent deadlines, including early starts for long-lead work. Check declared `Touches:` against actual edits and all generator outputs. Check disjointness across parallel chains apart from declared overlaps in `## Shared files`. See `./references/engineering/planning.md` § *Declaring edit surfaces (`Touches:`)* for engineering traps.
 
-Check placement against `plan-task` § *8. Add Checkpoints*. Trace each dependency to the earlier `Verify` criteria and check every chain join. Flag missing, unnecessary, or misplaced checkpoints. Flag missing, misplaced, vague, or health-shaped assertions. For engineering outcomes use `./references/engineering/planning.md` § *Checkpoints*.
+Check placement against `plan-task` § *8. Add Checkpoints*. Trace each dependency to the earlier `Verify` criteria and check every chain join. Flag missing, unnecessary, or misplaced checkpoints. Plans record no request for parallel execution, so count an existing chain phase as requested and its join as necessary. Flag missing, misplaced, vague, or health-shaped assertions. For engineering outcomes use `./references/engineering/planning.md` § *Checkpoints*.
 
 Report phase findings separately from checkpoint findings. Apply these layout checks only to plans with a `## Phase` heading (`plan-task` § *Output*):
 
