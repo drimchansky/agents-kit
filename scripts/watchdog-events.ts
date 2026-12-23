@@ -4,15 +4,22 @@ import { channel, directory, ensurePrivate, type SilenceEvent } from "../referen
 
 export type { SilenceEvent };
 
-function destination() {
+interface LaunchingSession {
+  readonly host: "claude" | "codex";
+  readonly id?: string;
+  readonly thread?: string;
+}
+
+export function launchingSession(): LaunchingSession | undefined {
   const { CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, CODEX_SESSION_ID } = process.env;
-  if (CODEX_THREAD_ID === undefined && CODEX_SESSION_ID === undefined) return channel("claude", CLAUDE_CODE_SESSION_ID);
-  if (CLAUDE_CODE_SESSION_ID === undefined) return channel("codex", CODEX_SESSION_ID, CODEX_THREAD_ID);
+  if (CODEX_THREAD_ID === undefined && CODEX_SESSION_ID === undefined) return { host: "claude", id: CLAUDE_CODE_SESSION_ID };
+  if (CLAUDE_CODE_SESSION_ID === undefined) return { host: "codex", id: CODEX_SESSION_ID, thread: CODEX_THREAD_ID };
 }
 
 export function localEvents(id: string, replace: (path: string, value: SilenceEvent) => void) {
   const file = join(directory, id + ".json");
-  const notify = destination()?.publisher();
+  const launcher = launchingSession();
+  const notify = launcher && channel(launcher.host, launcher.id, launcher.thread)?.publisher();
   return (event: SilenceEvent | null) => {
     ensurePrivate(directory);
     if (event) replace(file, event);

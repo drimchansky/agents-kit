@@ -78,6 +78,7 @@ const PRE_COMPACT_HOOK_SCRIPT = `try{process.stdout.write(require("fs").readFile
 interface HookCommand {
   readonly type: string;
   readonly command: string;
+  readonly async?: boolean;
   readonly asyncRewake?: boolean;
   readonly timeout?: number;
 }
@@ -91,10 +92,11 @@ interface HookFile {
 }
 
 const WATCHDOG_ENV = "env -u NODE_OPTIONS -u NODE_V8_COVERAGE ";
+const AGTERM_GUARD = '[ -n "$AGTERM_SESSION_ID" ] && ';
 
-function moduleHook(host: "claude" | "codex", name: "compact" | "watchdog"): HookCommand {
+function moduleHook(host: "claude" | "codex", name: "compact" | "progress" | "watchdog"): HookCommand {
   const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-${name}.mts"))}catch{}'`;
-  return { type: "command", command: name === "watchdog" ? WATCHDOG_ENV + command : command };
+  return { type: "command", command: name === "compact" ? command : WATCHDOG_ENV + command };
 }
 
 function sessionStartHook(host: "claude" | "codex"): KitHook {
@@ -102,6 +104,13 @@ function sessionStartHook(host: "claude" | "codex"): KitHook {
     event: "SessionStart",
     entry: { matcher: host === "claude" ? "compact" : "^compact$", hooks: [moduleHook(host, "compact")] },
   };
+}
+
+function lineHook(host: "claude" | "codex", event: string, matcher?: string): KitHook {
+  const { type, command } = moduleHook(host, "progress");
+  const waits = event === "SessionEnd" || event === "Interrupt";
+  const hook = { type, command: `${AGTERM_GUARD}${command} >/dev/null 2>&1 || cat >/dev/null`, ...(waits ? { timeout: 3 } : { async: true }) };
+  return { event, entry: { ...(matcher === undefined ? {} : { matcher }), hooks: [hook] } };
 }
 
 const CLAUDE_WATCHDOG = moduleHook("claude", "watchdog");
@@ -119,6 +128,20 @@ const KIT_HOOKS = {
       { event: "SessionStart", entry: { hooks: [CLAUDE_WATCHDOG] } },
       { event: "FileChanged", entry: { hooks: [{ ...CLAUDE_WATCHDOG, asyncRewake: true }] } },
       { event: "SessionEnd", entry: { hooks: [CLAUDE_WATCHDOG] } },
+      lineHook("claude", "SessionStart"),
+      lineHook("claude", "UserPromptExpansion"),
+      lineHook("claude", "UserPromptSubmit"),
+      lineHook("claude", "PreToolUse", "AskUserQuestion"),
+      lineHook("claude", "PermissionRequest"),
+      lineHook("claude", "Notification", "permission_prompt"),
+      lineHook("claude", "PostToolUse"),
+      lineHook("claude", "PostToolUseFailure"),
+      lineHook("claude", "SubagentStart"),
+      lineHook("claude", "SubagentStop"),
+      lineHook("claude", "Stop"),
+      lineHook("claude", "StopFailure"),
+      lineHook("claude", "Interrupt"),
+      lineHook("claude", "SessionEnd"),
     ],
   },
   codex: {
@@ -133,6 +156,7 @@ const KIT_HOOKS = {
 const CLAUDE_WATCH_LIST_EVENTS = ["CwdChanged", "FileChanged"];
 
 function hookName({ event, entry }: KitHook): string {
+  if (entry.hooks[0].command.startsWith(AGTERM_GUARD)) return `${event} agterm line`;
   return event === "SessionStart" && entry.hooks[0].command === CLAUDE_WATCHDOG.command ? "SessionStart watchdog" : event;
 }
 

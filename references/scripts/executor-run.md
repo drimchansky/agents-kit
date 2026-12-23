@@ -123,6 +123,13 @@ The helper checks required flags before sending the packet. Unsupported flags na
 It uses argument arrays without a shell and preserves complete output without a subprocess buffer limit.
 It performs no unit acceptance, verification, tree repair, or alternate-engine retry.
 
+## Line in agterm
+
+In an [agterm](https://agterm.com) terminal, the helper adds its role to the line of the session that launched it, such as `step 5/8 · 1 executor`.
+It records the start once `outputDir` exists and removes the role when the run ends. The next event of that session drops a run whose helper was killed.
+The host session IDs name the session. With both hosts' IDs set, or outside agterm, the helper records nothing.
+A failed record or a silent agterm leaves the run, its receipt and its exit status unchanged. The helper may exit a few seconds after printing the receipt.
+
 ## Exit status
 
 - `0`: the child finished normally and a final reply is available for intake.

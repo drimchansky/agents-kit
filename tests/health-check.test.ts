@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { CLAUDE_LINES, withLines } from "./fixtures/progress/hooks.ts";
 import { CLAUDE_EVENTS, CLAUDE_START, CODEX_EVENTS, legacyWatchdog } from "./fixtures/watchdog/hooks.ts";
 import { exec, mapLimit } from "./fixtures/process.ts";
 import assert from "node:assert";
@@ -144,6 +145,7 @@ const SESSION_NONLIST_HOME = join(DELIVERY, "session-nonlist", ".claude");
 const CLAUDE_WATCHDOG_HOME = join(DELIVERY, "watchdog", ".claude");
 const CODEX_WATCHDOG_HOME = join(DELIVERY, "watchdog", ".codex");
 const WATCH_LIST_HOME = join(DELIVERY, "watch-list", ".claude");
+const LINE_HOME = join(DELIVERY, "agterm-line", ".claude");
 const SETTINGS_INVALID_HOME = join(DELIVERY, "settings-invalid", ".claude");
 const SETTINGS_REPEATED_KEY_HOME = join(DELIVERY, "settings-repeated-key", ".claude");
 const SETTINGS_NONLIST_HOME = join(DELIVERY, "settings-nonlist", ".claude");
@@ -368,6 +370,8 @@ function hookEntry(command: string, matcher = "^(Explore|Plan)$"): object {
   return { matcher, hooks: [{ type: "command", command }] };
 }
 
+const missingLines = (lines: object): string[] => Object.keys(lines).map((event) => `${event} agterm line hook entry missing in install`);
+
 const CLEAN_SUBAGENT_START: readonly object[] = [
   hookEntry("echo user-subagent", "general-purpose"),
   { hooks: [{ command: KIT_HOOK_COMMAND, type: "command" }], matcher: "^(Explore|Plan)$" },
@@ -377,17 +381,17 @@ const CLEAN_PRE_COMPACT: readonly object[] = [
   { hooks: [{ command: KIT_PRE_COMPACT_COMMAND, type: "command" }] },
 ];
 
-function writeSettings(home: string, events: Record<string, unknown> = {}): void {
+function writeSettings(home: string, events: Record<string, unknown> = {}, lines: Record<string, unknown> = CLAUDE_LINES): void {
   const settings = {
     model: "fixture",
-    hooks: {
+    hooks: withLines({
       Stop: [hookEntry("echo user-stop", "")],
       [HOOK_EVENT]: CLEAN_SUBAGENT_START,
       [PRE_COMPACT_EVENT]: CLEAN_PRE_COMPACT,
       [SESSION_EVENT]: [hookEntry(CLAUDE_SESSION_COMMAND, "compact"), CLAUDE_START],
       ...CLAUDE_EVENTS,
       ...events,
-    },
+    }, lines),
   };
   writeFileSync(join(home, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
 }
@@ -492,6 +496,7 @@ function writeDeliveryFixtures(): void {
     CLAUDE_WATCHDOG_HOME,
     CODEX_WATCHDOG_HOME,
     WATCH_LIST_HOME,
+    LINE_HOME,
     SETTINGS_INVALID_HOME,
     SETTINGS_REPEATED_KEY_HOME,
     SETTINGS_NONLIST_HOME,
@@ -563,6 +568,13 @@ function writeDeliveryFixtures(): void {
   writeSettings(WATCH_LIST_HOME, {
     CwdChanged: [{ hooks: [{ type: "command", command: "direnv export json" }] }],
     FileChanged: [...CLAUDE_EVENTS.FileChanged, hookEntry("echo user-env", ".envrc")],
+  });
+  const { PreToolUse: _missing, ...otherLines } = CLAUDE_LINES;
+  const [endLine] = CLAUDE_LINES.SessionEnd.hooks;
+  writeSettings(LINE_HOME, { Stop: [hookEntry("echo user-stop", "")] }, {
+    ...otherLines,
+    Notification: { hooks: CLAUDE_LINES.Notification.hooks },
+    SessionEnd: { hooks: [{ ...endLine, timeout: 60 }] },
   });
   writeFileSync(join(SETTINGS_INVALID_HOME, "settings.json"), '{\n  "hooks": {\n');
   writeFileSync(join(SETTINGS_REPEATED_KEY_HOME, "settings.json"), '{"model": "first", "model": "second", "hooks": {}}');
@@ -1859,7 +1871,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
     const { report, stderr } = installsRun;
     assert.strictEqual(stderr, "", "readable install fixtures must produce no warnings");
     assert.strictEqual(report.scanned, 5, "scanned count of marker-owned items");
-    assert.strictEqual(findingCount(report, "install-drift"), 32, "install-drift finding count");
+    assert.strictEqual(findingCount(report, "install-drift"), 46, "install-drift finding count");
     assert.deepStrictEqual(
       [
         findingDetail(report, "install-drift", ".claude/rules/agents-kit-core-rules.md"),
@@ -1875,6 +1887,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
         "SessionStart watchdog hook entry missing in install",
         "FileChanged hook entry missing in install",
         "SessionEnd hook entry missing in install",
+        ...missingLines(CLAUDE_LINES),
         "core-rules block missing in install",
         `${SESSION_EVENT} hook entry missing in install`,
         "UserPromptSubmit hook entry missing in install",
@@ -2038,7 +2051,8 @@ describe("each single-home --installs fixture, compared once", () => {
     FRESH_HOME, ABSENT_HOME, RULE_MISSING_HOME, RULE_DIFFERS_HOME,
     HOOK_MISSING_HOME, SETTINGS_MISSING_HOME, HOOK_DIFFERS_HOME,
     HOOK_DOUBLED_HOME, PRE_COMPACT_MISSING_HOME, PRE_COMPACT_DIFFERS_HOME, PRE_COMPACT_NULL_HOME,
-    SESSION_MISSING_HOME, SESSION_DIFFERS_HOME, CLAUDE_WATCHDOG_HOME, CODEX_WATCHDOG_HOME,
+    SESSION_MISSING_HOME, SESSION_DIFFERS_HOME, CLAUDE_WATCHDOG_HOME,
+    LINE_HOME, CODEX_WATCHDOG_HOME,
     CODEX_SESSION_MISSING, CODEX_SESSION_DIFFERS, CODEX_SESSION_DOUBLED, CODEX_SESSION_NULL, CODEX_HOOKS_EXACT_NUMBER,
     BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME, BLOCK_NOTELESS_HOME, BLOCK_NOTE_DIFFERS_HOME,
     AGY_RULE_MISSING_HOME, AGY_RULE_DIFFERS_HOME, AGY_AGENT_DIFFERS_HOME,
@@ -2241,7 +2255,10 @@ describe("each single-home --installs fixture, compared once", () => {
   test("a missing settings.json reports each kit hook entry missing", () => {
     assertHookDrift(
       SETTINGS_MISSING_HOME,
-      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT, "SessionStart watchdog", "FileChanged", "SessionEnd"].map((event) => `${event} hook entry missing in install`),
+      [
+        ...[HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT, "SessionStart watchdog", "FileChanged", "SessionEnd"].map((event) => `${event} hook entry missing in install`),
+        ...missingLines(CLAUDE_LINES),
+      ],
       "no settings.json holds no kit entry",
     );
   });
@@ -2266,6 +2283,14 @@ describe("each single-home --installs fixture, compared once", () => {
       "UserPromptSubmit hook entry differs from the entry setup.ts writes",
       "SessionEnd hook entry missing in install",
     ], "Codex watchdog drift");
+  });
+
+  test("agterm line drift names the line entry, not the kit entry that shares its event", () => {
+    assertHookDrift(LINE_HOME, [
+      "PreToolUse agterm line hook entry missing in install",
+      "Notification agterm line hook entry differs from the entry setup.ts writes",
+      "SessionEnd agterm line hook entry differs from the entry setup.ts writes",
+    ], "agterm line drift");
   });
 
   test("each user CwdChanged or FileChanged entry is drift, while the kit FileChanged entry is not", () => {

@@ -1,18 +1,21 @@
 import "./fixtures/compile-cache.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { spawnLiveChild, testAlive } from "./fixtures/process.ts";
+import { exec, spawnLiveChild, testAlive } from "./fixtures/process.ts";
+import { terminal, type Host } from "./fixtures/progress/terminal.ts";
 import { exitStatus, readRequest, type Request } from "../scripts/executor-run.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(REPO, "scripts/executor-run.ts");
 const CODEX_IDS = { CODEX_THREAD_ID: "outer-thread", CODEX_SESSION_ID: "outer-session" };
+const OUTSIDE_AGTERM = { ...process.env, AGTERM_SESSION_ID: undefined };
 const bounded = { timeout: 120_000 };
 const idle = `setInterval(()=>{if(!${testAlive})process.exit()},1000)`;
 const TEMP = realpathSync(mkdtempSync(join(tmpdir(), "executor-run-tests-")));
@@ -38,6 +41,12 @@ function fixture(engine: "codex" | "claude" = "codex") {
   const save = () => writeFileSync(requestPath, JSON.stringify(request));
   save();
   return { dir, root, request, requestPath, save };
+}
+
+function copiedLauncher(dir: string): string {
+  const source = join(dir, "source");
+  for (const path of ["scripts/executor-run.ts", "scripts/watchdog-events.ts", "references/hooks"]) cpSync(join(REPO, path), join(source, path), { recursive: true });
+  return join(source, "scripts/executor-run.ts");
 }
 
 describe("concurrent", { concurrency: 8 }, () => {
@@ -193,6 +202,7 @@ if (args.includes("--help")) {
       held.unref();
     }
     if (scenario.stray) stray(scenario.stray);
+    while (scenario.hold && ${testAlive} && !fs.existsSync(dir + "/release")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     const emit = x => console.log(JSON.stringify(x));
     if (scenario.swapEvents) {
       const events = ${JSON.stringify(f.request.outputDir)} + "/events.jsonl";
@@ -244,7 +254,7 @@ if (args.includes("--help")) {
 function run(f: ReturnType<typeof fixture>, script = SCRIPT, env: NodeJS.ProcessEnv = {}): Promise<{ status: number | null; receipt: any }> {
   return new Promise((resolveRun, reject) => {
     const child = spawn(process.execPath, [script, f.requestPath], {
-      env: { ...process.env, PATH: f.dir, ...env },
+      env: { ...OUTSIDE_AGTERM, PATH: f.dir, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let timedOut = false;
@@ -458,7 +468,7 @@ function killPidFile(pidFile: string) {
 async function cancelFixture(t: TestContext, f: ReturnType<typeof fixture>, signal: NodeJS.Signals, cancelReport?: string) {
   fake(f, { cancel: true, cancelReport });
   const sentinel = spawnLiveChild(t);
-  const child = spawn(process.execPath, [SCRIPT, f.requestPath], { env: { ...process.env, PATH: f.dir }, stdio: "pipe" });
+  const child = spawn(process.execPath, [SCRIPT, f.requestPath], { env: { ...OUTSIDE_AGTERM, PATH: f.dir }, stdio: "pipe" });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => stdout += chunk);
@@ -511,7 +521,7 @@ test("cancellation during the help probe interrupts it and never launches the CL
   const f = fixture();
   fake(f, { helpStall: true });
   const ready = join(f.dir, "probe.ready");
-  const child = spawn(process.execPath, [SCRIPT, f.requestPath], { env: { ...process.env, PATH: f.dir }, stdio: "pipe" });
+  const child = spawn(process.execPath, [SCRIPT, f.requestPath], { env: { ...OUTSIDE_AGTERM, PATH: f.dir }, stdio: "pipe" });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => stdout += chunk);
@@ -712,9 +722,7 @@ test("a Codex stream ending without a terminal turn event keeps its last message
 
 test("Claude refuses missing role definitions, unresolved settings and unsupported flags without recovery writes", async () => {
   const noRole = fixture("claude");
-  const script = join(noRole.dir, "source/scripts/executor-run.ts");
-  mkdirSync(dirname(script), { recursive: true });
-  copyFileSync(SCRIPT, script);
+  const script = copiedLauncher(noRole.dir);
   fake(noRole);
   const missing = await run(noRole, script);
   assert.equal(missing.status, 2);
@@ -1001,9 +1009,7 @@ test("Claude tester requires the selected source definition before CLI probing",
   f.request.role = "tester";
   writeFileSync(join(f.request.contractRoot, "references/workflow/tester-contract.md"), "Tester contract\n");
   f.save();
-  const script = join(f.dir, "source/scripts/executor-run.ts");
-  mkdirSync(dirname(script), { recursive: true });
-  copyFileSync(SCRIPT, script);
+  const script = copiedLauncher(f.dir);
   mkdirSync(join(f.dir, "source/agents"));
   copyFileSync(join(REPO, "agents/executor.md"), join(f.dir, "source/agents/executor.md"));
   fake(f);
@@ -1011,5 +1017,73 @@ test("Claude tester requires the selected source definition before CLI probing",
   assert.equal(status, 2);
   assert.match(receipt.diagnostics[0], /cannot read tester role/);
   assert.equal(existsSync(join(f.dir, "calls.jsonl")), false);
+});
+
+function launchingFrom(t: TestContext, host: Host, engine: "codex" | "claude" = "codex") {
+  const screen = terminal(t);
+  const f = fixture(engine);
+  const id = randomUUID();
+  const ids = host === "claude" ? { CLAUDE_CODE_SESSION_ID: id } : { CODEX_SESSION_ID: id, CODEX_THREAD_ID: randomUUID() };
+  const env = { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_SESSION_ID: undefined, CODEX_THREAD_ID: undefined,
+    ...screen.environment, ...ids, PATH: `${f.dir}:${screen.file("bin")}:/usr/bin:/bin` };
+  const reviewsPlan = `import(${JSON.stringify(join(REPO, "references/hooks/progress.mts"))}).then(async ({ conversation }) => {
+    const session = await conversation(${JSON.stringify(host)}, ${JSON.stringify(id)});
+    session.command("review-task", "", "");
+    await session.refresh();
+  })`;
+  return { screen, f, id, env, reviewPlan: () => exec(process.execPath, ["-e", reviewsPlan], { env }) };
+}
+
+for (const { host, engine, role } of [{ host: "claude", engine: "codex", role: "tester" }, { host: "codex", engine: "claude", role: "executor" }] as const) {
+  test(`${host} shows the ${role} it launched until the run ends`, bounded, async (t) => {
+    const { screen, f, env, reviewPlan } = launchingFrom(t, host, engine);
+    f.request.role = role;
+    writeFileSync(join(f.request.contractRoot, "references/workflow/tester-contract.md"), "Tester contract\n");
+    f.save();
+    fake(f, { hold: true });
+    await reviewPlan();
+    const running = run(f, SCRIPT, env);
+    await screen.settles(() => screen.line() === `reviewing the plan · 1 ${role}`, "the run never showed");
+    writeFileSync(join(f.dir, "release"), "");
+    const { status, receipt } = await running;
+    assert.equal(status, 0);
+    assert.deepEqual(receipt.diagnostics, []);
+    assert.equal(screen.line(), "reviewing the plan");
+  });
+}
+
+test("the next event drops an executor whose launcher was killed", bounded, async (t) => {
+  const { screen, f, id, env, reviewPlan } = launchingFrom(t, "claude");
+  fake(f, { hold: true });
+  await reviewPlan();
+  const launcher = spawn(process.execPath, [SCRIPT, f.requestPath], { env, stdio: "ignore" });
+  const closed = new Promise((done) => launcher.once("close", done));
+  const record = join(f.request.outputDir, "child.json");
+  t.after(() => { launcher.kill("SIGKILL"); killRecordedGroup(record); });
+  await screen.settles(() => screen.line() === "reviewing the plan · 1 executor" && existsSync(record), "the run never showed");
+  launcher.kill("SIGKILL");
+  await closed;
+  await screen.agent("claude", {}, id).tool("Read");
+  assert.equal(screen.line(), "reviewing the plan");
+});
+
+test("a run outside agterm records nothing", async (t) => {
+  const { screen, f, env } = launchingFrom(t, "claude");
+  fake(f);
+  const { status } = await run(f, SCRIPT, { ...env, AGTERM_SESSION_ID: undefined });
+  assert.equal(status, 0);
+  assert.deepEqual(screen.calls(), []);
+  assert.equal(existsSync(screen.file(".local")), false);
+});
+
+test("a run whose record cannot be written keeps its result", async (t) => {
+  const { screen, f, env } = launchingFrom(t, "claude");
+  screen.write(screen.file(".local/state/agents-kit/progress"), "");
+  fake(f);
+  const { status, receipt } = await run(f, SCRIPT, env);
+  assert.equal(status, 0);
+  assert.deepEqual(receipt.diagnostics, []);
+  assert.equal(readFileSync(receipt.report, "utf8"), "Outcome: blocked\nBlockers: fixture permission denied\n");
+  assert.deepEqual(screen.calls(), []);
 });
 });

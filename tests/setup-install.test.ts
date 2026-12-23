@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { CLAUDE_LINES, withLines } from "./fixtures/progress/hooks.ts";
 import { CLAUDE_EVENTS, CLAUDE_START, CODEX_EVENTS, legacyWatchdog } from "./fixtures/watchdog/hooks.ts";
 import { createLimiter, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
@@ -207,6 +208,7 @@ interface CleanInstall {
   readonly codexBlock: readonly string[];
   readonly claudeBlock: readonly string[];
   readonly antigravityBlock: readonly string[];
+  readonly lineNames: readonly string[];
   readonly settingsCreated: readonly string[];
   readonly codexSettings: readonly string[];
   readonly codexHooks: readonly string[];
@@ -616,8 +618,13 @@ function settingsText(settings: unknown): string {
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
-function withHookEntries(settings: ClaudeSettings, entries: Readonly<Record<string, readonly unknown[]>>): unknown {
+function withHookEntries(settings: ClaudeSettings, entries: Readonly<Record<string, readonly unknown[]>>) {
   return { ...settings, hooks: { ...settings.hooks, ...entries } };
+}
+
+function withKitEvents(settings: ClaudeSettings, entries: Readonly<Record<string, readonly unknown[]>>) {
+  const { hooks } = withHookEntries(settings, { ...entries, ...CLAUDE_EVENTS });
+  return { ...settings, hooks: withLines(hooks, CLAUDE_LINES) };
 }
 
 function installedKitEntry(settingsPath: string, event = HOOK_EVENT): HookEntry | null {
@@ -839,8 +846,11 @@ async function observeCleanInstall(scenario: Scenario): Promise<CleanInstall> {
       ...kitEntryProblems(kitEntry),
       ...preCompactEntryProblems(preCompactEntry),
       ...sessionEntryProblems(session),
-      ...contentProblems(settings, settingsText({ hooks: { [HOOK_EVENT]: [kitEntry], [PRE_COMPACT_EVENT]: [preCompactEntry], [SESSION_EVENT]: [session, CLAUDE_START], ...CLAUDE_EVENTS } })),
+      ...contentProblems(settings, settingsText(withKitEvents({}, { [HOOK_EVENT]: [kitEntry], [PRE_COMPACT_EVENT]: [preCompactEntry], [SESSION_EVENT]: [session, CLAUDE_START] }))),
     ],
+    lineNames: Object.keys(CLAUDE_LINES)
+      .filter((event) => !stdout.includes(`\n  settings.json ${event} agterm line hook\n`))
+      .map((event) => `setup did not name the ${event} agterm line hook`),
     codexSettings: absenceProblems(join(scenario.codex, "settings.json")),
     codexHooks: [
       ...sessionEntryProblems(codexSession, "codex"),
@@ -1458,7 +1468,7 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
   mkdirSync(dirname(settings), { recursive: true });
   writeFileSync(settings, settingsText(input));
   const stdout = await runSetup(scenario.home);
-  const expected = withHookEntries(USER_SETTINGS, {
+  const expected = withKitEvents(USER_SETTINGS, {
     [HOOK_EVENT]: [
       USER_SUBAGENT_ENTRY,
       kitEntry,
@@ -1473,7 +1483,6 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
       USER_AUTO_COMPACT_ENTRY,
     ],
     [SESSION_EVENT]: [USER_START, session, CLAUDE_START, { ...USER_RESUME, matcher: "clear" }],
-    ...CLAUDE_EVENTS,
   });
   const expectedCodex = orcaHooks([first, codexSession, shared, USER_RESUME], {
     ...CODEX_EVENTS, UserPromptSubmit: [prompt, userPrompt],
@@ -1524,11 +1533,10 @@ async function observeAppendedHooks(scenario: Scenario): Promise<SettingsMerge> 
     settingsText(withHookEntries(USER_SETTINGS, { [HOOK_EVENT]: userSubagent, [PRE_COMPACT_EVENT]: userPreCompact, [SESSION_EVENT]: [USER_START, USER_RESUME] })),
   );
   const stdout = await runSetup(scenario.home);
-  const expected = withHookEntries(USER_SETTINGS, {
+  const expected = withKitEvents(USER_SETTINGS, {
     [HOOK_EVENT]: [...userSubagent, subagent],
     [PRE_COMPACT_EVENT]: [...userPreCompact, preCompact],
     [SESSION_EVENT]: [USER_START, USER_RESUME, session, CLAUDE_START],
-    ...CLAUDE_EVENTS,
   });
   return {
     merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([...userStarts, codexSession], CODEX_EVENTS))],
@@ -1556,7 +1564,7 @@ async function observeNullHookLists(scenario: Scenario): Promise<NullListMerge> 
       ...contentProblems(hooks, settingsText({ hooks: { SessionStart: [codexSession], ...CODEX_EVENTS } })),
       ...contentProblems(
         settings,
-        settingsText(withHookEntries(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session, CLAUDE_START], ...CLAUDE_EVENTS })),
+        settingsText(withKitEvents(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session, CLAUDE_START] })),
       ),
     ],
     drift: await settingsDriftProblems(scenario),
@@ -1630,7 +1638,7 @@ async function observeLinkedFiles(scenario: Scenario): Promise<LinkedFiles> {
       ...linkProblems(settings, syncedSettings),
       ...contentProblems(
         syncedSettings,
-        settingsText(withHookEntries(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session, CLAUDE_START], ...CLAUDE_EVENTS })),
+        settingsText(withKitEvents(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session, CLAUDE_START] })),
       ),
     ],
     codexHooks: [
@@ -1812,6 +1820,7 @@ describe("a clean install into an empty home", () => {
 
   test("a missing Claude settings.json receives all kit hooks, including both SessionStart entries", () => {
     assertNoProblems(clean.settingsCreated, "a clean install must create settings.json with every kit hook");
+    assertNoProblems(clean.lineNames, "each agterm line entry must be told apart from the kit entry it shares an event with");
   });
 
   test("Codex and Antigravity clean installs receive no settings.json hook", () => {
@@ -2327,6 +2336,53 @@ describe("a user file where the Claude rules directory belongs", () => {
   test("a file where rules/ belongs is preserved and exits 1 after the hook merges and the Codex home installs", () => {
     assertRefusal(refused, `${RULE_SKIP}${join(scenario.claude, "rules", RULE_FILE)}`, "the rule file cannot be installed");
     assertNoProblems(refused.problems, "the user's file must survive while the rest of the install runs");
+  });
+});
+
+describe("the installed agterm line commands", { concurrency: 4 }, () => {
+  const scenario = useScenario("agterm-line");
+  const bin = join(scenario.root, "bin");
+  const control = join(bin, "control");
+  const executable = (name: string, text: string) => writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  const planning = JSON.stringify({
+    session_id: "line", cwd: scenario.root, hook_event_name: "UserPromptExpansion", command_name: "plan-task", command_args: "", prompt: "/plan-task",
+  });
+  const inAgterm = (name: string, AGTERMCTL: string) => ({
+    AGTERM_SESSION_ID: name, AGTERM_PANE_ID: name, AGTERM_PANE: "left", AGTERMCTL, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`,
+  });
+
+  async function runHook(command: string, input: string, env: NodeJS.ProcessEnv) {
+    const { status, stdout, stderr } = await spawnCollect("sh", ["-c", command], { env: { HOME: scenario.home, NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE, ...env }, input });
+    assert.deepStrictEqual({ status, stdout, stderr }, { status: 0, stdout: "", stderr: "" });
+  }
+
+  before(async () => {
+    await runSetup(scenario.home);
+    mkdirSync(bin);
+    executable("node", ': > "$HOME/node-ran"');
+    executable("control", 'printf "%s\\n" "$*" >> "$HOME/$AGTERM_SESSION_ID-calls"; echo output; echo error >&2');
+    executable("failing", 'printf "%s\\n" "$*" >> "$HOME/$AGTERM_SESSION_ID-calls"; echo error >&2; exit 1');
+  });
+
+  test("outside agterm no command prints anything or starts Node, and each reads its whole input", async () => {
+    const writer = join(scenario.root, "writer");
+    for (const [event, { hooks: [{ command }] }] of Object.entries(CLAUDE_LINES)) {
+      await runHook('{ head -c 1000000 /dev/zero; echo "$?" > "$WRITER"; } | sh -c "$HOOK"', "", { PATH: `${bin}${delimiter}${process.env.PATH}`, HOOK: command, WRITER: writer });
+      assert.strictEqual(readFileSync(writer, "utf8"), "0\n", `${event} must read the input the host writes`);
+    }
+    assert.strictEqual(pathKind(join(scenario.home, "node-ran")), "absent", "a terminal outside agterm must not pay for a Node start");
+  });
+
+  test("inside agterm the installed command sets the line and prints nothing", async () => {
+    await runHook(CLAUDE_LINES.UserPromptExpansion.hooks[0].command, planning, inAgterm("shown", control));
+    assert.match(readFileSync(join(scenario.home, "shown-calls"), "utf8"), /^session info planning /);
+  });
+
+  test("a failing or missing agtermctl never reaches the conversation", async () => {
+    const { command } = CLAUDE_LINES.UserPromptExpansion.hooks[0];
+    await runHook(command, planning, inAgterm("failed", join(bin, "failing")));
+    assert.match(readFileSync(join(scenario.home, "failed-calls"), "utf8"), /^session info planning /);
+    await runHook(command, planning, inAgterm("missing", join(bin, "absent")));
   });
 });
 

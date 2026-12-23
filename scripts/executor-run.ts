@@ -4,6 +4,8 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StringDecoder } from "node:string_decoder";
+import { conversation } from "../references/hooks/progress.mts";
+import { launchingSession } from "./watchdog-events.ts";
 
 type Role = "executor" | "tester";
 type Model = { name: string; effort: string; provenance: string };
@@ -425,6 +427,18 @@ function sameDirectory(path: string, created: Stats): boolean {
   } catch { return false; }
 }
 
+async function showRun(role: Role) {
+  const launcher = launchingSession();
+  const session = launcher && await conversation(launcher.host, launcher.id);
+  const run = randomBytes(8).toString("hex");
+  session?.launched(run, role);
+  await session?.refresh();
+  return () => {
+    session?.finished(run, role);
+    return session?.refresh();
+  };
+}
+
 async function execute(path: string): Promise<Receipt> {
   const control = new Control();
   const cancel = (signal: NodeJS.Signals) => control.cancel(signal);
@@ -435,6 +449,7 @@ async function execute(path: string): Promise<Receipt> {
     probes: [], cancellation: null, report: null, artifacts: {}, diagnostics: [], helperExitCode: 2,
   };
   let output: { path: string; stats: Stats } | undefined;
+  let shown: ReturnType<typeof showRun> | undefined;
   try {
     const request = readRequest(path);
     Object.assign(receipt, { engine: request.engine, role: request.role ?? "executor", root: request.root, contractRoot: request.contractRoot,
@@ -443,6 +458,8 @@ async function execute(path: string): Promise<Receipt> {
     if (process.platform === "win32") throw new Error("owned-process cancellation requires a local POSIX host");
     mkdirSync(request.outputDir, { mode: 0o700 });
     output = { path: request.outputDir, stats: lstatSync(request.outputDir) };
+    shown = showRun(request.role ?? "executor");
+    shown.catch(() => {});
     const artifact = (name: string) => join(request.outputDir, name);
     receipt.artifacts = { request: artifact("request.json"), input: artifact("input.txt"), command: artifact("command.json"),
       stdout: artifact("run.stdout"), stderr: artifact("run.stderr"), events: artifact("events.jsonl"), child: artifact("child.json") };
@@ -482,6 +499,7 @@ async function execute(path: string): Promise<Receipt> {
     receipt.helperExitCode = code;
   } catch (error: any) { receipt.diagnostics.push(error.message); }
   finally {
+    shown?.then((finish) => finish()).catch(() => {});
     for (const signal of FORWARDED) process.removeListener(signal, cancel);
     receipt.cancellation = { requested: control.signal !== null, signal: control.signal, errors: control.errors };
     if (output && !sameDirectory(output.path, output.stats)) {
