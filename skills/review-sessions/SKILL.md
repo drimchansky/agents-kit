@@ -35,7 +35,7 @@ Every transcript the run reads goes to the vendor of the host that runs it. That
     ```
 
     Leave out `--until` unless the argument named an end. On a non-zero exit, report the reason and stop. Read `index.json` down to `conversations`, and look up single conversations by ID later.
-5. **Estimate.** Print `Estimate: <n> conversations (<k> scripted), <b> scout runs, up to 20 deep reads`, with one scout run per entry in `batches`. Above 40 scout runs, ask whether to go on or to take a shorter period, and wait. At 40 or fewer, continue.
+5. **Estimate.** Print `Estimate: <n> conversations (<k> scripted), <b> scout runs, up to 20 deep reads`, with one scout run per entry in `batches`. Above 50 scout runs, ask whether to go on or to take a shorter period, and wait. At 50 or fewer, continue.
 6. **GitHub question.** On every run, typed or model-invoked, ask one yes or no question of its own, before any scout starts and before any `gh` call. Neither the proposal nor the estimate answers it. Name the searches for PRs the authenticated login reviewed or authored, in every repository that login can read. Name the reads of those PRs, the window start from § *Review misses*, and the write of `.review-misses-last-run`.
 
 With no conversation in the period, skip both passes and go to § *Review misses*.
