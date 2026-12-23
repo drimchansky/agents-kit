@@ -41,6 +41,7 @@ const HOST_WRAPPER = /^\s*(?:<(environment_context|agent_message_board_notificat
 const REMINDER = /<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/g;
 const CODEX_CONTEXT = /^\s*(?:# Context from my IDE setup:|## Referenced chats with Codex:)/;
 const CODEX_REQUEST = "## My request for Codex:";
+const SUBAGENT_PATH = /^(?:.*\/)?([^/]+)\/subagents\/(?:(?:.*\/)?agent-)?([^/]+)\.jsonl$/;
 const FAILED_HOOKS = new Set(["hook_non_blocking_error", "hook_error_during_execution"]);
 const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"]);
 const CLAUDE_ANSWERS = "Your questions have been answered: ";
@@ -324,7 +325,7 @@ function identify(records: readonly ParsedRecord[], host: Host, path: string) {
     };
   }
   const first = records.find(({ record }) => typeof record.sessionId === "string" || record.isSidechain === true)?.record ?? {};
-  const layout = /\/([^/]+)\/subagents\/(?:agent-)?([^/]+)\.jsonl$/.exec(path);
+  const layout = SUBAGENT_PATH.exec(path);
   const sessionId = string(first.sessionId) || layout?.[1] || "";
   const agentId = string(first.agentId) || layout?.[2] || "";
   const isChild = first.isSidechain === true || layout !== null;
@@ -527,7 +528,7 @@ function firstLine(path: string): string {
 
 function identityOf({ path }: SessionFile): Identity | null {
   if (!basename(path).startsWith("rollout-")) {
-    const [, session, agent] = /([^/]+)(?:\/subagents\/(?:agent-)?([^/]+))?\.jsonl$/.exec(path) ?? [];
+    const [, session, agent] = SUBAGENT_PATH.exec(path) ?? ["", basename(path, ".jsonl"), ""];
     return { path, key: `claude:${session}${agent ? `/agent/${agent}` : ""}`, parent: agent ? `claude:${session}` : null };
   }
   try {

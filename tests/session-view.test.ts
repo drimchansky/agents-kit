@@ -181,14 +181,18 @@ test("transcripts last written before the period join their active conversation 
   const thread = (id: string, parent: string | null, timestamp: string) => [
     codexMeta(id, parent === null ? {} : { parent_thread_id: parent }, timestamp), codexMessage("user", "Go", timestamp),
   ];
+  const nested = "app/s1/subagents/workflows/wf_1";
   const stale = [
-    "app/s1.jsonl", "app/s1/subagents/agent-a0.jsonl", "app/s2.jsonl", "app/s2/subagents/agent-a9.jsonl",
+    `${nested}/agent-a7.jsonl`, `${nested}/journal.jsonl`, "app/s1.jsonl", "app/s1/subagents/agent-a0.jsonl", "app/s2.jsonl", "app/s2/subagents/agent-a9.jsonl",
     "rollout-root.jsonl", "rollout-middle.jsonl", "rollout-other.jsonl",
   ];
   const root = corpus("stale-members", {
     "app/s1.jsonl": [claude("user", "2026-02-27T09:00:00Z", "Start", { entrypoint: "sdk-cli" }), { type: "brand-new" }, "{not json"],
     "app/s1/subagents/agent-a0.jsonl": [child("a0", "2026-02-27T09:01:00Z")],
     "app/s1/subagents/agent-a1.jsonl": [child("a1", "2026-03-11T09:00:00Z")],
+    [`${nested}/agent-a7.jsonl`]: [child("a7", "2026-02-27T09:02:00Z")],
+    [`${nested}/agent-a8.jsonl`]: [claude("user", "2026-03-11T09:01:00Z", "Go", { sessionId: undefined, isSidechain: true, entrypoint: "sdk-cli" })],
+    [`${nested}/journal.jsonl`]: [{ type: "started" }],
     "app/s2.jsonl": [claude("user", "2026-02-27T09:00:00Z", "Old", { sessionId: "s2" })],
     "app/s2/subagents/agent-a9.jsonl": [child("a9", "2026-02-27T09:00:00Z")],
     "rollout-root.jsonl": thread("root", null, "2026-02-27T09:00:00Z"),
@@ -199,10 +203,13 @@ test("transcripts last written before the period join their active conversation 
   age(root, ...stale);
   const { conversations, scanned, unknownTypes, malformedRecords } = read(root);
   assert.deepStrictEqual(conversations.map(({ members, project, scripted }) => ({ members: members.map((path) => path.slice(root.length + 1)), project, scripted })), [
-    { members: ["app/s1.jsonl", "app/s1/subagents/agent-a1.jsonl", "app/s1/subagents/agent-a0.jsonl"], project: "/work/app", scripted: true },
+    {
+      members: ["app/s1.jsonl", "app/s1/subagents/agent-a1.jsonl", `${nested}/agent-a8.jsonl`, "app/s1/subagents/agent-a0.jsonl", `${nested}/agent-a7.jsonl`],
+      project: "/work/app", scripted: true,
+    },
     { members: ["rollout-root.jsonl", "rollout-leaf.jsonl", "rollout-middle.jsonl"], project: "/work/app", scripted: false },
   ]);
-  assert.deepStrictEqual([scanned, unknownTypes, malformedRecords], [2, {}, 0]);
+  assert.deepStrictEqual([scanned, unknownTypes, malformedRecords], [3, {}, 0]);
 });
 
 test("a message queued while Claude works keeps its conversation in the period", () => {
