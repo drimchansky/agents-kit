@@ -561,6 +561,23 @@ test("text a host adds in the user's name is injected, while a user who quotes i
   assert.strictEqual(lines[1][0], `f1:2 injected: # AGENTS.md instructions for /a <INSTRUCTIONS>${"r".repeat(74)}…`);
 });
 
+test("context Codex puts before a message is injected, and the request after it stays the user's", () => {
+  const tabs = "- component.tsx: src/component.tsx\n".repeat(30);
+  const ide = `# Context from my IDE setup:\n\n## Active selection of the file:\n## My request for Codex:\nquoted\n## Open tabs:\n${tabs}\n## My request for Codex:\n`;
+  const root = corpus("codex-context", {
+    "a.jsonl": [
+      codexMeta("p"), codexMessage("user", `${ide}Revert the parser`), codexMessage("user", "## Referenced chats with Codex:\n- Old chat\n## My request for Codex:\nGo on"),
+      codexMessage("user", "Why does it say ## My request for Codex: there?"),
+    ],
+  });
+  const rows = views(root).texts["c001.txt"].split("\n").slice(2, -1);
+  assert.match(rows[0], /^f1:2 injected: # Context from my IDE setup: [^…]+…$/);
+  assert.deepStrictEqual(rows.slice(1), [
+    "f1:2 user: Revert the parser", "f1:3 injected: ## Referenced chats with Codex: - Old chat", "f1:3 user: Go on",
+    "f1:4 user: Why does it say ## My request for Codex: there?",
+  ]);
+});
+
 test("a Claude view shows compactions, failed hooks and turns a hook stopped, and no hook that passed", () => {
   const record = (type: string, extra: object) => ({ type, sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", ...extra });
   const hook = (type: string, extra: object = {}) => record("attachment", { attachment: { type, hookName: "PostToolUse:Bash", hookEvent: "PostToolUse", ...extra } });
@@ -616,7 +633,7 @@ test("a Codex view shows calls, failures and stops, and a child's starts after i
       codex("event_msg", { type: "item_completed", item: { type: "CommandExecution", status: "failed", exit_code: 3, aggregated_output: "inner failure" } }),
       codex("event_msg", { type: "item_completed", item: { type: "CommandExecution", status: "completed", exit_code: 0, aggregated_output: "fine" } }),
       codex("event_msg", { type: "turn_aborted", reason: "interrupted" }), codex("event_msg", { type: "turn_aborted", reason: "replaced" }),
-      codex("event_msg", { type: "stream_error", message: "lost connection" }), codex("compacted", { message: "summary" }),
+      codex("event_msg", { type: "task_complete", error: { message: "lost connection" } }), codex("compacted", { message: "summary" }),
       codex("response_item", { type: "agent_message", author: "/root", recipient: "/root/r1", content: [{ type: "input_text", text: "Review this" }] }),
       codexUsage("r1", 5),
     ],
@@ -630,7 +647,7 @@ test("a Codex view shows calls, failures and stops, and a child's starts after i
   assert.deepStrictEqual(rows.slice(2), [
     "f1:3 user: Fix it", "f1:4 assistant: Looking", "f1:5 tool exec ls", "f1:7 tool exec bad", "f1:8 failed exec: Script failed boom",
     'f1:9 tool shell {"cmd":"false"}', "f1:10 failed shell: exit 2 no such file", "f1:11 failed shell: exit 7 denied",
-    "f1:13 failed CommandExecution: exit 3 inner failure", "f1:15 event: turn aborted interrupted", "f1:17 event: stream_error lost connection",
+    "f1:13 failed CommandExecution: exit 3 inner failure", "f1:15 event: turn aborted interrupted", "f1:17 event: turn failed lost connection",
     "f1:18 event: compacted", "f1:19 agent /root to /root/r1: Review this",
     `f2 = ${join(root, "b-child.jsonl")} (subagent, from 2026-03-11 13:00, unknown tokens)`, "f2:4 assistant: Child work", "",
   ]);
@@ -652,6 +669,17 @@ function codexRows(name: string, records: readonly object[]): string[] {
   const { texts } = views(corpus(name, { "a.jsonl": [codexMeta("p"), codexMessage("user", "Go"), ...records] }));
   return texts["c001.txt"].split("\n").slice(3, -1).filter((row) => !/^f1:\d+ tool /.test(row));
 }
+
+test("only a Codex turn that ended on an error shows its end, and a stopped turn keeps its error", () => {
+  const rows = codexRows("codex-turn-ends", [
+    codex("event_msg", { type: "task_complete", last_agent_message: "Done" }), codex("event_msg", { type: "task_complete", error: null }),
+    codex("event_msg", { type: "task_complete", error: { message: `usage limit ${"x".repeat(500)}` } }),
+    codex("event_msg", { type: "turn_aborted", reason: "budget_limited", error: { message: "no budget left" } }),
+  ]);
+  assert.strictEqual(rows.length, 2);
+  assert.match(rows[0], /^f1:5 event: turn failed usage limit x{388}…$/);
+  assert.strictEqual(rows[1], "f1:6 event: turn aborted budget_limited no budget left");
+});
 
 test("a declined Codex command or patch shows once, with what was declined", () => {
   const rows = codexRows("codex-declined", [

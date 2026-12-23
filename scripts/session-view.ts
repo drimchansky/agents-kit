@@ -38,6 +38,8 @@ const AGENT_REPORT_FRAME = /^[ \t]*\[Subagent hand-back\][\s\S]*?The report foll
 const TASK_NOTICE = /^(?:\[SYSTEM NOTIFICATION[\s\S]*?)?<task-notification>([\s\S]*)<\/task-notification>/;
 const REPORT_SENT_APART = "This agent's report was delivered to you as a message";
 const HOST_WRAPPER = /^\s*(?:<(environment_context|agent_message_board_notification|skill|turn_aborted|subagent_notification|recommended_plugins|goal_context|external_[^>]+|local-command-(?:caveat|stdout|stderr))>[\s\S]*<\/\1>|<(codex_internal_context|hook_prompt)\s[\s\S]*<\/\2>|<bash-stdout>[\s\S]*<\/bash-std(?:out|err)>|# AGENTS\.md instructions[\s\S]*<\/INSTRUCTIONS>)\s*$/i;
+const CODEX_CONTEXT = /^\s*(?:# Context from my IDE setup:|## Referenced chats with Codex:)/;
+const CODEX_REQUEST = "## My request for Codex:";
 const FAILED_HOOKS = new Set(["hook_non_blocking_error", "hook_error_during_execution"]);
 const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"]);
 const CLAUDE_ANSWERS = "Your questions have been answered: ";
@@ -462,9 +464,16 @@ function codexEvents(payload: JsonObject, tools: ReadonlyMap<string, string>, re
     const code = typeof item.exit_code === "number" ? `exit ${item.exit_code} ` : "";
     return [`${label}: ${cut(`${code}${reason}`, FAILURE_LIMIT)}`];
   }
-  if (type === "turn_aborted" && payload.reason !== "replaced") return [`event: turn aborted ${cut(string(payload.reason), TEXT_LIMIT)}`];
-  if (type === "error" || type === "stream_error") return [`event: ${type} ${cut(string(payload.message), TEXT_LIMIT)}`];
+  const error = string(object(payload.error).message);
+  if (type === "turn_aborted" && payload.reason !== "replaced") return [`event: turn aborted ${cut(`${string(payload.reason)} ${error}`, TEXT_LIMIT)}`];
+  if (type === "task_complete" && error) return [`event: turn failed ${cut(error, TEXT_LIMIT)}`];
   return [];
+}
+
+function splitCodexText(text: string): { injected: string; words: string } {
+  if (HOST_WRAPPER.test(text)) return { injected: text, words: "" };
+  const at = CODEX_CONTEXT.test(text) ? text.lastIndexOf(CODEX_REQUEST) : -1;
+  return at === -1 ? { injected: "", words: text } : { injected: text.slice(0, at), words: text.slice(at + CODEX_REQUEST.length) };
 }
 
 function codexEntries(record: JsonObject, tools: Map<string, string>, reported: Set<string>): string[] {
@@ -475,11 +484,11 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
   if (record.type !== "response_item") return [];
   if (type === "message" || type === "agent_message") {
     if (payload.role === "developer" || payload.role === "system") return [];
-    const blocks = Array.isArray(payload.content) ? payload.content.map(object) : [];
-    const injected = payload.role === "user" ? blocks.filter((block) => HOST_WRAPPER.test(string(block.text))) : [];
-    const text = textOf(blocks.filter((block) => !injected.includes(block)));
+    const texts = Array.isArray(payload.content) ? payload.content.map((block) => textOf([block])) : [];
+    const parts = texts.map((text) => payload.role === "user" ? splitCodexText(text) : { injected: "", words: text });
+    const words = parts.map((part) => part.words).join("\n");
     const speaker = type === "message" ? string(payload.role) : `agent ${string(payload.author)} to ${string(payload.recipient)}`;
-    return [...injected.map((block) => said("injected", string(block.text))), ...(text.trim() ? [said(speaker, text)] : [])];
+    return [...parts.filter(({ injected }) => injected).map(({ injected }) => said("injected", injected)), ...(words.trim() ? [said(speaker, words)] : [])];
   }
   if (type.endsWith("_call_output")) {
     const tool = tools.get(string(payload.call_id)) ?? "tool";

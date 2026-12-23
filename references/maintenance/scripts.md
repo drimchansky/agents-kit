@@ -244,6 +244,8 @@ Contract: `references/scripts/session-view.md`.
 
 **Why failures come from three places in a Codex log.** Codex runs most commands inside its `exec` tool, whose own output says `Script completed` even when an inner command failed. Only the `item_completed` event reports that failure. Direct tool outputs carry an exit header or a JSON envelope. A tool that never ran returns a plain sentence, so `CODEX_FAILURE` lists Codex's own sentences and matches only the start of the text. A looser pattern flagged results such as `No tests failed`. Output that merely quotes an old failure stays out too.
 
+**Why a failed Codex turn comes from its last record.** Codex shows errors and stream errors on screen but never writes those events to a log. Only the `error` field on `task_complete` or `turn_aborted` keeps the message.
+
 **Why the event wins over the output.** A direct call that fails leaves both, with the call's ID on each. The event comes first and is the only record of a failed MCP call, so the helper shows it and skips the output.
 
 **Why agent reports are unwrapped.** Claude hands over an agent's report inside a user record, a queued attachment or a task notice. The host's own text around it is longer than the cut, so a plain cut showed only that text. When a report arrives as a separate message, the notice repeats a pointer to it (`REPORT_SENT_APART`), which the view drops. A note above the report keeps its own entry, or a long note would hide the report. If a host changes this wrapper, the entry falls back to the plain cut.
@@ -251,6 +253,8 @@ Contract: `references/scripts/session-view.md`.
 **Why a refusal and an answer count as the user's words.** Both reach the log as tool results. Claude opens a refusal with 194 fixed characters, which left no room for the user's own under the failure limit. A successful result is otherwise dropped, and an answer with it. `CLAUDE_REFUSAL` matches that opening exactly, so a refusal without words stays a plain failure.
 
 **Why `injected` needs the whole wrapper.** `HOST_WRAPPER` matches a block that one host wrapper fills from start to end. A user who quotes a tag keeps the `user` label. Its Codex names follow `startsUserTurn` in `references/hooks/codex-compact.mts`, except `user_shell_command`, which holds a command the user typed. Change both together.
+
+**Why some Codex messages are split.** Codex puts editor context or referenced chats before the user's request in the same text. A plain cut showed only that context, as the user's words. The split takes the last `CODEX_REQUEST`, as Codex does, because a selected file can hold the marker too.
 
 **Why the prompts explain an interrupted subagent.** Claude writes the same `[Request interrupted by user]` when a coordinator stops its subagent. The record does not tell the two apart, so the helper shows it unchanged.
 

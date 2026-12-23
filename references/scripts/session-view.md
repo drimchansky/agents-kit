@@ -50,13 +50,13 @@ Every entry is one line that starts with its transcript and source line. `f2:140
 
 - `user:`, `assistant:`: a message, cut to 400 characters.
 - `user (refused <tool>):`: what the user said when they refused a Claude call. `user (answered <tool>):`: their answers to a question tool, with any note they added.
-- `queued:`: a message sent to Claude while it was working. `injected:`: text the host added in the user's name, such as a skill body, a reminder, a compaction summary or a command's output. It is cut to 120 characters, enough to name it.
+- `queued:`: a message sent to Claude while it was working. `injected:`: text the host added in the user's name, such as a skill body, a reminder, a compaction summary, a command's output or the editor context Codex puts before a message. It is cut to 120 characters, enough to name it.
 - `agent <id>:`: a report or message from another Claude agent, without the text the host wraps around it. A note sent with a report comes first, as its own entry. Between Codex agents the label is `agent <author> to <recipient>:`.
 - `task:`: a notice that a background command, a monitor or an agent stopped or has news, with the report the notice carries.
 - `tool <name> <input>`: a call, with its input cut to 120 characters. In a longer input, a long path keeps only its last two parts, as in `…/scripts/setup.ts`.
 - `failed <name>: <output>`: a failed result, cut to 200 characters.
 - `declined <name>: <input>`: a Codex command or patch that never ran, because the user or a policy refused it. The log does not say which.
-- `event:`: a compaction, or a turn that was stopped. In a Codex log also a stream error, and in a Claude log also a hook that failed.
+- `event:`: a compaction, or a turn that was stopped. In a Codex log also a turn that ended on an error, with its message, and in a Claude log also a hook that failed.
 
 Whitespace collapses to single spaces, and `…` ends a text that was cut. Reports, notices and the user's answers are cut at 400 characters too. Other successful results, reasoning, developer messages and copied Codex history are left out. Open the transcript at the named line to read the rest.
 
