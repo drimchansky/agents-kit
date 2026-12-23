@@ -36,4 +36,4 @@ Without a named destination, omit parent and do not search for a home. Otherwise
 
 ### 4. Create and report
 
-Create one page unless more were requested. Report title, Private/named placement, the tool-returned URL, and one line describing contents. Do not construct the URL or paste the page into chat. Use lists rather than tables in the report.
+Create one page unless more were requested. Report title, Private/named placement, the tool-returned URL, and one line describing contents. Do not construct the URL or paste the page into chat.

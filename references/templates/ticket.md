@@ -2,7 +2,7 @@
 
 ## Context
 
-<1–3 sentences: the problem and why it matters now — enough to act on cold, no more>
+<the problem and why it matters now — enough to act on cold, no more>
 
 ## Description
 

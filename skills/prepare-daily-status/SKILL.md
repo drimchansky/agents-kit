@@ -43,7 +43,7 @@ Other sources enrich its items with links, current status labels, event times, c
 
 Enrich the doc from Slack, Jira, Granola, GitHub, Notion, Calendar, and the connected incident tracker through available tools.
 Reuse evidence already read in the session; refresh mutable states before delivery.
-Gather independent sources in parallel with read-only agents when available. Give each agent one source, the shared identity, date window, attribution rules, and the doc's task list.
+Query independent sources in parallel. Use a read-only agent only for a source with a lot to read, such as a busy Slack window. Give each agent one source, the shared identity, date window, attribution rules, and the doc's task list.
 Request dated facts, current states, citations, coverage limits, and relevant work the doc omits. Keep drafting and delivery with the coordinating agent.
 Merge their evidence into the doc's items by task, retaining source links and event times. Count the same work once across messages, meetings, documents, and tracker records.
 Follow pagination and investigate relevant linked threads, issues, PRs, documents, and incidents.

@@ -18,7 +18,7 @@ Resolve task folders and slugs per `./references/workflow/task-layout.md` § *Di
 Use supplied Jira tickets or pasted context directly.
 Read group context root-to-task per `./references/workflow/task-store.md` § *Shared group context*, then each task's ticket, context, and latest result. Use plans to explain intent, not to establish delivered behavior.
 Reuse session evidence and follow relevant source links when facts are missing or conflicting.
-For independent tasks, use read-only agents when available. Assign each its source and combine their findings into one announcement.
+Read the tasks directly when their files are short. Give a task its own read-only agent only when its sources are long, such as a large result or many linked PRs. Combine all findings into one announcement.
 
 Establish the release version from supplied context or release/tag metadata, and confirm it covers the announced changes.
 Identify each change's user-visible outcome, limitations, Jira URL, owner, and deployment evidence.

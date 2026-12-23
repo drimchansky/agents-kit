@@ -187,7 +187,7 @@ State that an old-line finding is only a candidate miss because a newer change e
 
 ## Output
 
-Use lists, not tables. Confine writes to the resolved kit/task roots, listed linked worktrees, state directory, and confirmed installation homes, apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*). Apply the narrower phase-specific scopes above.
+Confine writes to the resolved kit/task roots, listed linked worktrees, state directory, and confirmed installation homes, apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*). Apply the narrower phase-specific scopes above.
 
 - **Targets:** resolved kit and task roots with labels and each missing task root marked as skipped.
 - **Format:** `N conformant, M structurally-fixable, K needs-judgment`; each issue and whether fixes applied or were declined. Include strays and unsupported expected rules. Report a missing canonical root as no sweep.

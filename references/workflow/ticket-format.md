@@ -21,7 +21,7 @@ A ticket names the functional output required and what a user, caller, or operat
 Copy-ready shape: `../templates/ticket.md`.
 
 - **Title**: an imperative line naming the outcome ("Export the accounts table's current filter as CSV", not "CSV work").
-- **Context**: one to three sentences on the problem and why it matters now.
+- **Context**: the problem and why it matters now, as briefly as a cold reader allows.
 - **Description**: the functional output required. Add **In scope** / **Out of scope** bullets when the boundary is not obvious.
 - **Acceptance Criteria**: the observable outcomes that decide "done": the main flow, plus the failure or edge behavior the requester cares about.
 - **References**: optional requester-provided links, specs, or ticket IDs. Omit when empty.

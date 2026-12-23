@@ -12,4 +12,4 @@ Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not alre
 
 ## Rules
 
-Translate meaning in context while matching the source tone. Give the two best variations for ambiguous phrases. Use lists rather than Markdown tables.
+Translate meaning in context while matching the source tone. Give the two best variations for ambiguous phrases.

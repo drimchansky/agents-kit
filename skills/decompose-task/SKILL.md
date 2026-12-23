@@ -47,7 +47,7 @@ Run `./references/workflow/decomposition.md` § *Materialization contract* per p
 
 ## Output
 
-Lists, never tables. Report; do not paste the tickets.
+Report; do not paste the tickets.
 
 - **Materialized parts**: per part, folder path, ticket title, and, when a Jira mapping exists, the disposition (*absorb into `<KEY>`*, the ticket body doubling as that key's paste-ready description, or *needs-new* with the parent named).
 - **Assumptions and open items**: anything inferred while drafting, plus the gate-nothing items carried from the proposal.

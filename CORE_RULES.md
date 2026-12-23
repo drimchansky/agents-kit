@@ -8,7 +8,7 @@ Explicit requirements and invariants prevail over project patterns. Otherwise, f
 
 Outside the classes below, settle technical and routing choices yourself. Within the area in scope (the plan's Scope or the reviewed files), fix root causes, consolidate duplicates, and remove dead code. If a complete fix extends outside that area, ask whether to extend scope or defer the outside part. Add no speculative options, parameters, extension points, or configurability nobody asked for, and generalize only for a demonstrated shared requirement.
 
-Ask before impactful or consequential choices: user-facing changes (what users see or receive), scope, user intent (including meaning-changing wording), spend, landing on the default branch or another task root, or significant technical impact. Use the domain’s impact criteria, otherwise shared-interface or hard-to-reverse changes. Commits, pushes, posts, and publication require authorization.
+Ask before impactful or consequential choices: user-facing changes (what users see or receive), scope, user intent (including meaning-changing wording), spend, landing on the default branch or another task root, or significant technical impact. Use the domain’s impact criteria, otherwise shared-interface or hard-to-reverse changes. A user-facing change the request already settles needs no question. Commits, pushes, posts, and publication require authorization.
 
 Reopen decisions only for material new evidence or a crossed boundary. For pending decisions, follow `references/workflow/asking-questions.md`. Hold only dependent work. Report consequential assumptions and decisions in the final reply. Utility skills follow their own output and question rules.
 
