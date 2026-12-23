@@ -1,6 +1,7 @@
+import { releaseStateLock } from "../heavy-run/lock.ts";
 import { ownerGone } from "../process.ts";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -35,7 +36,7 @@ try {
     const queue = join(home, ".local/state/agents-kit/heavy-runs");
     const state = readFileSync(join(queue, "state.json"), "utf8");
     writeFileSync(join(home, "held.json"), state);
-    rmSync(join(queue, "lock"), { recursive: true });
+    releaseStateLock(join(queue, "lock"));
   }
 }
 process.exitCode = 3;
