@@ -82,6 +82,7 @@ const KIT_HOOKS = {
       { event: "PreCompact", entry: { hooks: [{ type: "command", command: `node -e '${PRE_COMPACT_HOOK_SCRIPT}'` }] } },
       sessionStartHook("claude"),
       { event: "SessionStart", entry: { hooks: [CLAUDE_WATCHDOG] } },
+      { event: "CwdChanged", entry: { hooks: [CLAUDE_WATCHDOG] } },
       { event: "FileChanged", entry: { hooks: [{ ...CLAUDE_WATCHDOG, asyncRewake: true }] } },
       { event: "SessionEnd", entry: { hooks: [CLAUDE_WATCHDOG] } },
     ],

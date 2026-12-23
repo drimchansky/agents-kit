@@ -1,16 +1,40 @@
 import { readFileSync } from "node:fs";
 import { channel } from "./watchdog.mts";
 
+const HOOK_GRACE_MS = 60_000;
+const POLL_MS = 1_000;
+
+function backup() {
+  const { CLAUDE_CODE_SESSION_ID, CLAUDE_PID, CODEX_SESSION_ID, CODEX_THREAD_ID } = process.env;
+  const routed = CODEX_SESSION_ID === undefined && CODEX_THREAD_ID === undefined;
+  const session = routed ? channel("claude", CLAUDE_CODE_SESSION_ID) : undefined;
+  const poll = () => {
+    try {
+      if (!session?.ready()) throw new Error();
+      if (CLAUDE_PID) process.kill(Number(CLAUDE_PID), 0);
+      const messages = session.collect(HOOK_GRACE_MS);
+      if (messages.length) console.log(messages.join("\n"));
+      else setTimeout(poll, POLL_MS);
+    } catch {
+      console.error("watchdog delivery unavailable");
+      process.exitCode = 1;
+    }
+  };
+  poll();
+}
+
 function main() {
   const input = JSON.parse(readFileSync(0, "utf8"));
   if (input.agent_id != null || input.session_id !== process.env.CLAUDE_CODE_SESSION_ID) return;
   const session = channel("claude", input.session_id);
   if (!session) return;
   switch (input.hook_event_name) {
-    case "SessionStart": {
+    case "SessionStart":
+    case "CwdChanged": {
       const signal = session.start();
+      const additionalContext = input.hook_event_name === "SessionStart" ? "agents-kit watchdog active" : undefined;
       if (signal) console.log(JSON.stringify({
-        hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: "agents-kit watchdog active", watchPaths: [signal] }
+        hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext, watchPaths: [signal] }
       }));
       break;
     }
@@ -29,4 +53,5 @@ function main() {
 
 process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
-try { main(); } catch {}
+if (process.argv[2] === "--wait") backup();
+else try { main(); } catch {}

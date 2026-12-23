@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { fixture, installedWatchdog } from "./fixtures/watchdog/direct.ts";
+import { publishNotice } from "./fixtures/watchdog/notice.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { delimiter, dirname, relative, resolve } from "node:path";
@@ -543,6 +544,24 @@ describe("direct checks", { concurrency: 3 }, () => {
       await replay(t, host);
     });
   }
+
+  test("the guide's backup command reports an uncollected notice from an installed home", async t => {
+    const home = fixture(t);
+    const { env, signal, collect, end } = await installedWatchdog("claude", home);
+    const program = recipe(directGuide, "claude-watchdog.mts");
+    const backup = async () => {
+      const { status, stdout, stderr } = await exec("/bin/sh", ["-c", program], {
+        ...home.options, env: { ...env, NODE_OPTIONS: "--require=./absent.cjs", NODE_V8_COVERAGE: home.file("coverage") }
+      });
+      return [status, stdout, stderr];
+    };
+    const notice = publishNotice(signal, "queued", 61_000);
+    assert.deepEqual(await backup(), [0, notice, ""]);
+    assert.ok(!existsSync(home.file("coverage")));
+    await collect();
+    await end();
+    assert.deepEqual(await backup(), [1, "", "watchdog delivery unavailable\n"]);
+  });
 
   function detached(args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) {
     const child = spawn(process.execPath, args, { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
