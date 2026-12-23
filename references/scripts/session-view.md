@@ -48,7 +48,7 @@ A view covers the parent and then each subagent. Its first line gives the conver
 
 Every entry is one line that starts with its transcript and source line. `f2:140` is line 140 of the file `f2` names. `(+7m)` after it marks a gap of a minute or more since the entry before.
 
-- `user:`, `assistant:`: a message, cut to 400 characters.
+- `user:`, `assistant:`: a message, cut to 400 characters. In a subagent's transcript, `user:` can also be its coordinating agent, such as the prompt that launched it.
 - `user (refused <tool>):`: what the user said when they refused a Claude call. `user (answered <tool>):`: their answers to a question tool, with any note they added.
 - `queued:`: a message sent to Claude while it was working. `injected:`: text the host added in the user's name, such as a skill body, a reminder, a compaction summary, a command's output or the editor context Codex puts before a message. It is cut to 120 characters, enough to name it.
 - `agent <id>:`: a report or message from another Claude agent, without the text the host wraps around it. A note sent with a report comes first, as its own entry. Between Codex agents the label is `agent <author> to <recipient>:`.

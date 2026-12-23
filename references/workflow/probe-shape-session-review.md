@@ -30,7 +30,8 @@ Each entry starts with its transcript and source line, such as f2:140. A line su
 "f2 = <path>" names the transcript. The first line of a view says scripted or typed.
 "…" ends a text that was cut. Only failures the host flagged are shown, so a call without one
 may still have failed. "[Request interrupted by user]" in a subagent can be its coordinator's
-stop, so on its own it is no correction from the user.
+stop, so on its own it is no correction from the user. A subagent's "user:" entry can also be its
+coordinator's words, such as the prompt that launched it.
 
 Mark what someone should act on, under one lens:
 - kit: a skill, rule or helper of agents-kit misled the agent, blocked it or cost the user effort
@@ -81,6 +82,7 @@ For each mark read the user's request, what was already decided or authorized, w
 how it recovered and how it ended. Read before the period when the context starts there. In a Codex
 subagent, history copied from its parent is not a new event. In a Claude subagent, check the parent
 before you call "[Request interrupted by user]" the user's stop: a coordinator's stop reads the same.
+A user message in any subagent can be its coordinator's words, such as the prompt that launched it.
 Report anything else you find on the way.
 
 A finding needs an actual deviation or a real saving, its consequence and something to do about it.
