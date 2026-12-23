@@ -1,6 +1,6 @@
 # Probe Prompt Shape: Session Review
 
-Use for `review-sessions`: one scout per batch of plain views, then one deep reader per marked conversation. Apply `./agent-fanout.md` § *Probe contract (every engine)*. Launch both on the `native` engine only (`./probe-engines.md`), because transcripts must stay with the vendor that already holds them. Both read whole files, so on Claude Code use a Plan agent. View format: `../scripts/session-view.md` § *Views*.
+Use for `review-sessions`: one scout per batch of plain views, then one deep reader per marked conversation. Apply `./agent-fanout.md` § *Probe contract (every engine)*. Launch both on the `native` engine only (`./probe-engines.md`), so transcripts reach no vendor except the running host's. Both read whole files, so on Claude Code use a Plan agent. View format: `../scripts/session-view.md` § *Views*.
 
 ## Lenses
 

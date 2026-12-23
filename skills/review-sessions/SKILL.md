@@ -14,7 +14,7 @@ Turn every Claude and Codex conversation of a period into a short, ranked list o
 
 The run writes one report page and two last-run markers under `~/.local/state/agents-kit/`, and removes its scratch directories. Edit no kit, memory, rule or task file. A finding names its change, and the user decides.
 
-Transcripts stay with the vendor that already holds them. Launch only the host's native subagents (`./references/workflow/probe-engines.md`), never a cross-vendor probe.
+Every transcript the run reads goes to the vendor of the host that runs it. That vendor therefore also receives the other host's conversations. Launch only the host's native subagents (`./references/workflow/probe-engines.md`), never a cross-vendor probe.
 
 ## Setup
 
@@ -25,8 +25,8 @@ Transcripts stay with the vendor that already holds them. Launch only the host's
 
     Without an argument, start at the instant in `~/.local/state/agents-kit/.review-sessions-last-run`. When that file is absent, invalid or names a future instant, use `7d`. For any other argument, ask what period is meant.
 
-    Print the period and where it came from before anything is read, such as `Period: since 2026-12-16 18:40, where the last run ended`.
-2. **Proposal.** A model-invoked run asks here and waits, before the helper starts. Name the sweep: every Claude and Codex conversation of that period, in every project, read by native subagents, one per 400 KB of view plus up to 20 deep readers. Name every write: the report page `~/.local/state/agents-kit/session-findings-<date>.html` and the marker `.review-sessions-last-run` beside it. Say that GitHub reads and the marker `.review-misses-last-run` wait for their own question. A typed run has passed this gate.
+    Print the period and where it came from before anything is read, such as `Period: since 2026-12-16 18:40, where the last run ended`. Name the readers on the next line, such as `Readers: Claude agents, for the Claude and the Codex conversations`.
+2. **Proposal.** A model-invoked run asks here and waits, before the helper starts. Name the sweep: every Claude and Codex conversation of that period, in every project, read by native subagents, one per 400 KB of view plus up to 20 deep readers. Say that this host's vendor also receives the other host's conversations. Name every write: the report page `~/.local/state/agents-kit/session-findings-<date>.html` and the marker `.review-sessions-last-run` beside it. Say that GitHub reads and the marker `.review-misses-last-run` wait for their own question. A typed run has passed this gate.
 3. **Run directory.** Make one private directory with `mktemp -d "<shared scratch root>/review-sessions-XXXXXX"` (`./references/workflow/agent-scratch.md` § *Assignment*). It holds unredacted transcript text. Remove it by its exact path on every exit, including a declined estimate and a failure. Stop any agent that still reads from it first.
 4. **Index and views.** Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*. Without it or Node, say so and stop. Contract: `./references/scripts/session-view.md`.
 
