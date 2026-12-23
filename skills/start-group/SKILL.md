@@ -1,6 +1,6 @@
 ---
 name: start-group
-description: Use when asked to open, create, or manage a task group. Drafts team status in chat, and questions with a Slack draft only on request. Never sends. Records reported sends and answers. Edits group and task context, tickets, and history. Leaves plans, goals, task creation, and archiving to their skills. Compacts, restructures, or creates group files only on confirmation.
+description: Use when asked to open, create, or manage a task group. Drafts team status in chat, and questions with a Slack draft only on request. Never sends. Records reported sends and answers. Edits group and task context, tickets, and history. Runs ready tasks in their own agterm sessions after you approve the batch. Leaves plans, goals, task creation, and archiving to their skills. Compacts, restructures, or creates group files only on confirmation.
 argument-hint: "[group path or name]"
 ---
 
@@ -13,6 +13,8 @@ Run one session on one task group until you ask to stop or the conversation ends
 File writes cover only the selected group's `GROUP_CONTEXT.md` and `GROUP_HISTORY.md` and the `CONTEXT.md`, `ticket.md`, and `history.md` of each task below it, outside Archive and Backlog. Those tasks include tasks in nested groups (§ *Change sets* step 1). § *Init* also creates the group's directory. § *Change sets* step 3 may create such a task's missing `CONTEXT.md`. Never write ancestor or nested group files, `DECISIONS.md`, or a task's other files. Never write through a `GROUP_CONTEXT.md`, `GROUP_HISTORY.md`, task folder, directory between a task and the group, or task `CONTEXT.md`, `ticket.md`, or `history.md` that is a symlink or other non-regular entry. While the group's `GROUP_CONTEXT.md` or `GROUP_HISTORY.md` is such an entry, a change set writes nothing and names that entry as unsupported. A skill the session runs under § *Lifecycle* writes under its own rules.
 
 If the selected directory contains a `GROUP_LOG.md` entry of any kind, report the group as needing hand repair. Do not open the entry or write any file in that group.
+
+A batch you approve opens agterm sessions that run tasks of this group (§ *Batches*). Those runs write under their own skills' rules.
 
 The only external write is a Slack draft you request under § *Draft*, using a draft tool only. Decline requests to send messages; never call a send or schedule tool.
 
@@ -302,11 +304,19 @@ Hand a request to create or archive a child to its skill, under that skill's own
 - **Create:** `prepare-ticket` for one child, given a new folder inside the group's directory, or `decompose-task` for several, given the group's directory as the parent.
 - **Archive:** `archive-task`.
 - Parking an unstarted child is a manual move outside the session (`./references/workflow/task-backlog.md`).
-- A run the session starts on your request is model-invoked (`./references/workflow/skill-conventions.md` § *The invocation gate*). A confirm-gated skill on that section's roster proposes its run, and nothing moves before your confirmation.
+- A run the session starts on your request is model-invoked (`./references/workflow/skill-conventions.md` § *The invocation gate*). The exception is a run of an approved batch, whose command counts as typed (§ *Batches*). A confirm-gated skill on that section's roster proposes its run, and nothing moves before your confirmation.
 - Report the skill's output as printed, including a refusal.
 - When the run adds or removes a direct child task, rebuild the Scope drift from disk as § *Brief* step 6 does. For each added or removed child that drift names, offer a change set that adds or removes its Scope line. Apply an accepted offer as an instruction under § *Change sets*.
 - Moving an existing task into the group is a manual move, outside the session (`./references/workflow/task-relocation.md` § *3. Report*).
 
+## Batches
+
+When you ask to start, run or work through tasks of the group, follow `./references/workflow/group-batches.md`. It proposes one ordered batch and opens nothing before you approve it. Each task then runs in its own agterm session under this one. The session prints one line per task and starts the next ready task when a place is free. <!-- cold -->
+
+This needs Claude Code inside agterm with its status hooks. Without them, name the missing part. Everything else in this skill works as before.
+
 ## Stop
+
+When a batch runs, first take `./references/workflow/group-batches.md` § *Stop*. <!-- cold -->
 
 When you ask to stop, apply nothing still pending. Reply with each held question, each held `GROUP_CONTEXT.md` line, each `choose-approach` flag, and each decision to record in `DECISIONS.md` or an ancestor group's Decisions list, the edits waiting on each, and each plan or goals flag from the session.

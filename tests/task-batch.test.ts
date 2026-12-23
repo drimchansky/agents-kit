@@ -148,29 +148,29 @@ async function launched(kit: Fixture, args: readonly string[], brief = ""): Prom
 }
 
 describe("start", { concurrency: 8 }, () => {
-  const TOKEN = ["--token", "08-dialog"];
   const launches: { name: string; args: string[]; brief?: string; expected: string[] }[] = [
-    { name: "Claude plans", args: ["--stage", "plan"], expected: ["claude", "/plan-task 08-dialog"] },
-    { name: "Claude reviews", args: ["--stage", "review"], expected: ["claude", "/review-task 08-dialog"] },
-    { name: "Claude implements", args: ["--stage", "implement"], expected: ["claude", "/implement-task 08-dialog"] },
-    { name: "Claude with Codex executors plans without the executor flag", args: ["--stage", "plan", "--agent", "claude-codex"], expected: ["claude", "/plan-task 08-dialog"] },
-    { name: "Claude with Codex executors reviews without the executor flag", args: ["--stage", "review", "--agent", "claude-codex"], expected: ["claude", "/review-task 08-dialog"] },
+    { name: "Claude plans", args: ["--stage", "plan"], expected: ["claude", "/plan-task TASK"] },
+    { name: "Claude reviews", args: ["--stage", "review"], expected: ["claude", "/review-task TASK"] },
+    { name: "Claude implements", args: ["--stage", "implement"], expected: ["claude", "/implement-task TASK"] },
+    { name: "Claude with Codex executors plans without the executor flag", args: ["--stage", "plan", "--agent", "claude-codex"], expected: ["claude", "/plan-task TASK"] },
+    { name: "Claude with Codex executors reviews without the executor flag", args: ["--stage", "review", "--agent", "claude-codex"], expected: ["claude", "/review-task TASK"] },
     {
       name: "Claude with Codex executors implements with the executor flag after the brief",
       args: ["--stage", "implement", "--agent", "claude-codex", "--model", "opus", "--effort", "xhigh"], brief: "Use the dev group.\n\nDon't touch prod.\n",
-      expected: ["claude", "--model", "opus", "--effort", "xhigh", "/implement-task 08-dialog Use the dev group. Don't touch prod. -e codex"],
+      expected: ["claude", "--model", "opus", "--effort", "xhigh", "/implement-task TASK Use the dev group. Don't touch prod. -e codex"],
     },
-    { name: "Codex plans", args: ["--stage", "plan", "--agent", "codex"], expected: ["codex", "$plan-task 08-dialog"] },
-    { name: "Codex reviews", args: ["--stage", "review", "--agent", "codex"], expected: ["codex", "$review-task 08-dialog"] },
+    { name: "Codex plans", args: ["--stage", "plan", "--agent", "codex"], expected: ["codex", "$plan-task TASK"] },
+    { name: "Codex reviews", args: ["--stage", "review", "--agent", "codex"], expected: ["codex", "$review-task TASK"] },
     {
       name: "Codex implements with a model, an effort and a brief", args: ["--stage", "implement", "--agent", "codex", "--model", "gpt-6.3-astra", "--effort", "high"],
-      brief: "Say \"done\" & stop; $HOME stays text", expected: ["codex", "--model", "gpt-6.3-astra", "-c", 'model_reasoning_effort="high"', "$implement-task 08-dialog Say \"done\" & stop; $HOME stays text"],
+      brief: "Say \"done\" & stop; $HOME stays text", expected: ["codex", "--model", "gpt-6.3-astra", "-c", 'model_reasoning_effort="high"', "$implement-task TASK Say \"done\" & stop; $HOME stays text"],
     },
   ];
   for (const { name, args, brief, expected } of launches) {
     test(name, async () => {
       const kit = fixture();
-      assert.deepStrictEqual(await launched(kit, ["--task", kit.task("08-dialog"), ...TOKEN, ...args], brief), expected);
+      const task = kit.task("08-dialog");
+      assert.deepStrictEqual(await launched(kit, ["--task", task, ...args], brief), expected.map((part) => part.replace("TASK", task)));
     });
   }
 
@@ -275,8 +275,9 @@ describe("start", { concurrency: 8 }, () => {
 
   test("a dry run prints the launch and opens nothing", async () => {
     const kit = fixture();
-    await run(["start", "--task", kit.task("08-dialog"), "--stage", "implement", "--agent", "claude-codex", ...TOKEN, "--cwd", kit.repository, "--dry-run"], kit.host);
-    assert.deepStrictEqual(kit.output, [`session: 08-dialog\nfolder: ${kit.repository}\ncommand: claude '/implement-task 08-dialog -e codex'\n`]);
+    const task = kit.task("08-dialog");
+    await run(["start", "--task", task, "--stage", "implement", "--agent", "claude-codex", "--cwd", kit.repository, "--dry-run"], kit.host);
+    assert.deepStrictEqual(kit.output, [`session: 08-dialog\nfolder: ${kit.repository}\ncommand: claude '/implement-task ${task} -e codex'\n`]);
     assert.deepStrictEqual(kit.opened(), []);
   });
 });
@@ -340,6 +341,8 @@ describe("status", { concurrency: 8 }, () => {
     { name: "a finished plan", plan: { status: "done", done: 3 }, expected: "finished · done" },
     { name: "a parked plan whose session still runs a leftover server", plan: { status: "in-review", done: 3 }, sessions: [companion(WORK, "active", 50)], expected: "finished · in review" },
     { name: "a task that hasn't started", plan: { status: "to-do" }, args: ["--waits", "07-list, which isn't merged"], expected: "next · waits on 07-list, which isn't merged" },
+    { name: "an approved plan that waits for a place beside its stopped review session", plan: { status: "to-do" }, sessions: [companion(REVIEW, "completed")], args: ["--waits", "a free place"], expected: "next · waits on a free place" },
+    { name: "a waiting task whose user still works in its review session", plan: { status: "to-do" }, sessions: [companion(REVIEW, "active")], args: ["--waits", "a free place"], expected: "working · plan review" },
     { name: "an unfinished plan the batch hasn't started", plan: { status: "executing", done: 1 }, args: ["--waits", "a free place"], expected: "next · waits on a free place" },
     { name: "an executing plan without a session", plan: { status: "executing", done: 1 }, expected: "session closed · step 2 of 3" },
     { name: "a planning task without a session", args: ["--stage", "plan"], expected: "session closed · planning" },

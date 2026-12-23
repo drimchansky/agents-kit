@@ -298,6 +298,22 @@ Overlapping registrations can find one folder through several paths. Key matches
 
 Store-walk behavior and fence/status mirrors follow § *`scripts/health-check.ts`*.
 
+## `scripts/task-batch.ts` and `scripts/agterm.ts`
+
+Contract: `references/scripts/task-batch.md`.
+
+**Why agterm has its own file.** Only `scripts/agterm.ts` runs `agtermctl`, reads its session list and looks for its status hooks. Another terminal would replace that file alone. It fails on a missing field or an unknown status, because a guess could show a stopped task as working.
+
+**Why the launch goes through a file.** A terminal accepts at most 1,024 bytes of typed input per line, and a brief can be longer. `agtermctl session new --command` has no such limit, but it closes the session when the agent exits. The launch file deletes itself before it starts the agent.
+
+**Why every command names the window.** Without `--window`, `agtermctl` uses the frontmost window, which is often not the group's.
+
+**Why there is no state file.** Session names carry the task and its stage, so the open sessions are the record. A file could disagree with them. `watch` gets what was already printed as short fingerprints, which survive a compaction in one line.
+
+**Why an empty status isn't always a stop.** agterm soon clears the status of a stopped session, for example when the user looks at it, but keeps its time. A session without a status time never ran an agent, so it waits for the user even when its plan is ready.
+
+**Why `watch` needs two equal readings.** The status can flip for a moment between two hook calls. Its 5-second interval keeps the delay small.
+
 ## `scripts/task-state.ts`
 
 Contract: `references/scripts/task-state.md`.

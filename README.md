@@ -4,7 +4,7 @@ My personal collection of skills, agents, and workflows for Claude Code, Codex, 
 
 ## Features
 
-- **Planning and tasks:** refine ideas, plan work, and keep context and results across sessions.
+- **Planning and tasks:** refine ideas, plan work, and keep context and results across sessions. A [group session](./skills/start-group/SKILL.md) can run its ready tasks in their own [agterm](https://agterm.com) sessions.
 - **Implementation and agents:** execute plans, or make changes of any size directly without a plan.
 - **[Reviews](./skills/review-code/SKILL.md) and Git:** review code and docs, verify findings, and manage commits and rebases.
 - **Writing:** tickets, status updates, diagrams, proofreading, dictation, and translation.

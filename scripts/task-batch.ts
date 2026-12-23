@@ -19,7 +19,7 @@ const SKILLS: Readonly<Record<Stage, string>> = { plan: "plan-task", review: "re
 const NAME_SUFFIXES: Readonly<Record<Stage, string>> = { plan: " · plan", review: " · review", implement: "" };
 const USAGE = [
   "usage: node scripts/task-batch.ts start --task <folder> --stage plan|review|implement --cwd <repository>",
-  "         [--agent claude|claude-codex|codex] [--model <model>] [--effort <effort>] [--token <token>] [--brief-stdin] [--dry-run]",
+  "         [--agent claude|claude-codex|codex] [--model <model>] [--effort <effort>] [--brief-stdin] [--dry-run]",
   "       node scripts/task-batch.ts status (--task <folder> [--stage plan|review|implement | --waits <reason>])...",
   "       node scripts/task-batch.ts watch (--task <folder> [--stage plan|review|implement | --waits <reason>])... [--seen <states>]",
 ].join("\n");
@@ -45,7 +45,7 @@ export interface Host {
 export interface Launch {
   readonly agent: Agent;
   readonly stage: Stage;
-  readonly token: string;
+  readonly task: string;
   readonly brief: string;
   readonly model?: string;
   readonly effort?: string;
@@ -99,11 +99,11 @@ function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-export function launchCommand({ agent, stage, token, brief, model, effort }: Launch): string[] {
+export function launchCommand({ agent, stage, task, brief, model, effort }: Launch): string[] {
   const isCodex = agent === "codex";
   const prompt = [
     `${isCodex ? "$" : "/"}${SKILLS[stage]}`,
-    /[\s"'`]/.test(token) ? JSON.stringify(token) : token,
+    /[\s"'`]/.test(task) ? JSON.stringify(task) : task,
     brief.trim().replace(/\s*\n\s*/g, " "),
     agent === "claude-codex" && stage === "implement" ? "-e codex" : "",
   ].filter((part) => part !== "").join(" ");
@@ -132,6 +132,10 @@ function taskSession(task: string, sessions: readonly TerminalSession[], from: S
     if (session !== undefined) return { session, stage };
   }
   return null;
+}
+
+function isAgentBusy({ activity }: TerminalSession): boolean {
+  return activity === "working" || activity === "asking";
 }
 
 function readFile(path: string): string | null {
@@ -208,8 +212,9 @@ function describe({ task, stage: started, waits }: BatchTask, sessions: readonly
   if (finished !== undefined) return state("finished", `finished · ${finished}`, finished);
 
   const isBlocked = files.kind === "planned" && files.status === "blocked";
+  const isBusy = open !== null && isAgentBusy(open.session);
+  if (waits !== null && !isBusy) return state("next", `next · waits on ${waits}`);
   if (open === null) {
-    if (waits !== null) return state("next", `next · waits on ${waits}`);
     if (isBlocked) return blocked();
     return state("closed", `session closed · ${progress(files, stage, false)}`, `${stage} ${checked}`);
   }
@@ -241,11 +246,10 @@ function refuseSecondSession(task: string, stage: Stage, sessions: readonly Term
   const open = taskSession(task, sessions);
   if (open === null) return;
   const isEarlier = STAGES.indexOf(open.stage) < STAGES.indexOf(stage);
-  const isBusy = open.session.activity === "working" || open.session.activity === "asking";
-  if (!isEarlier || isBusy) throw new Exit(1, `"${open.session.name}" is already open for this task; opened nothing`);
+  if (!isEarlier || isAgentBusy(open.session)) throw new Exit(1, `"${open.session.name}" is already open for this task; opened nothing`);
   const files = readTask(task);
   if (files.kind === "planned" && files.status !== "to-do") {
-    throw new Exit(1, `"${open.session.name}" is still open and the plan is already ${files.status}; opened nothing. Its work may belong to that session`);
+    throw new Exit(1, `"${open.session.name}" is still open and the plan is already ${files.status}; opened nothing. Its work may belong to that session; close it if it doesn't`);
   }
 }
 
@@ -285,7 +289,6 @@ async function start(args: readonly string[], host: Host): Promise<void> {
       agent: { type: "string", default: "claude" },
       model: { type: "string" },
       effort: { type: "string" },
-      token: { type: "string" },
       "brief-stdin": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
     },
@@ -299,7 +302,7 @@ async function start(args: readonly string[], host: Host): Promise<void> {
 
   const name = sessionName(task, stage);
   const command = launchCommand({
-    agent, stage, token: values.token ?? task, brief: values["brief-stdin"] ? await host.stdin() : "",
+    agent, stage, task, brief: values["brief-stdin"] ? await host.stdin() : "",
     model: values.model, effort: values.effort,
   });
   if (values["dry-run"]) {
