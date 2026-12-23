@@ -149,7 +149,7 @@ Re-check each classification before adopting it:
 
 Promote only the unsettled OPTIONS and NO-EVIDENCE candidates into numbered Questions. Their originating sections retain the finding and cite its question number. A settled candidate's originating section retains the finding and names the recommendation it adopts. Settled candidates still count as optioned on the outcome line.
 
-Also research inline when an engine is unavailable, a probe dies, or a question arrives after launch, including Step 8 candidates. Count only these under the outcome line's skipped segment, with reasons. Research rejected classifications inline too, counting them in the separate rejected-classification segment. A probe does not block the assessment; research remains required for every candidate. Use the exact outcome grammar in `./references/workflow/probe-shape-options-research.md`.
+Also research inline when a question that needs wide reading gets no probe answer: no engine is available, its probe dies, or it arises after the probes launch. Count only these under the outcome line's skipped segment, with reasons. Research rejected classifications inline too, counting them in the separate rejected-classification segment. A probe does not block the assessment; research remains required for every candidate. Use the exact outcome grammar in `./references/workflow/probe-shape-options-research.md`.
 
 ### 10. Apply the assessment
 
