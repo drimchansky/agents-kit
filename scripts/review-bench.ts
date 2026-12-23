@@ -5,8 +5,8 @@ import { constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { cp } from "node:fs/promises";
 import { devNull, homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { Control, runProcess, type ProcessResult, type RunOptions } from "./executor-run.ts";
 
@@ -253,6 +253,7 @@ const strings = (values: readonly unknown[]) => unique(values.filter(value => ty
 const resolved = (path: string) => existsSync(path) ? realpathSync(path) : path;
 const listDirectory = (path: string) => existsSync(path) ? readdirSync(path) : [];
 const writeJson = (path: string, value: unknown) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+const folderOf = (pull: Pull) => pull.nwo.split("/")[1];
 const resultsDir = (bench: Bench) => join(benchDir(bench), "results");
 
 function parseEvents(text: string): Record<string, unknown>[] {
@@ -523,17 +524,16 @@ function childRunner(signal?: AbortSignal): (options: ChildOptions) => Promise<{
 async function kitState(bench: Bench, host: Host): Promise<{ version: string; differences: string[] }> {
   const home = join(bench.home, host.home);
   const check = join(import.meta.dirname, "health-check.ts");
-  const [version, changed, added, report] = await Promise.all([
+  const [version, uncommitted, report] = await Promise.all([
     git(bench.kitRoot, ["log", "-1", "--format=%H", "--", ...INSTALLED_PATHS]),
-    git(bench.kitRoot, ["diff", "--name-only", "HEAD", "--", ...INSTALLED_PATHS]),
-    git(bench.kitRoot, ["ls-files", "--others", "--exclude-standard", "--", ...INSTALLED_PATHS]),
+    git(bench.kitRoot, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "--", ...INSTALLED_PATHS]),
     capture("the install check", process.execPath, [check, "--installs", bench.kitRoot, home], { env: bench.env }),
   ]);
   const { findings, unreadablePaths }: { findings: { path: string; detail: string }[]; unreadablePaths: string[] } = JSON.parse(report);
   return {
     version,
     differences: [
-      ...`${changed}\n${added}`.split("\n").filter(Boolean).map(path => `${path}: uncommitted in the checkout`),
+      ...uncommitted.split("\n").filter(Boolean).map(line => `${line.trim().replace(/^\S+\s+/, "")}: uncommitted in the checkout`),
       ...findings.filter(({ path, detail }) => !path.includes("/references/maintenance") && !detail.includes("is not a kit entry"))
         .map(({ path, detail }) => `${path}: ${detail}`),
       ...unreadablePaths.map(path => `${path}: cannot be read`),
@@ -642,7 +642,7 @@ export async function review(bench: Bench, options: ReviewOptions, log: Log, sig
 
   const places = new Map(asked.map(pull => {
     const work = join(bench.workRoot, randomBytes(6).toString("hex"));
-    return [pull, { dir: join(set, pull.key), work, repository: join(work, pull.nwo.split("/")[1]), session: randomUUID() }] as const;
+    return [pull, { dir: join(set, pull.key), work, repository: join(work, folderOf(pull)), session: randomUUID() }] as const;
   }));
   const allWork = [...places.values()].map(place => place.work);
   const runChild = childRunner(signal);
@@ -691,7 +691,8 @@ export async function review(bench: Bench, options: ReviewOptions, log: Log, sig
       const reviewers = outcome.logs.filter(entry => entry.isReviewer);
       if (outcome.reply !== null) writeFileSync(join(place.dir, "reply.md"), outcome.reply);
       if (outcome.refusal !== null) stop(outcome.refusal);
-      record.reason = signal?.aborted ? "interrupted" : failure(result, isLate, outcome, pins, options.minutes) ?? await kitChange();
+      const kitProblem = await kitChange();
+      record.reason = signal?.aborted ? "interrupted" : failure(result, isLate, outcome, pins, options.minutes) ?? kitProblem;
       record.counted = record.reason === null;
       record.model = unique(reviewers.flatMap(entry => entry.models)).join(", ") || null;
       record.effort = unique(reviewers.flatMap(entry => entry.efforts)).join(", ") || null;
@@ -720,7 +721,6 @@ export async function review(bench: Bench, options: ReviewOptions, log: Log, sig
       return;
     }
     if (stopReason === null) checkUsage();
-    if (stopReason === null) await kitChange();
     if (stopReason !== null) return;
     const record = await runReview(pull, { ...planned, otherWork: allWork.filter(work => work !== planned.work), startedAt: Date.now() });
     if (record.counted) counted += 1;
@@ -773,6 +773,7 @@ function labelOf(text: string): string | null {
 function reviewItems(reply: string): ReviewItem[] {
   const lines = reply.split("\n");
   let section: Severity | null = null;
+  let sectionDepth = 0;
   return lines.flatMap((text, index) => {
     const label = labelOf(text);
     if (/^(?:#|\*\*[^*]+\*\*:?$)/.test(text)) {
@@ -780,7 +781,10 @@ function reviewItems(reply: string): ReviewItem[] {
       const body = lines.slice(index + 1, next === -1 ? lines.length : next);
       if (label === null || text.startsWith("#") && body.some(line => labelOf(line) !== null)) {
         const group = LABELLED_LINE.exec(text)?.[1];
+        const depth = /^#*/.exec(text)![0].length;
+        if (group === undefined && section !== null && depth > sectionDepth) return [];
         section = group !== undefined ? severityOf(group) : /^\W*findings\b/i.test(text) ? "unstated" : null;
+        sectionDepth = depth;
         return [];
       }
     }
@@ -790,31 +794,50 @@ function reviewItems(reply: string): ReviewItem[] {
   });
 }
 
-async function repositoryPaths(bench: Bench, pull: Pull): Promise<{ changed: string[]; all: string[] }> {
+interface RepositoryPaths { readonly folder: string; readonly changed: readonly string[]; readonly all: readonly string[] }
+
+async function repositoryPaths(bench: Bench, pull: Pull): Promise<RepositoryPaths> {
   const root = repositoryDir(bench, pull);
   const [changed, atHead, atBase] = (await Promise.all([
     git(root, ["diff", "--name-only", "main...change"]), git(root, ["ls-tree", "-r", "--name-only", "change"]), git(root, ["ls-tree", "-r", "--name-only", "main"]),
   ])).map(output => output.split("\n"));
-  return { changed, all: unique([...atHead, ...atBase]) };
+  return { folder: folderOf(pull), changed, all: unique([...atHead, ...atBase]) };
 }
 
-function fullPath(written: string, { changed, all }: { changed: readonly string[]; all: readonly string[] }): string | null {
-  const path = written.replace(/^(?:\.?\/)+/, "");
-  if (path === "") return null;
-  if (all.includes(path)) return path;
-  for (const paths of [changed, all]) {
-    const matches = paths.filter(candidate => candidate.endsWith(`/${path}`));
-    if (matches.length === 1) return matches[0];
+function linkTarget(written: string, text: string): string {
+  const pathOf = (location: string) => location.replace(/\\(.)/g, "$1").replace(/`/g, "").replace(/(?::\d+(?:[-–:]\d+)?|#L\d+.*)$/, "");
+  const links = [...text.matchAll(/\[((?:\\.|[^\\\]])+)\]\(<?([^<>\s]+?)>?\)(?=[\s.,;:)*]|$)/g)];
+  const link = links.find(([, label]) => pathOf(label) === written);
+  return link === undefined ? written : pathOf(link[2]);
+}
+
+function spellings(written: string, folder: string): string[] {
+  const path = written.replace(/^(?:\.?\/)+|\/+$/g, "");
+  const start = `/${path}`.indexOf(`/${folder}/`);
+  return unique([path, start === -1 ? "" : path.slice(start + folder.length + 1)]).filter(Boolean);
+}
+
+function fullPath(written: string, { folder, changed, all }: RepositoryPaths): string | null {
+  const paths = spellings(written, folder);
+  const exact = paths.find(path => all.includes(path));
+  if (exact !== undefined) return exact;
+  for (const files of [changed, all]) {
+    for (const path of paths) {
+      const matches = files.filter(file => file.endsWith(`/${path}`));
+      if (matches.length === 1) return matches[0];
+    }
   }
   return null;
 }
 
-function firstCovered(written: string, { changed, all }: { changed: readonly string[]; all: readonly string[] }): string | null {
-  const path = written.replace(/^(?:\.?\/)+|\/+$/g, "");
-  if (path === "") return null;
-  const source = path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*+/g, stars => stars.length > 1 ? ".*" : "[^/]*");
-  const covers = new RegExp(`(?:^|/)${source}${path.includes("*") ? "(?:$|/)" : "/"}`);
-  return [...changed, ...all].find(candidate => covers.test(candidate)) ?? null;
+function firstCovered(written: string, { folder, changed, all }: RepositoryPaths): string | null {
+  for (const path of spellings(written, folder)) {
+    const source = path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*+/g, stars => stars.length > 1 ? ".*" : "[^/]*");
+    const covers = new RegExp(`(?:^|/)${source}${path.includes("*") ? "(?:$|/)" : "/"}`);
+    const file = [...changed, ...all].find(candidate => covers.test(candidate));
+    if (file !== undefined) return file;
+  }
+  return null;
 }
 
 interface Answer { readonly text: string; readonly structured: unknown; readonly usd: number }
@@ -844,9 +867,10 @@ export async function withRetries<T>(call: () => Promise<T>, signal?: AbortSigna
 }
 
 async function convertReview(bench: Bench, pull: Pull, reply: string, signal?: AbortSignal): Promise<{ findings: Finding[]; problems: string[]; usd: number }> {
+  const lines = reply.split("\n");
   const items = reviewItems(reply);
   const paths = await repositoryPaths(bench, pull);
-  const input = reply.split("\n").map((text, index) => `${index + 1}: ${text}`).join("\n");
+  const input = lines.map((text, index) => `${index + 1}: ${text}`).join("\n");
   let best: Conversion | null = null;
   let usd = 0;
   for (let attempt = 1; attempt <= CONVERSION_TRIES && best?.miscounted.length !== 0; attempt += 1) {
@@ -855,13 +879,13 @@ async function convertReview(bench: Bench, pull: Pull, reply: string, signal?: A
       { env: passedEnv(bench), input, cwd: benchDir(bench), timeout: ANSWER_MINUTES * 60_000, signal }), signal);
     usd += answer.usd;
     if (!isRecord(answer.structured) || !Array.isArray(answer.structured.findings)) throw new Error("the conversion returned no findings list");
-    const conversion = checkConversion(items, answer.structured.findings, paths);
+    const conversion = checkConversion(lines, items, answer.structured.findings, paths);
     if (best === null || conversion.miscounted.length < best.miscounted.length) best = conversion;
   }
   return { findings: best!.findings, problems: [...best!.miscounted, ...best!.misplaced], usd };
 }
 
-function checkConversion(items: readonly ReviewItem[], split: readonly SplitFinding[], paths: { changed: string[]; all: string[] }): Conversion {
+function checkConversion(lines: readonly string[], items: readonly ReviewItem[], split: readonly SplitFinding[], paths: RepositoryPaths): Conversion {
   const [miscounted, misplaced]: string[][] = [[], []];
   const byLine = Map.groupBy(split, finding => finding.review_line);
   const merged = [...byLine.values()].map(parts => ({ ...parts[0], message: unique(parts.map(part => part.message)).join("\n\n") }));
@@ -870,11 +894,13 @@ function checkConversion(items: readonly ReviewItem[], split: readonly SplitFind
     const item = items.find(entry => entry.line === finding.review_line);
     const name = finding.message.replace(/\s+/g, " ").slice(0, 100);
     if (item === undefined) miscounted.push(`the review lists no finding on line ${finding.review_line}: "${name}"`);
-    const exact = fullPath(finding.file, paths);
-    const file = exact ?? firstCovered(finding.file, paths);
-    if (exact === null) misplaced.push(`${finding.file === "" ? "no file" : `${finding.file} is not in the repository${file === null ? "" : `, judged as ${file}`}`}: "${name}"`);
+    const next = items.find(entry => entry.line > finding.review_line)?.line ?? lines.length + 1;
+    const written = linkTarget(finding.file, lines.slice(finding.review_line - 1, next - 1).join("\n"));
+    const exact = fullPath(written, paths);
+    const file = exact ?? firstCovered(written, paths);
+    if (exact === null) misplaced.push(`${written === "" ? "no file" : `${written} is not in the repository${file === null ? "" : `, judged as ${file}`}`}: "${name}"`);
     const start = Math.max(1, finding.start_line);
-    return { file: file ?? finding.file, start_line: start, end_line: Math.max(start, finding.end_line), severity: item?.severity ?? "unstated", message: finding.message, producer: "review" };
+    return { file: file ?? written, start_line: start, end_line: Math.max(start, finding.end_line), severity: item?.severity ?? "unstated", message: finding.message, producer: "review" };
   });
   return { findings, miscounted, misplaced };
 }
