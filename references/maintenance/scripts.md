@@ -252,7 +252,7 @@ Contract: `references/scripts/session-view.md`.
 
 **Why a refusal and an answer count as the user's words.** Both reach the log as tool results. Claude opens a refusal with 194 fixed characters, which left no room for the user's own under the failure limit. A successful result is otherwise dropped, and an answer with it. `CLAUDE_REFUSAL` matches that opening exactly, so a refusal without words stays a plain failure.
 
-**Why `injected` needs the whole wrapper.** `HOST_WRAPPER` matches a block that one host wrapper fills from start to end. A user who quotes a tag keeps the `user` label. Its Codex names follow `startsUserTurn` in `references/hooks/codex-compact.mts`, except `user_shell_command`, which holds a command the user typed. Change both together.
+**Why `injected` needs the whole wrapper.** `HOST_WRAPPER` matches a block that one host wrapper fills from start to end. A user who quotes a tag keeps the `user` label. `REMINDER` matches Claude's reminders one at a time, so words between two of them stay the user's. The wrapper's Codex names follow `startsUserTurn` in `references/hooks/codex-compact.mts`, except `user_shell_command`, which holds a command the user typed. Change both together.
 
 **Why some Codex messages are split.** Codex puts editor context or referenced chats before the user's request in the same text. A plain cut showed only that context, as the user's words. The split takes the last `CODEX_REQUEST`, as Codex does, because a selected file can hold the marker too.
 

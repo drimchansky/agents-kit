@@ -38,6 +38,7 @@ const AGENT_REPORT_FRAME = /^[ \t]*\[Subagent hand-back\][\s\S]*?The report foll
 const TASK_NOTICE = /^(?:\[SYSTEM NOTIFICATION[\s\S]*?)?<task-notification>([\s\S]*)<\/task-notification>/;
 const REPORT_SENT_APART = "This agent's report was delivered to you as a message";
 const HOST_WRAPPER = /^\s*(?:<(environment_context|agent_message_board_notification|skill|turn_aborted|subagent_notification|recommended_plugins|goal_context|external_[^>]+|local-command-(?:caveat|stdout|stderr))>[\s\S]*<\/\1>|<(codex_internal_context|hook_prompt)\s[\s\S]*<\/\2>|<bash-stdout>[\s\S]*<\/bash-std(?:out|err)>|# AGENTS\.md instructions[\s\S]*<\/INSTRUCTIONS>)\s*$/i;
+const REMINDER = /<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/g;
 const CODEX_CONTEXT = /^\s*(?:# Context from my IDE setup:|## Referenced chats with Codex:)/;
 const CODEX_REQUEST = "## My request for Codex:";
 const FAILED_HOOKS = new Set(["hook_non_blocking_error", "hook_error_during_execution"]);
@@ -416,6 +417,10 @@ function codexAnswers(output: unknown): string {
   return Object.values(object(parseObject(textOf(output)).answers)).flatMap((answer) => object(answer).answers).map(string).filter(Boolean).join("; ");
 }
 
+function isHostText(text: string): boolean {
+  return HOST_WRAPPER.test(text) || !text.replace(REMINDER, "").trim();
+}
+
 function claudeEntries(record: JsonObject, tools: Map<string, string>): string[] {
   const attachment = object(record.attachment);
   if (record.type === "attachment" && attachment.type === "queued_command") {
@@ -431,7 +436,7 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
   return blocks.flatMap((block: JsonObject) => {
     if (block.type === "text" && string(block.text).trim()) {
       const text = string(block.text);
-      const speaker = isInjected || (record.type === "user" && HOST_WRAPPER.test(text)) ? "injected" : string(record.type);
+      const speaker = isInjected || (record.type === "user" && isHostText(text)) ? "injected" : string(record.type);
       return (record.type === "user" ? hostMessage(text) : null) ?? [said(speaker, text)];
     }
     if (block.type === "tool_use") {

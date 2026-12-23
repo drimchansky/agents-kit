@@ -540,12 +540,14 @@ test("a view shows what the user said when refusing a call and what they answere
 test("text a host adds in the user's name is injected, while a user who quotes its tags keeps their label", () => {
   const user = (content: string, extra?: object) => claude("user", "2026-03-11T09:00:00Z", content, extra);
   const queued = (extra: object) => ({ type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", attachment: { type: "queued_command", prompt: "Look here", ...extra } });
+  const reminder = "<system-reminder>\nThe date changed\n</system-reminder>";
   const message = (...texts: string[]) => codex("response_item", { type: "message", role: "user", content: texts.map((text) => ({ type: "input_text", text })) });
   const root = corpus("injected", {
     "claude/s1.jsonl": [
       user("This session is being continued", { isCompactSummary: true }), user("<local-command-stdout>Set model</local-command-stdout>"),
       user("<bash-stdout>out</bash-stdout><bash-stderr></bash-stderr>"), user("<bash-input>ls</bash-input>"), user("<command-name>/model</command-name>"),
       user("<local-command-stdout> is the tag I mean"), queued({ isMeta: true }), queued({ commandMode: "prompt" }),
+      user(reminder), user('<system-reminder id="a1">Note</system-reminder>'), user(`${reminder}\n${reminder}\n`), user(`${reminder} Stop there ${reminder}`),
     ],
     "codex/a.jsonl": [
       codexMeta("p"), message(`# AGENTS.md instructions for /a\n<INSTRUCTIONS>${"r".repeat(400)}</INSTRUCTIONS>`, "<environment_context>zsh</environment_context>", "Fix it"),
@@ -555,7 +557,7 @@ test("text a host adds in the user's name is injected, while a user who quotes i
   const lines = Object.values(views(root).texts).map((text) => text.split("\n").slice(2, -1));
   const rows = lines.map((entries) => entries.map((row) => row.replace(/^f1:(\d+) ([a-z]+): .*$/, "$1 $2")));
   assert.deepStrictEqual(rows, [
-    ["1 injected", "2 injected", "3 injected", "4 user", "5 user", "6 user", "7 injected", "8 queued"],
+    ["1 injected", "2 injected", "3 injected", "4 user", "5 user", "6 user", "7 injected", "8 queued", "9 injected", "10 injected", "11 injected", "12 user"],
     ["2 injected", "2 injected", "2 user", "3 injected", "4 user", "5 user"],
   ]);
   assert.strictEqual(lines[1][0], `f1:2 injected: # AGENTS.md instructions for /a <INSTRUCTIONS>${"r".repeat(74)}…`);
