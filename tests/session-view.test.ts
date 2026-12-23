@@ -1,10 +1,11 @@
 import "./fixtures/compile-cache.ts";
 import assert from "node:assert";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { after, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "session-view.ts");
@@ -12,6 +13,9 @@ const TEST_ROOT = mkdtempSync(join(tmpdir(), "agents-kit-session-view-"));
 const PERIOD = ["--since", "2026-03-10", "--until", "2026-03-12"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH_BYTES = 400 * 1024;
+const PIPE_BUFFER_BYTES = 64 * 1024;
+const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+const TIMEOUT_MS = 30000;
 
 interface Conversation {
   readonly id: string;
@@ -46,7 +50,7 @@ after(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
 
 function run(args: readonly string[]) {
   const child = spawnSync(process.execPath, [SCRIPT, ...args], {
-    encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, TZ: "Asia/Dubai" },
+    encoding: "utf8", maxBuffer: MAX_BUFFER_BYTES, timeout: TIMEOUT_MS, env: { ...process.env, TZ: "Asia/Dubai" },
   });
   const index: Index = JSON.parse(child.stdout);
   return { status: child.status, stderr: child.stderr, index };
@@ -127,6 +131,37 @@ test("a Codex child joins its parent thread, adds its total and leaves out copie
   assert.deepStrictEqual(conversations.map(({ host, members, tokens, durationMs }) => ({ host, members, tokens, durationMs })), [
     { host: "codex", members: [join(root, "b-parent.jsonl"), join(root, "a-child.jsonl")], tokens: 320, durationMs: 360000 },
   ]);
+});
+
+test("history copied into a Codex child ends at its last fork message, or where the child itself starts", () => {
+  const forked = "You are now a newly spawned child agent.";
+  const root = corpus("codex-copies", {
+    "a-parent.jsonl": [codexMeta("parent"), codexMessage("user", "Request"), codexUsage("r1", 10)],
+    "b-nested.jsonl": [
+      codexMeta("nested", { parent_thread_id: "parent" }, "2026-03-11T09:05:00Z"), codexMeta("parent", {}, "2026-03-11T09:05:00.002Z"),
+      codexMessage("developer", forked, "2026-03-11T09:05:00.002Z"), codexMessage("assistant", "Copied twice", "2026-03-11T09:05:00.002Z"),
+      codexUsage("copied", 500, "2026-03-11T09:05:00.002Z"), codexMessage("developer", forked, "2026-03-11T09:05:00.002Z"),
+      codexMessage("assistant", "Own work", "2026-03-11T09:06:00Z"), codexUsage("r2", 3, "2026-03-11T09:06:00Z"),
+      codexMessage("user", `${forked} Why does the log say that?`, "2026-03-11T09:06:30Z"),
+    ],
+    "c-original-times.jsonl": [
+      codexMeta("dated", { parent_thread_id: "parent" }, "2026-03-11T09:20:00Z"), codexMessage("user", "Copied request", "2026-03-11T08:00:00Z"),
+      codexUsage("older", 700, "2026-03-11T08:01:00Z"), codexMessage("assistant", "Dated work", "2026-03-11T09:20:30Z"), codexUsage("r3", 4, "2026-03-11T09:20:30Z"),
+    ],
+  });
+  const { index, texts } = views(root);
+  assert.deepStrictEqual(index.conversations.map(({ startedAt, tokens }) => ({ startedAt, tokens })), [{ startedAt: "2026-03-11T09:00:00.000Z", tokens: 17 }]);
+  assert.deepStrictEqual(texts["c001.txt"].split("\n").filter((row) => /^f[23]:/.test(row)), [
+    "f2:7 assistant: Own work", `f2:9 user: ${forked} Why does the log say that?`, "f3:4 assistant: Dated work",
+  ]);
+});
+
+test("Codex threads that name each other as parent stand alone", () => {
+  const root = corpus("codex-cycle", {
+    "a.jsonl": [codexMeta("a", { parent_thread_id: "b" }), codexMessage("user", "Go")],
+    "b.jsonl": [codexMeta("b", { parent_thread_id: "a" }), codexMessage("user", "Go", "2026-03-11T09:01:00Z")],
+  });
+  assert.deepStrictEqual(read(root).conversations.map(({ members }) => members), [[join(root, "a.jsonl")], [join(root, "b.jsonl")]]);
 });
 
 test("a child active in the period keeps a parent whose own records fall outside it", () => {
@@ -329,6 +364,51 @@ test("the printed index puts each conversation on its own line", () => {
   const { stdout } = spawnSync(process.execPath, [SCRIPT, ...PERIOD, root], { encoding: "utf8" });
   const entries = stdout.split("\n").filter((line) => line.startsWith('{"id":"c'));
   assert.deepStrictEqual(entries.map((line) => JSON.parse(line.replace(/,$/, "")).id), ["c001", "c002"]);
+});
+
+describe("an index larger than the pipe buffer", () => {
+  let args: readonly string[];
+  before(() => {
+    const files = Array.from({ length: 300 }, (_, position) => [`${"p".repeat(120)}-${position}.jsonl`, [claude("user", "2026-03-11T09:00:00Z", "Go", { sessionId: `s${position}` })]]);
+    args = [SCRIPT, ...PERIOD, corpus("volume", Object.fromEntries(files))];
+  });
+
+  test("arrives whole through a pipe", () => {
+    const file = join(TEST_ROOT, "volume.json");
+    const target = openSync(file, "w");
+    try {
+      assert.strictEqual(spawnSync(process.execPath, args, { stdio: ["ignore", target, "ignore"], timeout: TIMEOUT_MS }).status, 0);
+    } finally {
+      closeSync(target);
+    }
+    const written = readFileSync(file, "utf8");
+    assert.ok(written.length > PIPE_BUFFER_BYTES, `the index must exceed the pipe buffer (got ${written.length})`);
+    const piped = spawnSync(process.execPath, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: MAX_BUFFER_BYTES, timeout: TIMEOUT_MS });
+    assert.strictEqual(piped.status, 0);
+    assert.strictEqual(piped.stdout, written);
+  });
+
+  test("keeps exit 0 when its reader closes early", async () => {
+    const reader = spawn("head", ["-c", "64"], { stdio: ["pipe", "ignore", "ignore"] });
+    const subject = spawn(process.execPath, args, { stdio: ["ignore", reader.stdin, "ignore"], timeout: TIMEOUT_MS });
+    const exit = await once(subject, "exit");
+    reader.stdin.destroy();
+    assert.deepStrictEqual(exit, [0, null]);
+  });
+});
+
+test("large messages do not stay in memory behind their cut entries", () => {
+  const body = "x".repeat(256 * 1024);
+  const files = Array.from({ length: 160 }, (_, position) => {
+    const text = `<agent-message from="reviewer-with-a-long-name-${position}">${body}</agent-message>`;
+    return [`s${position}.jsonl`, [claude("user", "2026-03-11T09:00:00Z", text, { sessionId: `s${position}`, isMeta: true })]];
+  });
+  const root = corpus("memory", Object.fromEntries(files));
+  const { status, signal, stdout, stderr } = spawnSync("sh", [
+    "-c", 'ulimit -c 0\nexec "$@"', "session-view-memory", process.execPath, "--max-old-space-size=32", SCRIPT, ...PERIOD, root,
+  ], { cwd: root, encoding: "utf8", maxBuffer: MAX_BUFFER_BYTES, timeout: TIMEOUT_MS });
+  assert.strictEqual(status, 0, `${signal}\n${stderr.slice(-2000)}`);
+  assert.strictEqual(JSON.parse(stdout).conversations.length, files.length);
 });
 
 function views(root: string, args: readonly string[] = PERIOD) {
