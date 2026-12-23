@@ -101,7 +101,7 @@ function build(): void {
     .replace("## Checkpoint after Step N", "## Checkpoint after Step 2")
     .replace(/^- G3 —.*$/m, "- G3 — pending external (awaiting observed release)")
     .replace(/^- G4 —.*$/m, "- G4 — pending decision (scope unresolved)")
-    .replace(/^- G5 —.*\n?/m, "")
+    .replace(/^- G[56] —.*\n?/gm, "")
     .replace(/^## In review\n[\s\S]*?(?=^## Live verification)/m, "")
     .replace(/^\*\*Completed:\*\*.*\n?/m, ""));
 }

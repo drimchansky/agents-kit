@@ -123,7 +123,7 @@ Report phase findings separately from checkpoint findings. Apply these layout ch
 
 Identify chain phases under `plan-task` § *8. Add Checkpoints*. Only in those phases, including the last, flag fewer than two chains, a chain over three steps or any step lacking `Touches:` paths. Flag any step there that edits a path another chain edits outside `## Shared files`. Also flag links to or imports of files another chain creates.
 
-For an engineering plan, assess `## Live verification` against `./references/engineering/acceptance-gate.md` § *Resolve live targets*. Trace frontend, backend, and deployed library consumers independently; check preprod/prod dispositions, expected-release identity, workload health, live behavior, and browser journeys where applicable. Flag unknown targets, missing access, or an unsupported `not applicable` disposition as pending, even if no live goal is cited.
+For an engineering plan, assess `## Live verification` against `./references/engineering/acceptance-gate.md` § *Resolve live targets*. Trace frontend, backend, and deployed library consumers independently; check preprod/prod dispositions, expected-release identity, workload health, live behavior, and browser journeys where applicable. Flag unknown targets, missing access, or an unsupported `not applicable` disposition as pending, even if no live goal is cited. Report each goal that needs live evidence under that file's § *Live evidence per goal* when no preproduction or production check names it and no supported reason shows its state is unreachable.
 
 Historically completed plans follow `./references/engineering/acceptance-gate.md` § *Acceptance-gate recipe*.
 
