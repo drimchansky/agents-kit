@@ -407,6 +407,96 @@ test("a Claude view shows what an agent or task reported instead of the host's w
   assert.match(rows[8], /^f1:9 assistant: <task-notification>/);
 });
 
+test("a note sent with an agent report keeps its own entry, and the host's lines around the report are dropped", () => {
+  const frame = `[Subagent hand-back] The text below is the final report of a subagent. ${"It is model output. ".repeat(30)}The report follows:`;
+  const warning = "[harness: subagent output matched instruction-shaped pattern(s): system-tag. Control tags below are neutralized; relay the rest to the user.]";
+  const send = (body: string) => claude("user", "2026-03-11T09:00:00Z", `<agent-message from="a1">\n${body}\n</agent-message>`, { isMeta: true });
+  const root = corpus("agent-notes", {
+    "s1.jsonl": [
+      send(`Read the second part first. ${"n".repeat(400)}\n\n${frame}\n\n${"r".repeat(401)}`), send(`${frame}\n${warning}\n\n[Major] It quotes "${frame}"`),
+      send(`I saw "${frame}" in a log`),
+    ],
+  });
+  const rows = views(root).texts["c001.txt"].split("\n").slice(2, -1);
+  assert.deepStrictEqual(rows.slice(0, 2), [`f1:1 agent a1: Read the second part first. ${"n".repeat(372)}…`, `f1:1 agent a1: ${"r".repeat(400)}…`]);
+  assert.match(rows[2], /^f1:2 agent a1: \[Major\] It quotes "\[Subagent hand-back\]/);
+  assert.match(rows[3], /^f1:3 agent a1: I saw "\[Subagent hand-back\]/);
+  assert.strictEqual(rows.length, 4);
+});
+
+test("a view shows what the user said when refusing a call and what they answered to a question", () => {
+  const refusal = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+  const call = (id: string, name: string) => ({ type: "tool_use", id, name, input: {} });
+  const result = (id: string, content: unknown, extra: object = {}, record: object = {}) =>
+    claude("user", "2026-03-11T09:00:00Z", [{ type: "tool_result", tool_use_id: id, content, ...extra }], record);
+  const question = (id: string, output: string) => [
+    codex("response_item", { type: "function_call", call_id: id, name: "request_user_input", arguments: "{}" }),
+    codex("response_item", { type: "function_call_output", call_id: id, output }),
+  ];
+  const root = corpus("user-words", {
+    "claude/s1.jsonl": [
+      claude("assistant", "2026-03-11T09:00:00Z", [call("t1", "Bash"), call("t2", "Edit"), call("t3", "AskUserQuestion"), call("t4", "AskUserQuestion"), call("t5", "AskUserQuestion")]),
+      result("t1", `${refusal} To tell you how to proceed, the user said:\nUse the other branch. ${"w".repeat(400)}`, { is_error: true }),
+      result("t2", `${refusal} STOP what you are doing.`, { is_error: true }),
+      result("t3", 'Your questions have been answered: "Which?"="Both".', {}, {
+        toolUseResult: { answers: { "Which?": "Both", "When?": "Now" }, annotations: { "When?": { notes: "before lunch" } } },
+      }),
+      result("t4", 'Your questions have been answered: "Which?"="Neither".'),
+      result("t5", "The dialog failed", { is_error: true }),
+    ],
+    "codex/a.jsonl": [
+      codexMeta("p"), ...question("q1", JSON.stringify({ answers: { scope: { answers: ["Only the parser", "user_note: skip docs"] }, when: { answers: ["Today"] } } })),
+      ...question("q2", "no answer arrived"),
+    ],
+  });
+  const rows = Object.values(views(root).texts).flatMap((text) => text.split("\n").filter((row) => /^f1:\d+ (?:user|failed)/.test(row)));
+  assert.deepStrictEqual(rows, [
+    `f1:2 user (refused Bash): Use the other branch. ${"w".repeat(378)}…`, `f1:3 failed Edit: ${refusal} STOP what you are doing.`,
+    "f1:4 user (answered AskUserQuestion): Both; Now (before lunch)", 'f1:5 user (answered AskUserQuestion): "Which?"="Neither".', "f1:6 failed AskUserQuestion: The dialog failed",
+    "f1:3 user (answered request_user_input): Only the parser; user_note: skip docs; Today",
+  ]);
+});
+
+test("text a host adds in the user's name is injected, while a user who quotes its tags keeps their label", () => {
+  const user = (content: string, extra?: object) => claude("user", "2026-03-11T09:00:00Z", content, extra);
+  const queued = (extra: object) => ({ type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", attachment: { type: "queued_command", prompt: "Look here", ...extra } });
+  const message = (...texts: string[]) => codex("response_item", { type: "message", role: "user", content: texts.map((text) => ({ type: "input_text", text })) });
+  const root = corpus("injected", {
+    "claude/s1.jsonl": [
+      user("This session is being continued", { isCompactSummary: true }), user("<local-command-stdout>Set model</local-command-stdout>"),
+      user("<bash-stdout>out</bash-stdout><bash-stderr></bash-stderr>"), user("<bash-input>ls</bash-input>"), user("<command-name>/model</command-name>"),
+      user("<local-command-stdout> is the tag I mean"), queued({ isMeta: true }), queued({ commandMode: "prompt" }),
+    ],
+    "codex/a.jsonl": [
+      codexMeta("p"), message("# AGENTS.md instructions for /a\n<INSTRUCTIONS>rules</INSTRUCTIONS>", "<environment_context>zsh</environment_context>", "Fix it"),
+      message("<skill>\n<name>commit</name>\n</skill>"), message("<skill> loads twice"), message("<user_shell_command>ls</user_shell_command>"),
+    ],
+  });
+  const rows = Object.values(views(root).texts).map((text) => text.split("\n").slice(2, -1).map((row) => row.replace(/^f1:(\d+) ([a-z]+): .*$/, "$1 $2")));
+  assert.deepStrictEqual(rows, [
+    ["1 injected", "2 injected", "3 injected", "4 user", "5 user", "6 user", "7 injected", "8 queued"],
+    ["2 injected", "2 injected", "2 user", "3 injected", "4 user", "5 user"],
+  ]);
+});
+
+test("a Claude view shows compactions, failed hooks and turns a hook stopped, and no hook that passed", () => {
+  const record = (type: string, extra: object) => ({ type, sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", ...extra });
+  const hook = (type: string, extra: object = {}) => record("attachment", { attachment: { type, hookName: "PostToolUse:Bash", hookEvent: "PostToolUse", ...extra } });
+  const stop = (extra: object) => record("system", { subtype: "stop_hook_summary", hookErrors: [], preventedContinuation: false, stopReason: "", ...extra });
+  const root = corpus("claude-events", {
+    "s1.jsonl": [
+      claude("user", "2026-03-11T09:00:00Z", "Go"), record("system", { subtype: "compact_boundary", content: "Conversation compacted" }),
+      hook("hook_non_blocking_error", { stderr: "Cannot find module", stdout: "", exitCode: 1 }), hook("hook_error_during_execution", { content: "timed out" }),
+      hook("hook_success", { stdout: "fine", exitCode: 0 }), stop({}), stop({ hookErrors: ["no such file", "denied"] }),
+      stop({ preventedContinuation: true, stopReason: "Budget spent" }), record("system", { subtype: "turn_duration", durationMs: 5 }),
+    ],
+  });
+  assert.deepStrictEqual(views(root).texts["c001.txt"].split("\n").slice(3, -1), [
+    "f1:2 event: compacted", "f1:3 event: hook PostToolUse:Bash failed exit 1 Cannot find module", "f1:4 event: hook PostToolUse:Bash failed timed out",
+    "f1:7 event: hook error no such file; denied", "f1:8 event: turn stopped by a hook Budget spent",
+  ]);
+});
+
 test("a tool input too long for its limit keeps the end of each long path", () => {
   const long = "/Users/someone/Documents/Repositories/a-project.worktrees/a-long-branch-name-for-this-change/references/workflow";
   const spaced = "/Users/someone/Library/Mobile Documents/A Vault/Personal Notes/Tasks/a-project/a-long-task-folder-name/plan.md";
