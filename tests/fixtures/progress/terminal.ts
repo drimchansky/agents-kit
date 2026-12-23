@@ -74,6 +74,8 @@ export function terminal(t: TestContext) {
   function agent(host: Host, overrides: NodeJS.ProcessEnv = {}, id: string = randomUUID()) {
     const cwd = file("project");
     mkdirSync(cwd, { recursive: true });
+    const isCodex = host === "codex";
+    const common: Payload = { session_id: id, cwd, ...(isCodex && { transcript_path: file("rollout.jsonl") }) };
     const program = `try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-progress.mts"))}catch{}`;
     function start(event: string, payload: Payload = {}) {
       const child = spawn(process.execPath, ["-e", program], { cwd, env: { ...environment, ...overrides }, stdio: ["pipe", "pipe", "pipe"] });
@@ -86,28 +88,35 @@ export function terminal(t: TestContext) {
       return {
         ended,
         async finish() {
-          child.stdin.end(JSON.stringify({ session_id: id, cwd, hook_event_name: event, ...payload }));
+          child.stdin.end(JSON.stringify({ ...common, hook_event_name: event, ...payload }));
           const result = await ended;
           if (result.status !== null) assert.deepEqual(result, { status: 0, output: "" });
         },
       };
     }
     const send = (event: string, payload?: Payload) => start(event, payload).finish();
+    const say = (prompt: string) => send("UserPromptSubmit", { prompt });
     return {
       id,
       cwd,
       start,
       send,
-      command: (name: string, args = "") => send("UserPromptExpansion", { command_name: name, command_args: args, prompt: `/${name} ${args}`.trim() }),
-      say: (prompt: string) => send("UserPromptSubmit", { prompt }),
+      say,
+      command: (name: string, args = "") => isCodex
+        ? say(`$${name} ${args}`.trim())
+        : send("UserPromptExpansion", { command_name: name, command_args: args, prompt: `/${name} ${args}`.trim() }),
       tool: (tool_name: string, tool_input: Payload = {}, tool_response: unknown = {}, more: Payload = {}) => send("PostToolUse", { tool_name, tool_input, tool_response, ...more }),
-      showTask: (taskDir: string, more: Payload = {}) => send("PostToolUse", {
-        tool_name: "Bash",
-        tool_input: { command: "node task-state.ts" },
-        tool_response: { stdout: JSON.stringify({ taskDir, plan: {} }), stderr: "" },
-        ...more,
-      }),
-      stop: (last_assistant_message = "Done.", background_tasks: readonly Payload[] = [], more: Payload = {}) => send("Stop", { last_assistant_message, background_tasks, session_crons: [], ...more }),
+      showTask: (taskDir: string, more: Payload = {}) => {
+        const output = JSON.stringify({ taskDir, plan: {} });
+        return send("PostToolUse", {
+          tool_name: "Bash",
+          tool_input: { command: "node task-state.ts" },
+          tool_response: isCodex ? output : { stdout: output, stderr: "" },
+          ...more,
+        });
+      },
+      stop: (last_assistant_message = "Done.", background_tasks: readonly Payload[] = [], more: Payload = {}) =>
+        send("Stop", { last_assistant_message, ...(!isCodex && { background_tasks, session_crons: [] }), ...more }),
     };
   }
 

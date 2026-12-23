@@ -34,7 +34,7 @@ async function main() {
       session.prompt(input.prompt);
       break;
     case "PreToolUse":
-      if (tool.name === QUESTION_TOOL) session.asks(input.tool_input.questions[0].question);
+      if (tool.name === QUESTION_TOOL) session.asks([input.tool_input.questions[0].question]);
       break;
     case "PermissionRequest":
       if (tool.name !== QUESTION_TOOL) await session.approval(tool, agent.id, true);
@@ -46,7 +46,7 @@ async function main() {
     case "PostToolUseFailure":
       session.toolEnded(tool, agent);
       if (agent.id !== undefined) break;
-      if (tool.name === QUESTION_TOOL) session.answered();
+      if (tool.name === QUESTION_TOOL) session.asks([]);
       if (event === "PostToolUseFailure") break;
       if (tool.name === "Skill") session.command(input.tool_input.skill, input.tool_input.args, input.cwd);
       else session.toolResult(input.tool_response);

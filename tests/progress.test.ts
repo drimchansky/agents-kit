@@ -1,6 +1,6 @@
 import "./fixtures/compile-cache.ts";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,7 +8,20 @@ import { pendingQuestion } from "../references/hooks/progress-question.mts";
 import { planSteps } from "../references/hooks/progress-task.mts";
 import { taskState } from "../scripts/task-state.ts";
 import { deadPid } from "./fixtures/process.ts";
-import { planText, terminal } from "./fixtures/progress/terminal.ts";
+import { planText, root, terminal, type Host, type Payload } from "./fixtures/progress/terminal.ts";
+
+interface RecordedEvent {
+  readonly payload: Payload & { readonly hook_event_name: string };
+  readonly line: string | null;
+}
+
+function recordedInCodex(part: "task" | "questions", project: string): RecordedEvent[] {
+  return JSON.parse(readFileSync(join(root, "tests/fixtures/progress/codex-session.json"), "utf8").replaceAll("{project}", project))[part];
+}
+
+function testOnBothHosts(title: string, run: (t: TestContext, host: Host) => Promise<void>) {
+  for (const host of ["claude", "codex"] as const) test(`${title}, in ${host}`, (t) => run(t, host));
+}
 
 describe("the task line", { concurrency: 8 }, () => {
   for (const [command, expected] of [
@@ -17,14 +30,14 @@ describe("the task line", { concurrency: 8 }, () => {
     ["plan-task", "planning"],
     ["review-task", "reviewing the plan"],
   ]) {
-    test(`/${command} shows ${expected}`, async (t) => {
+    testOnBothHosts(`${command} shows ${expected}`, async (t, host) => {
       const screen = terminal(t);
       const folder = screen.task("project/.agents/tasks/add-export", [true, false, false]);
-      const claude = screen.agent("claude");
-      await claude.send("SessionStart", { source: "startup" });
+      const agent = screen.agent(host);
+      await agent.send("SessionStart", { source: "startup" });
       assert.equal(screen.line(), undefined);
-      await claude.command(command, "full");
-      await claude.showTask(folder);
+      await agent.command(command, "full");
+      await agent.showTask(folder);
       assert.equal(screen.line(), expected);
     });
   }
@@ -70,14 +83,14 @@ describe("the task line", { concurrency: 8 }, () => {
     assert.equal(screen.line(), "step 2/2");
   });
 
-  test("the line follows the plan until it is done", async (t) => {
+  testOnBothHosts("the line follows the plan until it is done", async (t, host) => {
     const screen = terminal(t);
     const folder = screen.task("store/add-export", [false, false]);
-    const claude = screen.agent("claude");
-    await claude.command("implement-task", "add-export");
+    const agent = screen.agent(host);
+    await agent.command("implement-task", "add-export");
     const edit = async (checked: boolean[], status?: string) => {
       writeFileSync(join(folder, "plan.md"), planText(checked, status));
-      await claude.tool("Edit", { file_path: join(folder, "plan.md") });
+      await agent.tool("Edit", { file_path: join(folder, "plan.md") });
       return screen.line();
     };
     assert.equal(await edit([true, false]), "step 2/2");
@@ -107,37 +120,37 @@ describe("the task line", { concurrency: 8 }, () => {
     assert.equal(screen.line(), "step 3/3");
   });
 
-  test("a group session has no task, even after it reads its tasks", async (t) => {
+  testOnBothHosts("a group session has no task, even after it reads its tasks", async (t, host) => {
     const screen = terminal(t);
     const folder = screen.task("store/add-export", [false, false]);
-    const claude = screen.agent("claude");
-    await claude.command("start-group", "reports");
-    await claude.showTask(folder);
+    const agent = screen.agent(host);
+    await agent.command("start-group", "reports");
+    await agent.showTask(folder);
     assert.equal(screen.line(), undefined);
-    await claude.command("implement-task", "add-export");
+    await agent.command("implement-task", "add-export");
     assert.equal(screen.line(), "step 1/2");
   });
 
-  test("the line leaves with its session and returns when the session resumes", async (t) => {
+  testOnBothHosts("the line leaves with its session and returns when the session resumes", async (t, host) => {
     const screen = terminal(t);
     screen.task("store/add-export", [true, false]);
-    const claude = screen.agent("claude");
-    await claude.command("implement-task", "add-export");
-    await claude.send("SessionEnd", { reason: "prompt_input_exit" });
+    const agent = screen.agent(host);
+    await agent.command("implement-task", "add-export");
+    await agent.send("SessionEnd", { reason: "prompt_input_exit" });
     assert.equal(screen.line(), "");
-    await claude.send("SessionStart", { source: "resume" });
+    await agent.send("SessionStart", { source: "resume" });
     assert.equal(screen.line(), "stopped at step 2/2");
-    await claude.say("go on");
-    await claude.send("SessionStart", { source: "compact" });
+    await agent.say("go on");
+    await agent.send("SessionStart", { source: "compact" });
     assert.equal(screen.line(), "step 2/2");
   });
 
-  test("a new conversation clears the old line, and the old one's late end leaves the new line", async (t) => {
+  testOnBothHosts("a new conversation clears the old line, and the old one's late end leaves the new line", async (t, host) => {
     const screen = terminal(t);
     screen.task("store/add-export", [true, false]);
     screen.task("store/other", [false]);
-    const first = screen.agent("claude");
-    const second = screen.agent("claude");
+    const first = screen.agent(host);
+    const second = screen.agent(host);
     await first.command("implement-task", "add-export");
     await second.send("SessionStart", { source: "startup" });
     assert.equal(screen.line(), "");
@@ -210,15 +223,37 @@ describe("the task line", { concurrency: 8 }, () => {
   });
 });
 
+test("a recorded codex session shows its steps, its reviewer and its questions", async (t) => {
+  const screen = terminal(t);
+  const folder = screen.task("project/.agents/tasks/add-export", [false, false, false]);
+  const codex = screen.agent("codex");
+  const internal = screen.agent("codex");
+  const requests: Promise<void>[] = [];
+  for (const { payload, line } of recordedInCodex("task", codex.cwd)) {
+    const { hook_event_name: event, transcript_path: transcript, tool_name: tool } = payload;
+    const isRequest = event === "PermissionRequest";
+    if (event === "PostToolUse" && tool === "apply_patch") writeFileSync(join(folder, "plan.md"), planText([true, false, false]));
+    const sent = (transcript === null ? internal : codex).send(event, payload);
+    if (isRequest) {
+      requests.push(sent);
+      await screen.settles(() => screen.waitsFor("blocked") > 0, "the hook waits for a dialog");
+    } else await sent;
+    assert.equal(screen.line() ?? null, line, `${event} ${tool ?? ""}`);
+  }
+  await Promise.all(requests);
+  assert.equal(screen.shownTexts().some((text) => text.includes("approve")), false);
+});
+
 describe("panes and nested agents", { concurrency: 8 }, () => {
-  test("an agent started by the pane's agent never touches the line", async (t) => {
+  for (const [outerHost, nestedHost, command] of [["claude", "claude", "claude -p"], ["claude", "codex", "codex exec"], ["codex", "claude", "claude -p"]] as const) test(`${command} started by the pane's ${outerHost} never touches the line`, async (t) => {
     const screen = terminal(t);
     screen.task("store/add-export", [true, false]);
     screen.task("store/other", [false, false, false]);
-    const outer = screen.agent("claude");
+    screen.processes(`${process.pid} 33 ${outerHost}\n33 1 -zsh\n`);
+    const outer = screen.agent(outerHost);
     await outer.command("implement-task", "add-export");
-    const nestedProcesses = screen.write(screen.file("nested"), `${process.pid} 31 claude -p task\n31 32 /bin/zsh -c claude\n32 33 node /opt/bin/claude\n33 1 -zsh\n`);
-    const nested = screen.agent("claude", { PROCESSES: nestedProcesses });
+    const nestedProcesses = screen.write(screen.file("nested"), `${process.pid} 31 ${command} task\n31 32 /bin/zsh -c ${command}\n32 33 node /opt/bin/${outerHost}\n33 1 -zsh\n`);
+    const nested = screen.agent(nestedHost, { PROCESSES: nestedProcesses });
     await nested.send("SessionStart", { source: "startup" });
     await nested.command("implement-task", "other");
     await nested.tool("Bash");
@@ -259,7 +294,7 @@ describe("panes and nested agents", { concurrency: 8 }, () => {
     const screen = terminal(t);
     screen.task("store/add-export", [true, false]);
     screen.task("store/other", [false, false, false]);
-    const side = screen.agent("claude", { AGTERM_PANE_ID: "pane-2", AGTERM_PANE: "right" });
+    const side = screen.agent("codex", { AGTERM_PANE_ID: "pane-2", AGTERM_PANE: "right" });
     const main = screen.agent("claude");
     await side.command("implement-task", "other");
     assert.equal(screen.line(), "step 1/3");
@@ -291,21 +326,21 @@ describe("panes and nested agents", { concurrency: 8 }, () => {
 describe("running sub-agents", { concurrency: 8 }, () => {
   const agentTask = (id: string, agent_type: string) => ({ id, type: "subagent", status: "running", agent_type });
 
-  async function working(t: TestContext) {
+  async function working(t: TestContext, host: Host = "claude") {
     const screen = terminal(t);
     screen.task("store/add-export", [true, false]);
-    const claude = screen.agent("claude");
-    await claude.command("implement-task", "add-export");
+    const agent = screen.agent(host);
+    await agent.command("implement-task", "add-export");
     return {
       ...screen,
-      claude,
-      starts: (agent_id: string, agent_type: string) => claude.send("SubagentStart", { agent_id, agent_type }),
-      stops: (agent_id: string, agent_type: string, background_tasks: object[] = []) => claude.send("SubagentStop", { agent_id, agent_type, background_tasks }),
+      agent,
+      starts: (agent_id: string, agent_type: string) => agent.send("SubagentStart", { agent_id, agent_type }),
+      stops: (agent_id: string, agent_type: string, background_tasks: object[] = []) => agent.send("SubagentStop", { agent_id, agent_type, ...(host === "claude" && { background_tasks }) }),
     };
   }
 
-  test("sub-agents show by role and leave as they finish", async (t) => {
-    const { claude, starts, stops, line } = await working(t);
+  testOnBothHosts("sub-agents show by role and leave as they finish", async (t, host) => {
+    const { agent, starts, stops, line } = await working(t, host);
     await starts("r1", "reviewer");
     assert.equal(line(), "step 2/2 · 1 reviewer");
     await starts("e1", "agents-kit:executor");
@@ -313,7 +348,7 @@ describe("running sub-agents", { concurrency: 8 }, () => {
     assert.equal(line(), "step 2/2 · 2 reviewers · 1 executor");
     await stops("r1", "reviewer");
     assert.equal(line(), "step 2/2 · 1 executor · 1 reviewer");
-    await claude.tool("SubagentHandback", {}, {}, { agent_id: "r1", agent_type: "reviewer" });
+    await agent.tool("SubagentHandback", {}, {}, { agent_id: "r1", agent_type: "reviewer" });
     await stops("r2", "reviewer", [agentTask("r2", "reviewer")]);
     await stops("e1", "agents-kit:executor");
     assert.equal(line(), "step 2/2");
@@ -338,48 +373,57 @@ describe("running sub-agents", { concurrency: 8 }, () => {
   });
 
   test("the end of a turn keeps what still runs and drops what does not", async (t) => {
-    const { claude, starts, stops, line } = await working(t);
+    const { agent, starts, stops, line } = await working(t);
     await starts("r1", "reviewer");
     await starts("r2", "reviewer");
-    await claude.stop("Both reviewers run.", [agentTask("r2", "reviewer")]);
+    await agent.stop("Both reviewers run.", [agentTask("r2", "reviewer")]);
     assert.equal(line(), "step 2/2 · 1 reviewer");
     await stops("r2", "reviewer", [agentTask("r2", "reviewer")]);
     assert.equal(line(), "stopped at step 2/2");
-    await claude.say('<agent-message from="r2">\nreport');
+    await agent.say('<agent-message from="r2">\nreport');
     assert.equal(line(), "step 2/2");
-    await claude.stop("Checks run.", [{ id: "s1", type: "shell", status: "running", command: "npm test" }]);
+    await agent.stop("Checks run.", [{ id: "s1", type: "shell", status: "running", command: "npm test" }]);
     assert.equal(line(), "step 2/2");
-    await claude.stop("All done.");
+    await agent.stop("All done.");
     assert.equal(line(), "stopped at step 2/2");
   });
 
   test("a turn that ends on an API error reads as stopped", async (t) => {
-    const { claude, line } = await working(t);
-    await claude.send("StopFailure", { error: "rate_limit", last_assistant_message: "API Error: try again?" });
+    const { agent, line } = await working(t);
+    await agent.send("StopFailure", { error: "rate_limit", last_assistant_message: "API Error: try again?" });
     assert.equal(line(), "stopped at step 2/2");
-    await claude.tool("Bash");
+    await agent.tool("Bash");
     assert.equal(line(), "step 2/2");
   });
 
+  test("a turn that ends in codex keeps the sub-agents that still run", async (t) => {
+    const { agent, starts, stops, line } = await working(t, "codex");
+    await starts("r1", "reviewer");
+    await agent.stop("The reviewer runs.");
+    assert.equal(line(), "step 2/2 · 1 reviewer");
+    await stops("r1", "reviewer");
+    assert.equal(line(), "stopped at step 2/2");
+  });
+
   test("a late event does not bring back a finished agent", async (t) => {
-    const { claude, stops, line } = await working(t);
-    const lateStart = claude.start("SubagentStart", { agent_id: "r1", agent_type: "reviewer" });
-    const missedStart = claude.start("SubagentStart", { agent_id: "r2", agent_type: "reviewer" });
+    const { agent, stops, line } = await working(t);
+    const lateStart = agent.start("SubagentStart", { agent_id: "r1", agent_type: "reviewer" });
+    const missedStart = agent.start("SubagentStart", { agent_id: "r2", agent_type: "reviewer" });
     await delay(300);
     await stops("r1", "reviewer");
-    await claude.stop("Done.");
+    await agent.stop("Done.");
     await lateStart.finish();
     await missedStart.finish();
     assert.equal(line(), "stopped at step 2/2");
   });
 
   test("an interrupt drops the sub-agents until one shows it still runs", async (t) => {
-    const { claude, starts, line } = await working(t);
+    const { agent, starts, line } = await working(t);
     await starts("r1", "reviewer");
     await starts("r2", "reviewer");
-    await claude.send("Interrupt", { source: "user", reason: "stop" });
+    await agent.send("Interrupt", { source: "user", reason: "stop" });
     assert.equal(line(), "stopped at step 2/2");
-    await claude.tool("Read", {}, {}, { agent_id: "r2", agent_type: "reviewer" });
+    await agent.tool("Read", {}, {}, { agent_id: "r2", agent_type: "reviewer" });
     assert.equal(line(), "step 2/2 · 1 reviewer");
   });
 });
@@ -466,6 +510,49 @@ describe("waiting for the user", { concurrency: 8 }, () => {
     await claude.send("PermissionRequest", { tool_name: "ExitPlanMode", tool_input: { plan: "x" } });
     assert.equal(screen.line(), "waiting for you: approve the plan");
     await claude.send("PostToolUseFailure", { tool_name: "ExitPlanMode", tool_input: { plan: "x" }, error: "no" });
+    assert.equal(screen.line(), "");
+  });
+
+  test("codex shows an approval only once the terminal reports the dialog", async (t) => {
+    const screen = terminal(t);
+    const codex = screen.agent("codex");
+    const waiting = codex.send("PermissionRequest", { tool_name: "Bash", tool_input: { command: "deploy" } });
+    await screen.settles(() => screen.waitsFor("blocked") > 1, "the hook keeps waiting for the dialog");
+    assert.equal(screen.line(), undefined);
+    screen.setStatus("blocked");
+    await screen.settles(() => screen.waitsFor("idle") === 1, "the hook waits for the answer");
+    assert.equal(screen.line(), "waiting for you: approve Bash");
+    screen.setStatus("active");
+    await waiting;
+    assert.equal(screen.line(), "");
+  });
+
+  test("the watch for a dialog ends with the request or without an answer from the terminal", async (t) => {
+    const screen = terminal(t);
+    const codex = screen.agent("codex");
+    const patch = { tool_name: "apply_patch", tool_input: { command: "*** Begin Patch" } };
+    const reviewed = codex.send("PermissionRequest", patch);
+    await screen.settles(() => screen.waitsFor("blocked") > 0, "the hook waits for a dialog");
+    await codex.send("PostToolUse", { ...patch, tool_response: "Exit code: 0" });
+    await reviewed;
+    screen.write(screen.file("unreachable"), "");
+    const before = screen.waitsFor("blocked");
+    await codex.send("PermissionRequest", { tool_name: "Bash", tool_input: { command: "deploy" } });
+    assert.equal(screen.waitsFor("blocked"), before + 1);
+    assert.deepEqual(screen.shownTexts(), []);
+  });
+
+  test("codex's questions end one by one, and the rest end with the turn", async (t) => {
+    const screen = terminal(t);
+    const codex = screen.agent("codex");
+    const events = recordedInCodex("questions", codex.cwd);
+    for (const { payload, line } of events) {
+      await codex.send(payload.hook_event_name, payload);
+      assert.equal(screen.line(), line);
+    }
+    await codex.send("PreToolUse", events[0].payload);
+    assert.equal(screen.line(), "waiting for you: Tabs or spaces?");
+    await codex.stop("I went on without an answer.");
     assert.equal(screen.line(), "");
   });
 

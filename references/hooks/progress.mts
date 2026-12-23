@@ -166,7 +166,8 @@ function waitingText(facts: Facts): string {
   const approval = [...facts].find(([name, { value }]) => name.startsWith("approval-") && value.state === "shown" && isOpenApproval(facts, name));
   if (approval) return approval[1].value.text;
   const { at, value } = facts.get("question") ?? { at: 0, value: undefined };
-  return !value || (value.dialog && at < answeredAt(facts)) ? "" : value.text;
+  if (!value || (value.dialog && at < answeredAt(facts))) return "";
+  return value.texts.find((text: string) => (facts.get(`replied-${digest(text)}`)?.at ?? 0) < at) ?? "";
 }
 
 function lineOf(facts: Facts): Line {
@@ -255,19 +256,26 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       const facts = own.read();
       return (facts.get(name)?.at ?? Infinity) <= at + 1 && isOpenApproval(facts, name);
     };
+    const isDialogShown = async (seconds: number) => {
+      for (let waited = 0; waited < seconds && isOpen(); waited += PROMPT_SECONDS) {
+        const status = await waitUntilBlocked(terminal!, PROMPT_SECONDS);
+        if (status !== "timed out") return status === "reached" && isOpen();
+      }
+      return false;
+    };
     setState(isCertain ? "shown" : "expected", 0);
     if (isEnded()) return setState("closed", 2);
     if (isCertain) await refresh(terminal!);
-    if (!(await waitUntilBlocked(terminal!, isCertain ? PROMPT_SECONDS : REVIEW_SECONDS)) || !isOpen()) return;
+    if (!(await isDialogShown(isCertain ? PROMPT_SECONDS : REVIEW_SECONDS))) return;
     if (!isCertain) {
       setState("shown", 1);
       await refresh(terminal!);
     }
-    while (await waitUntilUnblocked(terminal!, APPROVAL_SECONDS)) {
+    while ((await waitUntilUnblocked(terminal!, APPROVAL_SECONDS)) === "reached") {
       const freedAt = micros(Date.now());
       await delay(STATUS_SETTLE_MS);
       const otherResultAt = own.read().get("result")?.at ?? 0;
-      if (freedAt - otherResultAt < SAME_MOMENT_MICROS && isOpen() && await waitUntilBlocked(terminal!, REOPEN_SECONDS)) continue;
+      if (freedAt - otherResultAt < SAME_MOMENT_MICROS && isOpen() && (await waitUntilBlocked(terminal!, REOPEN_SECONDS)) === "reached") continue;
       setState("closed", 2);
       return refresh(terminal!);
     }
@@ -293,15 +301,19 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       own.put("turn", { working: true }, at);
       if (!isUsers) return;
       showHere();
-      own.put("question", { text: "" }, at);
+      own.put("question", { texts: [] }, at);
       own.put("answered", true, at);
     },
     command(name: unknown, args: unknown, cwd: unknown) {
       const command = taskCommand(name);
       if (command) startsTask(command, args, cwd);
     },
-    asks(question: unknown) {
-      if (isText(question)) own.put("question", { text: shortLine(question), dialog: true }, at);
+    asks(questions: readonly unknown[]) {
+      own.put("question", { texts: questions.filter(isText).map(shortLine), dialog: true }, at);
+      own.remove((name) => name.startsWith("replied-"), at);
+    },
+    replied(questions: readonly unknown[]) {
+      for (const question of questions.filter(isText)) own.put(`replied-${digest(shortLine(question))}`, true, at);
     },
     approval(tool: ToolCall, agent: unknown, isCertain: boolean) {
       const name = String(tool.name);
@@ -335,9 +347,6 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       const task = shownTask(result);
       if (task) own.put(name, task, at);
     },
-    answered() {
-      own.put("question", { text: "" }, at);
-    },
     agentStarted(agent: SubAgent) {
       if (isWatched(agent)) setAgent(agent, true);
     },
@@ -356,12 +365,12 @@ export async function conversation(host: Host, sessionId: unknown, starting = fa
       if (scheduled) own.put("schedule", scheduled.filter(isText).map((prompt) => prompt.slice(0, PROMPT_START)), at);
       own.put("turn-over", true, at);
       const question = isText(message) ? pendingQuestion(message) : "";
-      if (question) own.put("question", { text: question }, at);
+      if (question) own.put("question", { texts: [question] }, at);
     },
     interrupted() {
       own.put("turn", { working: false }, at);
       own.put("agents", {}, at);
-      own.put("question", { text: "" }, at);
+      own.put("question", { texts: [] }, at);
       own.put("answered", true, at);
     },
     launched(run: string, role: string) {

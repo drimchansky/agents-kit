@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import {
+  accessSync,
   chmodSync,
   closeSync,
+  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -20,7 +22,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_DIR = dirname(fileURLToPath(import.meta.url));
@@ -74,7 +76,13 @@ function sessionStartHook(host: "claude" | "codex"): KitHook {
 function lineHook(host: "claude" | "codex", event: string, matcher?: string): KitHook {
   const { type, command } = moduleHook(host, "progress");
   const waits = event === "SessionEnd" || event === "Interrupt";
-  const hook = { type, command: `${AGTERM_GUARD}${command} >/dev/null 2>&1 || cat >/dev/null`, ...(waits ? { timeout: 3 } : { async: true }) };
+  const watchesDialog = host === "codex" && event === "PermissionRequest";
+  const hook = {
+    type,
+    command: `${AGTERM_GUARD}${command} >/dev/null 2>&1 || cat >/dev/null`,
+    ...(waits ? { timeout: 3 } : { async: true }),
+    ...(watchesDialog && { timeout: 43_200 }),
+  };
   return { event, entry: { ...(matcher === undefined ? {} : { matcher }), hooks: [hook] } };
 }
 
@@ -115,6 +123,16 @@ const KIT_HOOKS = {
       sessionStartHook("codex"),
       { event: "UserPromptSubmit", entry: { hooks: [CODEX_WATCHDOG] } },
       { event: "SessionEnd", entry: { hooks: [CODEX_WATCHDOG] } },
+      lineHook("codex", "SessionStart"),
+      lineHook("codex", "UserPromptSubmit"),
+      lineHook("codex", "PreToolUse", "^request_user_input_async$"),
+      lineHook("codex", "PermissionRequest"),
+      lineHook("codex", "PostToolUse"),
+      lineHook("codex", "SubagentStart"),
+      lineHook("codex", "SubagentStop"),
+      lineHook("codex", "Stop"),
+      lineHook("codex", "Interrupt"),
+      lineHook("codex", "SessionEnd"),
     ],
   },
 } satisfies Record<"claude" | "codex", HookFile>;
@@ -389,23 +407,24 @@ interface UserHook {
   readonly position: string;
 }
 
-function userHookPositions(hooks: JsonObject, { event, entry }: KitHook): UserHook[] {
+function userHookPositions(hooks: JsonObject, event: string, kitCommands: readonly string[]): UserHook[] {
   const groups = hooks[event];
   if (!Array.isArray(groups)) return [];
   return groups.flatMap((group, groupIndex) =>
     isJsonObject(group) && Array.isArray(group.hooks)
       ? group.hooks.flatMap((hook, hookIndex) =>
-          isKitHook(hook, entry.hooks[0].command) ? [] : [{ hook, matcher: group.matcher, position: `${groupIndex}:${hookIndex}` }],
+          kitCommands.some((command) => isKitHook(hook, command)) ? [] : [{ hook, matcher: group.matcher, position: `${groupIndex}:${hookIndex}` }],
         )
       : [],
   );
 }
 
 function movedUserHooks(before: JsonObject, after: JsonObject, entries: readonly KitHook[]): string[] {
-  return entries.flatMap((kitHook) => {
-    const merged = userHookPositions(after, kitHook);
-    return userHookPositions(before, kitHook).flatMap(({ position }, index) => {
-      const name = merged[index].position === position ? null : userHookName(kitHook.event, position, merged[index]);
+  return [...Map.groupBy(entries, ({ event }) => event)].flatMap(([event, kitHooks]) => {
+    const commands = kitHooks.map(({ entry }) => entry.hooks[0].command);
+    const merged = userHookPositions(after, event, commands);
+    return userHookPositions(before, event, commands).flatMap(({ position }, index) => {
+      const name = merged[index].position === position ? null : userHookName(event, position, merged[index]);
       return name === null ? [] : [name];
     });
   });
@@ -518,7 +537,8 @@ function printCodexHookNotices(homeDir: string, { before, after }: HookMerge): v
   const retrust = moved.length === 0
     ? ""
     : ` Setup moved ${moved.join(", ")}. Codex keys enable settings by position, so each now applies to whichever hook sits in that slot. In /hooks, check that the kit hooks and each moved hook are enabled only as intended before renewing trust.`;
-  console.log(`  Trust the kit SessionStart, UserPromptSubmit and SessionEnd hooks in Codex /hooks.${retrust} Codex skips untrusted hooks.`);
+  const events = [...new Set(KIT_HOOKS.codex.entries.map(({ event }) => event))];
+  console.log(`  Trust the kit ${events.slice(0, -1).join(", ")} and ${events.at(-1)} hooks in Codex /hooks.${retrust} Codex skips untrusted hooks.`);
   if (declaresHooks(join(homeDir, "config.toml"))) {
     console.log("  config.toml also declares hooks, so Codex warns at startup. Keep hooks in one file.");
   }
@@ -691,6 +711,24 @@ function installHome(homeDir: string): void {
   if (homeDir === ANTIGRAVITY_HOME) installRuleFile(homeDir, ANTIGRAVITY_RULE_FRONTMATTER);
 }
 
+function isOnPath(program: string): boolean {
+  return (process.env.PATH ?? "").split(delimiter).some((folder) => {
+    try {
+      accessSync(join(folder, program), constants.X_OK);
+      return isAbsolute(folder);
+    } catch {
+      return false;
+    }
+  });
+}
+
+function printBoardCommand(): void {
+  const board = join("references", "hooks", "agterm-board.html");
+  if (!isOnPath("agtermctl") || !isFile(join(CLAUDE_HOME, board))) return;
+  console.log("To list a window's running agents in its sidebar, run this once in a session of agterm 0.48.0 or later:");
+  console.log(`  agtermctl sidebar panel open --js --html ~/.claude/${board}`);
+}
+
 function isDirectRun(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
@@ -703,6 +741,7 @@ function isDirectRun(): boolean {
 
 if (isDirectRun()) {
   for (const home of HOMES) installHome(home);
+  printBoardCommand();
   if (skippedItems) {
     console.error("Done, but skipped homes or files were left uninstalled (see above).");
     process.exitCode = 1;

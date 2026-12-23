@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Running agents</title>
+<style>
+  body {
+    margin: 0;
+    padding: 4px 0;
+    font: 12px/1.35 -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--agterm-foreground, CanvasText);
+  }
+  ul { margin: 0; padding: 0; list-style: none; }
+  #notice { margin: 0; padding: 4px 10px; opacity: .7; }
+  #notice:empty { display: none; }
+  button {
+    display: grid;
+    grid-template-columns: 7px minmax(0, 1fr) auto;
+    column-gap: 7px;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 4px 10px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: default;
+  }
+  button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+  button:active { background: color-mix(in srgb, currentColor 16%, transparent); }
+  .mark { box-sizing: border-box; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; opacity: .5; }
+  .waiting .mark { border: 0; background: var(--agterm-color-3, #b58900); opacity: 1; }
+  .working .mark { border: 0; background: var(--agterm-color-2, #2aa198); opacity: 1; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .waiting .name { font-weight: 600; }
+  .age { font-size: 11px; font-variant-numeric: tabular-nums; opacity: .7; }
+  .line {
+    display: -webkit-box;
+    grid-column: 2 / -1;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    opacity: .75;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+  .waiting .line { opacity: 1; -webkit-line-clamp: 2; }
+  .line:empty { display: none; }
+</style>
+</head>
+<body>
+<p id="notice" role="status">Reading the session list…</p>
+<ul id="agents"></ul>
+<script>
+const UPDATE_MS = 2000;
+const WAITING_LINE = "waiting for you: ";
+const GROUPS = ["waiting", "working", "idle"];
+const AGENT = /^(?:claude|codex)$/;
+const RUNTIME = /^(?:node|bun|deno)$/;
+
+function runsAgent(argv = []) {
+  const [program = "", script = ""] = argv.map((word) => word.slice(word.lastIndexOf("/") + 1).replace(/^-|\.[cm]?js$/g, ""));
+  return AGENT.test(program) || (RUNTIME.test(program) && AGENT.test(script));
+}
+
+function sessionAgents({ id, name, title, foreground, splitForeground, status, statusPane = "left", activePanes = [], statusChangedAt, info = "", infoHideAfter = 0 }) {
+  const panes = [["left", foreground], ["right", splitForeground]].filter(([, argv]) => runsAgent(argv)).map(([pane]) => pane);
+  const [first] = panes;
+  const isAsking = info.startsWith(WAITING_LINE);
+  const isBlocked = status === "blocked";
+  const quietPane = panes.find((pane) => !activePanes.includes(pane)) ?? statusPane;
+  const waitingPane = panes.length === 1 ? first : isBlocked ? statusPane : quietPane;
+  const linePane = panes.length === 1 ? first : isAsking ? waitingPane : "left";
+  const workingPanes = infoHideAfter > 0 ? [...activePanes, linePane] : activePanes;
+  return panes.map((pane) => ({
+    key: `${id} ${pane}`,
+    session: id,
+    name: `${name || title || "Unnamed session"}${panes.length > 1 ? ` · ${pane} pane` : ""}`,
+    line: pane === linePane ? info : "",
+    group: (isAsking || isBlocked) && pane === waitingPane ? "waiting" : workingPanes.includes(pane) ? "working" : "idle",
+    changedAt: pane === statusPane ? statusChangedAt : undefined,
+  }));
+}
+
+function agentRows({ workspaces }, groupStarts, now) {
+  const rows = workspaces.flatMap(({ sessions }) => sessions).flatMap(sessionAgents).map(({ changedAt = now, ...row }) => {
+    const known = groupStarts.get(row.key);
+    const start = known?.group === row.group ? known : { group: row.group, at: known ? now : Math.min(changedAt, now) };
+    groupStarts.set(row.key, start);
+    return { ...row, seconds: now - start.at };
+  });
+  const open = new Set(rows.map(({ key }) => key));
+  for (const key of [...groupStarts.keys()]) if (!open.has(key)) groupStarts.delete(key);
+  return rows.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
+}
+
+function ageText(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  if (minutes < 1) return "<1m";
+  if (hours < 1) return `${minutes}m`;
+  return hours < 24 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+const notice = document.getElementById("notice");
+const list = document.getElementById("agents");
+const items = new Map();
+const groupStarts = new Map();
+
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function createItem({ session }) {
+  const button = document.createElement("button");
+  const [mark, name, age, line] = ["mark", "name", "age", "line"].map((part) => {
+    const element = document.createElement("span");
+    element.className = part;
+    return element;
+  });
+  button.type = "button";
+  button.append(mark, name, age, line);
+  button.addEventListener("click", () => {
+    agterm.request("session.select", { target: session }).then(update, showError);
+  });
+  const element = document.createElement("li");
+  element.append(button);
+  return { element, name, age, line };
+}
+
+function show(rows) {
+  const shown = new Set(rows.map(({ key }) => key));
+  for (const [key, { element }] of items) {
+    if (shown.has(key)) continue;
+    element.remove();
+    items.delete(key);
+  }
+  rows.forEach((row, index) => {
+    if (!items.has(row.key)) items.set(row.key, createItem(row));
+    const { element, name, age, line } = items.get(row.key);
+    if (element.className !== row.group) element.className = row.group;
+    setText(name, row.name);
+    setText(age, `${row.group} ${ageText(row.seconds)}`);
+    setText(line, row.line);
+    if (list.children[index] !== element) list.insertBefore(element, list.children[index] ?? null);
+  });
+  setText(notice, rows.length === 0 ? "No agents are running." : "");
+}
+
+function showError(error) {
+  setText(notice, `agterm did not answer: ${error?.message ?? error}`);
+}
+
+async function update() {
+  try {
+    const { tree } = await agterm.request("tree");
+    show(agentRows(tree, groupStarts, Date.now() / 1000));
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function follow() {
+  await update();
+  setTimeout(follow, UPDATE_MS);
+}
+
+if (globalThis.agterm) follow();
+else setText(notice, "Open this page in agterm’s sidebar panel.");
+</script>
+</body>
+</html>

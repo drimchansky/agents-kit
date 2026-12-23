@@ -7,13 +7,9 @@ export interface Terminal {
   readonly main: boolean;
 }
 
-interface ControlResult {
-  readonly ok: boolean;
-  readonly output: string;
-}
-
 const BUNDLED_CONTROL = "/Applications/agterm.app/Contents/MacOS/agtermctl";
 const REPLY_TIMEOUT_MS = 2_000;
+const TIMED_OUT = 124;
 const BLOCKED = "blocked";
 const OTHER_STATUSES = ["idle", "active", "completed"];
 
@@ -32,22 +28,23 @@ function controlPath(): string {
   }
 }
 
-function control({ session }: Terminal, args: readonly string[], timeout: number): Promise<ControlResult> {
+function control({ session }: Terminal, args: readonly string[], timeout: number): Promise<unknown> {
   const socket = process.env.AGTERM_SOCKET;
   const target = ["--target", session, ...(socket ? ["--socket", socket] : [])];
   return new Promise((resolve) => {
-    execFile(controlPath(), ["session", ...args, ...target], { timeout, encoding: "utf8" }, (error, output) => resolve({ ok: error === null, output }));
+    execFile(controlPath(), ["session", ...args, ...target], { timeout }, (error) => resolve(error ? error.code : 0));
   });
 }
 
 export async function showLine(terminal: Terminal, text: string, expiresAfterSeconds: number): Promise<boolean> {
   const content = text === "" ? ["--clear"] : [text, "--hide-after", String(expiresAfterSeconds)];
-  return (await control(terminal, ["info", ...content], REPLY_TIMEOUT_MS)).ok;
+  return (await control(terminal, ["info", ...content], REPLY_TIMEOUT_MS)) === 0;
 }
 
-async function waitForStatus(terminal: Terminal, statuses: readonly string[], seconds: number): Promise<boolean> {
+async function waitForStatus(terminal: Terminal, statuses: readonly string[], seconds: number): Promise<"reached" | "timed out" | "failed"> {
   const until = statuses.flatMap((status) => ["--until", status]);
-  return (await control(terminal, ["wait", ...until, "--timeout", String(seconds)], (seconds + 2) * 1_000)).ok;
+  const result = await control(terminal, ["wait", ...until, "--timeout", String(seconds)], (seconds + 2) * 1_000);
+  return result === 0 ? "reached" : result === TIMED_OUT ? "timed out" : "failed";
 }
 
 export const waitUntilBlocked = (terminal: Terminal, seconds: number) => waitForStatus(terminal, [BLOCKED], seconds);

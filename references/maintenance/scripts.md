@@ -278,7 +278,7 @@ At launch and each notice, a bounded `ps` sample follows parent links from the c
 
 ## The agterm line
 
-`references/hooks/claude-progress.mts` maps host payloads to `references/hooks/progress.mts`. That module derives the line from its records after every event. `references/hooks/agterm.mts` alone calls `agtermctl`. The three other `progress-*.mts` files find the task, store the records and detect a question.
+`references/hooks/claude-progress.mts` and `references/hooks/codex-progress.mts` map host payloads to `references/hooks/progress.mts`. That module derives the line from its records after every event. `references/hooks/agterm.mts` alone calls `agtermctl`. The three other `progress-*.mts` files find the task, store the records and detect a question.
 
 **Why each write is a new file.** Background hooks overlap and finish out of order. Every fact is a file named with the start time of the hook that wrote it, and readers take the latest. An older event therefore never overwrites a newer one, without a lock that a killed hook could leave behind. `~/.local/state/agents-kit/progress/` holds one folder per conversation and one per agterm session. The second names the conversation in each pane, so a resumed conversation keeps its task in any pane. A folder unused for 30 days is removed at the next session start.
 
@@ -288,7 +288,15 @@ At launch and each notice, a bounded `ps` sample follows parent links from the c
 
 **Why `background_tasks` only adds agents.** Claude Code leaves foreground sub-agents out of that list on `SubagentStop` and still names the agent that is stopping. The hook adds agents it missed from the list and removes none.
 
+**Why Codex approvals wait for the terminal.** Codex sends `PermissionRequest` even when its automatic review decides alone. The line therefore names an approval only after agterm reports `blocked`. Codex runs at most eight background hooks at once, and further ones queue. The watch for `blocked` therefore runs in five-second pieces and ends with the request's result.
+
+**Why Codex questions end with the turn.** The question tool returns at once. Each answer arrives later as its own prompt, inside `<send_user_message_question_reply>` tags. Once the turn ends, Codex offers no way to answer the open ones.
+
+**Why events without a transcript are ignored.** Codex consolidates its memories in a conversation of its own inside the user's session. That conversation runs the same hooks and would take over the pane's line. Its `transcript_path` is `null`.
+
 **Which agent owns a pane.** The hook walks its parent processes once per conversation, with the agent names from agterm's `agent-owner.sh`. An agent inside another agent never writes the pane's line. An agent whose launching shell has exited has no such parent. It counts as nested while the pane's recorded agent is alive.
+
+**Why the board reads only the session list.** `references/hooks/agterm-board.html` asks agterm for its sessions every two seconds and holds no data of its own. That list already carries each line, status and open program, so a killed agent leaves the board without any event. agterm's status is empty while an approved command runs, so a line with an expiry also marks its agent as working. Only the lines of working agents have one. An agent without a kit task has no such line and reads as idle until that command ends. agterm renews `statusChangedAt` on every status write. The page therefore keeps the time at which each agent changed group and uses the stamp only for an agent it has not seen before, in the pane that wrote the status. It writes names and lines as text, never as HTML, because the page can run agterm commands. Its prefix `waiting for you: ` copies the one in `lineOf`.
 
 Change the copied task rules with [their owners](./repository.md#consumer-lists).
 

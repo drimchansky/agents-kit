@@ -22,10 +22,23 @@ export const CLAUDE_LINES = {
   SessionEnd: { hooks: [waiting("claude")] },
 };
 
+export const CODEX_LINES = {
+  SessionStart: { hooks: [background("codex")] },
+  UserPromptSubmit: { hooks: [background("codex")] },
+  PreToolUse: { matcher: "^request_user_input_async$", hooks: [background("codex")] },
+  PermissionRequest: { hooks: [{ ...background("codex"), timeout: 43_200 }] },
+  PostToolUse: { hooks: [background("codex")] },
+  SubagentStart: { hooks: [background("codex")] },
+  SubagentStop: { hooks: [background("codex")] },
+  Stop: { hooks: [background("codex")] },
+  Interrupt: { hooks: [waiting("codex")] },
+  SessionEnd: { hooks: [waiting("codex")] },
+};
+
 export function withLines(hooks: Hooks, lines: Hooks): Hooks {
   const merged: Record<string, unknown> = { ...hooks };
   for (const [event, entry] of Object.entries(lines)) {
-    const list = merged[event] ?? [];
+    const { [event]: list = [] } = merged;
     merged[event] = Array.isArray(list) ? [...list, entry] : list;
   }
   return merged;

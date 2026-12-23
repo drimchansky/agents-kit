@@ -1,9 +1,7 @@
 #!/bin/sh
 { printf '%s\t' "$@"; echo; } >> "$HOME/calls"
-if [ "$2" = info ]; then
-  [ ! -e "$HOME/unreachable" ]
-  exit
-fi
+[ -e "$HOME/unreachable" ] && exit 1
+[ "$2" = info ] && exit
 shift 2
 wanted=" "
 turns=0

@@ -109,7 +109,13 @@ function sessionStartHook(host: "claude" | "codex"): KitHook {
 function lineHook(host: "claude" | "codex", event: string, matcher?: string): KitHook {
   const { type, command } = moduleHook(host, "progress");
   const waits = event === "SessionEnd" || event === "Interrupt";
-  const hook = { type, command: `${AGTERM_GUARD}${command} >/dev/null 2>&1 || cat >/dev/null`, ...(waits ? { timeout: 3 } : { async: true }) };
+  const watchesDialog = host === "codex" && event === "PermissionRequest";
+  const hook = {
+    type,
+    command: `${AGTERM_GUARD}${command} >/dev/null 2>&1 || cat >/dev/null`,
+    ...(waits ? { timeout: 3 } : { async: true }),
+    ...(watchesDialog && { timeout: 43_200 }),
+  };
   return { event, entry: { ...(matcher === undefined ? {} : { matcher }), hooks: [hook] } };
 }
 
@@ -150,6 +156,16 @@ const KIT_HOOKS = {
       sessionStartHook("codex"),
       { event: "UserPromptSubmit", entry: { hooks: [CODEX_WATCHDOG] } },
       { event: "SessionEnd", entry: { hooks: [CODEX_WATCHDOG] } },
+      lineHook("codex", "SessionStart"),
+      lineHook("codex", "UserPromptSubmit"),
+      lineHook("codex", "PreToolUse", "^request_user_input_async$"),
+      lineHook("codex", "PermissionRequest"),
+      lineHook("codex", "PostToolUse"),
+      lineHook("codex", "SubagentStart"),
+      lineHook("codex", "SubagentStop"),
+      lineHook("codex", "Stop"),
+      lineHook("codex", "Interrupt"),
+      lineHook("codex", "SessionEnd"),
     ],
   },
 } satisfies Record<"claude" | "codex", HookFile>;

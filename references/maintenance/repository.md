@@ -10,7 +10,7 @@ Paths without `./` are relative to the source checkout. Entry rules and the supp
 - `references/workflow/tester-contract.md` owns independent testing, coordinator intake, and the three implementation-consumer bindings. Its thin host adapters follow the existing agent distribution paths.
 - `agents/*.md` own the Claude adapters. Each names a model alias, `opus` or `sonnet`, so the host picks the version and a model release needs no kit edit. `inherit` would let the session's model change the family.
 - `references/workflow/verifier-contract.md` owns verifier permissions, packets, investigation, verdicts, and authorized callers. `references/workflow/verifier-session.md` owns native dispatch, intake, and inline fallback.
-- `references/hooks/` owns the installed compaction, watchdog and agterm line programs. `setup.ts` owns their fixed commands.
+- `references/hooks/` owns the installed compaction, watchdog and agterm line programs and the agterm board page. `setup.ts` owns their fixed commands.
 - `references/workflow/` owns shared workflow methodology. Its `references/workflow/domain-packs.md` defines the domain-pack interface.
 - `references/<domain>/` owns domain guidance.
 - `references/secretary/` owns secretary duty definitions, one file per duty. It is not a domain pack. `skills/start-secretary/SKILL.md` selects the enabled duties. Its coordinator runs heavy-run checks. The delegated packet in `references/workflow/secretary-contract.md` loads only runbook maintenance or meeting sync.
@@ -61,10 +61,11 @@ node setup.ts
 ```
 
 **Contract.** stdout names each home and every installed or skipped item.
-After merging `~/.codex/hooks.json`, stdout names all three kit hooks to trust in Codex `/hooks`.
+After merging `~/.codex/hooks.json`, stdout names every event whose kit hooks need trust in Codex `/hooks`.
 When the merge shifts a user hook's group or handler index, that line also names each shifted hook by event, old and new positions, matcher, and MCP tool or command. The line asks the user to check enablement for the kit and moved hooks before renewing trust. A command shows only its program word after any plain `NAME=value`, `NAME+=value` or `NAME[i]=value` assignments, so values such as tokens stay unprinted. A plain value holds only letters, digits and `_./:@%+,=-`. Any other word before the program, or a program word holding other characters such as a quote, `(`, `;` or `&`, shows the command only as `…`.
 When `~/.codex/config.toml` also holds a non-empty hook event list, stdout says Codex warns at startup about hooks split across both files.
 The check ignores comments and string contents, including multiline array elements. Keep `hooks.state` trust records. They do not count as hook declarations.
+When `agtermctl` is on `PATH`, stdout ends with the command that opens the [agterm board](./scripts.md#the-agterm-line). It uses the board in `~/.claude`.
 Standard error names refused homes and each file left uninstalled or unmerged, with the reason. Exit 0 means every home installed and every merge completed. Exit 1 means at least one home was skipped or one file was left uninstalled or unmerged; the rest of the install still runs.
 
 **Why the staging dirs.** Skills stage under `skills/.agents-kit-staging.*`. References stage under each home's shared root as `.agents-kit-references.staging.*` (`~/.local/share/agents-kit/.agents-kit-references.staging.*` on Antigravity). Each staging directory receives its marker before atomic rename, preventing a visible unmarked payload. The next run's staging sweep removes interrupted staging directories under both prefixes. On Antigravity, `reclaimLegacyAntigravityPayload` runs after `installCoreRules` and sweeps legacy `.agents-kit-references.staging.*` directories under `~/.gemini/config`. `CORE_RULES.md`, agent definitions, and both rule files instead call `touchMarker` before writing directly at their visible paths. `CORE_RULES.md`, agent definitions, and the Claude Code rule file use `copyFileSync`, while the Antigravity rule file uses `writeFileSync` with frontmatter. Because those writes use neither staging nor rename, an interruption mid-write can leave a partial marked file.
@@ -91,14 +92,14 @@ Standard error names refused homes and each file left uninstalled or unmerged, w
 
 - `~/.claude/settings.json` also receives `SubagentStart`, `PreCompact` and three entries running `claude-watchdog.mts`. A separate synchronous `SessionStart` registers the signal path. `FileChanged` sets `asyncRewake: true`. `SessionEnd` runs synchronously.
 - `~/.codex/hooks.json` also receives synchronous `UserPromptSubmit` and `SessionEnd` entries running `codex-watchdog.mts`, each with a three-second timeout.
-
-- `~/.claude/settings.json` also receives one agterm line entry per event listed in `KIT_HOOKS`, each running `claude-progress.mts`.
+- Both files also receive agterm line entries, one per event `KIT_HOOKS` lists for that host. They run `claude-progress.mts` or `codex-progress.mts`. They stand after the host's other kit entries, so an update moves no Codex hook the user already trusted.
 
 **Why the agterm line entries wrap their command.** Setup installs them for every kit user, and most terminals are not agterm.
 
 - The shell test on `AGTERM_SESSION_ID` keeps Node from starting elsewhere. `cat` then reads the payload, because a host can report a hook that exits with unread input as failed.
 - The command discards all output, since either host can show it in the conversation.
 - `async: true` keeps a hook from delaying a tool call. `SessionEnd` and `Interrupt` run in the foreground with a three-second timeout. Claude Code ignores `async` on `Interrupt`, and Codex ignores it on `SessionEnd`.
+- Codex cancels a background hook after 600 seconds by default. Its `PermissionRequest` entry sets 12 hours, because that hook waits for the user's answer. Claude Code sets no such limit on background hooks.
 - One event takes one entry with one combined matcher. The merge recognizes an entry by its command, so a second entry with the same command would replace the first.
 - `hookName` adds `agterm line`, because several of these entries share an event with another kit entry.
 
@@ -129,6 +130,7 @@ Git history preserves existing contract reasons. Installation changes include `s
 At each local boundary, run the union of suites mapped to changed surfaces. An added or edited suite `tests/<name>.test.ts` also runs itself. A changed path that no entry below covers, such as `tests/fixtures/**` or an agent adapter the list omits, selects `node --test "tests/*.test.ts"`. That glob runs once per run under `references/engineering/boundary-scope.md` § *Per check class* → **Suites that cannot be narrowed**. Otherwise the CI test glob adds no separate local suite. Include the root `AGENTS.md` § *Change routing* duplicate check for corpus prose. An entry's suites are those whose assertions depend on its path's content or behaviour, through an import, a spawn or a read, directly or through another script; run such a suite even when its entry omits it. This declaration settles who reads a path under `references/engineering/boundary-scope.md` § *Widening*. A suite that only copies or byte-compares a path does not read it, as `tests/setup-install.test.ts` copies and compares every installed file under `skills/` and `references/`. For corpus prose, `node scripts/dup-check.ts .` stands in for the live-repository case in `tests/dup-check.test.ts`.
 
 - `setup.ts` and `references/hooks/`: `node --test tests/setup-install.test.ts`.
+- `references/hooks/agterm-board.html`: also `node --test tests/agterm-board.test.ts`.
 - `references/hooks/agterm.mts` and `references/hooks/*progress*.mts`: also `node --test tests/progress.test.ts tests/executor-run.test.ts`. The launcher imports the shared module.
 - An added, removed or renamed file or symlink under `skills/` or `references/`, or a changed `skills/<name>/references` link: `node --test tests/setup-install.test.ts`, which installs both trees and compares every copy.
 - `CORE_RULES.md` or `references/workflow/compaction-summary.md`: `node --test tests/setup-install.test.ts`, which installs and reads both.

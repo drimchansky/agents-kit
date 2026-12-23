@@ -1,5 +1,5 @@
 import "./fixtures/compile-cache.ts";
-import { CLAUDE_LINES, withLines } from "./fixtures/progress/hooks.ts";
+import { CLAUDE_LINES, CODEX_LINES, withLines } from "./fixtures/progress/hooks.ts";
 import { CLAUDE_EVENTS, CLAUDE_START, CODEX_EVENTS, legacyWatchdog } from "./fixtures/watchdog/hooks.ts";
 import { createLimiter, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
@@ -71,6 +71,7 @@ const SESSION_EVENT = "SessionStart";
 const COMPACTION_TRIGGERS: readonly string[] = ["manual", "auto"];
 const SUMMARY_REFERENCE = join("references", "workflow", "compaction-summary.md");
 const HOOK_SKIP = "Skipping the kit hooks: ";
+const CODEX_TRUST_EVENTS = "SessionStart, UserPromptSubmit, SessionEnd, PreToolUse, PermissionRequest, PostToolUse, SubagentStart, SubagentStop, Stop and Interrupt";
 const SPLIT_HOOKS_NOTICE = "config.toml also declares hooks";
 const MOVED_HOOKS_NOTICE = "Setup moved ";
 const USER_RULE_READER = `cat ~/.claude/rules/${HOOK_TOKEN}.md`;
@@ -599,10 +600,10 @@ async function spawnCollect(
   return { status: run.status, stdout: run.stdout.toString("utf8"), stdoutBuffer: run.stdout, stderr, diagnostic: stderr !== "" ? stderr : (run.error?.message ?? ""), error: run.error };
 }
 
-async function spawnSetup(isolatedHome: string): Promise<SetupRun & { readonly stdout: string }> {
+async function spawnSetup(isolatedHome: string, env: NodeJS.ProcessEnv = {}): Promise<SetupRun & { readonly stdout: string }> {
   assertIsolatedHome(isolatedHome);
   const run = await spawnCollect(process.execPath, [SETUP], {
-    env: { ...process.env, HOME: isolatedHome },
+    env: { ...process.env, ...env, HOME: isolatedHome },
   });
   const stderr = run.diagnostic;
   return { status: run.status, stdout: run.stdout, stderr, log: `${run.stdout}\n${stderr}` };
@@ -848,14 +849,15 @@ async function observeCleanInstall(scenario: Scenario): Promise<CleanInstall> {
       ...sessionEntryProblems(session),
       ...contentProblems(settings, settingsText(withKitEvents({}, { [HOOK_EVENT]: [kitEntry], [PRE_COMPACT_EVENT]: [preCompactEntry], [SESSION_EVENT]: [session, CLAUDE_START] }))),
     ],
-    lineNames: Object.keys(CLAUDE_LINES)
-      .filter((event) => !stdout.includes(`\n  settings.json ${event} agterm line hook\n`))
-      .map((event) => `setup did not name the ${event} agterm line hook`),
+    lineNames: [["settings.json", CLAUDE_LINES] as const, ["hooks.json", CODEX_LINES] as const]
+      .flatMap(([file, lines]) => Object.keys(lines).map((event) => `  ${file} ${event} agterm line hook\n`))
+      .filter((line) => !stdout.includes(line))
+      .map((line) => `setup did not print ${JSON.stringify(line)}`),
     codexSettings: absenceProblems(join(scenario.codex, "settings.json")),
     codexHooks: [
       ...sessionEntryProblems(codexSession, "codex"),
-      ...contentProblems(hooks, settingsText({ hooks: { [SESSION_EVENT]: [codexSession], ...CODEX_EVENTS } })),
-      ...(/trust .*SessionStart.*UserPromptSubmit.*SessionEnd.*\/hooks/i.test(stdout) ? [] : ["setup did not name all kit hooks to trust in /hooks"]),
+      ...contentProblems(hooks, settingsText({ hooks: withLines({ [SESSION_EVENT]: [codexSession], ...CODEX_EVENTS }, CODEX_LINES) })),
+      ...(stdout.includes(`Trust the kit ${CODEX_TRUST_EVENTS} hooks in Codex /hooks.`) ? [] : ["setup did not name all kit hooks to trust in /hooks"]),
       ...(stdout.includes(SPLIT_HOOKS_NOTICE) ? ["setup printed the split-hooks notice without a config.toml"] : []),
       ...absenceProblems(join(scenario.claude, "hooks.json")),
       ...absenceProblems(join(scenario.antigravity, "hooks.json")),
@@ -1362,8 +1364,8 @@ async function observeDanglingRule(scenario: Scenario): Promise<CollisionRun & S
   };
 }
 
-function orcaHooks(entries: readonly unknown[], events = {}): string {
-  return settingsText({ version: 1, hooks: { SessionStart: entries, Stop: [commandEntry("orca stop")], ...events } });
+function orcaHooks(entries: readonly unknown[], events = {}, lines = {}): string {
+  return settingsText({ version: 1, hooks: withLines({ SessionStart: entries, Stop: [commandEntry("orca stop")], ...events }, lines) });
 }
 
 const ORCA_STARTS = ["orca start", "orca report"].map((command) => ({
@@ -1486,7 +1488,7 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
   });
   const expectedCodex = orcaHooks([first, codexSession, shared, USER_RESUME], {
     ...CODEX_EVENTS, UserPromptSubmit: [prompt, userPrompt],
-  });
+  }, CODEX_LINES);
   return {
     merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, expectedCodex)],
     retrust: movedHookProblems(stdout, [
@@ -1539,7 +1541,7 @@ async function observeAppendedHooks(scenario: Scenario): Promise<SettingsMerge> 
     [SESSION_EVENT]: [USER_START, USER_RESUME, session, CLAUDE_START],
   });
   return {
-    merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([...userStarts, codexSession], CODEX_EVENTS))],
+    merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([...userStarts, codexSession], CODEX_EVENTS, CODEX_LINES))],
     retrust: movedHookProblems(stdout, []),
     drift: await settingsDriftProblems(scenario),
     rerun: await rerunProblems(scenario.home, [settings, hooks]),
@@ -1561,7 +1563,7 @@ async function observeNullHookLists(scenario: Scenario): Promise<NullListMerge> 
   return {
     merged: [
       ...(run.status === 0 ? [] : [`setup.ts exited ${run.status} over null hook lists:\n${run.log}`]),
-      ...contentProblems(hooks, settingsText({ hooks: { SessionStart: [codexSession], ...CODEX_EVENTS } })),
+      ...contentProblems(hooks, settingsText({ hooks: withLines({ SessionStart: [codexSession], ...CODEX_EVENTS }, CODEX_LINES) })),
       ...contentProblems(
         settings,
         settingsText(withKitEvents(SYNCED_USER_SETTINGS, { [HOOK_EVENT]: [subagent], [PRE_COMPACT_EVENT]: [preCompact], [SESSION_EVENT]: [session, CLAUDE_START] })),
@@ -1643,7 +1645,7 @@ async function observeLinkedFiles(scenario: Scenario): Promise<LinkedFiles> {
     ],
     codexHooks: [
       ...linkProblems(codexHooks, syncedHooks),
-      ...contentProblems(syncedHooks, settingsText({ hooks: { SessionStart: [codexSession], ...CODEX_EVENTS } })),
+      ...contentProblems(syncedHooks, settingsText({ hooks: withLines({ SessionStart: [codexSession], ...CODEX_EVENTS }, CODEX_LINES) })),
     ],
     codexAgents: [
       ...linkProblems(codexAgents, syncedCodexAgents),
@@ -1840,7 +1842,7 @@ describe("a clean install into an empty home", () => {
     assertNoProblems(clean.unreadableSummary, "a missing reference must never stop a compaction");
   });
 
-  test("a clean Codex install creates hooks.json and names all three hooks to trust in /hooks", () => {
+  test("a clean Codex install creates hooks.json and names every event with kit hooks to trust in /hooks", () => {
     assertNoProblems(clean.codexHooks, "only Codex receives hooks.json and needs trust");
   });
 
@@ -2366,7 +2368,7 @@ describe("the installed agterm line commands", { concurrency: 4 }, () => {
 
   test("outside agterm no command prints anything or starts Node, and each reads its whole input", async () => {
     const writer = join(scenario.root, "writer");
-    for (const [event, { hooks: [{ command }] }] of Object.entries(CLAUDE_LINES)) {
+    for (const [event, { hooks: [{ command }] }] of [...Object.entries(CLAUDE_LINES), ...Object.entries(CODEX_LINES)]) {
       await runHook('{ head -c 1000000 /dev/zero; echo "$?" > "$WRITER"; } | sh -c "$HOOK"', "", { PATH: `${bin}${delimiter}${process.env.PATH}`, HOOK: command, WRITER: writer });
       assert.strictEqual(readFileSync(writer, "utf8"), "0\n", `${event} must read the input the host writes`);
     }
@@ -2374,8 +2376,11 @@ describe("the installed agterm line commands", { concurrency: 4 }, () => {
   });
 
   test("inside agterm the installed command sets the line and prints nothing", async () => {
-    await runHook(CLAUDE_LINES.UserPromptExpansion.hooks[0].command, planning, inAgterm("shown", control));
-    assert.match(readFileSync(join(scenario.home, "shown-calls"), "utf8"), /^session info planning /);
+    const inCodex = JSON.stringify({ session_id: "line", cwd: scenario.root, hook_event_name: "UserPromptSubmit", prompt: "$plan-task" });
+    for (const [name, { command }, payload] of [["claude", CLAUDE_LINES.UserPromptExpansion.hooks[0], planning], ["codex", CODEX_LINES.UserPromptSubmit.hooks[0], inCodex]] as const) {
+      await runHook(command, payload, inAgterm(name, control));
+      assert.match(readFileSync(join(scenario.home, `${name}-calls`), "utf8"), /^session info planning /);
+    }
   });
 
   test("a failing or missing agtermctl never reaches the conversation", async () => {
@@ -2383,6 +2388,31 @@ describe("the installed agterm line commands", { concurrency: 4 }, () => {
     await runHook(command, planning, inAgterm("failed", join(bin, "failing")));
     assert.match(readFileSync(join(scenario.home, "failed-calls"), "utf8"), /^session info planning /);
     await runHook(command, planning, inAgterm("missing", join(bin, "absent")));
+  });
+});
+
+describe("the agterm board command", { concurrency: false }, () => {
+  const scenario = useScenario("agterm-board");
+  const bin = join(scenario.root, "bin");
+  const command = /^ {2}agtermctl (sidebar panel open --js --html (.+))$/m;
+
+  test("setup prints a command that opens the installed board when agtermctl is on PATH", async () => {
+    mkdirSync(bin);
+    writeFileSync(join(bin, "agtermctl"), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+    const { status, stdout, stderr } = await spawnSetup(scenario.home, { PATH: bin });
+    assert.deepStrictEqual({ status, stderr }, { status: 0, stderr: "" });
+    const [line, args] = command.exec(stdout) ?? [];
+    assert.ok(line, stdout);
+    const opened = await spawnCollect("sh", ["-c", line], { env: { HOME: scenario.home, PATH: `${bin}${delimiter}/bin` } });
+    const board = join(scenario.claude, "references", "hooks", "agterm-board.html");
+    assert.strictEqual(opened.stdout, `${args.split(" ").slice(0, -1).join("\n")}\n${board}\n`);
+    assert.deepStrictEqual(readFileSync(board), readFileSync(join(REPO_DIR, "references", "hooks", "agterm-board.html")));
+  });
+
+  test("setup names no board without agtermctl", async () => {
+    const { status, stdout } = await spawnSetup(scenario.home, { PATH: scenario.root });
+    assert.strictEqual(status, 0);
+    assert.doesNotMatch(stdout, /agterm(?:ctl| 0)/);
   });
 });
 
