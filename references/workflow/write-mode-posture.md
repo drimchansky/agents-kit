@@ -4,10 +4,10 @@ The one posture for the write-mode consumers registered in `./executor-routing.m
 
 Before each unit, decide whether the coordinator does it inline or delegates it under `./executor-contract.md`'s packet and `./executor-coordinator.md`'s gates. Weigh the named signals below; use no score or automatic trigger. Reassess when new evidence changes a signal.
 
-- **Delegate** when units are independent and run at the same time, the user's `-e` selection names `codex`, `claude`, a model, or an effort, or the unit would flood the coordinator's context.
+- **Delegate** a unit that would flood the coordinator's context. Delegate independent units that run at the same time when each is large enough to repay an executor's start-up reading. Delegate every unit when the user's `-e` selection names `codex`, `claude`, a model, or an effort.
 - **Work inline** when the coordinator already holds the unit's context, the unit is small, or its shape is discovered by doing it. That covers a next action that depends on the last one's output and expected mid-unit user interaction.
 
-Any delegate signal outweighs the inline signals, so a selection naming an external engine, a model, or an effort delegates every unit.
+A selection that delegates every unit outweighs the inline signals. Otherwise weigh the signals together.
 
 Keep the unit inline when delegation is unavailable: the selected engine's adapter, CLI, model, or launch support is missing, or a live sandbox, permission setting, or standing session instruction forbids it. Report what blocked it. When the inline unit would replace what the selection chose, first take the ask in `./executor-routing.md` § *External launches and recovery*. Never weaken or bypass a live security or permission boundary to delegate. Apply selection, standing authorization, and fallback under `./executor-routing.md`.
 

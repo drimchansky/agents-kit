@@ -26,7 +26,7 @@ Suggest improvements while preserving the author's tone, voice, style, formattin
 
 ## Rules
 
-Fix real problems, leaving clear wording alone. Explain each suggestion briefly and distinguish required corrections from optional improvements. Preserve blunt or casual voice; do not formalize it. If clean, say so without inventing changes. Use lists, not tables.
+Fix real problems, leaving clear wording alone. Explain each suggestion briefly and distinguish required corrections from optional improvements. Preserve blunt or casual voice; do not formalize it. If clean, say so without inventing changes.
 
 Resolve routine choices from the supplied text and context. Preserve the author's decisions and explicit preferences.
 When an unsettled choice could change intent, ask the smallest clarifying question and hold that change.

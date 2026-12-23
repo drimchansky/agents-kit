@@ -139,7 +139,7 @@ Compare structure, conventions, and enforced boundaries with similar work. Asses
 
 Collect and deduplicate candidates from Steps 3–7: unclear steps, Verify criteria, goal quality, coverage, stale citations, drift, and gaps. One unresolved goal is one candidate. With none, skip research and omit its outcome line.
 
-Launch as soon as Step 7 closes, while Step 8 runs. Use one read-only native probe per question, batching trivially related questions. Apply `./references/workflow/probe-engines.md`, `./references/workflow/probe-shape-options-research.md`, and `./references/workflow/agent-fanout.md`. Collect all probes before rendering Questions.
+Research a question inline when a few targeted reads settle it. For a question that needs wide reading, launch a read-only native probe as soon as Step 7 closes, while Step 8 runs. Batch related questions into one probe. Apply `./references/workflow/probe-engines.md`, `./references/workflow/probe-shape-options-research.md`, and `./references/workflow/agent-fanout.md`. Collect all probes before rendering Questions.
 
 Re-check each classification before adopting it:
 
@@ -149,7 +149,7 @@ Re-check each classification before adopting it:
 
 Promote only the unsettled OPTIONS and NO-EVIDENCE candidates into numbered Questions. Their originating sections retain the finding and cite its question number. A settled candidate's originating section retains the finding and names the recommendation it adopts. Settled candidates still count as optioned on the outcome line.
 
-Research inline when an engine is unavailable, a probe dies, or a question arrives after launch, including Step 8 candidates. Count these under the outcome line's skipped segment, with reasons. Research rejected classifications inline too, counting them in the separate rejected-classification segment. A probe does not block the assessment; research remains required for every candidate. Use the exact outcome grammar in `./references/workflow/probe-shape-options-research.md`.
+Also research inline when an engine is unavailable, a probe dies, or a question arrives after launch, including Step 8 candidates. Count only these under the outcome line's skipped segment, with reasons. Research rejected classifications inline too, counting them in the separate rejected-classification segment. A probe does not block the assessment; research remains required for every candidate. Use the exact outcome grammar in `./references/workflow/probe-shape-options-research.md`.
 
 ### 10. Apply the assessment
 

@@ -66,7 +66,7 @@ Apply `./references/workflow/execution-loop.md` and `./references/workflow/execu
 - **Health boundaries:** after each merged batch before dependent work and at §4's end-of-run gate before acceptance. A tail batch shares the final boundary. Run the domain's integrated recipe at its resolved scope (`./references/engineering/verification.md` for code). Between boundaries, prove each item's full outcome tier, including domain per-unit checks (`./references/workflow/execution-loop.md` § *Two verification tiers*).
 - **Integration assertions:** exercise the whole ask end to end once before acceptance.
 
-Respect dependencies. Pause for requested inspections between items under `./references/workflow/execution-loop.md` § *Health boundaries*. Otherwise finish and report once.
+Respect dependencies. Pause for requested inspections between items under `./references/workflow/execution-loop.md` § *Health boundaries*. Otherwise finish every item without pausing, then give §5's report.
 
 #### Execution strategy: delegation by judgment
 
