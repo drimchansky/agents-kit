@@ -31,7 +31,7 @@ Every transcript the run reads goes to the vendor of the host that runs it. That
 4. **Index and views.** Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*. Without it or Node, say so and stop. Contract: `./references/scripts/session-view.md`.
 
     ```
-    node <kit-root>/scripts/session-view.ts --since <start> --until <end> --out <run-directory> ~/.claude/projects ~/.codex/sessions > <run-directory>/index.json
+    node <kit-root>/scripts/session-view.ts --since <start> --until <end> --out <run-directory> ~/.claude/projects ~/.codex/sessions ~/.codex/archived_sessions > <run-directory>/index.json
     ```
 
     Leave out `--until` unless the argument named an end. On a non-zero exit, report the reason and stop. Read `index.json` down to `conversations`, and look up single conversations by ID later.
@@ -44,7 +44,7 @@ With no conversation in the period, skip both passes and go to § *Review misses
 
 Launch one scout per batch with the prompt in `./references/workflow/probe-shape-session-review.md` § *Scout prompt*. Give it the absolute paths of that batch's views, at most 400 KB together. The helper already splits a larger view into parts and puts them in different batches. Start as many scouts at once as the host allows, then the rest as places free up. Wait under `./references/workflow/delegated-waiting.md` § *How to wait*.
 
-Take each return through `./references/workflow/probe-shape-session-review.md` § *Intake*. Relaunch once for views a scout left unread or never returned. A conversation is scouted when every one of its views came back. Name each one that did not, with its transcript paths.
+Take each return through `./references/workflow/probe-shape-session-review.md` § *Intake*. Relaunch once for views a scout left unread or never returned. A conversation is scouted when scouts returned every one of its views as `mark` or `clear`. Name each conversation that is not, with its transcript paths.
 
 ## Deep reads
 
@@ -72,7 +72,7 @@ When the helper fails, times out or returns no valid report, report `skipped` wi
 
 1. **Repeats.** Find the previous report: among `session-findings-*` files under `~/.local/state/agents-kit/` with a date before today's in their name, take the latest date, and on it the file written last. Read a page with `node <kit-root>/scripts/session-report.ts data <page>`, and an earlier Markdown report directly. A finding repeats one of its findings when both the behavior and the cause match, whatever the wording. The same tool or lens alone is no match. Give a repeat that report's date.
 2. **Redaction check.** Check every text that came from a transcript, marks, sentences and paths included. Replace credentials, secrets, tokens, personal data, proprietary payloads and sensitive path parts with `[redacted]`, or paraphrase. Write neither the findings file nor the page until every excerpt passes.
-3. **Findings file and page.** Write `<run-directory>/findings.json` in the form `./references/scripts/session-report.md` § *Findings file* gives. Put unscouted and unread conversations, uncertain points and the index's limits in their fields. Limits are unreadable, unrecognized and unidentified paths, unknown record types, and transcripts without token counts.
+3. **Findings file and page.** Write `<run-directory>/findings.json` in the form `./references/scripts/session-report.md` § *Findings file* gives. Put unscouted and unread conversations, uncertain points and the index's limits in their fields. Limits are unreadable, unrecognized and unidentified paths, compressed logs, unknown record types, and transcripts without token counts.
 
     ```
     node <kit-root>/scripts/session-report.ts render <run-directory>/findings.json --dir ~/.local/state/agents-kit [--review-misses <run-directory>/review-misses.json]
@@ -85,7 +85,7 @@ When the helper fails, times out or returns no valid report, report `skipped` wi
 5. **Last-run markers.** Write the index's exact `until` as the only line of `~/.local/state/agents-kit/.review-sessions-last-run`, through a temporary file beside it and a rename. Write it only when all of these hold, so no day goes unread:
     - The page was written and every conversation was scouted.
     - The index names no unreadable path or directory.
-    - The period starts at or before the recorded instant and ends after it. With none recorded, use the instant 7 days before the helper's start.
+    - The period starts at or before the recorded instant and ends after it. With none recorded, or an invalid or future one, use the instant 7 days before the helper's start.
 
     Otherwise leave the file as it is, and say why.
 

@@ -6,7 +6,7 @@ Lists the Claude and Codex conversations active in a period and writes one short
 node <kit-root>/scripts/session-view.ts --since <N>d|YYYY-MM-DD|<instant> [--until YYYY-MM-DD|<instant>] [--out <directory>] <dir> [<dir>...]
 ```
 
-`<kit-root>` per `../workflow/task-store.md` § *Resolving `<kit-root>`*. The directories are the host log roots, `~/.claude/projects` and `~/.codex/sessions`. The helper reads every `.jsonl` file under them that was written since the period began.
+`<kit-root>` per `../workflow/task-store.md` § *Resolving `<kit-root>`*. The directories are the host log roots: `~/.claude/projects`, `~/.codex/sessions` and `~/.codex/archived_sessions`, where Codex moves an archived thread. The helper reads every `.jsonl` file under them that was written since the period began. It then adds the older files of the conversations it found, such as a parent that stayed quiet or a subagent that finished earlier.
 
 `--out` names an existing directory for the views. They hold unredacted transcript text, so give a private one, such as `mktemp -d` makes, and remove it after use. The helper writes each file for its owner only and never replaces one. Without `--out`, the index names and sizes the same views and none is written.
 
@@ -19,14 +19,15 @@ The period is `[since, until)`. `<N>d` starts N times 24 hours before the helper
 stdout is one JSON object. Each top-level field starts its own line, and each batch and conversation takes one line, so a caller can read the head of the file or search for one conversation.
 
 - `since`, `until`: the exact period as UTC instants, or null when the period is invalid.
-- `scanned`: how many files the helper opened.
+- `scanned`: how many files written since the period began the helper opened. This count and the diagnostics below leave out the older files it added.
+- `compressedFiles`: how many `.jsonl.zst` logs were written since the period began. Codex compresses a log after about a week, and the helper cannot read one, so its conversation is missing.
 - `unreadablePaths`, `unreadableDirs`: what it could not read. Treat the period as not fully covered when either has an entry. A directory that does not exist gets a warning only, since a host may not be installed.
 - `unrecognizedPaths`: files in neither host's format.
 - `unidentifiedPaths`: files with no usable session identity. Each one stands as its own conversation.
 - `unknownTypes`: how often each unknown record type appeared. An entry means a host changed its log format and the index may miss content.
 - `malformedRecords`, `undatedRecords`: counts. An undated message takes the time of the record before it, or the file's modification time when none precedes it.
 - `batches`: every view file, packed into groups of at most 400 KB (409,600 bytes), each with its `bytes` and `views`. One reader takes one batch.
-- `conversations`: the conversations with a message in the period, ordered by their first one.
+- `conversations`: the conversations with a message in the period, ordered by their first one. A message queued while Claude worked counts.
 
 Each conversation has these fields:
 
@@ -36,7 +37,7 @@ Each conversation has these fields:
 - `startedAt`, `durationMs`: its first message in the period, and the time from there to its last one, idle time included.
 - `tokens`: input, cache and output tokens of the period's model responses, across every member. Each response counts once. It is null when no member recorded usage.
 - `uncountedPaths`: Codex members with no usage records, so `tokens` leaves them out.
-- `members`: every transcript, with the parent first and its subagents after it. A parent with no message in the period is still listed.
+- `members`: every readable transcript, with the parent first and its subagents after it. One with no message in the period is still listed.
 - `views`: its view files, each with `file` and `bytes`. One file unless the view exceeds a batch.
 
 Subagents join their parent through the identities the logs record, never through a shared folder or a close start time. History that Codex copied into a child transcript counts for neither messages nor tokens.

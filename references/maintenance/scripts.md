@@ -238,6 +238,8 @@ Contract: `references/scripts/session-view.md`.
 
 **Why files are found by modification time.** A transcript written since the period began can hold records from it. Record times then decide what counts. An upper limit on modification time would lose a conversation that continued after the period ended.
 
+**Why older files are matched by identity.** A quiet parent or a finished subagent was last written before the period, so modification time alone would drop it. Claude's file layout names the session and the agent. A Codex log names its thread and parent in its first line, so only that line is read until the file proves related. An older file holds no record of the period, so its defects are no gap in coverage and stay out of the counts.
+
 **Why failures come from three places in a Codex log.** Codex runs most commands inside its `exec` tool, whose own output says `Script completed` even when an inner command failed. Only the `item_completed` event reports that failure. Direct tool outputs carry an exit header or a JSON envelope. A tool that never ran returns a plain sentence, so `CODEX_FAILURE` matches only the start of the text. Output that merely quotes an old failure therefore stays out.
 
 **Why agent reports are unwrapped.** Claude hands over an agent's report inside a user record, a queued attachment or a task notice. The host's own text around it is longer than the cut, so a plain cut showed only that text. When a report arrives as a separate message, the notice repeats a pointer to it (`REPORT_SENT_APART`), which the view drops. If a host changes this wrapper, the entry falls back to the plain cut.

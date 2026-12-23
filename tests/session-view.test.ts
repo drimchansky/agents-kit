@@ -30,6 +30,7 @@ interface Index {
   readonly since: string | null;
   readonly until: string | null;
   readonly scanned: number;
+  readonly compressedFiles: number;
   readonly unreadablePaths: readonly string[];
   readonly unreadableDirs: readonly string[];
   readonly unrecognizedPaths: readonly string[];
@@ -65,6 +66,11 @@ function corpus(name: string, files: Readonly<Record<string, readonly unknown[]>
     writeFileSync(path, records.map((record) => typeof record === "string" ? record : JSON.stringify(record)).join("\n") + "\n");
   }
   return root;
+}
+
+function age(root: string, ...files: readonly string[]): void {
+  const when = new Date("2026-03-01T00:00:00Z");
+  for (const file of files) utimesSync(join(root, file), when, when);
 }
 
 function claude(type: "user" | "assistant", timestamp: string, content: unknown, extra: object = {}): object {
@@ -133,6 +139,52 @@ test("a child active in the period keeps a parent whose own records fall outside
   assert.deepStrictEqual(conversations.map(({ members, startedAt }) => ({ members, startedAt })), [
     { members: [join(root, "app/s1.jsonl"), join(root, "app/s1/subagents/agent-a1.jsonl")], startedAt: "2026-03-11T09:00:00.000Z" },
   ]);
+});
+
+test("transcripts last written before the period join their active conversation and stay out of the counts", () => {
+  const child = (agentId: string, timestamp: string) => claude("user", timestamp, "Go", { isSidechain: true, agentId, entrypoint: "sdk-cli" });
+  const thread = (id: string, parent: string | null, timestamp: string) => [
+    codexMeta(id, parent === null ? {} : { parent_thread_id: parent }, timestamp), codexMessage("user", "Go", timestamp),
+  ];
+  const stale = [
+    "app/s1.jsonl", "app/s1/subagents/agent-a0.jsonl", "app/s2.jsonl", "app/s2/subagents/agent-a9.jsonl",
+    "rollout-root.jsonl", "rollout-middle.jsonl", "rollout-other.jsonl",
+  ];
+  const root = corpus("stale-members", {
+    "app/s1.jsonl": [claude("user", "2026-02-27T09:00:00Z", "Start", { entrypoint: "sdk-cli" }), { type: "brand-new" }, "{not json"],
+    "app/s1/subagents/agent-a0.jsonl": [child("a0", "2026-02-27T09:01:00Z")],
+    "app/s1/subagents/agent-a1.jsonl": [child("a1", "2026-03-11T09:00:00Z")],
+    "app/s2.jsonl": [claude("user", "2026-02-27T09:00:00Z", "Old", { sessionId: "s2" })],
+    "app/s2/subagents/agent-a9.jsonl": [child("a9", "2026-02-27T09:00:00Z")],
+    "rollout-root.jsonl": thread("root", null, "2026-02-27T09:00:00Z"),
+    "rollout-middle.jsonl": thread("middle", "root", "2026-02-27T09:01:00Z"),
+    "rollout-leaf.jsonl": thread("leaf", "middle", "2026-03-11T10:00:00Z"),
+    "rollout-other.jsonl": thread("other", null, "2026-02-27T09:00:00Z"),
+  });
+  age(root, ...stale);
+  const { conversations, scanned, unknownTypes, malformedRecords } = read(root);
+  assert.deepStrictEqual(conversations.map(({ members, project, scripted }) => ({ members: members.map((path) => path.slice(root.length + 1)), project, scripted })), [
+    { members: ["app/s1.jsonl", "app/s1/subagents/agent-a1.jsonl", "app/s1/subagents/agent-a0.jsonl"], project: "/work/app", scripted: true },
+    { members: ["rollout-root.jsonl", "rollout-leaf.jsonl", "rollout-middle.jsonl"], project: "/work/app", scripted: false },
+  ]);
+  assert.deepStrictEqual([scanned, unknownTypes, malformedRecords], [2, {}, 0]);
+});
+
+test("a message queued while Claude works keeps its conversation in the period", () => {
+  const root = corpus("queued-only", {
+    "s1.jsonl": [
+      claude("user", "2026-03-01T09:00:00Z", "Start"),
+      { type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", attachment: { type: "queued_command", prompt: "Stop there", commandMode: "prompt" } },
+    ],
+  });
+  assert.deepStrictEqual(read(root).conversations.map(({ startedAt }) => startedAt), ["2026-03-11T09:00:00.000Z"]);
+});
+
+test("compressed logs written since the period began are counted, not read", () => {
+  const root = corpus("compressed", { "rollout-new.jsonl.zst": ["x"], "rollout-old.jsonl.zst": ["x"] });
+  age(root, "rollout-old.jsonl.zst");
+  const { compressedFiles, scanned, unreadablePaths } = read(root);
+  assert.deepStrictEqual([compressedFiles, scanned, unreadablePaths], [1, 0, []]);
 });
 
 test("scripted runs are flagged from the Claude entrypoint and the Codex source", () => {
@@ -265,8 +317,7 @@ test("unknown, malformed and undated records are counted while host telemetry is
 
 test("a file last written before the period is not read", () => {
   const root = corpus("stale", { "s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")] });
-  const when = new Date("2026-03-01T00:00:00Z");
-  utimesSync(join(root, "s1.jsonl"), when, when);
+  age(root, "s1.jsonl");
   assert.deepStrictEqual([read(root).scanned, read(root).conversations], [0, []]);
 });
 
