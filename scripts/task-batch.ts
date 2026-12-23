@@ -42,7 +42,7 @@ export interface Host {
   write(text: string): void;
 }
 
-export interface Launch {
+interface Launch {
   readonly agent: Agent;
   readonly stage: Stage;
   readonly task: string;
@@ -99,7 +99,7 @@ function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-export function launchCommand({ agent, stage, task, brief, model, effort }: Launch): string[] {
+function launchCommand({ agent, stage, task, brief, model, effort }: Launch): string[] {
   const isCodex = agent === "codex";
   const prompt = [
     `${isCodex ? "$" : "/"}${SKILLS[stage]}`,
