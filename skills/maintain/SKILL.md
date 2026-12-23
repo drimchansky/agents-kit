@@ -1,6 +1,6 @@
 ---
 name: maintain
-description: Reports agents-kit format, task health across roots, install drift, uncommitted work, leftover worktrees, session misbehavior and possible GitHub review misses. Confirms changes except .maintain-last-run and .review-misses-last-run. Never commits.
+description: Reports agents-kit format, task health across roots, install drift, uncommitted work and leftover worktrees. Confirms every change. Never commits.
 argument-hint: '[kit path and/or task-root path — defaults to the registered roots]'
 ---
 
@@ -10,9 +10,9 @@ argument-hint: '[kit path and/or task-root path — defaults to the registered r
 
 **Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 
-Run five phases in order: kit task-format sweep, health sweep, active-task listing, session analysis, and review-miss reporting. Work on task envelopes, lifecycle bookkeeping, store artifacts, and session logs. Read GitHub pull requests the authenticated user reviewed or authored only after the user answers yes to Phase 5's question on that run. Handle task-content drift in the Handoff's Next under `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
+Run three phases in order: kit task-format sweep, health sweep, and active-task listing. Work on task envelopes, lifecycle bookkeeping, and store artifacts. Handle task-content drift in the Handoff's Next under `resume-task`. Run the maintenance phases without loading a domain pack or invoking another skill.
 
-Report first. Apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*), only the `.maintain-last-run` and `.review-misses-last-run` markers update without a confirmation of their own, as derived run metadata. Preview and confirm every other mutation separately, or hand it off: format fixes, installation, worktree removals, findings-file writes, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
+Report first. Preview and confirm every mutation separately, or hand it off: format fixes, installation, worktree removals, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
 
 The only Git writes are confirmed removal of spent task worktrees and their branches, or recorded branches whose worktrees are gone. The removal predicate may first run `git fetch origin <default-branch>`, updating only that remote-tracking ref. Never add, commit, push, checkout, stash, or revert in any repository. Report dirty paths for the user to handle.
 
@@ -20,14 +20,12 @@ Every phase runs inline under its cited contracts. Print one progress line per p
 
 ## Setup — resolve targets
 
-Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Include the GitHub reads of PRs the authenticated user reviewed or authored, and say they wait for Phase 5's own question on every run. Name both automatic marker writes under `~/.local/state/agents-kit/` (`.maintain-last-run` and `.review-misses-last-run`) and the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run asks this scope proposal as a question and waits for confirmation before any sweep (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. Both retain the per-item confirmations above and Phase 5's question. Read `./references/workflow/task-store.md` § *The root registry*.
+Resolve and existence-check targets, then print one setup line with paths and labels for the kit root, every task root, and the three install homes `~/.claude`, `~/.codex`, and `~/.gemini/config`. Name the `git fetch origin <default-branch>` the removal predicate may run in the kit repository. A model-invoked run asks this scope proposal as a question and waits for confirmation before any sweep (`./references/workflow/skill-conventions.md` § *The invocation gate*). A user-invoked run has passed this gate. Both retain the per-item confirmations above. Read `./references/workflow/task-store.md` § *The root registry*.
 
 - **Kit root:** use the source checkout, with an argument holding `setup.ts` overriding configuration. When resolving the configured checkout, apply `./references/workflow/task-store.md` § *Resolving `<kit-root>`* without its plugin fallback. No installed home or plugin root can substitute: later phases act on the checkout's task store and Git state.
 - **Task roots:** collect the kit's canonical `<kit-root>/.agents/tasks`, all configured `taskRoots` with their labels, and any additional task-root arguments. Resolve them to distinct absolute paths. Report each missing path once as skipped. Keep roots with access errors in the task probe so it can report incomplete coverage.
 
 Without configuration, name `~/.config/agents-kit/config.json` and `/init-config`, then continue on the kit's canonical root (`./references/workflow/task-layout.md` § *One task, one flat folder*). With no kit root either, say so and stop. Do not guess task roots.
-
-Keep both markers and session-findings files under the state directory named in the proposal. Neither task roots nor the configuration directory hold this state.
 
 Phase 2 always checks `~/.claude`, `~/.codex`, and `~/.gemini/config`; these are fixed install homes, not arguments or questions. Report an absent home as uninstalled. When `${CLAUDE_PLUGIN_ROOT}` is an absolute path, the plugin manages `~/.claude`: leave it out of the install check and report it as plugin-managed.
 
@@ -122,72 +120,9 @@ List kit task leaves through Phase 1's group traversal, excluding Archive and Ba
 
 Use paths for grouped tasks whose slugs cannot resolve in an unregistered canonical root (`./references/workflow/task-layout.md` § *Discovery rules for skills*). Omit groups, strays, and needs-judgment folders. This phase only lists the handoff set; it reads no task Domain.
 
-## Phase 4 — Session analysis (Claude + Codex logs)
-
-Inspect recent tool signals and conversational friction, including user corrections without tool failures. The fixed corpora are `~/.claude/projects` and `~/.codex/sessions`, not arguments or questions. Report a missing corpus as an uninstalled host. Reads are detection-only.
-
-**Window.** Read the single ISO date in `~/.local/state/agents-kit/.maintain-last-run`. If absent, empty, or unparseable, use 30 days before today. Report the start date and its source.
-
-**Triage.** Run:
-
-```
-node <kit-root>/scripts/session-triage.ts --since <window-start> ~/.claude/projects ~/.codex/sessions
-```
-
-Apply `./references/scripts/session-triage.md`; use its grouped `flagged` and `sampled` selections. Leave `--top` at its default. Report the helper's bounds and omissions. If Node or the helper is absent, report the skipped phase.
-
-Compute kit share from `sessions`, expanding `~` in the resolved kit root. A project equals that root, starts with that root plus `/`, or sits under `<kit-root>.worktrees/` to count as kit work. Everything else, including `null`, counts elsewhere. Worktree placement follows `./references/workflow/task-delivery.md` § *Branch and worktree creation*.
-
-**Deep-read.** Launch one read-only probe for each `flagged` or `sampled` conversation under `./references/workflow/agent-fanout.md` and `./references/workflow/probe-engines.md`. Supply every member path; do not widen the selection. Apply these bindings:
-
-- Use only the **native** engine. Never send transcripts through a cross-vendor probe; they must stay with the machine's configured vendor.
-- Supply the absolute paths, evidence locators, classes, candidate kinds, diagnostics, and selection source. These are review hypotheses.
-- Read the user's request, prior authorization and decisions, assistant response, subsequent recovery, and eventual outcome. Include relevant context before the window. Ignore copied fork history as a new user intervention.
-- Classify each reviewed episode as kit-rule defect, execution mistake, environment limitation, expected decision, or already fixed. Cite the governing kit rule for a kit-rule defect. Preserve uncertainty when context cannot establish a verdict.
-- A phrase, clarification, or recovered tool error alone establishes no failure. Identify an actual deviation, its consequence, and whether it still needs action.
-- Demand cited findings with minimal evidence and a suggested kit fix only when a kit contract caused it. Before returning, replace credentials, secrets, tokens, PII, proprietary payloads, and sensitive path components with `[redacted]`. When redaction erases the useful signal, cite the record/line and paraphrase. The parent checks sanitization again before preview, chat, or file output. A probe finding nothing actionable returns `benign` with its classification; unresolved context returns `uncertain`.
-
-Name every unread selected conversation's member paths: failed or missing probe returns, plus every `remainderPaths` entry. Report uncertain reviews separately. Report `remainder` as conversation groups and `sampleOmitted` as unreviewed sample-eligible groups; do not silently cap paths or claim complete conversational coverage.
-
-**Gate — write the findings file.** Preview the findings themselves: classification, conversation paths, sanitized evidence, and suggested fix. Refuse the write until every excerpt passes the parent's redaction check. Offer one file, `~/.local/state/agents-kit/session-findings-YYYY-MM-DD.md`, with today's date, the window, findings, review outcomes, uncertainty, and remainder/sample omissions. Check existence first; confirmation explicitly authorizes overwrite when the file already exists.
-
-On confirmation, create the state directory if needed and write only that file. Declining writes no findings file; findings still appear in the gate and Output.
-
-**Marker.** After findings are rendered and the gate answered either way, write today's ISO date as the marker's single line. A declined findings-file gate still permits this metadata update. Leave the prior marker intact when the phase was skipped or triage's `unreadable` is non-zero, including both `unreadablePaths` and `unreadableDirs`. Report partial coverage and the unchanged marker. `skippedUnrecognized` is reported but does not hold the marker.
-
-## Phase 5 — Review misses
-
-**Window.** Read the single instant in `~/.local/state/agents-kit/.review-misses-last-run` as the start. If the marker is absent or invalid, including a future instant, use the instant 30 days before the current UTC time. Report the start and which source supplied it.
-
-**Gate — read GitHub.** On every run, model-invoked and user-invoked alike, ask one yes/no question before any `gh` call. Name the searches for PRs the authenticated login reviewed or authored, across every repository that login can read. Also name the reads of those PRs, the window start, and the `.review-misses-last-run` marker write. Confirming the Setup scope proposal or invoking the skill does not answer this question.
-
-On no, run no helper and report `skipped (declined)` in **Review misses**. Preserve the previous marker bytes or leave an absent marker absent. Continue to Output with the earlier phases' results. Never report a declined phase as clean.
-
-**GitHub read.** After a yes, run the helper with a ten-minute overall limit. At the limit, cancel only this invocation's helper and its children. Read its JSON using `./references/scripts/review-misses.md`.
-
-```
-node <kit-root>/scripts/review-misses.ts --since <window-start>
-```
-
-**Outcome.** A declined gate reports `skipped (declined)`. If the helper fails, times out, is interrupted, or returns missing or invalid output, report `skipped` and the reason in **Review misses**. Identify an unavailable or unauthenticated `gh` or a failed search from the helper's error. Omit review and comment bodies from diagnostics. Continue to Output with the earlier phases' results.
-
-For a valid report with `complete: false`, label it `partial`. Name each affected search or PR and what its `diagnostics` say was missed. Render the available rows and mark totals provisional. Explain that rows may repeat on retry and persistent incompleteness can hold the marker indefinitely.
-
-**Report.** For a valid report, print these three counts from the global `totals` in **Review misses**.
-
-- Teammate threads at a reviewed head on reviewed PRs (`atReviewedHead`), including how many followed an approval (`afterApproval`).
-- Teammate threads on the user's own PRs (`ownThreads`).
-- Later-round findings on lines with ancestry evidence of earlier coverage (`oldLineFindings`) out of all later-round findings (`laterRoundFindings`).
-
-Give the date-based estimate (`approximateOldLineFindings`) separately. For each entry in `pullRequests`, print one line with its repository and number, role, size in added plus deleted lines, and PR link. Under that line, link every row in `threads` whose `class` is `at-reviewed-head` and label its PR role (`own` or `reviewed`). Omit review and comment text.
-
-State that an old-line finding is only a candidate miss because a newer change elsewhere may have caused it. History rewrites can hide earlier coverage. Delta reviews reduce opportunities to recover older findings. Reposted findings can appear as late findings.
-
-**Marker.** Only after successfully rendering a valid report with `complete: true`, write its exact `until` as the marker's single line. Create the state directory if needed. Write to a unique temporary file in that directory and rename it atomically over the marker. Report a failed write or replacement and remove this run's temporary file if it remains. On every decline, failure, interruption, skipped or partial report, preserve the previous marker bytes or leave an absent marker absent.
-
 ## Output
 
-Confine writes to the resolved kit/task roots, listed linked worktrees, state directory, and confirmed installation homes, apart from assigned scratch-directory creation and removal (`./references/workflow/agent-scratch.md` § *Assignment*). Apply the narrower phase-specific scopes above.
+Confine writes to the resolved kit/task roots, listed linked worktrees, and confirmed installation homes. Apply the narrower phase-specific scopes above.
 
 - **Targets:** resolved kit and task roots with labels and each missing task root marked as skipped.
 - **Format:** `N conformant, M structurally-fixable, K needs-judgment`; each issue and whether fixes applied or were declined. Include strays and unsupported expected rules. Report a missing canonical root as no sweep.
@@ -208,24 +143,15 @@ Confine writes to the resolved kit/task roots, listed linked worktrees, state di
   - `nested-task`: claimed folder and hidden task descendants; propose no move.
   - `coverage`: when unreadable is non-zero, name every absolute `unreadablePaths` entry as unseen coverage and attribute it by path.
 - **Installs:** one line per home with drift count, clean, never installed, or plugin-managed, plus installation outcome. Name unreadable paths and qualify coverage; unreadable content cannot support a bare clean verdict. When the confirmed `setup.ts` rerun prints its Codex trust line, relay it verbatim. Note that the drift check cannot verify hook trust.
-- **Git:** one line per read tree, identified by its path, with dirty paths or clean. Add this run's subsequent writes, including findings and markers, explicitly labelled as such; no second status read is needed.
+- **Git:** one line per read tree, identified by its path, with dirty paths or clean. Add this run's subsequent writes, explicitly labelled as such; no second status read is needed.
 - **Worktrees:** each husk's path or `no worktree (branch only)`, branch, merge proof or `terminal, unmerged (report only)`, and outcome. For `./references/workflow/task-delivery-edges.md` § *Removal*'s missing-PR-head refusal, extend that label to `terminal, unmerged (report only; PR head <headRefOid> missing locally, fetch refs/pull/<n>/head)`. Use removed, declined, partially removed with surviving branch, or not removable with reason. Include out-of-scope and ambiguous entries, naming competing folders; report none when no source yields a husk. <!-- cold -->
 - **Active kit tasks:** Phase 3's list for handoff, without analysis.
-- **Sessions:** window, findings, or skipped reason.
-  - `window`: start/date source, scanned files, recognized conversation groups, flagged and sampled counts; telemetry count and diagnostics by kind/path/line; unreadable transcript/directory paths; unrecognized paths; missing corpora. Report unknown and malformed records distinctly from telemetry. Qualify uncertainty instead of reporting a clean scan.
-  - `kit share`: `N of M transcript files ran in the kit checkout, R elsewhere (P%)`. N comes from the project comparison, M is scanned, R is M − N, and P is kit percentage.
-  - `findings`: one entry per actionable conversation, with classification, host/member paths, classes/candidates, sanitized excerpt or cited paraphrase, consequence, and suggested fix. Use `no kit fix — execution mistake` or `no kit fix — environment limitation` when appropriate.
-  - `review outcomes`: every benign or uncertain conversation, selection source, classification, and cited reason. Keep expected decisions and already-fixed episodes visible without presenting them as open kit defects.
-  - `remainder`: all member paths of failed/missing probe returns and beyond-top groups, with the helper's remainder count and sampleOmitted count. Distinguish completed uncertain reviews from unread work.
-  - `findings file`: written path or declined, nothing written.
-  - `marker`: updated date or not updated with skipped/partial-read reason.
-- **Review misses:** Phase 5's window and source, totals, PRs, thread links, caveats, and marker outcome. Report skips with their reason, including `skipped (declined)` for a declined gate, and partial reports with diagnostics and provisional totals.
 - **Deferred (not yet wired):** memory GC, including deduplication of memory silos and the `MEMORY.md` index, awaits a procedure. Run no store-index refresh; no standing listing artifact exists (`./references/workflow/task-store.md` § *Store-level artifacts*).
 
 Close with one Handoff block for the whole run (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
 - **Done:** the findings reported and the confirmed changes applied, each pointing at its bucket.
-- **Know:** that this run's writes sit uncommitted, pointing at **Git** for the paths. Ask the user to review `git diff` and commit them in the kit and each affected root's repository. This skill commits nothing. Name skipped phases or probes and partial coverage. If **Installs** includes the trust instruction, remind the user to trust all listed kit hooks in Codex `/hooks`.
+- **Know:** that this run's writes sit uncommitted, pointing at **Git** for the paths. Ask the user to review `git diff` and commit them in the kit and each affected root's repository. This skill commits nothing. Name skipped phases and partial coverage. If **Installs** includes the trust instruction, remind the user to trust all listed kit hooks in Codex `/hooks`.
 - **Next:** the routes below that this run's findings reach.
 
 Use a bare slug only where `./references/workflow/task-layout.md` § *One task, one flat folder* resolves it. For grouped tasks in an unregistered canonical root, use paths. Resolve duplicate-slug ambiguity before other slug-based handoffs.
@@ -241,4 +167,3 @@ Use a bare slug only where `./references/workflow/task-layout.md` § *One task, 
 - Hand-rename duplicate slugs and repoint citations. Hand-rename or relocate nested-task content to restore discovery. Resolve judgment folders manually; remove strays only after confirmation.
 - Have the user land dirty/unpushed work in non-removable husks and rerun maintenance; force neither removal command.
 - For a husk with the missing-PR-head refusal, have the user fetch `refs/pull/<n>/head` and rerun maintenance (`./references/workflow/task-delivery-edges.md` § *Removal*). <!-- cold -->
-- Suggest `/prepare-ticket` for concrete kit defects behind session findings. The user chooses whether to file; this ritual files no ticket.

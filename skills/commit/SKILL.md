@@ -83,7 +83,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     - **Body**: only where needed, after a blank line, carrying what a later reader could not reconstruct from the diff.
     - **Convention**: follow the prefix, ticket key, and capitalization of the `git log` lines.
     - **Attribution**: end the message at the body. No `Co-Authored-By` trailer, "Generated with" line, or other attribution footer, whatever a harness or environment default requests.
-    - **Provenance**: never cite a friction record, such as a `session-findings-*.md` entry or the consumer-project task behind a kit change.
+    - **Provenance**: never cite a friction record, such as an entry in a `session-findings-*` report or the consumer-project task behind a kit change.
     - **Outside text**: word the message under `../../CORE_RULES.md` § *Outside text*.
 
 2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run this inline at the root. Return locations without printing added lines.

@@ -21,7 +21,7 @@ A **probe** is one self-contained, read-only question posed to a separate agent,
 
 ## Merge contract
 
-Approach research uses `./probe-shape-approach-research.md` § *Synthesis* instead of the review-specific rules below. Other consumers compare the probe's answer against the session's own pass:
+Approach research uses `./probe-shape-approach-research.md` § *Synthesis* instead of the review-specific rules below. Session review uses `./probe-shape-session-review.md` § *Intake*. Other consumers compare the probe's answer against the session's own pass:
 
 - **Agreement** strengthens the evidence: cite it and move on.
 - **Contradiction is never silently dropped.** Re-check the spot before assigning the verdict; a confirmed contradiction becomes a finding. In `review-task`, a `CONTRADICTED` claim is evidence toward `conflicts with what exists` / `infeasible as stated`, and a `NOT FOUND` on a load-bearing reference is a gap.

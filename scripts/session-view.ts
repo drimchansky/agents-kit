@@ -1,0 +1,596 @@
+#!/usr/bin/env node
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code !== "EPIPE" && err.code !== "ENOTCONN") throw err;
+});
+
+type Host = "claude" | "codex";
+type JsonObject = Record<string, unknown>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TEXT_LIMIT = 400;
+const INPUT_LIMIT = 120;
+const FAILURE_LIMIT = 200;
+const GAP_MS = 60 * 1000;
+const BATCH_BYTES = 400 * 1024;
+
+const CLAUDE_TYPES = new Set([
+  "assistant", "user", "system", "mode", "last-prompt", "attachment", "permission-mode",
+  "file-history-snapshot", "file-history-delta", "ai-title", "queue-operation",
+  "agent-name", "custom-title", "pr-link", "frame-link",
+]);
+const CODEX_TYPES = new Set([
+  "response_item", "event_msg", "turn_context", "session_meta", "world_state",
+  "inter_agent_communication_metadata", "compacted", "token_usage_record",
+]);
+const TELEMETRY_TYPES = new Set([
+  "cost-state", "atis-latch", "api-request-shape", "api-request-blob", "api-request", "progress",
+  "api-request-route", "session-owner", "call-started", "tools-used", "agent-setting",
+  "artifact-autoreact-ledger", "bridge-session", "fork-context-ref",
+]);
+const MESSAGE_TYPES = new Set(["assistant", "user", "response_item", "event_msg"]);
+const CODEX_FORK_MESSAGE = "You are now a newly spawned child agent";
+const CODEX_OUTPUT_HEADER = /^(?:(?:(?:Chunk ID|Wall time|Original token count|Total token count):[^\n]*|(?:Process exited with code|Exit code:) -?\d+[ \t]*)(?:\n|$))+(?:Output:(?:\n|$))?/;
+const CODEX_EXIT_CODE = /^(?:Process exited with code|Exit code:) (-?\d+)[ \t]*$/gm;
+const CODEX_FAILURE = /^(?:(?:[a-z_]+ ){1,3}failed\b|This action was rejected\b|(?:<tool_use_error>)?InputValidationError\b)/i;
+
+class Exit extends Error {
+  code: number;
+  constructor(code: number, message: string) { super(message); this.code = code; }
+}
+
+interface Period {
+  readonly sinceMs: number;
+  readonly untilMs: number;
+}
+
+interface SessionFile {
+  readonly path: string;
+  readonly mtimeMs: number;
+}
+
+interface ParsedRecord {
+  readonly record: JsonObject;
+  readonly line: number;
+  readonly timeMs: number | null;
+}
+
+interface Entry {
+  readonly line: number;
+  readonly timeMs: number;
+  readonly text: string;
+}
+
+interface View {
+  readonly file: string;
+  readonly bytes: number;
+}
+
+interface Batch {
+  bytes: number;
+  readonly views: string[];
+}
+
+interface Transcript {
+  readonly path: string;
+  readonly host: Host;
+  readonly project: string | null;
+  readonly key: string;
+  readonly parent: string | null;
+  readonly isChild: boolean;
+  readonly scripted: boolean;
+  readonly firstMs: number;
+  readonly lastMs: number;
+  readonly usage: ReadonlyMap<string, number>;
+  readonly uncounted: boolean;
+  readonly entries: readonly Entry[];
+}
+
+interface Conversation {
+  readonly id: string;
+  readonly host: Host;
+  readonly project: string | null;
+  readonly scripted: boolean;
+  readonly startedAt: string;
+  readonly durationMs: number;
+  readonly tokens: number | null;
+  readonly uncountedPaths: readonly string[];
+  readonly members: readonly string[];
+  readonly views: readonly View[];
+}
+
+interface Index {
+  since: string | null;
+  until: string | null;
+  scanned: number;
+  unreadablePaths: string[];
+  unreadableDirs: string[];
+  unrecognizedPaths: string[];
+  unidentifiedPaths: string[];
+  unknownTypes: Record<string, number>;
+  malformedRecords: number;
+  undatedRecords: number;
+  batches: Batch[];
+  conversations: Conversation[];
+}
+
+const index: Index = {
+  since: null, until: null, scanned: 0, unreadablePaths: [], unreadableDirs: [], unrecognizedPaths: [],
+  unidentifiedPaths: [], unknownTypes: {}, malformedRecords: 0, undatedRecords: 0, batches: [], conversations: [],
+};
+
+function warn(message: string): void {
+  console.error(`[session-view] ${message}`);
+}
+
+function reasonOf(err: unknown): string {
+  const { code, message } = object(err);
+  return string(code) || string(message) || String(err);
+}
+
+function object(value: unknown): JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
+}
+
+function string(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function number(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function textOf(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return "";
+  return value.map(object).filter((block) => ["input_text", "output_text", "text"].includes(string(block.type)))
+    .map((block) => string(block.text)).join("\n");
+}
+
+function cut(text: string, limit: number): string {
+  const head = text.slice(0, limit * 20);
+  const characters = Array.from(head.replace(/[\s\p{Cc}]+/gu, " ").trim());
+  const isWhole = characters.length <= limit && head.length === text.length;
+  return isWhole ? characters.join("") : `${characters.slice(0, limit).join("")}…`;
+}
+
+function localMidnight(value: string, dayOffset = 0): number | null {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!parts) return null;
+  const [year, month, day] = parts.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return new Date(year, month - 1, day + dayOffset).getTime();
+}
+
+function instant(value: string): number | null {
+  const parts = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
+  if (!parts || localMidnight(parts[1]) === null) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function parsePeriod(since: string | undefined, until: string | undefined, nowMs: number): Period {
+  const days = /^([1-9]\d{0,4})d$/.exec(since ?? "");
+  const sinceMs = days ? nowMs - Number(days[1]) * DAY_MS : localMidnight(since ?? "") ?? instant(since ?? "");
+  if (sinceMs === null) throw new Exit(2, `--since must be <N>d, YYYY-MM-DD or an instant with its time zone (got ${JSON.stringify(since ?? null)})`);
+  const endMs = until === undefined ? nowMs : localMidnight(until, 1) ?? instant(until);
+  if (endMs === null) throw new Exit(2, `--until must be YYYY-MM-DD or an instant with its time zone (got ${JSON.stringify(until)})`);
+  const untilMs = Math.min(endMs, nowMs);
+  if (sinceMs >= untilMs) throw new Exit(2, "the period is empty or starts in the future");
+  return { sinceMs, untilMs };
+}
+
+function collectFiles(dir: string, sinceMs: number, out: SessionFile[]): void {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    warn(`unreadable directory ${dir}: ${reasonOf(err)}`);
+    if (object(err).code !== "ENOENT") index.unreadableDirs.push(dir);
+    return;
+  }
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, "en"))) {
+    const child = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectFiles(child, sinceMs, out);
+      continue;
+    }
+    if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+    try {
+      const { mtimeMs } = statSync(child);
+      if (mtimeMs >= sinceMs) out.push({ path: child, mtimeMs });
+    } catch (err) {
+      warn(`unreadable file ${child}: ${reasonOf(err)}`);
+      index.unreadablePaths.push(child);
+    }
+  }
+}
+
+function parseLines(text: string): ParsedRecord[] {
+  const records: ParsedRecord[] = [];
+  for (const [position, line] of text.split("\n").entries()) {
+    if (!line.trim()) continue;
+    try {
+      const value: unknown = JSON.parse(line);
+      if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error();
+      const record = object(value);
+      const parsedMs = Date.parse(string(record.timestamp));
+      records.push({ record, line: position + 1, timeMs: Number.isFinite(parsedMs) ? parsedMs : null });
+    } catch {
+      index.malformedRecords++;
+    }
+  }
+  return records;
+}
+
+function sniffHost(records: readonly ParsedRecord[]): Host | null {
+  for (const { record } of records) {
+    if (record.payload && CODEX_TYPES.has(string(record.type))) return "codex";
+    if (CLAUDE_TYPES.has(string(record.type)) && record.payload === undefined) return "claude";
+  }
+  return null;
+}
+
+function firstProject(records: readonly ParsedRecord[], host: Host): string | null {
+  for (const { record } of records) {
+    if (host === "claude" && typeof record.cwd === "string") return record.cwd;
+    if (host === "codex" && record.type === "session_meta") return string(object(record.payload).cwd) || null;
+  }
+  return null;
+}
+
+function isMalformed(record: JsonObject): boolean {
+  const type = string(record.type);
+  if (type === "response_item" || type === "event_msg") return !string(object(record.payload).type);
+  if (type !== "user" && type !== "assistant") return false;
+  const { content } = object(record.message);
+  return typeof content !== "string" && !Array.isArray(content);
+}
+
+function knownRecords(records: readonly ParsedRecord[], host: Host): ParsedRecord[] {
+  const known = host === "codex" ? CODEX_TYPES : CLAUDE_TYPES;
+  return records.filter(({ record }) => {
+    const type = string(record.type);
+    if (!known.has(type)) {
+      index.unknownTypes[type || "(none)"] = (index.unknownTypes[type || "(none)"] ?? 0) + 1;
+      return false;
+    }
+    if (isMalformed(record)) {
+      index.malformedRecords++;
+      return false;
+    }
+    return true;
+  });
+}
+
+function identify(records: readonly ParsedRecord[], host: Host, path: string) {
+  if (host === "codex") {
+    const meta = records.find(({ record }) => record.type === "session_meta");
+    const payload = object(meta?.record.payload);
+    const source = object(payload.source);
+    const spawn = object(object(source.subagent).thread_spawn);
+    const id = string(payload.id);
+    const parentId = string(payload.parent_thread_id) || string(spawn.parent_thread_id);
+    const fork = records.findLast(({ record }) => {
+      const { type, role, content } = object(record.payload);
+      return record.type === "response_item" && type === "message" && role === "developer" && textOf(content).startsWith(CODEX_FORK_MESSAGE);
+    });
+    return {
+      id, parentId, isChild: !!parentId || Object.hasOwn(source, "subagent") || payload.source === "subagent",
+      scripted: payload.source === "exec", createdMs: meta?.timeMs ?? null, forkLine: fork?.line ?? 0,
+    };
+  }
+  const first = records.find(({ record }) => typeof record.sessionId === "string" || record.isSidechain === true)?.record ?? {};
+  const layout = /\/([^/]+)\/subagents\/(?:agent-)?([^/]+)\.jsonl$/.exec(path);
+  const sessionId = string(first.sessionId) || layout?.[1] || "";
+  const agentId = string(first.agentId) || layout?.[2] || "";
+  const isChild = first.isSidechain === true || layout !== null;
+  const entrypoints = new Set(records.map(({ record }) => string(record.entrypoint)).filter(Boolean));
+  return {
+    id: isChild ? (sessionId && agentId ? `${sessionId}/agent/${agentId}` : "") : sessionId,
+    parentId: isChild ? sessionId : "", isChild,
+    scripted: entrypoints.size === 1 && entrypoints.has("sdk-cli"), createdMs: null, forkLine: 0,
+  };
+}
+
+function usageOf({ record, line }: ParsedRecord, path: string): { response: string; tokens: number } | null {
+  if (record.type === "token_usage_record") {
+    const payload = object(record.payload);
+    return { response: string(payload.response_id) || `${path}:${line}`, tokens: number(object(payload.usage).total_tokens) };
+  }
+  const message = object(record.message);
+  if (record.type !== "assistant" || message.usage === undefined) return null;
+  const usage = object(message.usage);
+  const tokens = number(usage.input_tokens) + number(usage.cache_creation_input_tokens) +
+    number(usage.cache_read_input_tokens) + number(usage.output_tokens);
+  return { response: string(message.id) || `${path}:${line}`, tokens };
+}
+
+function codexFailure(output: unknown): string | null {
+  const envelope = object(output);
+  const text = textOf(output);
+  const header = CODEX_OUTPUT_HEADER.exec(text)?.[0] ?? "";
+  const body = text.slice(header.length);
+  const codes = [...header.matchAll(CODEX_EXIT_CODE)].map((match) => Number(match[1]));
+  let exitCode = envelope.exit_code ?? envelope.exitCode ?? codes.find((code) => code !== 0) ?? codes[0];
+  let shown = typeof envelope.output === "string" ? envelope.output : body;
+  if (exitCode === undefined && body.startsWith("{")) {
+    try {
+      const inner = object(JSON.parse(body));
+      exitCode = inner.exit_code ?? inner.exitCode;
+      if (exitCode !== undefined) shown = textOf(inner.output);
+    } catch {}
+  }
+  if (typeof exitCode === "number") return exitCode === 0 ? null : `exit ${exitCode} ${shown}`;
+  return CODEX_FAILURE.test(shown) ? shown : null;
+}
+
+function claudeEntries(record: JsonObject, tools: Map<string, string>): string[] {
+  const attachment = object(record.attachment);
+  if (record.type === "attachment" && attachment.type === "queued_command" && attachment.commandMode !== "task-notification") {
+    return [`queued: ${cut(textOf(attachment.prompt), TEXT_LIMIT)}`];
+  }
+  if (record.type !== "user" && record.type !== "assistant") return [];
+  const speaker = record.type === "user" && record.isMeta === true ? "injected" : string(record.type);
+  const { content } = object(record.message);
+  const blocks = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content.map(object) : [];
+  return blocks.flatMap((block: JsonObject) => {
+    if (block.type === "text" && string(block.text).trim()) return [`${speaker}: ${cut(string(block.text), TEXT_LIMIT)}`];
+    if (block.type === "tool_use") {
+      tools.set(string(block.id), string(block.name));
+      return [`tool ${string(block.name)} ${cut(JSON.stringify(block.input ?? {}), INPUT_LIMIT)}`];
+    }
+    if (block.type !== "tool_result" || block.is_error !== true) return [];
+    return [`failed ${tools.get(string(block.tool_use_id)) ?? "tool"}: ${cut(textOf(block.content), FAILURE_LIMIT)}`];
+  });
+}
+
+function codexEntries(record: JsonObject, tools: Map<string, string>): string[] {
+  if (record.type === "compacted") return ["event: compacted"];
+  const payload = object(record.payload);
+  const type = string(payload.type);
+  if (record.type === "event_msg") {
+    const item = object(payload.item);
+    if (type === "item_completed" && item.status === "failed") {
+      const reason = string(item.aggregated_output) || string(object(item.error).message);
+      const code = typeof item.exit_code === "number" ? `exit ${item.exit_code} ` : "";
+      return [`failed ${string(item.type)}: ${cut(`${code}${reason}`, FAILURE_LIMIT)}`];
+    }
+    if (type === "turn_aborted" && payload.reason !== "replaced") return [`event: turn aborted ${cut(string(payload.reason), TEXT_LIMIT)}`];
+    if (type === "error" || type === "stream_error") return [`event: ${type} ${cut(string(payload.message), TEXT_LIMIT)}`];
+    return [];
+  }
+  if (record.type !== "response_item") return [];
+  if (type === "message" || type === "agent_message") {
+    const text = textOf(payload.content);
+    if (payload.role === "developer" || payload.role === "system" || !text.trim()) return [];
+    const speaker = type === "message" ? string(payload.role) : `agent ${string(payload.author)} to ${string(payload.recipient)}`;
+    return [`${speaker}: ${cut(text, TEXT_LIMIT)}`];
+  }
+  if (type.endsWith("_call_output")) {
+    const failure = codexFailure(payload.output);
+    return failure === null ? [] : [`failed ${tools.get(string(payload.call_id)) ?? "tool"}: ${cut(failure, FAILURE_LIMIT)}`];
+  }
+  if (!type.endsWith("_call")) return [];
+  const name = string(payload.name) || type.slice(0, -"_call".length);
+  tools.set(string(payload.call_id), name);
+  const input = string(payload.arguments) || string(payload.input) || JSON.stringify(payload.action ?? {});
+  return [`tool ${name} ${cut(input, INPUT_LIMIT)}`];
+}
+
+function readTranscript(file: SessionFile, period: Period): Transcript | null {
+  let text;
+  try {
+    text = readFileSync(file.path, "utf8");
+  } catch (err) {
+    warn(`unreadable file ${file.path}: ${reasonOf(err)}`);
+    index.unreadablePaths.push(file.path);
+    return null;
+  }
+  const parsed = parseLines(text).filter(({ record }) => !TELEMETRY_TYPES.has(string(record.type)) && record.kind !== "telemetry");
+  const host = sniffHost(parsed);
+  if (host === null) {
+    index.unrecognizedPaths.push(file.path);
+    return null;
+  }
+  const records = knownRecords(parsed, host);
+  const { id, parentId, isChild, scripted, createdMs, forkLine } = identify(records, host, file.path);
+  if (!id) index.unidentifiedPaths.push(file.path);
+
+  const usage = new Map<string, number>();
+  const tools = new Map<string, string>();
+  const entries: Entry[] = [];
+  let firstMs = Infinity;
+  let lastMs = -Infinity;
+  let previousMs: number | null = null;
+  for (const entry of records) {
+    const isMessage = MESSAGE_TYPES.has(string(entry.record.type));
+    if (isMessage && entry.timeMs === null) index.undatedRecords++;
+    previousMs = entry.timeMs ?? previousMs;
+    const timeMs = previousMs ?? file.mtimeMs;
+    const shown = host === "codex" ? codexEntries(entry.record, tools) : claudeEntries(entry.record, tools);
+    const inherited = isChild && (entry.line <= forkLine || (createdMs !== null && timeMs < createdMs));
+    if (inherited || timeMs < period.sinceMs || timeMs >= period.untilMs) continue;
+    const spent = usageOf(entry, file.path);
+    if (spent) usage.set(spent.response, spent.tokens);
+    entries.push(...shown.map((line) => ({ line: entry.line, timeMs, text: Buffer.from(line).toString() })));
+    if (!isMessage) continue;
+    firstMs = Math.min(firstMs, timeMs);
+    lastMs = Math.max(lastMs, timeMs);
+  }
+  return {
+    path: file.path, host, project: firstProject(records, host), key: id ? `${host}:${id}` : file.path,
+    parent: id && parentId ? `${host}:${parentId}` : null, isChild, scripted, firstMs, lastMs, usage,
+    uncounted: host === "codex" && firstMs < Infinity && !records.some(({ record }) => record.type === "token_usage_record"),
+    entries,
+  };
+}
+
+function conversationRoot(file: Transcript, identities: ReadonlyMap<string, Transcript>): string {
+  const seen = new Set<string>();
+  let key = file.key;
+  for (let parent = identities.get(key)?.parent; parent; parent = identities.get(key)?.parent) {
+    if (seen.has(key)) return file.key;
+    seen.add(key);
+    key = parent;
+  }
+  return key;
+}
+
+function groupConversations(transcripts: readonly Transcript[]): Transcript[][] {
+  const identities = new Map(transcripts.map((file) => [file.key, file]));
+  const groups = new Map<string, Transcript[]>();
+  for (const file of transcripts) {
+    const key = conversationRoot(file, identities);
+    groups.set(key, [...(groups.get(key) ?? []), file]);
+  }
+  const startOf = (members: readonly Transcript[]) => Math.min(...members.map(({ firstMs }) => firstMs));
+  return [...groups.values()].filter((members) => startOf(members) < Infinity)
+    .map((members) => members.sort((a, b) =>
+      Number(a.isChild) - Number(b.isChild) || a.firstMs - b.firstMs || a.path.localeCompare(b.path, "en")))
+    .sort((a, b) => startOf(a) - startOf(b) || a[0].path.localeCompare(b[0].path, "en"));
+}
+
+function sumOf(values: Iterable<number>): number {
+  return [...values].reduce((sum, value) => sum + value, 0);
+}
+
+function localTime(ms: number): string {
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function minutes(ms: number): string {
+  return `${Math.round(ms / GAP_MS)}m`;
+}
+
+function renderViews(conversation: Omit<Conversation, "views">, members: readonly Transcript[]): string[] {
+  const { id, host, project, scripted, durationMs, tokens } = conversation;
+  const title = `${host}, ${scripted ? "scripted" : "typed"}, ${minutes(durationMs)}, ${tokens ?? "unknown"} tokens, ${project ?? "unknown project"}`;
+  const headingOf = (part: number, parts: number) => `${id}${parts > 1 ? ` part ${part} of ${parts}` : ""}: ${title}\n`;
+  const budget = BATCH_BYTES - Buffer.byteLength(headingOf(9999, 9999));
+  const bodies: string[][] = [[]];
+  let bytes = 0;
+  const add = (line: string) => {
+    bodies[bodies.length - 1].push(line);
+    bytes += Buffer.byteLength(line) + 1;
+  };
+  for (const [position, file] of members.entries()) {
+    if (file.entries.length === 0) continue;
+    const alias = `f${position + 1}`;
+    const spent = file.uncounted ? "unknown" : sumOf(file.usage.values());
+    const legend = `${alias} = ${file.path} (${file.isChild ? "subagent" : "parent"}, from ${localTime(file.entries[0].timeMs)}, ${spent} tokens)`;
+    let previousMs = file.entries[0].timeMs;
+    let isListed = false;
+    for (const { line, timeMs, text } of file.entries) {
+      const gap = timeMs - previousMs >= GAP_MS ? `(+${minutes(timeMs - previousMs)}) ` : "";
+      const row = `${alias}:${line} ${gap}${text}`;
+      previousMs = timeMs;
+      const needed = Buffer.byteLength(row) + 1 + (isListed ? 0 : Buffer.byteLength(legend) + 1);
+      if (bytes > 0 && bytes + needed > budget) {
+        bodies.push([]);
+        bytes = 0;
+        isListed = false;
+      }
+      if (!isListed) add(legend);
+      isListed = true;
+      add(row);
+    }
+  }
+  return bodies.map((body, position) => headingOf(position + 1, bodies.length) + body.map((line) => `${line}\n`).join(""));
+}
+
+function packBatches(views: readonly View[]): Batch[] {
+  const batches: Batch[] = [];
+  for (const { file, bytes } of views) {
+    let batch = batches.find((candidate) => candidate.bytes + bytes <= BATCH_BYTES);
+    if (!batch) batches.push(batch = { bytes: 0, views: [] });
+    batch.bytes += bytes;
+    batch.views.push(file);
+  }
+  return batches;
+}
+
+function writeViews(texts: readonly string[], id: string, out: string | undefined): View[] {
+  return texts.map((text, position) => {
+    const file = texts.length > 1 ? `${id}-${position + 1}.txt` : `${id}.txt`;
+    if (out !== undefined) {
+      try {
+        writeFileSync(join(out, file), text, { flag: "wx", mode: 0o600 });
+      } catch (err) {
+        throw new Exit(2, `cannot write ${join(out, file)}: ${reasonOf(err)}`);
+      }
+    }
+    return { file, bytes: Buffer.byteLength(text) };
+  });
+}
+
+function describeConversation(members: readonly Transcript[], id: string): Omit<Conversation, "views"> {
+  const parents = members.filter(({ isChild }) => !isChild);
+  const usage = new Map(members.flatMap((file) => [...file.usage]));
+  const uncounted = members.filter((file) => file.uncounted).map(({ path }) => path);
+  const active = members.filter((file) => file.firstMs < Infinity);
+  const firstMs = Math.min(...members.map((file) => file.firstMs));
+  return {
+    id, host: members[0].host, project: members[0].project,
+    scripted: (parents.length > 0 ? parents : members).every((file) => file.scripted),
+    startedAt: new Date(firstMs).toISOString(), durationMs: Math.max(...members.map((file) => file.lastMs)) - firstMs,
+    tokens: uncounted.length === active.length ? null : sumOf(usage.values()),
+    uncountedPaths: uncounted, members: members.map(({ path }) => path),
+  };
+}
+
+function printIndex(): void {
+  const fields = Object.entries(index).map(([name, value]) => {
+    if ((name !== "conversations" && name !== "batches") || !Array.isArray(value) || value.length === 0) return `${JSON.stringify(name)}:${JSON.stringify(value)}`;
+    return `${JSON.stringify(name)}:[\n${value.map((entry) => JSON.stringify(entry)).join(",\n")}\n]`;
+  });
+  process.stdout.write(`{\n${fields.join(",\n")}\n}\n`);
+}
+
+function readArguments() {
+  try {
+    const { values, positionals } = parseArgs({
+      allowPositionals: true, options: { since: { type: "string" }, until: { type: "string" }, out: { type: "string" } },
+    });
+    return { ...values, dirs: positionals };
+  } catch (err) {
+    throw new Exit(2, err instanceof Error ? err.message : String(err));
+  }
+}
+
+function main(): void {
+  const { since, until, out, dirs } = readArguments();
+  index.unreadableDirs = dirs;
+  const period = parsePeriod(since, until, Date.now());
+  if (dirs.length === 0) throw new Exit(2, "no session directory given");
+  if (out !== undefined && !statSync(out, { throwIfNoEntry: false })?.isDirectory()) throw new Exit(2, `--out is not a directory: ${out}`);
+  index.unreadableDirs = [];
+  index.since = new Date(period.sinceMs).toISOString();
+  index.until = new Date(period.untilMs).toISOString();
+  const files: SessionFile[] = [];
+  for (const dir of dirs) collectFiles(dir, period.sinceMs, files);
+  index.scanned = files.length;
+  const transcripts = files.map((file) => readTranscript(file, period)).filter((file) => file !== null);
+  const groups = groupConversations(transcripts);
+  const width = Math.max(3, String(groups.length).length);
+  for (const [position, members] of groups.entries()) {
+    const conversation = describeConversation(members, `c${String(position + 1).padStart(width, "0")}`);
+    index.conversations.push({ ...conversation, views: writeViews(renderViews(conversation, members), conversation.id, out) });
+  }
+  index.batches = packBatches(index.conversations.flatMap(({ views }) => views));
+}
+
+try {
+  main();
+} catch (err) {
+  if (!(err instanceof Exit)) throw err;
+  warn(err.message);
+  process.exitCode = err.code;
+}
+printIndex();

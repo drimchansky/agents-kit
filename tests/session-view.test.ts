@@ -1,0 +1,400 @@
+import "./fixtures/compile-cache.ts";
+import assert from "node:assert";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "session-view.ts");
+const TEST_ROOT = mkdtempSync(join(tmpdir(), "agents-kit-session-view-"));
+const PERIOD = ["--since", "2026-03-10", "--until", "2026-03-12"];
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BATCH_BYTES = 400 * 1024;
+
+interface Conversation {
+  readonly id: string;
+  readonly host: string;
+  readonly project: string | null;
+  readonly scripted: boolean;
+  readonly startedAt: string;
+  readonly durationMs: number;
+  readonly tokens: number | null;
+  readonly uncountedPaths: readonly string[];
+  readonly members: readonly string[];
+  readonly views: readonly { readonly file: string; readonly bytes: number }[];
+}
+
+interface Index {
+  readonly since: string | null;
+  readonly until: string | null;
+  readonly scanned: number;
+  readonly unreadablePaths: readonly string[];
+  readonly unreadableDirs: readonly string[];
+  readonly unrecognizedPaths: readonly string[];
+  readonly unidentifiedPaths: readonly string[];
+  readonly unknownTypes: Readonly<Record<string, number>>;
+  readonly malformedRecords: number;
+  readonly undatedRecords: number;
+  readonly batches: readonly { readonly bytes: number; readonly views: readonly string[] }[];
+  readonly conversations: readonly Conversation[];
+}
+
+after(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
+
+function run(args: readonly string[]) {
+  const child = spawnSync(process.execPath, [SCRIPT, ...args], {
+    encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, TZ: "Asia/Dubai" },
+  });
+  const index: Index = JSON.parse(child.stdout);
+  return { status: child.status, stderr: child.stderr, index };
+}
+
+function read(root: string, args: readonly string[] = PERIOD): Index {
+  const { status, stderr, index } = run([...args, root]);
+  assert.strictEqual(status, 0, stderr);
+  return index;
+}
+
+function corpus(name: string, files: Readonly<Record<string, readonly unknown[]>>): string {
+  const root = join(TEST_ROOT, name);
+  for (const [file, records] of Object.entries(files)) {
+    const path = join(root, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, records.map((record) => typeof record === "string" ? record : JSON.stringify(record)).join("\n") + "\n");
+  }
+  return root;
+}
+
+function claude(type: "user" | "assistant", timestamp: string, content: unknown, extra: object = {}): object {
+  const { id, usage, ...rest } = extra as { id?: string; usage?: object };
+  return { type, sessionId: "s1", cwd: "/work/app", entrypoint: "cli", timestamp, message: { ...(id ? { id } : {}), ...(usage ? { usage } : {}), content }, ...rest };
+}
+
+function codex(type: string, payload: object, timestamp = "2026-03-11T09:00:00Z"): object {
+  return { type, timestamp, payload };
+}
+
+function codexMeta(id: string, extra: object = {}, timestamp?: string): object {
+  return codex("session_meta", { id, cwd: "/work/app", source: "cli", ...extra }, timestamp);
+}
+
+function codexMessage(role: string, text: string, timestamp?: string): object {
+  return codex("response_item", { type: "message", role, content: [{ type: role === "assistant" ? "output_text" : "input_text", text }] }, timestamp);
+}
+
+function codexUsage(response: string, total: number, timestamp?: string): object {
+  return codex("token_usage_record", { response_id: response, usage: { total_tokens: total }, thread_token_usage: { total_tokens: 999999 } }, timestamp);
+}
+
+test("Claude subagent files join their parent and add their tokens to it", () => {
+  const usage = { input_tokens: 1, cache_creation_input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 1000 };
+  const child = { isSidechain: true, agentId: "a1" };
+  const root = corpus("claude-group", {
+    "app/s1/subagents/agent-a1.jsonl": [claude("assistant", "2026-03-11T09:02:00Z", [], { ...child, id: "m2", usage })],
+    "app/s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Build it"), claude("assistant", "2026-03-11T09:01:00Z", [], { id: "m1", usage })],
+    "app/s2.jsonl": [{ ...claude("user", "2026-03-11T10:00:00Z", "Another"), sessionId: "s2" }],
+  });
+  const { conversations, scanned } = read(root);
+  assert.strictEqual(scanned, 3);
+  assert.deepStrictEqual(conversations.map(({ id, members, tokens, durationMs }) => ({ id, members, tokens, durationMs })), [
+    { id: "c001", members: [join(root, "app/s1.jsonl"), join(root, "app/s1/subagents/agent-a1.jsonl")], tokens: 2222, durationMs: 120000 },
+    { id: "c002", members: [join(root, "app/s2.jsonl")], tokens: 0, durationMs: 0 },
+  ]);
+  assert.deepStrictEqual([conversations[0].host, conversations[0].project, conversations[0].startedAt], ["claude", "/work/app", "2026-03-11T09:00:00.000Z"]);
+});
+
+test("a Codex child joins its parent thread, adds its total and leaves out copied history", () => {
+  const root = corpus("codex-group", {
+    "a-child.jsonl": [
+      codexMeta("child", { parent_thread_id: "parent", source: { subagent: { thread_spawn: { parent_thread_id: "parent" } } } }, "2026-03-11T09:05:00Z"),
+      codexMessage("user", "Copied request", "2026-03-11T09:05:00Z"),
+      codexUsage("copied", 5000, "2026-03-11T09:05:00Z"),
+      codexMessage("developer", "You are now a newly spawned child agent. History ends here.", "2026-03-11T09:05:00Z"),
+      codexMessage("assistant", "Child work", "2026-03-11T09:06:00Z"),
+      codexUsage("r2", 20, "2026-03-11T09:06:00Z"),
+    ],
+    "b-parent.jsonl": [codexMeta("parent"), codexMessage("user", "Request"), codexUsage("r1", 300)],
+  });
+  const { conversations } = read(root);
+  assert.deepStrictEqual(conversations.map(({ host, members, tokens, durationMs }) => ({ host, members, tokens, durationMs })), [
+    { host: "codex", members: [join(root, "b-parent.jsonl"), join(root, "a-child.jsonl")], tokens: 320, durationMs: 360000 },
+  ]);
+});
+
+test("a child active in the period keeps a parent whose own records fall outside it", () => {
+  const root = corpus("quiet-parent", {
+    "app/s1.jsonl": [claude("user", "2026-03-01T09:00:00Z", "Earlier", { entrypoint: "sdk-cli" })],
+    "app/s1/subagents/agent-a1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go", { isSidechain: true, agentId: "a1", entrypoint: "sdk-cli" })],
+    "app/s3.jsonl": [{ ...claude("user", "2026-03-01T09:00:00Z", "Old"), sessionId: "s3" }],
+  });
+  const { conversations } = read(root);
+  assert.deepStrictEqual(conversations.map(({ members, startedAt }) => ({ members, startedAt })), [
+    { members: [join(root, "app/s1.jsonl"), join(root, "app/s1/subagents/agent-a1.jsonl")], startedAt: "2026-03-11T09:00:00.000Z" },
+  ]);
+});
+
+test("scripted runs are flagged from the Claude entrypoint and the Codex source", () => {
+  const root = corpus("scripted", {
+    "claude-print.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Run", { sessionId: "p", entrypoint: "sdk-cli" })],
+    "claude-print/subagents/agent-a1.jsonl": [claude("user", "2026-03-11T09:00:01Z", "Go", { sessionId: "p", entrypoint: "cli", isSidechain: true, agentId: "a1" })],
+    "claude-typed.jsonl": [claude("user", "2026-03-11T09:01:00Z", "Run", { sessionId: "t" })],
+    "codex-exec.jsonl": [codexMeta("e", { source: "exec" }), codexMessage("user", "Run", "2026-03-11T09:02:00Z")],
+    "codex-typed.jsonl": [codexMeta("i"), codexMessage("user", "Run", "2026-03-11T09:03:00Z")],
+  });
+  const { conversations } = read(root);
+  assert.deepStrictEqual(conversations.map(({ scripted }) => scripted), [true, false, true, false]);
+});
+
+test("records outside the period add neither duration nor tokens", () => {
+  const usage = { output_tokens: 7 };
+  const root = corpus("bounds", {
+    "s1.jsonl": [
+      claude("assistant", "2026-03-09T19:59:59Z", [], { id: "before", usage }),
+      claude("assistant", "2026-03-09T20:00:00Z", [], { id: "first", usage }),
+      claude("assistant", "2026-03-12T19:59:59Z", [], { id: "last", usage }),
+      claude("assistant", "2026-03-12T20:00:00Z", [], { id: "after", usage }),
+    ],
+  });
+  const { since, until, conversations } = read(root);
+  assert.deepStrictEqual([since, until], ["2026-03-09T20:00:00.000Z", "2026-03-12T20:00:00.000Z"]);
+  assert.strictEqual(conversations[0].tokens, 14);
+  assert.strictEqual(conversations[0].durationMs, 3 * DAY_MS - 1000);
+});
+
+test("one response's usage repeated across records counts once", () => {
+  const usage = { input_tokens: 5, output_tokens: 50 };
+  const root = corpus("repeats", {
+    "s1.jsonl": [
+      claude("assistant", "2026-03-11T09:00:00Z", [{ type: "text", text: "a" }], { id: "m1", usage }),
+      claude("assistant", "2026-03-11T09:00:01Z", [{ type: "tool_use", id: "t", name: "Bash", input: {} }], { id: "m1", usage }),
+      claude("assistant", "2026-03-11T09:00:02Z", [], { id: "m2", usage }),
+    ],
+  });
+  assert.strictEqual(read(root).conversations[0].tokens, 110);
+});
+
+test("a Codex total comes only from in-period response usage", () => {
+  const count = codex("event_msg", { type: "token_count", info: { total_token_usage: { total_tokens: 4000 }, last_token_usage: { total_tokens: 4000 } } });
+  const root = corpus("codex-tokens", {
+    "thread.jsonl": [
+      codexMeta("t"), codexUsage("old", 900, "2026-03-01T09:00:00Z"), codexMessage("user", "Go"), count, count,
+      codexUsage("r1", 40), codex("compacted", { message: "summary" }), codexUsage("compaction", 3), codexUsage("r2", 7),
+    ],
+  });
+  assert.strictEqual(read(root).conversations[0].tokens, 50);
+});
+
+test("a Codex file without response usage is named and its conversation has no invented zero", () => {
+  const root = corpus("codex-uncounted", {
+    "alone.jsonl": [codexMeta("alone"), codexMessage("user", "Go")],
+    "child.jsonl": [codexMeta("child", { parent_thread_id: "parent" }), codexMessage("user", "Go", "2026-03-11T09:02:00Z")],
+    "parent.jsonl": [codexMeta("parent"), codexMessage("user", "Go", "2026-03-11T09:01:00Z"), codexUsage("r1", 11)],
+  });
+  assert.deepStrictEqual(read(root).conversations.map(({ tokens, uncountedPaths }) => ({ tokens, uncountedPaths })), [
+    { tokens: null, uncountedPaths: [join(root, "alone.jsonl")] },
+    { tokens: 11, uncountedPaths: [join(root, "child.jsonl")] },
+  ]);
+});
+
+test("the period takes days, dates and zoned instants, and an omitted end is the helper's start", () => {
+  const root = corpus("periods", {});
+  mkdirSync(root, { recursive: true });
+  const instants = read(root, ["--since", "2026-03-10T08:00:00+02:00", "--until", "2026-03-11T00:00:00.5Z"]);
+  assert.deepStrictEqual([instants.since, instants.until], ["2026-03-10T06:00:00.000Z", "2026-03-11T00:00:00.500Z"]);
+  const before = Date.now();
+  const days = read(root, ["--since", "7d"]);
+  const end = Date.parse(days.until ?? "");
+  assert.ok(end >= before && end <= Date.now(), `the end is the helper's start (got ${days.until})`);
+  assert.strictEqual(end - Date.parse(days.since ?? ""), 7 * DAY_MS);
+  const clamped = read(root, ["--since", "2026-03-10", "--until", "2999-01-01"]);
+  assert.ok(Date.parse(clamped.until ?? "") <= Date.now(), "a period never ends after the helper's start");
+});
+
+test("an invalid period or option exits 2 with every given directory unread", () => {
+  const root = corpus("invalid", { "s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")] });
+  const periods = [
+    [], ["--since", "0d"], ["--since", "2026-02-30"], ["--since", "2026-03-10T08:00:00"], ["--since", "2999-01-01"],
+    ["--since", "2026-03-10", "--until", "soon"], ["--since", "2026-03-12", "--until", "2026-03-10"],
+  ];
+  for (const args of periods) {
+    const { status, stderr, index } = run([...args, root]);
+    assert.strictEqual(status, 2, args.join(" "));
+    assert.match(stderr, /\[session-view\] /);
+    assert.deepStrictEqual([index.since, index.until, index.scanned, index.unreadableDirs, index.conversations], [null, null, 0, [root], []]);
+  }
+  assert.strictEqual(run([...PERIOD]).status, 2);
+  assert.strictEqual(run([...PERIOD, "--top", "3", root]).status, 2);
+});
+
+test("unreadable, unrecognized and unidentified files are named, and a missing directory is not", { skip: process.getuid?.() === 0 }, () => {
+  const root = corpus("coverage", {
+    "locked/s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")],
+    "locked-file.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")],
+    "journal.jsonl": [{ type: "started", key: "x" }],
+    "nameless.jsonl": [{ type: "user", timestamp: "2026-03-11T09:00:00Z", message: { content: "Go" } }],
+  });
+  chmodSync(join(root, "locked"), 0o000);
+  chmodSync(join(root, "locked-file.jsonl"), 0o000);
+  try {
+    const { status, index } = run([...PERIOD, root, join(root, "absent")]);
+    assert.strictEqual(status, 0);
+    assert.deepStrictEqual(index.unreadableDirs, [join(root, "locked")]);
+    assert.deepStrictEqual(index.unreadablePaths, [join(root, "locked-file.jsonl")]);
+    assert.deepStrictEqual(index.unrecognizedPaths, [join(root, "journal.jsonl")]);
+    assert.deepStrictEqual(index.unidentifiedPaths, [join(root, "nameless.jsonl")]);
+    assert.deepStrictEqual(index.conversations.map(({ members }) => members), [[join(root, "nameless.jsonl")]]);
+  } finally {
+    chmodSync(join(root, "locked"), 0o755);
+  }
+});
+
+test("unknown, malformed and undated records are counted while host telemetry is not", () => {
+  const root = corpus("diagnostics", {
+    "s1.jsonl": [
+      claude("user", "2026-03-11T09:00:00Z", "Go"), { type: "cost-state", sessionId: "s1" }, { type: "brand-new" }, { type: "brand-new" },
+      "{not json", "null", { type: "user", timestamp: "2026-03-11T09:00:05Z", message: {} },
+      { ...claude("assistant", "", [{ type: "text", text: "undated" }]), timestamp: undefined },
+    ],
+  });
+  const { unknownTypes, malformedRecords, undatedRecords, conversations } = read(root);
+  assert.deepStrictEqual(unknownTypes, { "brand-new": 2 });
+  assert.deepStrictEqual([malformedRecords, undatedRecords, conversations[0].durationMs], [3, 1, 0]);
+});
+
+test("a file last written before the period is not read", () => {
+  const root = corpus("stale", { "s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")] });
+  const when = new Date("2026-03-01T00:00:00Z");
+  utimesSync(join(root, "s1.jsonl"), when, when);
+  assert.deepStrictEqual([read(root).scanned, read(root).conversations], [0, []]);
+});
+
+test("the printed index puts each conversation on its own line", () => {
+  const root = corpus("lines", {
+    "a.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go", { sessionId: "a" })],
+    "b.jsonl": [claude("user", "2026-03-11T09:00:01Z", "Go", { sessionId: "b" })],
+  });
+  const { stdout } = spawnSync(process.execPath, [SCRIPT, ...PERIOD, root], { encoding: "utf8" });
+  const entries = stdout.split("\n").filter((line) => line.startsWith('{"id":"c'));
+  assert.deepStrictEqual(entries.map((line) => JSON.parse(line.replace(/,$/, "")).id), ["c001", "c002"]);
+});
+
+function views(root: string, args: readonly string[] = PERIOD) {
+  const out = mkdtempSync(join(TEST_ROOT, "views-"));
+  const index = read(root, [...args, "--out", out]);
+  const texts = Object.fromEntries(readdirSync(out).sort().map((file) => [file, readFileSync(join(out, file), "utf8")]));
+  return { index, out, texts };
+}
+
+test("a Claude view holds cut dialogue, tool names and failed results with their source lines", () => {
+  const root = corpus("claude-view", {
+    "app/s1.jsonl": [
+      claude("user", "2026-03-11T09:00:00Z", `${"a".repeat(400)}b`),
+      claude("user", "2026-03-11T09:00:01Z", `first\n\tsecond ${"é".repeat(387)}`),
+      claude("assistant", "2026-03-11T09:00:02Z", [
+        { type: "thinking", thinking: "hidden" }, { type: "text", text: "On it" },
+        { type: "tool_use", id: "t1", name: "Bash", input: { command: "x".repeat(200) } }, { type: "tool_use", id: "t2", name: "Read", input: { file_path: "/a" } },
+      ]),
+      claude("user", "2026-03-11T09:03:02Z", [
+        { type: "tool_result", tool_use_id: "t1", is_error: true, content: [{ type: "text", text: "f".repeat(201) }] },
+        { type: "tool_result", tool_use_id: "t2", content: "successful output" },
+      ]),
+      claude("user", "2026-03-11T09:03:03Z", "Base directory for this skill", { isMeta: true }),
+      { type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:03:04Z", attachment: { type: "queued_command", prompt: "Wait, not that", commandMode: "prompt" } },
+      { type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:03:05Z", attachment: { type: "queued_command", prompt: "agent done", commandMode: "task-notification" } },
+    ],
+    "app/s1/subagents/agent-a1.jsonl": [claude("assistant", "2026-03-11T09:01:00Z", [{ type: "text", text: "Child reply" }], { isSidechain: true, agentId: "a1", id: "m9", usage: { output_tokens: 9 } })],
+  });
+  const { texts } = views(root);
+  assert.deepStrictEqual(Object.keys(texts), ["c001.txt"]);
+  assert.deepStrictEqual(texts["c001.txt"].split("\n"), [
+    "c001: claude, typed, 3m, 9 tokens, /work/app",
+    `f1 = ${join(root, "app/s1.jsonl")} (parent, from 2026-03-11 13:00, 0 tokens)`,
+    `f1:1 user: ${"a".repeat(400)}…`,
+    `f1:2 user: first second ${"é".repeat(387)}`,
+    "f1:3 assistant: On it",
+    `f1:3 tool Bash {"command":"${"x".repeat(108)}…`,
+    'f1:3 tool Read {"file_path":"/a"}',
+    `f1:4 (+3m) failed Bash: ${"f".repeat(200)}…`,
+    "f1:5 injected: Base directory for this skill",
+    "f1:6 queued: Wait, not that",
+    `f2 = ${join(root, "app/s1/subagents/agent-a1.jsonl")} (subagent, from 2026-03-11 13:01, 9 tokens)`,
+    "f2:1 assistant: Child reply",
+    "",
+  ]);
+});
+
+test("a Codex view shows calls, failures and stops, and a child's starts after its copied history", () => {
+  const output = (call: string, value: unknown) => codex("response_item", { type: "custom_tool_call_output", call_id: call, output: value });
+  const call = (id: string, name: string, input: string) => codex("response_item", { type: "custom_tool_call", call_id: id, name, input });
+  const child = { parent_thread_id: "p", source: { subagent: { thread_spawn: { parent_thread_id: "p" } } } };
+  const root = corpus("codex-view", {
+    "a-parent.jsonl": [
+      codexMeta("p"), codexMessage("developer", "Injected rules"), codexMessage("user", "Fix it"), codexMessage("assistant", "Looking"),
+      call("k1", "exec", "ls"), output("k1", [{ type: "input_text", text: "Script completed\nWall time: 1\nOutput:\n" }, { type: "input_text", text: "Exit code: 1 was quoted" }]),
+      call("k2", "exec", "bad"), output("k2", "Script failed\nboom"),
+      codex("response_item", { type: "function_call", call_id: "k3", name: "shell", arguments: '{"cmd":"false"}' }),
+      codex("response_item", { type: "function_call_output", call_id: "k3", output: "Chunk ID: 1\nWall time: 2\nProcess exited with code 2\nOutput:\nno such file" }),
+      codex("response_item", { type: "function_call_output", call_id: "k3", output: JSON.stringify({ output: "denied", exit_code: 7 }) }),
+      codex("response_item", { type: "function_call_output", call_id: "k3", output: JSON.stringify({ output: "Script failed is quoted", exit_code: 0 }) }),
+      codex("event_msg", { type: "item_completed", item: { type: "CommandExecution", status: "failed", exit_code: 3, aggregated_output: "inner failure" } }),
+      codex("event_msg", { type: "item_completed", item: { type: "CommandExecution", status: "completed", exit_code: 0, aggregated_output: "fine" } }),
+      codex("event_msg", { type: "turn_aborted", reason: "interrupted" }), codex("event_msg", { type: "turn_aborted", reason: "replaced" }),
+      codex("event_msg", { type: "stream_error", message: "lost connection" }), codex("compacted", { message: "summary" }),
+      codex("response_item", { type: "agent_message", author: "/root", recipient: "/root/r1", content: [{ type: "input_text", text: "Review this" }] }),
+      codexUsage("r1", 5),
+    ],
+    "b-child.jsonl": [
+      codexMeta("c", child, "2026-03-11T09:00:01Z"), codexMessage("user", "Copied request", "2026-03-11T09:00:01Z"),
+      codexMessage("developer", "You are now a newly spawned child agent. Done.", "2026-03-11T09:00:01Z"),
+      codexMessage("assistant", "Child work", "2026-03-11T09:00:02Z"),
+    ],
+  });
+  const rows = views(root).texts["c001.txt"].split("\n");
+  assert.deepStrictEqual(rows.slice(2), [
+    "f1:3 user: Fix it", "f1:4 assistant: Looking", "f1:5 tool exec ls", "f1:7 tool exec bad", "f1:8 failed exec: Script failed boom",
+    'f1:9 tool shell {"cmd":"false"}', "f1:10 failed shell: exit 2 no such file", "f1:11 failed shell: exit 7 denied",
+    "f1:13 failed CommandExecution: exit 3 inner failure", "f1:15 event: turn aborted interrupted", "f1:17 event: stream_error lost connection",
+    "f1:18 event: compacted", "f1:19 agent /root to /root/r1: Review this",
+    `f2 = ${join(root, "b-child.jsonl")} (subagent, from 2026-03-11 13:00, unknown tokens)`, "f2:4 assistant: Child work", "",
+  ]);
+});
+
+test("an oversize view splits into parts that fit a batch, name their files and share no batch", () => {
+  const text = "w".repeat(500);
+  const long = Array.from({ length: 1900 }, (_, position) => claude("user", "2026-03-11T09:00:00Z", `${position} ${text}`));
+  const root = corpus("oversize", {
+    "app/s1.jsonl": long,
+    "app/s1/subagents/agent-a1.jsonl": [claude("user", "2026-03-11T09:00:01Z", "Child", { isSidechain: true, agentId: "a1" })],
+    "app/s2.jsonl": [claude("user", "2026-03-11T09:00:02Z", "Small", { sessionId: "s2" })],
+  });
+  const { index, texts, out } = views(root);
+  const parts = index.conversations[0].views;
+  assert.deepStrictEqual(parts.map(({ file }) => file), ["c001-1.txt", "c001-2.txt"]);
+  const rows = parts.flatMap(({ file, bytes }, position) => {
+    assert.ok(bytes <= BATCH_BYTES, `${file} holds ${bytes} bytes`);
+    assert.strictEqual(statSync(join(out, file)).size, bytes);
+    const [heading, legend, ...lines] = texts[file].trimEnd().split("\n");
+    assert.match(heading, new RegExp(`^c001 part ${position + 1} of 2: `));
+    assert.ok(legend.startsWith(`f1 = ${join(root, "app/s1.jsonl")} `));
+    return lines.filter((line) => line.startsWith("f1:"));
+  });
+  assert.deepStrictEqual(rows.map((row) => Number(/^f1:(\d+) /.exec(row)?.[1])), long.map((_, position) => position + 1));
+  assert.match(texts["c001-2.txt"], /\nf2:1 user: Child\n$/);
+  assert.deepStrictEqual(index.batches.map((batch) => batch.views), [["c001-1.txt"], ["c001-2.txt", "c002.txt"]]);
+  for (const { bytes } of index.batches) assert.ok(bytes <= BATCH_BYTES);
+});
+
+test("views are private, sized the same without --out, and never overwrite a file", () => {
+  const root = corpus("private", { "s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go")] });
+  const { index, out } = views(root);
+  assert.strictEqual(statSync(join(out, "c001.txt")).mode & 0o777, 0o600);
+  assert.deepStrictEqual(read(root).conversations, index.conversations);
+  writeFileSync(join(out, "c001.txt"), "kept");
+  const again = run([...PERIOD, "--out", out, root]);
+  assert.strictEqual(again.status, 2);
+  assert.strictEqual(readFileSync(join(out, "c001.txt"), "utf8"), "kept");
+  const absent = run([...PERIOD, "--out", join(out, "absent"), root]);
+  assert.deepStrictEqual([absent.status, absent.index.since, absent.index.unreadableDirs], [2, null, [root]]);
+});
