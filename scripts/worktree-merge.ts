@@ -627,6 +627,12 @@ function cmdSupplement(tree: string, manifestFile: string, out: string, rawExclu
   return [`supplement ${root} -> ${resolve(out)}`, `paths ${Object.keys(supplement.entries).length}`];
 }
 
+function leadsOnlyToExclusions(path: string, entries: Record<string, OmittedEntry>, excludes: readonly string[]): boolean {
+  const leads = (dir: string): boolean =>
+    entries[dir].t === "d" && excludes.some((exclude) => exclude.startsWith(`${dir}/`));
+  return leads(path) && Object.keys(entries).every((other) => !other.startsWith(`${path}/`) || leads(other));
+}
+
 function cmdVerify(tree: string, manifestFile: string, supplementFile: string): string[] {
   const root = canonical(tree);
   const manifest = readManifestOf(root, manifestFile);
@@ -635,7 +641,12 @@ function cmdVerify(tree: string, manifestFile: string, supplementFile: string): 
     unrunnable(`the supplement was not written for these manifest bytes: ${supplementFile}`);
   }
   const current = omittedEntries(root, manifest, supplement.excludes);
-  const changes = delta(supplement.entries, current, sameOmittedEntry);
+  const changes = delta(supplement.entries, current, sameOmittedEntry).filter(
+    ({ op, path }) =>
+      op !== "added" ||
+      ownEntry(manifest.entries, path) !== undefined ||
+      !leadsOnlyToExclusions(path, current, supplement.excludes),
+  );
   if (changes.length > 0) {
     const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
     process.stdout.write(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);

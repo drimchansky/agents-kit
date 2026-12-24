@@ -42,7 +42,10 @@ node <kit-root>/scripts/worktree-merge.ts supplement <tree> --baseline <scratch>
 node <kit-root>/scripts/worktree-merge.ts verify <tree> --baseline <scratch>/health/<n>.json --supplement <scratch>/health/<n>.omitted.json
 ```
 
-Exclude only Git's own state and known tool output, because an excluded path goes unproved. Name every output and cache directory the commands write, including each `--prune` directory, directories that do not exist yet, and caches under ignored paths or `node_modules`. `verify` takes no exclusions, so an output left unnamed fails the proof after the run. Save the supplement's `git -C <tree> hash-object` id with the manifest's before launch.
+Exclude only Git's own state, known tool output and the two cases below, because an excluded path goes unproved. Name every output and cache directory the commands write, including each `--prune` directory, directories that do not exist yet, and caches under ignored paths or `node_modules`. `verify` takes no exclusions, so an output left unnamed fails the proof after the run. Save the supplement's `git -C <tree> hash-object` id with the manifest's before launch.
+
+- **Task folder.** Exclude the resolved task folder inside `<tree>` when no launched check reads it. The run writes its own records there after the checks.
+- **Unreadable path.** Exclude a git-ignored path the session's user cannot read when it is neither work product nor an input to a launched check. Anything a service or container behind a check reads from it is an input. Record the path and this reason with the supplement's id.
 
 After the commands finish and again before each reuse, verify the saved ids. Require `check <tree> --baseline <this manifest> --surface .` to exit 0 with `delta 0` and `verify` to exit 0. For commit reuse, `index` replaces `check` (`skills/commit/SKILL.md`, verification gate). A permission-only difference counts as a tree change.
 

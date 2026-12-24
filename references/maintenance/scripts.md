@@ -429,6 +429,8 @@ Resolve tree arguments with `realpathSync.native` first. Lexical normalization c
 
 **Why `verify` takes no exclusions.** Exclusions added after a run could hide the change that run made. The supplement records them before launch, and `verify` rejects `--exclude`.
 
+**Why `verify` ignores new parents of an exclusion.** A check that writes an excluded path creates its missing parents too. Reporting them would fail the proof for output the exclusion already names. A parent that holds anything else, or replaces a measured file, is still reported.
+
 **Why a supplement holds the digest of its manifest's bytes.** An entry counts as omitted only relative to one manifest. Under another manifest, a path neither file measures would go unnoticed. The digest also binds the tree, since the manifest records its root.
 
 **Why the supplement records directories.** Manifests hold only files and symlinks. A new empty directory or a directory's permission change can alter a check while every file stays the same.

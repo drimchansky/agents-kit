@@ -4938,6 +4938,24 @@ test("verify applies the exclusions the supplement recorded, including output th
   assert.ok(!existsSync(join(dir, "refused.json")));
 });
 
+test("verify ignores a new directory only while it holds nothing but the way to an exclusion", async () => {
+  const { tree, verify } = await supplementCase("packages/app/build/reports", "src/app.ts/out");
+  write(join(tree, "packages", "app", "build", "reports", "index.html"), "report\n");
+  assert.match((await verify(0)).stdout, /^delta 0$/m);
+
+  write(join(tree, "packages", "app", "stray.txt"), "stray\n");
+  assert.strictEqual(
+    (await verify(1)).stdout,
+    "added    packages\nadded    packages/app\nadded    packages/app/stray.txt\ndelta 3\n",
+  );
+  unlinkSync(join(tree, "packages", "app", "stray.txt"));
+  await verify(0);
+
+  unlinkSync(join(tree, "src", "app.ts"));
+  write(join(tree, "src", "app.ts", "out", "log"), "output\n");
+  assert.strictEqual((await verify(1)).stdout, "added    src/app.ts\ndelta 1\n");
+});
+
 test("supplement and verify refuse an unreadable ignored path", { skip: process.getuid?.() === 0 && "root ignores file modes" }, async () => {
   const { dir, tree, manifest, verify } = await supplementCase();
   for (const target of ["local.env", "node_modules/dep"]) {
