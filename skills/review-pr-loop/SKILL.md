@@ -122,7 +122,7 @@ Announce pass `i` as one progress line: `🔵 In progress: review pass <i>/10 on
    - With retained entries, pin that scope.
    - With none, pin `Post approval — 0 comments` for an eligible approval, otherwise `Post comment — 0 comments` at `high`.
 
-   A named head-moved outcome takes **Head moved**. On `CI failed`, resume this pass at step 3's classification using the returned snapshot without rereading checks. Keep the poll state and carry the discarded payload's entries into **Decide** without counting them twice. On `CI pending`, go to **Continue** with CI pending, or unknown if this pass already polled. Any other publication stop or unavailable selection ends the loop.
+   A named head-moved outcome takes **Head moved**. On `CI failed`, resume this pass at step 3's classification using the returned snapshot without rereading checks. Keep the poll state and carry the discarded payload's entries into **Decide** without counting them twice. On `Ignored checks changed`, do the same once per pass, so the next body discloses the current state. A second such return ends the loop, because a flapping check could repeat these steps without end. On `CI pending`, go to **Continue** with CI pending, or unknown if this pass already polled. Any other publication stop or unavailable selection ends the loop.
 
    After submission, print the publisher's step 6 report and update the run-tier state per Setup. If code or CI is not clear, go to **Continue**. Otherwise end cleanly on a submitted approval (including the own-PR fallback) or high-risk COMMENT, even with retained entries. If neither verdict was available, stop and report the blocker.
 
@@ -253,7 +253,7 @@ The loop ends at the first of these, and nothing else:
 - review work whose termination cannot be confirmed
 - a Sync stop: wrong branch, uncommitted work, a failed fetch, a worktree removal refused during **Fall-through**, or a refused fast-forward or a head that still differs from the re-read `headRefOid` where **Fall-through** moves to no other survivor
 - a selected-PR read failing, returning malformed data, reporting a non-OPEN state, or failing the base branch check during Sync, Review, CI snapshot, Dedupe, or Continue, except a failed or malformed Review interval read
-- a `review-code` or `publish-pr-review` stop other than its named head-moved outcome or the publisher's `CI pending` or `CI failed`
+- a `review-code` or `publish-pr-review` stop other than its named head-moved outcome or the publisher's `CI pending`, `CI failed` or a pass's first `Ignored checks changed`
 - a Setup stop
 - your call-off
 
