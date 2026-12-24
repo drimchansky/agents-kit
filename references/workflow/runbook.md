@@ -42,7 +42,7 @@ A fact learned in the session cites a durable source you read, such as a file, U
 
 A session record has no source to open. A review treats its claim as a dated observation, never as unavailable evidence, so one saved fact does not leave every review partial.
 
-A cited local file can disappear for good. Replace its citation with a source-gone record: `Source: <path>, no longer available as of <date>. Last verified: <date or unknown>.` A review treats that claim as a dated observation too.
+A cited local file can disappear for good. Turn its citation into a source-gone record. Keep the citation's title and dates, because the file can no longer supply them. Append `no longer available as of <date>. Last verified: <date or unknown>.`, with the date the file was first found missing. A review skips that source and treats the claim as a dated observation too.
 
 Store and report access methods and credential-manager references, never passwords, tokens, keys, or other credential values, including values read from cited sources.
 
