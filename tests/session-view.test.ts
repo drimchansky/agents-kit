@@ -232,32 +232,43 @@ test("compressed logs written since the period began are counted, not read", () 
 
 test("a log that moves, is compressed or is deleted during the run is read or counted once, and none is unreadable", () => {
   const thread = (id: string, extra: object = {}, timestamp?: string) => [codexMeta(id, extra, timestamp), codexMessage("user", "Go", timestamp)];
-  const root = corpus("vanishing", {
+  const session = "0a1b2c3d-0000-4000-8000-000000000001";
+  const root = corpus("vanishing/0a1b2c3d-0000-4000-8000-000000000002", {
     "sessions/rollout-early.jsonl": thread("early"), "sessions/rollout-late.jsonl": thread("late"), "sessions/rollout-raced.jsonl": thread("raced"),
     "sessions/rollout-packed.jsonl": thread("packed"), "sessions/rollout-twice.jsonl": thread("twice"), "archived/rollout-kept.jsonl": thread("kept"),
-    "sessions/s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Deleted")],
+    "sessions/s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Deleted")], "archived/rollout-restored.jsonl": thread("restored"),
+    "sessions/rollout-shelved.jsonl.zst": ["x"], "sessions/rollout-dropped.jsonl.zst": ["x"], "sessions/new/journal.jsonl": [{ type: "started" }],
+    [`sessions/old/${session}.jsonl`]: [claude("user", "2026-03-11T09:00:00Z", "Go", { sessionId: session })],
+    [`sessions/old/${session}/subagents/agent-a1.jsonl`]: [claude("user", "2026-03-11T09:01:00Z", "Go", { sessionId: session, isSidechain: true, agentId: "a1" })],
     "sessions/rollout-parent.jsonl": thread("parent", { source: "exec", cwd: "/work/parent" }, "2026-02-27T09:00:00Z"), "archived/rollout-child.jsonl": thread("child", { parent_thread_id: "parent" }),
   });
   age(root, "sessions/rollout-parent.jsonl");
   const [sessions, archived] = [join(root, "sessions"), join(root, "archived")];
+  const archive = (name: string, extension = "") => [`sessions/${name}`, `archived/${name}${extension}`];
   const listings = {
-    [sessions]: [["rollout-early.jsonl", "rollout-early.jsonl"], ["rollout-twice.jsonl", "rollout-twice.jsonl.zst"]],
-    [archived]: [
-      ["rollout-late.jsonl", "rollout-late.jsonl"], ["rollout-packed.jsonl", "rollout-packed.jsonl.zst"], ["rollout-parent.jsonl", "rollout-parent.jsonl"], ["s1.jsonl", null],
+    [`${sessions} 1`]: [
+      archive("rollout-early.jsonl"), archive("rollout-twice.jsonl", ".zst"), archive("rollout-shelved.jsonl.zst"), ["sessions/rollout-dropped.jsonl.zst", null],
+      ["archived/rollout-restored.jsonl", "sessions/rollout-restored.jsonl"],
+    ],
+    [`${archived} 2`]: [
+      archive("rollout-late.jsonl"), archive("rollout-packed.jsonl", ".zst"), archive("rollout-parent.jsonl"), ["sessions/s1.jsonl", null],
+      [`sessions/old/${session}.jsonl`, `sessions/new/${session}.jsonl`], [`sessions/old/${session}`, `sessions/new/${session}`],
     ],
   };
-  const reads = { [join(sessions, "rollout-raced.jsonl")]: [["rollout-raced.jsonl", "rollout-raced.jsonl"]] };
+  const reads = { [join(sessions, "rollout-raced.jsonl")]: [archive("rollout-raced.jsonl")] };
   const hook = `import fs from "node:fs";
     import { syncBuiltinESMExports } from "node:module";
     const [listings, reads] = ${JSON.stringify([listings, reads])};
+    const listed = {};
     const play = (steps, key) => {
-      for (const [from, to] of steps[key] ?? []) to ? fs.renameSync(${JSON.stringify(sessions)} + "/" + from, ${JSON.stringify(archived)} + "/" + to) : fs.rmSync(${JSON.stringify(sessions)} + "/" + from);
+      for (const [from, to] of steps[key] ?? []) to ? fs.renameSync(${JSON.stringify(`${root}/`)} + from, ${JSON.stringify(`${root}/`)} + to) : fs.rmSync(${JSON.stringify(`${root}/`)} + from);
       delete steps[key];
     };
     const { readdirSync, readFileSync } = fs;
     fs.readdirSync = (dir, options) => {
       const entries = readdirSync(dir, options);
-      play(listings, dir);
+      listed[dir] = (listed[dir] ?? 0) + 1;
+      play(listings, dir + " " + listed[dir]);
       return entries;
     };
     fs.readFileSync = (path, options) => {
@@ -267,11 +278,12 @@ test("a log that moves, is compressed or is deleted during the run is read or co
     syncBuiltinESMExports();`;
   const { status, stdout } = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(hook)}`, SCRIPT, ...PERIOD, sessions, archived], { encoding: "utf8" });
   const index: Index = JSON.parse(stdout);
-  assert.deepStrictEqual([status, index.unreadablePaths, index.compressedFiles, index.scanned], [0, [], 2, 5]);
+  assert.deepStrictEqual([status, index.unreadablePaths, index.compressedFiles, index.scanned], [0, [], 3, 9]);
   const own = { project: "/work/app", scripted: false };
-  assert.deepStrictEqual(index.conversations.map(({ members, project, scripted }) => ({ members: members.map((path) => path.slice(archived.length + 1)), project, scripted })), [
-    { members: ["rollout-early.jsonl"], ...own }, { members: ["rollout-kept.jsonl"], ...own }, { members: ["rollout-late.jsonl"], ...own },
-    { members: ["rollout-parent.jsonl", "rollout-child.jsonl"], project: "/work/parent", scripted: true }, { members: ["rollout-raced.jsonl"], ...own },
+  assert.deepStrictEqual(index.conversations.map(({ members, project, scripted }) => ({ members: members.map((path) => path.slice(root.length + 1)), project, scripted })), [
+    { members: ["archived/rollout-early.jsonl"], ...own }, { members: ["archived/rollout-kept.jsonl"], ...own }, { members: ["archived/rollout-late.jsonl"], ...own },
+    { members: ["archived/rollout-parent.jsonl", "archived/rollout-child.jsonl"], project: "/work/parent", scripted: true }, { members: ["archived/rollout-raced.jsonl"], ...own },
+    { members: [`sessions/new/${session}.jsonl`, `sessions/new/${session}/subagents/agent-a1.jsonl`], ...own }, { members: ["sessions/rollout-restored.jsonl"], ...own },
   ]);
 });
 

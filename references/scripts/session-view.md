@@ -22,7 +22,7 @@ stdout is one JSON object. Each top-level field starts its own line, and each ba
 - `totals`: how many `conversations` the index lists, how many of them are `scripted`, and how many `uncountedTranscripts` their `uncountedPaths` name.
 - `scanned`: how many files written since the period began the helper opened. This count and the diagnostics below leave out the older files it added.
 - `compressedFiles`: how many `.jsonl.zst` logs were written since the period began. Codex compresses a log after about a week, and the helper cannot read one, so its conversation is missing. A log that Codex compressed during the run counts too.
-- `unreadablePaths`, `unreadableDirs`: what it could not read. Treat the period as not fully covered when either has an entry. A directory that does not exist gets a warning only, since a host may not be installed. So does a file deleted during the run, because no later run could read it. A log that Codex archived during the run is read at its new place.
+- `unreadablePaths`, `unreadableDirs`: what it could not read. Treat the period as not fully covered when either has an entry. A directory that does not exist gets a warning only, since a host may not be installed. So does a file deleted during the run, because no later run could read it. A log that its host moved during the run is read at its new place.
 - `unrecognizedPaths`: files in neither host's format.
 - `unidentifiedPaths`: files with no usable session identity. Each one stands as its own conversation.
 - `unknownTypes`: how often each unknown record type appeared. An entry means a host changed its log format and the index may miss content.

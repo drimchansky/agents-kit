@@ -47,6 +47,7 @@ const CODEX_CONTEXT = /^\s*(?:# Context from my IDE setup:|## Referenced chats w
 const CODEX_REQUEST = /^## My request(?: for Codex)?:/gm;
 const CODEX_REPLY = /^\s*<send_user_message_question_reply>([\s\S]*)<\/send_user_message_question_reply>\s*$/;
 const SUBAGENT_PATH = /^(?:.*\/)?([^/]+)\/subagents\/(?:(?:.*\/)?agent-)?([^/]+)\.jsonl$/;
+const MOVABLE_LOG = /^(?:.*\/)?(rollout-[^/]+\.jsonl|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.jsonl|\/.+?))(?:\.zst)?$/;
 const FAILED_HOOKS = new Set(["hook_non_blocking_error", "hook_error_during_execution"]);
 const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"]);
 const CLAUDE_ANSWERS = "Your questions have been answered: ";
@@ -81,6 +82,7 @@ interface SessionFiles {
   readonly active: SessionFile[];
   readonly older: SessionFile[];
   readonly compressed: Set<string>;
+  readonly seen: Set<string>;
 }
 
 interface Logs {
@@ -244,6 +246,8 @@ function collectFiles(dir: string, sinceMs: number, files: SessionFiles): void {
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
+    if (files.seen.has(dir)) return;
+    files.seen.add(dir);
     warn(`unreadable directory ${dir}: ${reasonOf(err)}`);
     if (object(err).code !== "ENOENT") index.unreadableDirs.push(dir);
     return;
@@ -255,12 +259,18 @@ function collectFiles(dir: string, sinceMs: number, files: SessionFiles): void {
       continue;
     }
     const isCompressed = entry.name.endsWith(".jsonl.zst");
-    if (!entry.isFile() || !(isCompressed || entry.name.endsWith(".jsonl"))) continue;
+    if (!entry.isFile() || !(isCompressed || entry.name.endsWith(".jsonl")) || files.seen.has(child)) continue;
+    files.seen.add(child);
     try {
-      const { mtimeMs } = statSync(child, { throwIfNoEntry: isCompressed }) ?? { mtimeMs: Date.now() };
+      const stats = statSync(child, { throwIfNoEntry: false });
+      if (!stats && isCompressed) {
+        warn(`${child} went away during the run`);
+        continue;
+      }
+      const mtimeMs = stats?.mtimeMs ?? Date.now();
       const isActive = mtimeMs >= sinceMs;
       if (!isCompressed) files[isActive ? "active" : "older"].push({ path: child, mtimeMs });
-      else if (isActive) files.compressed.add(child);
+      else if (isActive) files.compressed.add(entry.name);
     } catch (err) {
       warn(`unreadable file ${child}: ${reasonOf(err)}`);
       index.unreadablePaths.push(child);
@@ -269,12 +279,13 @@ function collectFiles(dir: string, sinceMs: number, files: SessionFiles): void {
 }
 
 function findMovedLog(path: string, dirs: readonly string[]): string | null {
-  const name = basename(path);
-  if (!name.startsWith("rollout-")) return null;
+  const log = MOVABLE_LOG.exec(path)?.[1];
+  if (!log) return null;
   for (const dir of dirs) {
     try {
-      const moved = readdirSync(dir, { recursive: true, withFileTypes: true }).find((entry) => entry.isFile() && (entry.name === name || entry.name === `${name}.zst`));
-      if (moved) return join(moved.parentPath, moved.name);
+      const paths = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+      const moved = paths.find((candidate) => MOVABLE_LOG.exec(candidate)?.[1] === log);
+      if (moved) return moved;
     } catch (err) {
       warn(`unreadable directory ${dir}: ${reasonOf(err)}`);
     }
@@ -290,7 +301,7 @@ function readLog(path: string, logs: Logs, read: (path: string) => string): { pa
   }
   const moved = findMovedLog(path, logs.dirs);
   warn(`${path} went away during the run${moved ? `, now ${moved}` : ""}`);
-  if (moved?.endsWith(".zst")) logs.compressed.add(moved);
+  if (moved?.endsWith(".zst")) logs.compressed.add(basename(moved));
   return moved?.endsWith(".jsonl") && !logs.listed.has(moved) ? readLog(moved, logs, read) : null;
 }
 
@@ -832,9 +843,9 @@ function main(): void {
   index.unreadableDirs = [];
   index.since = new Date(period.sinceMs).toISOString();
   index.until = new Date(period.untilMs).toISOString();
-  const files: SessionFiles = { active: [], older: [], compressed: new Set() };
-  for (const dir of dirs) collectFiles(dir, period.sinceMs, files);
-  const logs: Logs = { dirs, listed: new Set([...files.active, ...files.older].map(({ path }) => path)), compressed: files.compressed };
+  const files: SessionFiles = { active: [], older: [], compressed: new Set(), seen: new Set() };
+  for (const dir of [...dirs, ...dirs]) collectFiles(dir, period.sinceMs, files);
+  const logs: Logs = { dirs, listed: files.seen, compressed: files.compressed };
   const transcripts = files.active.map((file) => readTranscript(file, period, index, logs)).filter((file) => file !== null);
   index.compressedFiles = files.compressed.size;
   const olderLogs: Logs = { ...logs, compressed: new Set() };
