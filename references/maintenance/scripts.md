@@ -246,6 +246,8 @@ Contract: `references/scripts/session-view.md`.
 
 **Why some Codex records are no activity.** Codex writes settings events, developer messages and reasoning into threads nobody used. Counting them listed conversations with an empty view. A record counts when the view shows it, because a list of silent types would miss the next one.
 
+**Why user messages come from response items alone.** Some Codex logs also hold user messages as `item_completed` events. In 3,423 stored logs, every such event repeated text that a response item already held. Reading both would show those messages twice.
+
 **Why failures come from three places in a Codex log.** Codex runs most commands inside its `exec` tool, whose own output says `Script completed` even when an inner command failed. Only the `item_completed` event reports that failure. Direct tool outputs carry an exit header or a JSON envelope. A tool that never ran returns a plain sentence, so `CODEX_FAILURE` lists Codex's own sentences and matches only the start of the text. A looser pattern flagged results such as `No tests failed`. Output that merely quotes an old failure stays out too.
 
 **Why a failed Codex turn comes from its last record.** Codex shows errors and stream errors on screen but never writes those events to a log. Only the `error` field on `task_complete` or `turn_aborted` keeps the message.
