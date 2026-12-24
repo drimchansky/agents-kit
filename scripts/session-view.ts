@@ -36,8 +36,11 @@ const MESSAGE_TYPES = new Set(["assistant", "user", "response_item", "event_msg"
 const AGENT_MESSAGE = /^(?:Another Claude session sent a message:\s*)?<agent-message from="([^"]*)">([\s\S]*)<\/agent-message>/;
 const AGENT_REPORT_FRAME = /^[ \t]*\[Subagent hand-back\][\s\S]*?The report follows:(?:\s*\[harness: subagent output matched[^\n]*?\](?=[ \t]*$))?/m;
 const TASK_NOTICE = /^(?:\[SYSTEM NOTIFICATION[\s\S]*?)?<task-notification>([\s\S]*)<\/task-notification>/;
+const TASK_NOTICE_BREAK = /(?<=<\/task-notification>)\s*(?=<task-notification>)/;
 const REPORT_SENT_APART = "This agent's report was delivered to you as a message";
-const HOST_WRAPPER = /^\s*(?:<(environment_context|agent_message_board_notification|skill|turn_aborted|subagent_notification|recommended_plugins|goal_context|external_[^>]+|local-command-(?:caveat|stdout|stderr))>[\s\S]*<\/\1>|<(codex_internal_context|hook_prompt)\s[\s\S]*<\/\2>|<bash-stdout>[\s\S]*<\/bash-std(?:out|err)>|# AGENTS\.md instructions[\s\S]*<\/INSTRUCTIONS>)\s*$/i;
+const COORDINATOR_FRAME = /^The coordinator sent a message while you were working:|Address this before completing your current task\.$/g;
+const FORK_FRAME = /^\s*<fork-boilerplate>[\s\S]*?<\/fork-boilerplate>(?:\s*Your directive:)?/;
+const HOST_WRAPPER = /^\s*(?:<(environment_context|agent_message_board_notification|skill|turn_aborted|subagent_notification|recommended_plugins|goal_context|external_[^>]+|local-command-(?:caveat|stdout|stderr)|ide_selection|ide_opened_file|browser_instruction)>[\s\S]*<\/\1>|<(codex_internal_context|hook_prompt|terminal|browser)\s[\s\S]*<\/\2>|<bash-stdout>[\s\S]*<\/bash-std(?:out|err)>|# AGENTS\.md instructions[\s\S]*<\/INSTRUCTIONS>)\s*$/i;
 const REMINDER = /<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/g;
 const CODEX_CONTEXT = /^\s*(?:# Context from my IDE setup:|## Referenced chats with Codex:)/;
 const CODEX_REQUEST = "## My request for Codex:";
@@ -45,7 +48,11 @@ const SUBAGENT_PATH = /^(?:.*\/)?([^/]+)\/subagents\/(?:(?:.*\/)?agent-)?([^/]+)
 const FAILED_HOOKS = new Set(["hook_non_blocking_error", "hook_error_during_execution"]);
 const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"]);
 const CLAUDE_ANSWERS = "Your questions have been answered: ";
-const CLAUDE_REFUSAL = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:";
+const CLAUDE_REJECTION = "The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+const CLAUDE_REFUSALS = [
+  `The user doesn't want to proceed with this tool use. ${CLAUDE_REJECTION} To tell you how to proceed, the user said:`,
+  `Permission for this tool use was denied. ${CLAUDE_REJECTION} The user said:`,
+];
 const LONG_PATH = /(?<="(?:file_|notebook_)?path":")\/[^"]+|(?<![\w:/.~$}])(?:\/[^\s"'\\:;|&<>()/]+){4,}/g;
 const CODEX_FORK_MESSAGE = "You are now a newly spawned child agent";
 const CODEX_OUTPUT_HEADER = /^(?:(?:(?:Chunk ID|Wall time|Original token count|Total token count):[^\n]*|(?:Process exited with code|Exit code:) -?\d+[ \t]*)(?:\n|$))+(?:Output:(?:\n|$))?/;
@@ -376,7 +383,10 @@ function said(speaker: string, text: string): string {
   return `${speaker}: ${cut(text, speaker === "injected" ? INPUT_LIMIT : TEXT_LIMIT)}`;
 }
 
-function hostMessage(text: string): string[] | null {
+function hostMessage(text: string, origin: unknown): string[] | null {
+  const { kind } = object(origin);
+  if (kind === "human") return null;
+  if (kind === "coordinator") return [said("agent coordinator", text.trim().replace(COORDINATOR_FRAME, ""))];
   const message = AGENT_MESSAGE.exec(text.trim());
   if (message) {
     const [, sender, body] = message;
@@ -384,11 +394,13 @@ function hostMessage(text: string): string[] | null {
     const parts = frame ? [body.slice(0, frame.index), body.slice(frame.index + frame[0].length)] : [body];
     return parts.filter((part) => part.trim()).map((part) => `agent ${sender}: ${cut(part, TEXT_LIMIT)}`);
   }
-  const notice = TASK_NOTICE.exec(text.trim())?.[1];
-  if (notice === undefined) return null;
-  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(notice)?.[1] ?? "";
-  const report = /<(result|event)>([\s\S]*)<\/\1>/.exec(notice)?.[2].trim() ?? "";
-  return [`task: ${cut(report && !report.startsWith(REPORT_SENT_APART) ? `${summary}: ${report}` : summary, TEXT_LIMIT)}`];
+  if (!TASK_NOTICE.test(text.trim())) return null;
+  return text.trim().split(TASK_NOTICE_BREAK).map((part) => {
+    const notice = TASK_NOTICE.exec(part)?.[1] ?? part;
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(notice)?.[1] ?? "";
+    const report = /<(result|event)>([\s\S]*)<\/\1>/.exec(notice)?.[2].trim() ?? "";
+    return said("task", report && !report.startsWith(REPORT_SENT_APART) ? `${summary}: ${report}` : summary);
+  });
 }
 
 function claudeEvents(record: JsonObject): string[] {
@@ -418,8 +430,11 @@ function codexAnswers(output: unknown): string {
   return Object.values(object(parseObject(textOf(output)).answers)).flatMap((answer) => object(answer).answers).map(string).filter(Boolean).join("; ");
 }
 
-function isHostText(text: string): boolean {
-  return HOST_WRAPPER.test(text) || !text.replace(REMINDER, "").trim();
+function splitClaudeText(text: string): { injected: string; words: string } {
+  if (HOST_WRAPPER.test(text)) return { injected: text, words: "" };
+  const fork = FORK_FRAME.exec(text)?.[0] ?? "";
+  const rest = text.slice(fork.length);
+  return { injected: [fork, ...(rest.match(REMINDER) ?? [])].join(" "), words: rest.replace(REMINDER, "") };
 }
 
 function claudeEntries(record: JsonObject, tools: Map<string, string>): string[] {
@@ -428,7 +443,7 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
     const text = textOf(attachment.prompt);
     const sender = attachment.isMeta === true ? "injected" : "queued";
     const speaker = attachment.commandMode === "task-notification" ? "task" : sender;
-    return hostMessage(text) ?? [said(speaker, text)];
+    return hostMessage(text, attachment.origin) ?? [said(speaker, text)];
   }
   if (record.type !== "user" && record.type !== "assistant") return claudeEvents(record);
   const isInjected = record.type === "user" && (record.isMeta === true || record.isCompactSummary === true);
@@ -437,8 +452,9 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
   return blocks.flatMap((block: JsonObject) => {
     if (block.type === "text" && string(block.text).trim()) {
       const text = string(block.text);
-      const speaker = isInjected || (record.type === "user" && isHostText(text)) ? "injected" : string(record.type);
-      return (record.type === "user" ? hostMessage(text) : null) ?? [said(speaker, text)];
+      if (record.type === "assistant") return [said("assistant", text)];
+      const { injected, words } = isInjected ? { injected: text, words: "" } : splitClaudeText(text);
+      return hostMessage(text, record.origin) ?? [...(injected.trim() ? [said("injected", injected)] : []), ...(words.trim() ? [said("user", words)] : [])];
     }
     if (block.type === "tool_use") {
       tools.set(string(block.id), string(block.name));
@@ -450,7 +466,8 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
     if (block.is_error !== true) {
       return QUESTION_TOOLS.has(tool) ? [`user (answered ${tool}): ${cut(claudeAnswers(record.toolUseResult) || text.replace(CLAUDE_ANSWERS, ""), TEXT_LIMIT)}`] : [];
     }
-    if (text.startsWith(CLAUDE_REFUSAL)) return [`user (refused ${tool}): ${cut(text.slice(CLAUDE_REFUSAL.length), TEXT_LIMIT)}`];
+    const refusal = CLAUDE_REFUSALS.find((opening) => text.startsWith(opening));
+    if (refusal) return [`user (refused ${tool}): ${cut(text.slice(refusal.length), TEXT_LIMIT)}`];
     return [`failed ${tool}: ${cut(text, FAILURE_LIMIT)}`];
   });
 }

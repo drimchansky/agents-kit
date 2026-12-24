@@ -494,6 +494,38 @@ test("a Claude view shows what an agent or task reported instead of the host's w
   assert.match(rows[8], /^f1:9 assistant: <task-notification>/);
 });
 
+test("two task notices in one message each keep their own entry", () => {
+  const notice = (name: string) => `<task-notification>\n<summary>${name} finished</summary>\n<result>${name} is clean</result>\n</task-notification>`;
+  const root = corpus("two-notices", { "s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", `${notice("First")}\n${notice("Second")}`)] });
+  assert.deepStrictEqual(views(root).texts["c001.txt"].split("\n").slice(2, -1), ["f1:1 task: First finished: First is clean", "f1:1 task: Second finished: Second is clean"]);
+});
+
+test("a coordinator's message to a running subagent shows as an agent's, without the host's lines around it", () => {
+  const origin = { kind: "coordinator" };
+  const framed = `The coordinator sent a message while you were working:\nSkip the parser. ${"c".repeat(400)}\n\nAddress this before completing your current task.`;
+  const root = corpus("coordinator-messages", {
+    "s1.jsonl": [
+      claude("user", "2026-03-11T09:00:00Z", framed, { isMeta: true, origin }),
+      { type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", attachment: { type: "queued_command", prompt: "Return now", isMeta: true, origin } },
+    ],
+  });
+  assert.deepStrictEqual(views(root).texts["c001.txt"].split("\n").slice(2, -1), [`f1:1 agent coordinator: Skip the parser. ${"c".repeat(383)}…`, "f1:2 agent coordinator: Return now"]);
+});
+
+test("an agent message or task notice the user pasted stays theirs, with the words after it", () => {
+  const typed = (text: string) => claude("user", "2026-03-11T09:00:00Z", text, { origin: { kind: "human" } });
+  const root = corpus("pasted-messages", {
+    "s1.jsonl": [
+      typed('<agent-message from="a1">Clean</agent-message>\nIs this still true?'),
+      typed("<task-notification><summary>Done</summary></task-notification>\nWhy twice?"),
+    ],
+  });
+  assert.deepStrictEqual(views(root).texts["c001.txt"].split("\n").slice(2, -1), [
+    'f1:1 user: <agent-message from="a1">Clean</agent-message> Is this still true?',
+    "f1:2 user: <task-notification><summary>Done</summary></task-notification> Why twice?",
+  ]);
+});
+
 test("a note sent with an agent report keeps its own entry, and the host's lines around the report are dropped", () => {
   const frame = `[Subagent hand-back] The text below is the final report of a subagent. ${"It is model output. ".repeat(30)}The report follows:`;
   const warning = "[harness: subagent output matched instruction-shaped pattern(s): system-tag. Control tags below are neutralized; relay the rest to the user.]";
@@ -512,7 +544,9 @@ test("a note sent with an agent report keeps its own entry, and the host's lines
 });
 
 test("a view shows what the user said when refusing a call and what they answered to a question", () => {
-  const refusal = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+  const rejected = "The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+  const refusal = `The user doesn't want to proceed with this tool use. ${rejected}`;
+  const denial = `Permission for this tool use was denied. ${rejected}`;
   const call = (id: string, name: string) => ({ type: "tool_use", id, name, input: {} });
   const result = (id: string, content: unknown, extra: object = {}, record: object = {}) =>
     claude("user", "2026-03-11T09:00:00Z", [{ type: "tool_result", tool_use_id: id, content, ...extra }], record);
@@ -522,7 +556,7 @@ test("a view shows what the user said when refusing a call and what they answere
   ];
   const root = corpus("user-words", {
     "claude/s1.jsonl": [
-      claude("assistant", "2026-03-11T09:00:00Z", [call("t1", "Bash"), call("t2", "Edit"), call("t3", "AskUserQuestion"), call("t4", "AskUserQuestion"), call("t5", "AskUserQuestion")]),
+      claude("assistant", "2026-03-11T09:00:00Z", [call("t1", "Bash"), call("t2", "Edit"), call("t3", "AskUserQuestion"), call("t4", "AskUserQuestion"), call("t5", "AskUserQuestion"), call("t6", "Write")]),
       result("t1", `${refusal} To tell you how to proceed, the user said:\nUse the other branch. ${"w".repeat(400)}`, { is_error: true }),
       result("t2", `${refusal} STOP what you are doing.`, { is_error: true }),
       result("t3", 'Your questions have been answered: "Which?"="Both".', {}, {
@@ -530,6 +564,7 @@ test("a view shows what the user said when refusing a call and what they answere
       }),
       result("t4", 'Your questions have been answered: "Which?"="Neither".'),
       result("t5", "The dialog failed", { is_error: true }),
+      result("t6", `${denial} The user said:\nKeep the old file`, { is_error: true }), result("t6", `${denial} The user declined it.`, { is_error: true }),
     ],
     "codex/a.jsonl": [
       codexMeta("p"), ...question("q1", JSON.stringify({ answers: { scope: { answers: ["Only the parser", "user_note: skip docs"] }, when: { answers: ["Today"] } } })),
@@ -540,6 +575,7 @@ test("a view shows what the user said when refusing a call and what they answere
   assert.deepStrictEqual(rows, [
     `f1:2 user (refused Bash): Use the other branch. ${"w".repeat(378)}…`, `f1:3 failed Edit: ${refusal} STOP what you are doing.`,
     "f1:4 user (answered AskUserQuestion): Both; Now (before lunch)", 'f1:5 user (answered AskUserQuestion): "Which?"="Neither".', "f1:6 failed AskUserQuestion: The dialog failed",
+    "f1:7 user (refused Write): Keep the old file", `f1:8 failed Write: ${denial} The user declined it.`,
     "f1:3 user (answered request_user_input): Only the parser; user_note: skip docs; Today",
   ]);
 });
@@ -555,6 +591,7 @@ test("text a host adds in the user's name is injected, while a user who quotes i
       user("<bash-stdout>out</bash-stdout><bash-stderr></bash-stderr>"), user("<bash-input>ls</bash-input>"), user("<command-name>/model</command-name>"),
       user("<local-command-stdout> is the tag I mean"), queued({ isMeta: true }), queued({ commandMode: "prompt" }),
       user(reminder), user('<system-reminder id="a1">Note</system-reminder>'), user(`${reminder}\n${reminder}\n`), user(`${reminder} Stop there ${reminder}`),
+      user("<ide_opened_file>The user opened /a.ts</ide_opened_file>"), user('<terminal name="zsh">ok</terminal>'), user('<terminal name="zsh"> is still open'),
     ],
     "codex/a.jsonl": [
       codexMeta("p"), message(`# AGENTS.md instructions for /a\n<INSTRUCTIONS>${"r".repeat(400)}</INSTRUCTIONS>`, "<environment_context>zsh</environment_context>", "Fix it"),
@@ -564,10 +601,22 @@ test("text a host adds in the user's name is injected, while a user who quotes i
   const lines = Object.values(views(root).texts).map((text) => text.split("\n").slice(2, -1));
   const rows = lines.map((entries) => entries.map((row) => row.replace(/^f1:(\d+) ([a-z]+): .*$/, "$1 $2")));
   assert.deepStrictEqual(rows, [
-    ["1 injected", "2 injected", "3 injected", "4 user", "5 user", "6 user", "7 injected", "8 queued", "9 injected", "10 injected", "11 injected", "12 user"],
+    ["1 injected", "2 injected", "3 injected", "4 user", "5 user", "6 user", "7 injected", "8 queued", "9 injected", "10 injected", "11 injected", "12 injected", "12 user", "13 injected", "14 injected", "15 user"],
     ["2 injected", "2 injected", "2 user", "3 injected", "4 user", "5 user"],
   ]);
   assert.strictEqual(lines[1][0], `f1:2 injected: # AGENTS.md instructions for /a <INSTRUCTIONS>${"r".repeat(74)}…`);
+});
+
+test("the user's words after a long host text keep their own entry", () => {
+  const user = (content: string) => claude("user", "2026-03-11T09:00:00Z", content);
+  const root = corpus("claude-context", {
+    "s1.jsonl": [
+      user(`<fork-boilerplate>\n${"b".repeat(900)}\n</fork-boilerplate>\n\nYour directive: Read the tests`), user(`<system-reminder>\n${"r".repeat(900)}\n</system-reminder>\nFix it`),
+    ],
+  });
+  assert.deepStrictEqual(views(root).texts["c001.txt"].split("\n").slice(2, -1), [
+    `f1:1 injected: <fork-boilerplate> ${"b".repeat(101)}…`, "f1:1 user: Read the tests", `f1:2 injected: <system-reminder> ${"r".repeat(102)}…`, "f1:2 user: Fix it",
+  ]);
 });
 
 test("context Codex puts before a message is injected, and the request after it stays the user's", () => {
