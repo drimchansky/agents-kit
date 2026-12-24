@@ -23,10 +23,10 @@ ReviewBench setup, 25 pull requests, one review each:
 
 ## Repeat an eval
 
-"Run the same eval" means the ReviewBench setup below on the named host, with only the kit commit changed. Compare the new run with every earlier run on the same host, model and effort. When the user names a model or an effort, keep the kit commit and change only those.
+"Run the same eval" means the ReviewBench setup below on the named host, with only the kit commit changed. Compare the new run with every earlier run on the same host, model and effort. When the user names a model or an effort, keep the kit commit and change only those. On Claude Code, name the exact model version as § *Changes to the scripts* says, because the kit pins only the alias `opus`.
 
-1. Commit the skill change and install it with `node setup.ts`. The kit must stay installed unchanged until the reviews end.
-2. Tell the user the expected cost and time from the last run on that host. The request covers one review and one judging per pull request. Ask before you add a host or more iterations.
+1. Commit the skill change and install it with `node setup.ts`. When only the model or effort changes, install the logged kit commit instead, by running `node setup.ts` in the clone of step 3 after its first checkout. Tell the user first that this puts their live kit back to that commit, and reinstall the current kit after the reviews. In both cases the kit must stay installed unchanged until the reviews end.
+2. Tell the user the expected cost and time from the last run on that host. The request covers one review and one judging per pull request. Ask before you add a host or more iterations. Check that Claude Code is logged in on a Claude plan, also for a Codex run, because Claude converts and judges the reviews of both hosts.
 3. Run the eval outside the checkout. The kit ships no eval scripts. The ones that produced run 4 are in commit `94d2494b` of PR #126, and a throwaway clone can borrow them. Make the changes under § *Changes to the scripts* before the first review.
 
     ```sh
@@ -47,12 +47,14 @@ A gap below about 7 points can be chance with 25 pull requests and one iteration
 
 ### Changes to the scripts
 
-Runs 5 to 8 needed these changes to `scripts/review-bench.ts` from `94d2494b`. The kit and its installed copy stay untouched.
+Runs 5 to 8 needed these changes to `scripts/review-bench.ts` from `94d2494b`, except where an item says that no run has tried it. The kit and its installed copy stay untouched.
 
 - **Model, effort and name:** `readPins` returns the asked model and effort, and the result set's name gets a suffix. Without the suffix, a second run on the same kit commit finds the first run's results and starts nothing.
-- **Reviewer on Claude Code:** nothing more is needed. `CLAUDE_CODE_EFFORT_LEVEL`, which the script sets, overrides the effort that the reviewer agent pins.
+- **Opus version:** on Claude Code, `readPins` returns the full model ID of the run you compare with, such as `claude-opus-5-6`, even when only the kit commit changes. The alias `opus` moves to each new Opus version, and the script accepts any of them. With the full ID, the reviewers follow the session's version and the script rejects any other. No run has tried it.
+- **Reviewer on Claude Code:** another effort or Opus version needs nothing more. `CLAUDE_CODE_EFFORT_LEVEL`, which the script sets, overrides the effort that the reviewer agent pins. For another model family, add `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` to the environment that `claudeLaunch` returns. Without it, the reviewers stay on Opus and no review counts. No run has tried it, so review one pull request with `--pr` first.
 - **Reviewer on Codex:** `--model` changes only the session. Pass `-c agents.reviewer.config_file="<file>"` with a copy of `agents/reviewer.toml` that names the other model and effort.
 - **Blocked paths on Codex:** block each private entry of `~/.codex` by name, not the whole folder. Codex tells the model which paths are blocked but not which folders inside them are allowed, so Astra often refused to open the kit's own files.
+- **This log:** `setup.ts` installs it with the rest of `references/`, so a review could read earlier results. Add every copy of `references/maintenance` to `privatePaths`: under `~/.claude`, `~/.codex` and `~/.local/share/agents-kit`, in the kit checkout and in the clone. No run has tried it, so check on one pull request per host that the log is blocked and the rest of `references/` still opens.
 - **File paths:** the judge matches a finding only with known problems in the same file. Read `a.ts:4,9` and `a.ts:4, b.ts:7` as the first file they name.
 
 After `judge`, set the severity of findings that a review lists in a table from the heading above the table. The script leaves them without one, which lowers only the Critical and Major score.
@@ -64,7 +66,7 @@ After `judge`, set the severity of findings that a review lists in a table from 
 - **Repositories:** the benchmark's mirrors, with the base commit on `main`, the head commit on `change`, `change` checked out and no remote. Each review gets a fresh copy. It gets no pull request description.
 - **Prompt:** `/review-code main...change` on Claude Code and `$review-code main...change` on Codex.
 - **Models:** the session and the reviewers it starts run on the model and effort that the kit pins for its reviewer, unless the run's entry names others.
-- **Isolation:** no network and no web tools. The answer key, earlier results, other sessions, task notes and credentials are blocked. On Claude Code the session runs in its sandbox with user settings only and no MCP servers. On Codex it runs with `--ignore-user-config`, a permission profile that denies those paths, and at most 8 agents.
+- **Isolation:** no network and no web tools. The answer key, earlier results, this log, other sessions, task notes and credentials are blocked. On Claude Code the session runs in its sandbox with user settings only and no MCP servers. On Codex it runs with `--ignore-user-config`, a permission profile that denies those paths, and at most 8 agents.
 - **Limits:** four reviews at once, 60 minutes per review, and no new review once the plan's weekly usage reaches 85%.
 - **A review counts** when its `Review pass:` line reports a complete delegated pass, every reviewer ran on the run's model and effort, and the installed kit did not change. Any other review runs again.
 - **Conversion:** Claude Sonnet 5 at low effort splits a review into findings. The severity and the file path come from the review's own text.
