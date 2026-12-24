@@ -40,7 +40,7 @@ The resolution reads the PR's `reviews`, the authenticated login on the PR's hos
 
 ## Full-review reasons
 
-The run is a full review when a read fails or the walk takes no link. Check the reasons below in order, make no read after the first that applies, and name it:
+The run is a full review when a read fails, the walk takes no link, or another login reported a defect outside the delta. Check the reasons below in order, make no read after the first that applies, and name it:
 
 - `no open PR`: the object has no open PR context. This covers no PR for the branch, a non-OPEN PR, missing `gh`, and a repository with no GitHub remote.
 - `read failed (PR: <error>)`: the PR read failed with another `gh` error, such as auth or network.
@@ -57,6 +57,14 @@ Otherwise, check the newest link not at the current head and its chain in this o
 - `chain does not reach a full review`: following the chain back finds no full link.
 
 After the walk takes a link, a failed threads read under § *Earlier findings* still makes the run full, as `read failed (review threads: <reason>)`.
+
+That read can also show a defect the chain missed. The run is full, as `finding outside the delta (<file:line | review by <login>>)`, when a thread or review body meets every condition below:
+
+- Another login wrote it after the `submittedAt` of the taken chain's full link. A thread counts only while unresolved.
+- It reports a defect in code that the delta's diff, `<prev-head>...<head-sha>`, does not change.
+- The defect would be Critical or Major if true (`../engineering/review.md` § *Calibrate Severity*). Judge the claim's text, because other reviewers' comments carry no marker.
+
+The full review this causes becomes the chain's newer full link once posted, so each report costs one full pass.
 
 On the PR form and under `review-pr-loop` context, a missing, non-OPEN, or unreadable PR and a failed base fetch stop the review instead (`../../skills/review-code/SKILL.md` § *Setup*).
 
