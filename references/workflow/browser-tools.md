@@ -37,16 +37,18 @@
 
 ## Server registration
 
-The user registers both servers once per host. When one is missing, report it and give the user the matching command.
+The user registers both servers once per host. When the server the task needs is missing, report it and give the user the matching command. Continue with another integration only when it provides the context chosen in § *Choose the context*.
 
 ```sh
 claude mcp add --scope user chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect
 claude mcp add --scope user chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated
 codex mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect
 codex mcp add chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated
+agy mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect
+agy mcp add chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated
 ```
 
-`--autoConnect` attaches to the user's running Chrome. It needs Chrome 144 or newer with remote debugging enabled at `chrome://inspect/#remote-debugging`, and Chrome asks the user to allow the connection. `--isolated` starts a temporary profile that the server removes when the browser closes. On Antigravity, add the same two server commands to its MCP configuration.
+`--autoConnect` attaches to the user's running Chrome. It needs Chrome 144 or newer with remote debugging enabled at `chrome://inspect/#remote-debugging`, and Chrome asks the user to allow the connection. `--isolated` starts a temporary profile that the server removes when the browser closes.
 
 ## Host notes
 
