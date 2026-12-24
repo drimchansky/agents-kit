@@ -40,7 +40,7 @@ The resolution reads the PR's `reviews`, the authenticated login on the PR's hos
 
 ## Full-review reasons
 
-The run is a full review when a read fails, the walk takes no link, or another login reported a defect outside the delta. Check the reasons below in order, make no read after the first that applies, and name it:
+The run is a full review when a read fails, the walk takes no link, or another login reported a defect outside the delta. Check the reasons below in order and name the first that applies:
 
 - `no open PR`: the object has no open PR context. This covers no PR for the branch, a non-OPEN PR, missing `gh`, and a repository with no GitHub remote.
 - `read failed (PR: <error>)`: the PR read failed with another `gh` error, such as auth or network.
@@ -59,25 +59,24 @@ Otherwise, check the newest link not at the current head and its chain in this o
 After the walk takes a link, the threads read under § *Earlier findings* can still make the run full:
 
 - `read failed (review threads: <reason>)`: that read failed.
-- `finding outside the delta (<file:line | review by <login>>)`: § *Outside reports* keeps a report. Name the first one, because **Summary** lists them all.
+- `finding outside the delta (<file:line | review by <login>>)`: § *Outside reports* **Reach** makes the run full. Name the first such report, because **Summary** lists them all.
 
 On the PR form and under `review-pr-loop` context, a missing, non-OPEN, or unreadable PR and a failed base fetch stop the review instead (`../../skills/review-code/SKILL.md` § *Setup*).
 
 ## Outside reports
 
-Another login can report a serious defect that the chain missed, in code this delta would not read. The run is then full and checks the report itself. § *Earlier findings* **Read** already fetched the threads and review bodies.
+Another login can report a serious defect that earlier reviews missed. The report counts until a review by the authenticated login has checked it and given its outcome. So every review of an open PR, full or delta, checks each report that counts. § *Earlier findings* **Read** fetches the threads and review bodies. When that read or the login read fails, say in **Summary** that outside reports went unchecked.
 
 - **Set.** Take each unresolved thread whose first comment another login wrote, and each defect that a review body of theirs reports. Leave out general PR comments. They carry no anchor, commit or resolved state, so a handled one looks the same as an open one.
-- **Cutoff.** Drop a report submitted before the login's newest full link, because that review normally had it in context. Take the newest by `submittedAt` that names the current merge-base, at the current head or an ancestor of it, whichever chain the walk took. Date a thread by the `submittedAt` of the review its first comment's `reviewId` names, because `createdAt` is when a pending comment was drafted. Use `createdAt` only without that review. A report submitted while the full review ran is dropped unseen, because the link records only when the review was posted. Under `review-pr-loop`, also drop each report the loop supplies as already read.
-- **Code.** Keep a report only when its code is unchanged by the delta's diff, `<prev-head>...<head-sha>`, and by every commit since the report. The chain or this delta reads each such change. A thread's `isOutdated` shows a later change. For a review body, run `git diff <oid>...<head-sha> -- <path>` from that review's `commit.oid`. When that commit is missing from the checkout, count the code as unchanged.
+- **Checked.** Drop a report submitted before the login's newest link at the current head or an ancestor of it, because that review checked the report. A review that posts nothing leaves no link, so its reports still count in the next run. Under `review-pr-loop`, also drop each report that an earlier pass of the run checked and did not keep as a finding. Date a thread by the `submittedAt` of the review its first comment's `reviewId` names, because `createdAt` is when a pending comment was drafted. Use `createdAt` only without that review. A link records only when its review was posted. So a report submitted while that review ran, or missed because its reads failed, is dropped unseen.
 - **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one labeled `(Pre-existing)`, or outside the PR's changed files and their blast radius, because the PR does not own it.
-- **New.** Drop a report that makes the same claim as a finding **Send** carries, matched as **Supersede** matches copies. A delta already rechecks that finding.
-- **Check.** Send each report left in the packet's `earlier findings:` line, marked `outside report by <login>`. The full review also sends and settles the login's own findings there, because it would otherwise lose the recheck a delta makes. Apply **Verify** to both. An outside report still present joins **Findings** as this review's own, unless an entry there already makes its claim. Give each report's outcome in **Summary**.
-- **End.** Once posted, the full review is the newest full link, so a report normally costs one full pass. A full review that posts nothing moves no cutoff, so the same report makes the next run full again. The loop avoids that repeat within its own run by supplying the reports it already read.
+- **Repeat.** Check a report that repeats one of the login's earlier findings as that finding, matched as **Supersede** matches copies. Send only the finding, and never make the run full for it.
+- **Reach.** A report makes a requested delta full when its code is unchanged by the delta's diff, `<prev-head>...<head-sha>`, and by every commit since the report, because the delta would not read that code. A thread's `isOutdated` shows a later change. For a review body, run `git diff <oid>...<head-sha> -- <path>` from that review's `commit.oid`. When that commit is missing from the checkout, or the report's code cannot be located, count the code as unchanged.
+- **Check.** Send each report that counts in the packet's `earlier findings:` line, marked `outside report by <login>`. A full review with one to check also sends and settles the login's own findings there, because it would otherwise lose the recheck a delta makes. Apply **Verify** to both. An outside report still present joins **Findings** as this review's own, never **Still open**, unless an entry there already makes its claim. Give each report's outcome in **Summary**.
 
 ## Earlier findings
 
-A delta review carries forward the authenticated login's earlier Critical/Major findings on the PR, whichever review posted them. So does a full review that § *Outside reports* causes.
+A delta review carries forward the authenticated login's earlier Critical/Major findings on the PR, whichever review posted them. So does a full review with an outside report to check (§ *Outside reports*).
 
 - **Read.** Fetch review threads with `node <kit-root>/scripts/pr-comments.ts <PR-URL>`, reading its JSON per `../scripts/pr-comments.md`. Take review bodies from the PR's `reviews`. Missing tools, a failed read, `paginationComplete: false`, or incomplete thread comments count as a failed threads read.
 - **Set.** Take each thread whose first comment the login wrote and each entry in a body of the login's reviews. Keep those that open with the GitHub marker for Critical or Major (`../engineering/review.md` § *Finding markers*). Drop entries labeled `(Pre-existing)` after the marker. Drop CI entries, whose locator is a check name rather than a `file:line` or tracked path.
@@ -92,8 +91,9 @@ A delta review carries forward the authenticated login's earlier Critical/Major 
 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
-- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Three kinds are whole-object findings:
+- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Four kinds are whole-object findings:
   - A re-entered finding: an earlier finding that § *Earlier findings* **Place** returns to **Findings**, one still present whose thread is resolved.
+  - An outside report that § *Outside reports* **Check** adds to **Findings**.
   - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
   - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
 - A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.
