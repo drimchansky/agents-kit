@@ -8,6 +8,7 @@ import { describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { emptyState } from "../scripts/heavy-run.ts";
+import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
 import { deadPid, exec } from "./fixtures/process.ts";
 import { fixture, installedWatchdog } from "./fixtures/watchdog/direct.ts";
 
@@ -98,13 +99,11 @@ describe("invocation gate recovery", { concurrency: 5 }, () => {
   }
 
   test("queue status 125 with no receipt cannot launch a direct fallback", async t => {
-    const guide = readFileSync(new URL("../references/workflow/heavy-runs.md", import.meta.url), "utf8");
-    const block = /^\x60{3}sh\n(heavy_result\(\) \{\n[\s\S]*?)^\x60{3}$/m.exec(guide);
-    assert.ok(block);
     const { file, options } = fixture(t);
-    const program = block[1] + 'heavy_result 125 missing "$@"\n';
-    const result = await exec("/bin/sh", ["-c", program, "sh", process.execPath, direct, "--", "touch", "started"], options);
-    assert.equal(result.status, 125);
+    const env = { ...options.env, PATH: nodeShim(options.cwd, refusedHelper(125)) };
+    const launch = ["--label", "unit", "--receipt", file("missing"), "--managed-fallback", "--", "touch", "started"];
+    const result = await exec("/bin/sh", [join(root, "scripts/heavy-launch.sh"), ...launch], { ...options, env });
+    assert.deepEqual([result.status, result.stdout, result.stderr], [125, "", ""]);
     assert.equal(existsSync(file("started")), false);
   });
 

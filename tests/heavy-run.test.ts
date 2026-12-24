@@ -1,4 +1,5 @@
 import "./fixtures/compile-cache.ts";
+import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
 import { deadPid, exec, runWorker, spawnLiveChild } from "./fixtures/process.ts";
 import { releaseStateLock } from "./fixtures/heavy-run/lock.ts";
 import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
@@ -92,6 +93,8 @@ async function until(predicate: () => boolean | Promise<boolean>) {
 }
 const queueFixture = fileURLToPath(new URL("./fixtures/heavy-run/queue.ts", import.meta.url));
 const heldReservationFixture = fileURLToPath(new URL("./fixtures/heavy-run/held-reservation.ts", import.meta.url));
+const fullQueueFixture = fileURLToPath(new URL("./fixtures/heavy-run/full-queue.ts", import.meta.url));
+const reservationCapFixture = fileURLToPath(new URL("./fixtures/heavy-run/reservation-cap.ts", import.meta.url));
 const treeFixture = fileURLToPath(new URL("./fixtures/heavy-run/process-tree.ts", import.meta.url));
 const cancelFixture = fileURLToPath(new URL("./fixtures/heavy-run/cancel-before.ts", import.meta.url));
 const escalationFixture = fileURLToPath(new URL("./fixtures/heavy-run/escalation.ts", import.meta.url));
@@ -1321,6 +1324,20 @@ describe("concurrent", { concurrency: 18 }, () => {
     });
   }
 
+  const malformedLogs = {
+    "a relative --log": ["--log", "step.log"],
+    "a --log with no value": ["--log"],
+    "a relative --log after an absolute one": ["--log", "/step.log", "--log", "step.log"]
+  };
+  for (const [reason, logs] of Object.entries(malformedLogs)) {
+    test(`refuses ${reason} without a receipt or a launch`, bounded, async t => {
+      const f = fixture(t);
+      const refused = await start(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, ...logs, "--", process.execPath, "-e", append, f.marker]);
+      assert.deepEqual([refused.code, existsSync(f.receipt), existsSync(f.marker), existsSync(join(f.home, ".local"))], [125, false, false, false]);
+      assert.match(refused.stderr, /expected run .* --receipt <absolute-path> \[--log <absolute-path>\]\.\.\. -- <command>/);
+    });
+  }
+
   test("missing executable returns definitive no-launch proof", bounded, async t => {
     const f = fixture(t);
     assert.equal((await f.run(join(f.home, "absent"))).status, 125);
@@ -1490,6 +1507,86 @@ describe("concurrent", { concurrency: 18 }, () => {
     const started = (run: { transitions: { kind: string; seq: number }[] }) => run.transitions.find(event => event.kind === "started")!.seq;
     assert.ok(started(runs.waiter) > started(runs.held));
     assert.deepEqual(runs.waiter.admission.map(window => window.utilization), [0, 0]);
+  });
+
+  for (const holder of ["running command", "surviving command group"]) {
+    test("two reservations keep idle-CPU waiters queued until one ends, then admit them in arrival order: " + holder, bounded, async t => {
+      const f = fixture(t);
+      const statePath = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+      const file = (name: string) => join(f.home, name);
+      const command = "const fs=require('node:fs');const t=setInterval(()=>{if(fs.existsSync(process.argv[1]))clearInterval(t)},25)" + lapse;
+      const hold = (release: string) => [process.execPath, "-e", command, file(release)];
+      const active = (path: string) => read(path).active.map(run => [run.label, run.reservedAt !== null]);
+      const first = controlled(f, helper, ["run", "--label", "first", "--receipt", f.receipt, "--", ...hold("release-first")]);
+      const others: ReturnType<typeof start>[] = [];
+      try {
+        await until(() => existsSync(statePath) && !!read(statePath).lastStart);
+        others.push(start(f, queueFixture, ["overlap", "second", file("second.json"), ...hold("release-second")]));
+        await until(() => read(statePath).active.some(run => run.label === "second" && run.startedAt !== null));
+        assert.equal(read(statePath).active[1].admission.length, 2);
+        if (holder === "surviving command group") {
+          first.child.kill("SIGKILL");
+          await first.done;
+          process.kill(read(statePath).active[0].runner.pid, "SIGKILL");
+        }
+        others.push(start(f, fullQueueFixture, [file("full.json"), file("release-first"), file("refilled.json"), file("release-third"), ...hold("release-third")]));
+        const result = await others[1];
+        assert.equal(result.code, 0, result.stderr);
+        assert.deepEqual(JSON.parse(result.stdout), [0, 0]);
+        assert.deepEqual(active(file("full.json")), [["first", true], ["second", true], ["third", false], ["fourth", false]]);
+        assert.deepEqual(active(file("refilled.json")), [["second", true], ["third", true], ["fourth", false]]);
+        const { active: [second], terminal } = read(statePath);
+        assert.deepEqual([second.label, second.result], ["second", null]);
+        const ended = Object.fromEntries(terminal.map(run => [run.label, run]));
+        assert.equal(ended.first.clearedAt !== null, holder === "surviving command group");
+        for (const label of ["third", "fourth"]) assert.deepEqual(ended[label].admission.map(window => window.utilization), [0, 0]);
+        assert.ok(ended.fourth.admission[0].from.wall >= ended.third.reservedAt);
+      } finally {
+        for (const release of ["release-first", "release-second", "release-third"]) writeFileSync(file(release), "");
+        await first.done;
+        for (const result of await Promise.all(others)) assert.equal(result.code, 0, result.stderr);
+      }
+    });
+  }
+
+  test("four simultaneous arrivals never hold more than two reservations, and each waiter takes a freed place at its next check", bounded, async t => {
+    const f = fixture(t);
+    const command = "const fs=require('node:fs');const t=setInterval(()=>{if(fs.existsSync(process.argv[1]))clearInterval(t)},25)" + lapse;
+    const result = await start(f, reservationCapFixture, ["simultaneous", process.execPath, "-e", command]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      peak: 2,
+      full: [[1, "running"], [2, "running"], [3, "waiting"], [4, "waiting"]],
+      third: "admitted",
+      refilled: [[2, "running"], [3, "running"], [4, "waiting"]],
+      fourth: "admitted",
+      codes: [0, 0, 0, 0]
+    });
+    const { active, terminal } = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
+    assert.deepEqual(active, []);
+    const admissions = Object.fromEntries(terminal.map(run => [run.ordinal, Array.isArray(run.admission) ? run.admission.map(window => window.utilization) : run.admission]));
+    assert.deepEqual(admissions, { 1: "floor", 2: [0, 0], 3: [0, 0], 4: "floor" });
+  });
+
+  test("a waiter behind three stored reservations stays queued until only one is left, counting one in cleanup", bounded, async t => {
+    const f = fixture(t);
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    const wall = Date.now();
+    const state = { ...emptyState(), nextOrdinal: 4, highestSeq: 3, lastStart: { wall, mono: 2000 }, lastReservation: { id: "run-3", at: wall } };
+    for (const ordinal of [1, 2, 3]) {
+      const reserved = { ...retainedRun(ordinal, wall), transitions: [{ kind: "started", seq: ordinal, at: wall }] };
+      state.active.push(ordinal === 3 ? reserved : { ...reserved, finishedAt: null, durationMs: null, result: null });
+    }
+    mkdirSync(dirname(stateFile), { recursive: true });
+    writeFileSync(stateFile, JSON.stringify(state));
+    const result = await start(f, reservationCapFixture, ["stored", process.execPath, "-e", ""]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      three: [[1, "running"], [2, "running"], [3, "cleanup"], [4, "waiting"]],
+      two: [[2, "running"], [3, "cleanup"], [4, "waiting"]],
+      waiter: "admitted",
+      code: 0
+    });
   });
 
   test("a waiter checks window freshness after its process listing: a stepped clock jumps six seconds during the listing", bounded, async t => {
@@ -3081,19 +3178,16 @@ try {
     });
   });
 
-  test("the guide's heavy_result reruns the command only after status 125 with a complete not-started receipt", { ...bounded, concurrency: true }, async t => {
-    const guide = readFileSync(new URL("../references/workflow/heavy-runs.md", import.meta.url), "utf8");
-    const blocks = [...guide.matchAll(/^```sh\n([\s\S]*?)^```$/gm)].map(match => match[1]).filter(block => block.startsWith("heavy_result() {\n"));
-    assert.equal(blocks.length, 1);
-    const program = blocks[0] + 'collected_status=$1\nreceipt=$2\nshift 2\nheavy_result "$collected_status" "$receipt" "$@"\n';
+  test("the queue launcher reruns the command only after status 125 with a complete not-started receipt", { ...bounded, concurrency: true }, async t => {
+    const queueLauncher = fileURLToPath(new URL("../scripts/heavy-launch.sh", import.meta.url));
     const gated = "const fs=require('node:fs');fs.appendFileSync(process.argv[1],'x');const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},25)" + lapse;
     const prepare = (t: TestContext) => {
       const f = fixture(t);
-      f.options.env.PATH = `${dirname(process.execPath)}:${process.env.PATH}`;
       const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
       const launch = (argv: string[]) => ["run", "--label", "unit", "--receipt", f.receipt, "--", ...argv];
       const decide = async (status: number, argv: string[]) => {
-        const result = await exec("/bin/sh", ["-c", program, "sh", String(status), f.receipt, ...argv], { ...f.options, encoding: "utf8" });
+        const env = { ...f.options.env, PATH: nodeShim(mkdtempSync(join(f.home, "decide-")), refusedHelper(status)) };
+        const result = await exec("/bin/sh", [queueLauncher, ...launch(argv).slice(1)], { ...f.options, env, encoding: "utf8" });
         return [result.status, result.stderr];
       };
       const receipt = () => [read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).cancellation];

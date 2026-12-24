@@ -7,7 +7,7 @@ import { describe, test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { observe } from "../scripts/watchdog.ts";
 import type { SilenceEvent } from "../scripts/watchdog-events.ts";
-import { exec } from "./fixtures/process.ts";
+import { exec, testAlive } from "./fixtures/process.ts";
 
 function fixture(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "agents-kit-watchdog-"));
@@ -122,6 +122,36 @@ describe("running silence", { concurrency: true }, () => {
       assert.equal(existsSync(join(home, ".local/state/agents-kit/watchdog", id + ".json")), false);
     });
   }
+
+  test("a queued command quiet on its streams is silent only after its declared logs stop changing", async t => {
+    const runs = await Promise.all([true, false].map(async declared => {
+      const home = fixture(t);
+      const read = (file: string) => JSON.parse(readFileSync(join(home, file), "utf8"));
+      const logs = declared ? ["step-0.log", "step-1.log"].flatMap(name => ["--log", join(home, name)]) : [];
+      const clock = new URL("./fixtures/watchdog/log-clock.ts", import.meta.url);
+      const waiting = `setInterval(()=>{if(require("node:fs").existsSync(process.argv[1])||!${testAlive})process.exit(3)},5)`;
+      const result = await exec("/bin/sh", ["-c", '"$@" > "$LOG" 2>&1', "quiet", process.execPath, "scripts/heavy-run.ts", "run",
+        "--label", "private label", "--receipt", join(home, "receipt"), ...logs, "--", process.execPath, "-e", waiting, join(home, "observed")], {
+        cwd: fileURLToPath(new URL("../", import.meta.url)),
+        env: { ...process.env, HOME: home, LOG: join(home, "inner.log"), NODE_OPTIONS: "--import=" + clock },
+        encoding: "utf8", timeout: 20_000
+      });
+      assert.equal(result.status, 3, readFileSync(join(home, "inner.log"), "utf8"));
+      assert.equal(readFileSync(join(home, "inner.log"), "utf8"), "");
+      const state = read(".local/state/agents-kit/heavy-runs/state.json");
+      assert.doesNotMatch(JSON.stringify([state, read("receipt")]), /step-/);
+      const { startedAt } = state.terminal[0];
+      return {
+        notices: read("observed").map(({ at, lastProgressAt, interval }: SilenceEvent) => [at - startedAt, lastProgressAt - startedAt, interval]),
+        shape: [Object.keys(state), Object.keys(state.terminal[0]), Object.keys(read("receipt"))]
+      };
+    }));
+    assert.deepEqual(runs.map(run => run.notices), [
+      [[1_101_000, 801_000, 1]],
+      [[300_000, 0, 1], [600_000, 0, 2], [900_000, 0, 3]]
+    ]);
+    assert.deepEqual(runs[0].shape, runs[1].shape);
+  });
 });
 
 const PID = process.pid + 100;

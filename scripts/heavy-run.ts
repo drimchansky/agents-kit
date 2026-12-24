@@ -938,7 +938,7 @@ function handleControl(supervision: Supervision, control: { id: string; type: st
   if (control.type === "settled" && process.connected) process.disconnect();
 }
 
-function recordSpawn(supervision: Supervision) {
+function recordSpawn(supervision: Supervision, logs: string[] = []) {
   const { id, child } = supervision;
   const at = supervision.confirmed ?? now();
   if (supervision.confirmed === undefined) notify(id, { type: "started", pid: child.pid, started: at });
@@ -946,7 +946,7 @@ function recordSpawn(supervision: Supervision) {
   if (supervision.command) notify(id, { type: "command", command: supervision.command });
   observe({
     id, phase: "queued", started: at, now, signal: supervision.observation.signal, command: supervision.command,
-    publish: localEvents(id, replaceJson)
+    sources: [1, 2, ...logs], publish: localEvents(id, replaceJson)
   }).catch(() => warn("watchdog observation unavailable"));
   supervision.start = state => recordStart(state, entry(state, id), at, child.pid ?? null, supervision.command);
   supervision.starting = writeWhenFree(supervision.start, supervision.finishing.signal).catch(warn);
@@ -980,20 +980,20 @@ async function report(supervision: Supervision, result: Result, finish?: Time) {
 
 async function runner(id: string) {
   if (!process.send || !process.connected) invalid("runner requires private IPC");
-  process.once("message", (message: { id: string; type: string; argv: string[]; nodeOptions?: WorkerNodeEnv }) => {
+  process.once("message", (message: { id: string; type: string; argv: string[]; nodeOptions?: WorkerNodeEnv; logs?: string[] }) => {
     if (message.id !== id || message.type !== "start") invalid("invalid runner permission");
     checkRegistration(id);
     const supervision = spawnCommand(id, message.argv, message.nodeOptions);
     for (const signal of interrupts) process.on(signal, () => {});
     process.on("message", control => handleControl(supervision, control));
-    supervision.child.once("spawn", () => recordSpawn(supervision));
+    supervision.child.once("spawn", () => recordSpawn(supervision, message.logs));
     supervision.child.once("error", error => report(supervision, failure(error)).catch(warn));
     supervision.child.once("exit", (code, signal) => report(supervision, { launch: "started", code, signal, reason: null }, now()).catch(warn));
   });
   notify(id, { type: "ready", pid: process.pid });
 }
 
-async function launch(id: string, argv: string[], { cancellation, barrier, nodeOptions }: { cancellation: AbortSignal; barrier?: Barrier; nodeOptions?: WorkerNodeEnv }): Promise<{ result: Result; cleaned: boolean; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
+async function launch(id: string, argv: string[], { cancellation, barrier, nodeOptions, logs }: { cancellation: AbortSignal; barrier?: Barrier; nodeOptions?: WorkerNodeEnv; logs?: string[] }): Promise<{ result: Result; cleaned: boolean; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
   let permission = false;
   let cleaned = false;
   let settled = false;
@@ -1031,7 +1031,7 @@ async function launch(id: string, argv: string[], { cancellation, barrier, nodeO
       cancellation.throwIfAborted();
       if (!child.connected || disconnected.signal.aborted) return;
       permission = true;
-      child.send({ id, type: "start", argv, nodeOptions }, error => { if (error) disconnect(error); });
+      child.send({ id, type: "start", argv, nodeOptions, logs }, error => { if (error) disconnect(error); });
       if (barrier) await barrier("permitted", pid);
     } catch (error) { disconnect(error); }
   }
@@ -1112,6 +1112,7 @@ async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
 }
 
 const NOT_STARTED_WRITE_MS = 3000;
+const MAX_RESERVATIONS = 2;
 
 export const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50 * 2 ** count), undefined, { signal });
 
@@ -1175,7 +1176,7 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       const first = state.active.find(other => other.reservedAt === null);
       const sameGeneration = generation === (state.lastReservation?.id ?? null);
       if (!sameGeneration) windows = [];
-      if (first === run && (!active.length || (active.every(other => other.startedAt !== null) && qualifies(windows, state.lastStart, current)))) {
+      if (first === run && (!active.length || (active.length < MAX_RESERVATIONS && active.every(other => other.startedAt !== null) && qualifies(windows, state.lastStart, current)))) {
         run.reservedAt = current.wall;
         run.applied = { ...policy };
         run.admission = active.length ? windows : "floor";
@@ -1212,7 +1213,7 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
   }
 }
 
-export async function run({ label, receipt, argv, nodeOptions }: { label: string; receipt: string; argv: string[]; nodeOptions?: WorkerNodeEnv }, { barrier, timing = clock }: { barrier?: Barrier; timing?: Clock } = {}): Promise<number> {
+export async function run({ label, receipt, argv, nodeOptions, logs }: { label: string; receipt: string; argv: string[]; nodeOptions?: WorkerNodeEnv; logs?: string[] }, { barrier, timing = clock }: { barrier?: Barrier; timing?: Clock } = {}): Promise<number> {
   const id = randomUUID();
   if (!label.trim() || !isAbsolute(receipt) || !argv[0]) invalid("expected a label, absolute receipt path and command");
   writeFileSync(receipt, JSON.stringify({ id, complete: false }), { flag: "wx", mode: 0o600 });
@@ -1235,7 +1236,7 @@ export async function run({ label, receipt, argv, nodeOptions }: { label: string
     const caller = callerWithAncestors() ?? identity(process.pid);
     await admit({ id, label, caller }, timing, control.signal, () => { joined = true; });
     control.signal.throwIfAborted();
-    ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions }));
+    ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions, logs }));
   } catch (error) { result = failure(error); }
   let unlisted: unknown = null;
   const conclude = (state: State) => {
@@ -1345,6 +1346,12 @@ async function statusReport(filter: Filter) {
   return formatStatus(reconciledSnapshot(), window, filter);
 }
 
+function readLogs(args: string[]) {
+  const logs: string[] = [];
+  while (args[0] === "--log" && isAbsolute(args[1] ?? "")) logs.push(args.splice(0, 2)[1]);
+  return logs;
+}
+
 async function main(args: string[]): Promise<void> {
   if (args[0] === "status") {
     const filter = statusFilter(args.slice(1));
@@ -1355,9 +1362,11 @@ async function main(args: string[]): Promise<void> {
   if (args[0] === "--runner" && args.length === 2) return runner(args[1]);
   const command = args.shift();
   const nodeOptions = command === "run" ? workerNodeOptions(args) : undefined;
-  const [labelFlag, label, receiptFlag, receipt, separator, ...argv] = args;
-  if (command !== "run" || labelFlag !== "--label" || receiptFlag !== "--receipt" || separator !== "--") invalid("expected run [--worker-node-env] --label <text> --receipt <absolute-path> -- <command> [args...]");
-  process.exitCode = await run({ label, receipt, argv, nodeOptions });
+  const [labelFlag, label, receiptFlag, receipt, ...rest] = args;
+  const logs = readLogs(rest);
+  const [separator, ...argv] = rest;
+  if (command !== "run" || labelFlag !== "--label" || receiptFlag !== "--receipt" || separator !== "--") invalid("expected run [--worker-node-env] --label <text> --receipt <absolute-path> [--log <absolute-path>]... -- <command> [args...]");
+  process.exitCode = await run({ label, receipt, argv, nodeOptions, logs });
 }
 
 function isDirectRun(): boolean {

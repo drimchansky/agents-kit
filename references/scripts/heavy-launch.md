@@ -1,0 +1,45 @@
+# `scripts/heavy-launch.sh`
+
+```
+sh <kit-root>/scripts/heavy-launch.sh --label <text> --receipt <absolute-path> [--log <absolute-path>]... [--managed-fallback | --subagent] -- <command> [args...]
+```
+
+Run one command through the [heavy-run queue](../workflow/heavy-runs.md). The launcher checks the queue's tooling, starts [`heavy-run.ts run`](./heavy-run.md) and decides whether to run the command directly instead. It needs a POSIX `sh` and takes the kit root from its own location.
+
+`--label`, `--receipt` and `--log` have the helper's meaning. Create the receipt's private directory first and remove it after collection. Don't launch with a receipt path that already exists. The helper refuses it, and an earlier refusal left at that path would then authorize a direct run.
+
+The command keeps its working directory, environment, argument boundaries, standard streams and numeric exit status. The launcher writes nothing to stdout.
+
+## Modes
+
+- Default — a direct fallback runs the original command in the original environment.
+- `--managed-fallback` — after a refused launch, the fallback runs under the [direct launcher](./direct-run.md) with every `--log`. It records run IDs in `run-ids` beside the receipt. When that launcher or a module it loads is missing, the launcher says so on stderr and runs the original command.
+- `--subagent` — the helper and the queued command run without `CLAUDE_CODE_SESSION_ID`. A fallback runs the original command in the original environment.
+
+## Direct fallback
+
+Before any fallback the launcher writes one line to stderr, `heavy-run queue unavailable: <reason>`. It then runs the command once and returns that run's status. A reason that spans several lines is joined into one. The reasons are:
+
+- `helper missing at <absolute path>` — the queue helper or a module it loads does not exist.
+- `node cannot strip TypeScript types` — the Node probe failed or printed neither `strip` nor `transform`.
+- The receipt's `reason` — the helper returned 125 and its receipt is complete and uncancelled with `launch` set to `not-started`.
+
+These are the only cases that run the command outside the queue. The first two use the original command in every mode, because the direct launcher needs the same tooling.
+
+## Exit status
+
+- A usage error starts nothing, writes the expected form to stderr and returns 125.
+- After a fallback, the status is the fallback's own.
+- Otherwise the status is the [helper's](./heavy-run.md), including 125 without a fallback line.
+
+Launcher diagnostics other than the fallback line start with `heavy-launch: `. They never contain the command's arguments.
+
+## Signals
+
+SIGINT, SIGTERM or SIGHUP cancels the queued invocation, whether it goes to the launcher's process group or to its PID alone. The launcher returns the helper's status after cleanup, and no fallback starts. A signal that arrives before the helper starts ends the launcher itself.
+
+A fallback replaces the launcher process, so later signals reach it as in a direct launch. For a managed fallback, follow [direct cancellation](./direct-run.md#cancellation).
+
+A shell cannot catch a signal it inherited as ignored. A launcher that a script starts with `&` inherits SIGINT this way. SIGINT then cancels the invocation only when sent to the process group. One that arrives while the helper is still starting can be lost, and the command then runs in the queue.
+
+SIGKILL sent to the launcher alone leaves the queued invocation running.

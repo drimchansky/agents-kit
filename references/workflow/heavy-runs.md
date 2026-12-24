@@ -10,7 +10,9 @@ Wrap each queued command from its original working directory. Preserve the execu
 
 ## Launcher preflight
 
-For either launcher, read `kitRoot` from `~/.config/agents-kit/config.json` and expand a leading `~/` against the user's home. Verify the launcher file and each kit module it loads, resolved against `kitRoot`. Both launchers load `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. `scripts/direct-run.ts` also loads `scripts/heavy-run.ts` and `scripts/watchdog-recovery.ts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
+Read `kitRoot` from `~/.config/agents-kit/config.json` and expand a leading `~/` against the user's home. For a queued command, verify that `scripts/heavy-launch.sh` exists under `kitRoot`. That launcher runs the queue's remaining checks itself.
+
+Before you start the [direct launcher](../scripts/direct-run.md) yourself, verify `scripts/direct-run.ts` and each kit module it loads, resolved against `kitRoot`. It loads `scripts/heavy-run.ts`, `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/watchdog-recovery.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
 
 Where [managed checks](./delegated-waiting.md#managed-background-checks) apply, also confirm before launch that the launcher can write its notice store. Run this probe in the same environment.
 
@@ -22,95 +24,69 @@ If the probe fails, managed checks don't apply to that command. Launch it under 
 
 ## Queue preparation
 
-For `scripts/heavy-run.ts`, create one private receipt directory per invocation after preflight. Use absolute paths.
+After preflight, create one private receipt directory per queued invocation. Use absolute paths.
 
 - [Assigned scratch](./agent-scratch.md#agent-rules) — `mktemp -d "<scratch>/heavy.XXXXXXXX"`. With `none (<reason>)` skip creation and treat the reason as failure.
 - [Session-owned scratch](./agent-scratch.md#session-owned-scratch) — `mktemp -d "<root>/agents-kit-heavy.XXXXXXXX"` under the shared scratch root.
 
 Keep the returned path and use a fresh `receipt.json` inside it.
 
-If queue preflight or preparation fails, [launch and collect](#launch-and-collect) the original command directly once. Beside that run in your reply include exactly `heavy-run queue unavailable: <reason>`. Fill in the applicable reason.
+If queue preflight or preparation fails, run the original command directly once. Apply [the direct check procedure](./delegated-waiting.md#managed-background-checks) where available. Beside that run in your reply include exactly `heavy-run queue unavailable: <reason>`. Fill in the applicable reason.
 
 - Missing config or key — `no kitRoot configured`
 - Unreadable file — `config unreadable: <error>`
 - Invalid JSON object or `kitRoot` other than a nonempty string — `config malformed`
-- Missing launcher or module file — `helper missing at <path>` with its absolute path
-- Failed or unexpected Node probe — `node cannot strip TypeScript types`
+- Missing launcher file — `helper missing at <path>` with its absolute path
 - Directory failure — the `mktemp` error or assigned scratch refusal reason
 
 ## Launch and collect
 
-Run from the original directory with the exact command arguments. Keep the subshell inside scripts so receipt handling and later phases run. Omit the parentheses for a standalone launch.
+Run one [queue launcher](../scripts/heavy-launch.md) command from the original directory with the exact command arguments. Where [managed checks](./delegated-waiting.md#managed-background-checks) apply:
 
 ```sh
-(
-exec /bin/sh -c 'exec env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$@" 3<<OPTIONS 4<<COVERAGE
-${NODE_OPTIONS+=$NODE_OPTIONS}
-OPTIONS
-${NODE_V8_COVERAGE+=$NODE_V8_COVERAGE}
-COVERAGE
-' sh "$kit_root/scripts/heavy-run.ts" run --worker-node-env --label "$run_label" --receipt "$receipt" -- "$@"
-)
+sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt" --managed-fallback -- "$@"
 ```
+
+Everywhere else, except in [Claude Code subagents](#claude-code-subagents):
+
+```sh
+sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt" -- "$@"
+```
+
+For each progress file the command writes itself, add `--log <absolute-path>` after `--receipt "$receipt"`, so its writes count as progress.
+
+Put `exec` before a standalone launch, so a host stop sent to the shell reaches the launcher. Omit it inside scripts, where later phases must still run. Add the pid-file prefix only where [manual watching](./delegated-waiting.md#manual-watch) requires one.
 
 Follow [shell collection](./delegated-waiting.md#shell-commands) through exit. A waiting diagnostic means the invocation still owns its place. The [watchdog](../scripts/heavy-run.md) starts at command spawn, even inside a quiet script. Match a `queued` notice to the receipt ID. It concerns a running command. Queued commands and their workers are observation-only. Never replay a worker, parent or script on the strength of a notice.
 
-Keep both `exec` calls. Add the pid-file prefix only where [manual watching](./delegated-waiting.md#manual-watch) requires one. For a direct fallback before launch, apply [the direct check procedure](./delegated-waiting.md#managed-background-checks) where available.
-
 ### Claude Code subagents
 
-Add `-u CLAUDE_CODE_SESSION_ID` after `-u NODE_V8_COVERAGE` in the recipe's inner `env` call. The runner then sends no notices to the main session, which cannot match them. The queued command also runs without that variable. Watch the launch under the [manual watch](./delegated-waiting.md#manual-watch). The managed fallback in [Decide whether to retry](#decide-whether-to-retry) does not apply. Use `heavy_result "$collected_status" "$receipt" "$@"` there.
+```sh
+sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt" --subagent -- "$@"
+```
+
+`--subagent` keeps the runner from sending notices to the main session, which cannot match them. The queued command also runs without `CLAUDE_CODE_SESSION_ID`. Watch the launch under the [manual watch](./delegated-waiting.md#manual-watch).
 
 ## Decide whether to retry
 
-Collect the numeric exit status first. Run the function below **once** in the original directory and environment. Use the original private receipt path and exact command arguments. Preserve the function's return status.
+The launcher makes this decision, so never rerun the command yourself. It runs the command directly once in either case:
 
-For a [managed fallback](./delegated-waiting.md#managed-background-checks) with the direct launcher available, use a fresh ID path beside the receipt. Include `--log` for each known progress file. Apply [direct cancellation](../scripts/direct-run.md#cancellation) during the fallback.
+- The queue's tooling failed its preflight — `helper missing at <path>` or `node cannot strip TypeScript types`
+- The helper returned 125 with a complete, uncancelled `not-started` receipt from this invocation — the receipt's reason
 
-```sh
-heavy_result "$collected_status" "$receipt" /bin/sh -c 'exec env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$@" 3<<OPTIONS 4<<COVERAGE
-${NODE_OPTIONS+=$NODE_OPTIONS}
-OPTIONS
-${NODE_V8_COVERAGE+=$NODE_V8_COVERAGE}
-COVERAGE
-' sh "$kit_root/scripts/direct-run.ts" --worker-node-env --run-id-file "${receipt%/*}/run-ids" -- "$@"
-```
+Before that run it writes `heavy-run queue unavailable: <reason>` to stderr. Include that exact line beside the run in your reply. The collected status then belongs to the direct run.
 
-Otherwise use `heavy_result "$collected_status" "$receipt" "$@"`.
+Without that line, status 125 is final. A child exit of 125, an interrupted receipt, an unknown launch, or cancellation supplies no retry authorization. The one exception is a `heavy-launch: expected` diagnostic. It means nothing started, so correct the invocation and launch it.
 
-```sh
-heavy_result() {
-  heavy_status=$1
-  heavy_receipt=$2
-  shift 2
-  if [ "$heavy_status" != 125 ]; then return "$heavy_status"; fi
-  if env -u NODE_OPTIONS -u NODE_V8_COVERAGE node - "$heavy_receipt" <<'RECEIPT'
-const fs = require("node:fs");
-try {
-  const fd = fs.openSync(process.argv[2], fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-  if (!fs.fstatSync(fd).isFile()) throw new Error();
-  const r = JSON.parse(fs.readFileSync(fd, "utf8"));
-  if (r.complete !== true || r.launch !== "not-started" || r.code !== null ||
-      r.signal !== null || r.cancellation !== null || typeof r.reason !== "string" || !r.reason.trim() ||
-      typeof r.id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(r.id)) throw new Error();
-  process.stderr.write("heavy-run queue unavailable: " + r.reason + "\n");
-} catch { process.exitCode = 1; }
-RECEIPT
-  then
-    "$@"
-  else
-    return 125
-  fi
-}
-```
+The direct run can itself be long-running and stays in the same command session. With `--managed-fallback` it runs under the [direct launcher](../scripts/direct-run.md) after a refused launch. Match its notices to the `run-ids` file beside the receipt, and apply [direct cancellation](../scripts/direct-run.md#cancellation). If stderr shows `heavy-launch: managed fallback unavailable` or a failed preflight, arm the [manual watch](./delegated-waiting.md#manual-watch) for the run.
 
-A direct retry can itself be long-running. Collect its command session as above. A child exit of 125, an interrupted receipt, an unknown launch, or cancellation supplies no retry authorization. Keep the receipt through the decision and any required evidence collection. Then remove the invocation's temporary files.
+Keep the receipt through collection of the exit status and any required evidence. Then remove the invocation's temporary files.
 
 ## Inspect the queue
 
 Run `node "$kit_root/scripts/heavy-run.ts" status` in a second terminal. Add `--since` with a timezone-qualified ISO timestamp to filter terminal records. Match the invocation by its label, cwd and ID. Check the history coverage and the reason for an unavailable measurement.
 
-The first reservation can start immediately. An additional reservation needs two consecutive five-second CPU windows under 80% that began at or after the last confirmed start. See the [CLI and status fields](../scripts/heavy-run.md).
+The first reservation can start immediately. A second reservation needs two consecutive five-second CPU windows under 80% that began at or after the last confirmed start. At most two runs hold a reservation at once. Both places are taken when two `active` records have a `reservedAt`. Launch a command that queues other runs outside the queue. Two such commands inside it can take both places and leave their inner runs waiting. See the [CLI and status fields](../scripts/heavy-run.md).
 
 ## Upgrade from a helper that requires `spacingMs`
 

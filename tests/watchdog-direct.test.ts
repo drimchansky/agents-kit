@@ -10,11 +10,13 @@ import { delimiter, dirname, relative, resolve } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
 import { exec, testAlive } from "./fixtures/process.ts";
 
 const script = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const direct = script("../scripts/direct-run.ts");
 const heavy = script("../scripts/heavy-run.ts");
+const queueLauncher = readFileSync(script("../scripts/heavy-launch.sh"), "utf8");
 const kitRoot = dirname(dirname(direct));
 const heavyGuide = readFileSync(script("../references/workflow/heavy-runs.md"), "utf8");
 const directGuide = readFileSync(script("../references/workflow/delegated-waiting.md"), "utf8");
@@ -24,19 +26,22 @@ function recipe(guide: string, marker: string) {
   return block[1];
 }
 
+const queued = recipe(heavyGuide, 'scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt" -- "$@"');
+
 function managedLaunch({ file, options }: ReturnType<typeof fixture>, route: "direct" | "fallback" | "queue", value?: string) {
   const env = {
     ...options.env, PATH: dirname(process.execPath) + delimiter + options.env.PATH,
     NODE_OPTIONS: value, kit_root: kitRoot, run_ids: file("run-ids"), run_label: "unit",
-    progress_log: file("log"), collected_status: "125", receipt: file("receipt")
+    progress_log: file("log"), receipt: file("receipt")
   };
-  if (route === "queue") return { env, program: recipe(heavyGuide, "scripts/heavy-run.ts") };
+  if (route === "queue") return { env, program: queued };
   if (route === "direct") return { env, program: recipe(directGuide, "scripts/direct-run.ts") };
   writeFileSync(env.receipt, JSON.stringify({
     id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, launch: "not-started",
     reason: "refused", code: null, signal: null, cancellation: null
   }));
-  return { env, program: recipe(heavyGuide, "heavy_result() {") + recipe(heavyGuide, "scripts/direct-run.ts") };
+  env.PATH = nodeShim(options.cwd, refusedHelper(125));
+  return { env, program: recipe(heavyGuide, "--managed-fallback") };
 }
 
 const clock = "--import=" + new URL("./fixtures/watchdog/direct-clock.ts", import.meta.url);
@@ -80,8 +85,7 @@ describe("direct checks", { concurrency: 3 }, () => {
     ].join("\n"));
     writeFileSync(file("worker.cjs"), 'process.stdin.pipe(process.stdout);process.exitCode=7');
     const { env, program } = managedLaunch(home, "queue", '--require "./private.cjs"');
-    const phases = program + 'rc=$?\n' + recipe(heavyGuide, "heavy_result() {") +
-      'heavy_result "$rc" "$receipt" "$@"\nrc=$?\necho next > phase\nexit "$rc"';
+    const phases = program + 'rc=$?\necho next > phase\nexit "$rc"';
     const result = await exec("/bin/sh", ["-c", phases, "sh", "node", "worker.cjs"], { ...options, env, input: "input" });
     assert.equal(readFileSync(file("phase"), "utf8"), "next\n");
     assert.deepEqual([result.status, result.stdout, result.stderr], [7, "input", ""]);
@@ -92,7 +96,7 @@ describe("direct checks", { concurrency: 3 }, () => {
     assert.doesNotMatch(JSON.stringify({ receipt, queue }), /private\.cjs/);
   });
 
-  test("launcher preflight names every local module each launcher loads", () => {
+  test("the guide and the queue launcher name every local module each launcher loads", () => {
     const loads = (entry: string, seen = new Set<string>()) => {
       for (const [, spec] of readFileSync(resolve(kitRoot, entry), "utf8").matchAll(/^import (?:(?!type )[^;"]*? from )?"(\.\.?\/[^"]+)";/gm)) {
         const path = relative(kitRoot, resolve(kitRoot, dirname(entry), spec));
@@ -100,11 +104,13 @@ describe("direct checks", { concurrency: 3 }, () => {
       }
       return seen;
     };
-    const lists = /Both launchers load (.+?)\. `scripts\/direct-run\.ts` also loads (.+?)\. /.exec(heavyGuide);
-    assert.ok(lists);
-    const [shared, directOnly] = lists.slice(1).map(list => [...list.matchAll(/`([^`]+)`/g)].map(match => match[1]));
-    assert.deepEqual([...loads("scripts/heavy-run.ts")].sort(), [...shared].sort());
-    assert.deepEqual([...loads("scripts/direct-run.ts")].sort(), [...shared, ...directOnly].sort());
+    const guideList = /verify `scripts\/direct-run\.ts` and each kit module it loads, [^.]+\. It loads (.+?)\. /.exec(heavyGuide);
+    assert.ok(guideList);
+    const named = [...guideList[1].matchAll(/`([^`]+)`/g)].map(match => match[1]);
+    assert.deepEqual(named.sort(), [...loads("scripts/direct-run.ts")].sort());
+    const checked = [...queueLauncher.matchAll(/^ *if (?:! )?heavy_launch_present (.+); then$/gm)].map(match => match[1].split(" ").sort());
+    const files = (entry: string) => [entry, ...loads(entry)].sort();
+    assert.deepEqual(checked, [files("scripts/heavy-run.ts"), files("scripts/direct-run.ts")]);
   });
 
   test("launcher preflight ignores ambient preloads", async t => {
@@ -612,7 +618,7 @@ describe("direct checks", { concurrency: 3 }, () => {
         'echo unit >> phases',
         'kit_root=$2; run_label=unit; receipt=$3; gate=$5',
         'set -- "$1" "$4" nested',
-        recipe(heavyGuide, "scripts/heavy-run.ts").trimEnd().replace('node "$@"', 'env NODE_OPTIONS="$clock" node "$@"') + " > inner.log 2>&1",
+        queued.trimEnd() + " > inner.log 2>&1",
         'status=$?',
         'echo e2e >> phases',
         'echo running > e2e.log',
@@ -621,7 +627,7 @@ describe("direct checks", { concurrency: 3 }, () => {
       ].join("\n"));
       const launcher = detached([direct, "--log", file("e2e.log"), "--", "/bin/sh", "check.sh",
         process.execPath, kitRoot, file("receipt"), script("./fixtures/watchdog/worker.ts"), heldGate],
-        { ...options, env: { ...env, clock, NODE_OPTIONS: clock, WATCHDOG_TEST_PID: String(process.pid) } });
+        { ...options, env: { ...env, PATH: nodeShim(options.cwd, `*"/heavy-run.ts run") export NODE_OPTIONS="$clock" ;;`), clock, NODE_OPTIONS: clock, WATCHDOG_TEST_PID: String(process.pid) } });
       launches.push(launcher);
       const running = launcher.done;
       try {

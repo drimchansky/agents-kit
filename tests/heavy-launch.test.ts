@@ -1,0 +1,370 @@
+import "./fixtures/compile-cache.ts";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { describe, test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
+import { exec, testAlive } from "./fixtures/process.ts";
+import { fixture } from "./fixtures/watchdog/direct.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const launcher = join(root, "scripts/heavy-launch.sh");
+const helper = join(root, "scripts/heavy-run.ts");
+const shells = ["/bin/sh", ...existsSync("/bin/dash") ? ["/bin/dash"] : []];
+const queueModules = ["scripts/heavy-run.ts", "scripts/watchdog.ts", "scripts/watchdog-events.ts", "scripts/silence-watch.ts", "references/hooks/watchdog.mts"];
+const directModules = ["scripts/direct-run.ts", "scripts/watchdog-recovery.ts"];
+const bounded = { timeout: 60_000 };
+const unavailable = (reason: string) => `heavy-run queue unavailable: ${reason}\n`;
+const recordRun = `*"/heavy-run.ts run") { env; echo ARGS; printf '%s\\n' "$@"; } >"$HOME/helper" ;;`;
+const recordDirect = `*"/direct-run.ts "*) { env; echo ARGS; printf '%s\\n' "$@"; } >"$HOME/direct" ;;`;
+const appendRun = 'require("node:fs").appendFileSync("ran","x");';
+const holdUntil = (gate: string) => `const t=setInterval(()=>{if(require("node:fs").existsSync(${JSON.stringify(gate)})||!${testAlive})clearInterval(t)},10);`;
+const exitOnSignals = ["SIGINT", "SIGTERM", "SIGHUP"].map(signal => `process.on("${signal}",()=>process.exit(${40 + constants.signals[signal]}));`).join("");
+
+function home(t: TestContext) {
+  const running: { child: ReturnType<typeof spawn>; closed: Promise<unknown> }[] = [];
+  t.after(async () => {
+    for (const { child, closed } of running) {
+      if (child.exitCode === null && child.signalCode === null) {
+        try { process.kill(-child.pid!, "SIGTERM"); } catch {}
+      }
+      await closed;
+    }
+  });
+  const { file, read, options } = fixture(t);
+  const env: NodeJS.ProcessEnv = { ...options.env, PATH: dirname(process.execPath) + delimiter + process.env.PATH };
+  const settings = { cwd: options.cwd, env, encoding: "utf8", signal: t.signal } as const;
+  const receipt = file("receipt.json");
+  const args = (flags: string[], command: string[], path = launcher) => [path, "--label", "unit", "--receipt", receipt, ...flags, "--", ...command];
+  const launch = (shell: string, flags: string[], command: string[], input?: string) => exec(shell, args(flags, command), { ...settings, input });
+  const begin = (command: string, argv: string[]) => {
+    const child = spawn(command, argv, { cwd: options.cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    let errors = "";
+    child.stdout.on("data", chunk => output += chunk);
+    child.stderr.on("data", chunk => errors += chunk);
+    const closed = once(child, "close").then(([code, signal]) => ({ code, signal, output, errors }));
+    running.push({ child, closed });
+    return { child, closed };
+  };
+  const until = async (predicate: () => boolean) => {
+    while (!predicate()) await delay(10, undefined, { signal: t.signal });
+  };
+  const active = () => {
+    try { return read(".local/state/agents-kit/heavy-runs/state.json").active as { label: string; waitingAt: number | null; command: object | null }[]; }
+    catch { return []; }
+  };
+  const recorded = (name: string) => {
+    const [environment, argv] = readFileSync(file(name), "utf8").split("\nARGS\n");
+    return { names: environment.split("\n").map(line => line.split("=")[0]), argv: argv.trimEnd().split("\n") };
+  };
+  const refuse = () => writeFileSync(file(".local"), "");
+  const runs = () => existsSync(file("ran")) ? readFileSync(file("ran"), "utf8") : "";
+  return { file, read, env, settings, receipt, args, launch, begin, until, active, recorded, refuse, runs };
+}
+
+function kitCopy(directory: string, without: string[]) {
+  const kit = join(directory, "kit");
+  for (const module of ["scripts/heavy-launch.sh", ...queueModules, ...directModules]) {
+    if (without.includes(module)) continue;
+    mkdirSync(dirname(join(kit, module)), { recursive: true });
+    copyFileSync(join(root, module), join(kit, module));
+  }
+  return kit;
+}
+
+describe("queue launcher", { concurrency: 8 }, () => {
+  for (const shell of shells) {
+    test(`${shell} runs a queued command with its streams, status, arguments, directory and environment intact`, bounded, async t => {
+      const f = home(t);
+      Object.assign(f.env, { PATH: nodeShim(f.settings.cwd, recordRun), label: "own label", receipt: "own receipt", status: "own status" });
+      const command = [process.execPath, "-e",
+        'const {label,receipt,status}=process.env;const leaked=Object.keys(process.env).filter(name=>name.startsWith("heavy_launch"));console.log(JSON.stringify([process.cwd(),process.argv.slice(1),label,receipt,status,leaked]));process.stdin.pipe(process.stderr);process.exitCode=9'];
+      const argv = ["a b", "", "it's; $HOME `x`", "--", "--log", "*"];
+      const logs = ["--log", f.file("a b"), "--log", f.file("it's '' $HOME")];
+      const result = await f.launch(shell, logs, [...command, "--", ...argv], "in\nput");
+      assert.deepEqual([result.status, result.stderr], [9, "in\nput"]);
+      assert.deepEqual(JSON.parse(result.stdout), [f.settings.cwd, argv, "own label", "own receipt", "own status", []]);
+      const { id, ...receipt } = f.read("receipt.json");
+      assert.deepEqual(receipt, { complete: true, launch: "started", code: 9, signal: null, reason: null, cancellation: null });
+      assert.deepEqual(f.recorded("helper").argv.slice(0, 12), [helper, "run", "--worker-node-env", "--label", "unit", "--receipt", f.receipt, ...logs, "--"]);
+    });
+
+    for (const value of [undefined, "", "--no-warnings\n\n"]) {
+      test(`${shell} gives NODE_OPTIONS and NODE_V8_COVERAGE only to the queued command: ${JSON.stringify(value)}`, bounded, async t => {
+        const f = home(t);
+        const coverage = value && f.file("coverage");
+        Object.assign(f.env, { PATH: nodeShim(f.settings.cwd, recordRun), NODE_OPTIONS: value, NODE_V8_COVERAGE: coverage });
+        const result = await f.launch(shell, [], ["/bin/sh", "-c", 'printf "%s|%s" "${NODE_OPTIONS-absent}" "${NODE_V8_COVERAGE-absent}"']);
+        assert.deepEqual([result.status, result.stdout, result.stderr], [0, `${value ?? "absent"}|${coverage ?? "absent"}`, ""]);
+        const { names } = f.recorded("helper");
+        assert.deepEqual([names.includes("NODE_OPTIONS"), names.includes("NODE_V8_COVERAGE"), existsSync(f.file("coverage"))], [false, false, false]);
+      });
+    }
+
+    for (const target of ["PID", "group"]) {
+      const signals = { waiting: target === "PID" ? "SIGINT" : "SIGTERM", running: target === "PID" ? "SIGTERM" : "SIGINT" } as const;
+      test(`${shell} cancels a waiting invocation on ${signals.waiting} to the launcher's ${target}`, bounded, async t => {
+        const f = home(t);
+        f.begin(process.execPath, [helper, "run", "--label", "blocker", "--receipt", f.file("blocker.json"), "--", process.execPath, "-e", holdUntil("release")]);
+        await f.until(() => f.active().some(run => run.command !== null));
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+        await f.until(() => f.active().some(run => run.label === "unit" && run.waitingAt !== null));
+        process.kill(target === "PID" ? child.pid! : -child.pid!, signals.waiting);
+        const { code, signal, errors } = await closed;
+        writeFileSync(f.file("release"), "");
+        assert.deepEqual([code, signal, f.runs()], [128 + constants.signals[signals.waiting], null, ""]);
+        assert.doesNotMatch(errors, /queue unavailable/);
+        const { complete, launch, cancellation } = f.read("receipt.json");
+        assert.deepEqual([complete, launch, cancellation], [true, "not-started", signals.waiting]);
+      });
+
+      for (const sent of [signals.running, "SIGHUP"] as const) {
+        test(`${shell} cancels a running invocation on ${sent} to the launcher's ${target} and returns the command's status`, bounded, async t => {
+          const f = home(t);
+          const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + appendRun + holdUntil("release")]));
+          await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
+          process.kill(target === "PID" ? child.pid! : -child.pid!, sent);
+          const { code, signal, errors } = await closed;
+          assert.deepEqual([code, signal, errors, f.runs()], [40 + constants.signals[sent], null, "", "x"]);
+          const receipt = f.read("receipt.json");
+          assert.deepEqual([receipt.complete, receipt.launch, receipt.code, receipt.cancellation], [true, "started", 40 + constants.signals[sent], sent]);
+        });
+      }
+
+      test(`${shell} does not lose a SIGINT to the launcher's ${target} while the helper is still starting`, bounded, async t => {
+        const f = home(t);
+        f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+        await f.until(() => existsSync(f.file("starting")));
+        process.kill(target === "PID" ? child.pid! : -child.pid!, "SIGINT");
+        await delay(300);
+        writeFileSync(f.file("release"), "");
+        const { code, signal } = await closed;
+        assert.deepEqual([code, signal, f.runs()], [130, null, ""]);
+      });
+    }
+
+    test(`${shell} starts no fallback when a group SIGINT it inherited as ignored ends the preflight probe`, bounded, async t => {
+      const f = home(t);
+      writeFileSync(f.file("probe.cjs"), `require("node:fs").writeFileSync("probing","");${holdUntil("release")}`);
+      f.env.PATH = nodeShim(f.settings.cwd, `"-p "*) exec '${process.execPath}' probe.cjs ;;`);
+      const { child, closed } = f.begin("/bin/sh", ["-c", "trap '' INT; exec \"$@\"", "sh", shell, ...f.args([], [process.execPath, "-e", appendRun])]);
+      await f.until(() => existsSync(f.file("probing")));
+      process.kill(-child.pid!, "SIGINT");
+      const { code, signal, errors } = await closed;
+      assert.equal(f.runs(), "", errors);
+      assert.doesNotMatch(errors, /queue unavailable/);
+      assert.ok(signal === "SIGINT" || code === 130, `${code} ${signal}`);
+    });
+
+    test(`${shell} waits for the command's cleanup when a second signal arrives`, bounded, async t => {
+      const f = home(t);
+      const cleanup = 'process.once("SIGTERM",()=>{require("node:fs").writeFileSync("cleaning","");setTimeout(()=>{require("node:fs").writeFileSync("cleaned","");process.exit(9)},500)});';
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", cleanup + appendRun + holdUntil("release")]));
+      await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
+      child.kill("SIGTERM");
+      await f.until(() => existsSync(f.file("cleaning")));
+      child.kill("SIGHUP");
+      const { code, signal, errors } = await closed;
+      assert.deepEqual([code, signal, errors, existsSync(f.file("cleaned")), f.runs()], [9, null, "", true, "x"]);
+      assert.equal(f.read("receipt.json").cancellation, "SIGTERM");
+    });
+
+    test(`${shell} starts no fallback after a signal even when the helper then reports an uncancelled refusal`, bounded, async t => {
+      const f = home(t);
+      f.env.PROOF = JSON.stringify({ id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, launch: "not-started", reason: "refused", code: null, signal: null, cancellation: null });
+      f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") trap 'printf "%s" "$PROOF" >"$HOME/receipt.json"; exit 125' TERM; : >"$HOME/waiting"; i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+      await f.until(() => existsSync(f.file("waiting")));
+      child.kill("SIGTERM");
+      const { code, signal, errors } = await closed;
+      assert.deepEqual([code, signal, errors, f.runs(), f.read("receipt.json").reason], [125, null, "", "", "refused"]);
+    });
+
+    test(`${shell} starts no fallback after a signal that arrives during the retry decision`, bounded, async t => {
+      const f = home(t);
+      f.refuse();
+      f.env.PATH = nodeShim(f.settings.cwd, `"- "*) : >"$HOME/deciding"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+      await f.until(() => existsSync(f.file("deciding")));
+      child.kill("SIGTERM");
+      writeFileSync(f.file("release"), "");
+      const { code, errors } = await closed;
+      assert.deepEqual([code, f.runs()], [125, ""]);
+      assert.doesNotMatch(errors, /queue unavailable/);
+    });
+
+    test(`${shell} replaces itself with the fallback, so a signal to its PID reaches the command`, bounded, async t => {
+      const f = home(t);
+      f.refuse();
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + 'process.stdout.write(String(process.pid));' + appendRun + holdUntil("release")]));
+      await f.until(() => f.runs() === "x");
+      child.kill("SIGINT");
+      const { code, output, errors } = await closed;
+      assert.deepEqual([code, output, f.runs()], [42, String(child.pid), "x"]);
+      assert.ok(errors.endsWith(unavailable(f.read("receipt.json").reason)), errors);
+    });
+
+    test(`${shell} returns the status of a killed helper without a fallback or a shell diagnostic`, bounded, async t => {
+      const f = home(t);
+      f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") kill -KILL $$ ;;`);
+      const result = await f.launch(shell, [], [process.execPath, "-e", appendRun]);
+      assert.deepEqual([result.status, result.stderr, f.runs()], [137, "", ""]);
+    });
+
+    test(`${shell} runs a refused command once with the original input, arguments and environment`, bounded, async t => {
+      const f = home(t);
+      f.refuse();
+      Object.assign(f.env, { NODE_OPTIONS: "--no-warnings", CLAUDE_CODE_SESSION_ID: "session" });
+      const command = [process.execPath, "-e", appendRun + "const {NODE_OPTIONS,CLAUDE_CODE_SESSION_ID}=process.env;console.log(JSON.stringify([process.argv.slice(1),NODE_OPTIONS,CLAUDE_CODE_SESSION_ID]));process.stdin.pipe(process.stdout);process.exitCode=3", "a b", "", "--log"];
+      const result = await f.launch(shell, ["--log", f.file("log"), "--subagent"], command, "input");
+      assert.deepEqual([result.status, result.stdout, f.runs()], [3, JSON.stringify([["a b", "", "--log"], "--no-warnings", "session"]) + "\ninput", "x"]);
+      const { reason } = f.read("receipt.json");
+      assert.equal(result.stderr, reason + "\n" + unavailable(reason));
+    });
+
+    test(`${shell} refuses malformed invocations with status 125 before anything starts`, bounded, async t => {
+      const f = home(t);
+      const label = ["--label", "unit"];
+      const receipt = ["--receipt", f.receipt];
+      const command = ["--", process.execPath, "-e", appendRun, "private"];
+      const malformed = [
+        [], command, [...label, ...command], [...receipt, ...command], ["--label", " \n", ...receipt, ...command],
+        [...label, "--receipt", "receipt.json", ...command], [...label, ...receipt, "--log", "log", ...command],
+        [...label, ...receipt, "--log", ...command], [...label, ...label, ...receipt, ...command], [...label, ...receipt, ...receipt, ...command],
+        [...label, ...receipt, "--managed-fallback", "--subagent", ...command], [...label, ...receipt, "--other", ...command],
+        [...label, ...receipt, "--subagent", "--subagent", ...command],
+        [...label, ...receipt], [...label, ...receipt, "--"], [...label, ...receipt, "--", ""], [...label, ...receipt, ...command.slice(1)]
+      ];
+      for (const result of await Promise.all(malformed.map(argv => exec(shell, [launcher, ...argv], f.settings)))) {
+        assert.deepEqual([result.status, result.stdout], [125, ""]);
+        assert.match(result.stderr, /^heavy-launch: expected --label .*\n$/);
+        assert.doesNotMatch(result.stderr, /private/);
+      }
+      assert.deepEqual([f.runs(), existsSync(f.receipt), existsSync(f.file(".local"))], ["", false, false]);
+    });
+  }
+
+  test("status 125 authorizes a fallback only with a regular receipt file that proves no launch", bounded, async t => {
+    const f = home(t);
+    f.env.PATH = nodeShim(f.settings.cwd, refusedHelper(125));
+    const proof = { id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, launch: "not-started", reason: "refused", code: null, signal: null, cancellation: null };
+    const receipts: Record<string, unknown> = {
+      proof, incomplete: { ...proof, complete: false }, started: { ...proof, launch: "started" }, unknown: { ...proof, launch: "unknown" },
+      code: { ...proof, code: 125 }, signal: { ...proof, signal: "SIGTERM" }, cancelled: { ...proof, cancellation: "SIGINT" }, uncancelled: { ...proof, cancellation: undefined },
+      blank: { ...proof, reason: " " }, unexplained: { ...proof, reason: null }, unidentified: { ...proof, id: "receipt" }, empty: null
+    };
+    for (const [name, receipt] of Object.entries(receipts)) writeFileSync(f.file(name), JSON.stringify(receipt));
+    writeFileSync(f.file("malformed"), "{");
+    symlinkSync(f.file("proof"), f.file("link"));
+    mkdirSync(f.file("directory"));
+    const outcomes = await Promise.all([...Object.keys(receipts), "malformed", "link", "directory", "absent"].map(async name => {
+      const result = await exec("/bin/sh", [launcher, "--label", "unit", "--receipt", f.file(name), "--", "/bin/echo", name], f.settings);
+      return [name, result.status, result.stdout, result.stderr];
+    }));
+    assert.deepEqual(outcomes.filter(([, status]) => status !== 125), [["proof", 0, "proof\n", unavailable("refused")]]);
+    for (const [name, status, stdout, stderr] of outcomes.slice(1)) assert.deepEqual([name, status, stdout, stderr], [name, 125, "", ""]);
+  });
+
+  test("a refusal whose reason spans several lines is reported on one line", bounded, async t => {
+    const f = home(t);
+    f.env.PATH = nodeShim(f.settings.cwd, "");
+    writeFileSync(f.file("node-shim/ps"), '#!/bin/sh\necho "ps: operation not permitted" >&2\nexit 1\n', { mode: 0o755 });
+    const result = await f.launch("/bin/sh", [], [process.execPath, "-e", appendRun + "process.exitCode=3"]);
+    const { reason } = f.read("receipt.json");
+    assert.match(reason, /\S\n+\S/);
+    assert.deepEqual([result.status, f.runs()], [3, "x"]);
+    assert.match(result.stderr.slice(result.stderr.lastIndexOf("heavy-run queue unavailable: ")), /^heavy-run queue unavailable: \S[^\n]*\n$/);
+  });
+
+  for (const module of queueModules) {
+    test(`a missing ${module} runs the command directly once and names the file`, bounded, async t => {
+      const f = home(t);
+      const kit = kitCopy(f.settings.cwd, [module]);
+      const command = [process.execPath, "-e", appendRun + "process.exitCode=6"];
+      const result = await exec("/bin/sh", f.args(["--managed-fallback"], command, join(kit, "scripts/heavy-launch.sh")), f.settings);
+      assert.deepEqual([result.status, result.stdout, result.stderr, f.runs()], [6, "", unavailable("helper missing at " + join(kit, module)), "x"]);
+      assert.equal(existsSync(f.receipt), false);
+    });
+  }
+
+  for (const [reason, branch] of Object.entries({
+    "reports no type stripping": '"-p "*) echo false; exit ;;',
+    "fails its probe": '"-p "*) echo "bad option" >&2; exit 9 ;;',
+    "is missing": undefined
+  })) {
+    test(`a node that ${reason} runs the command directly once in the original environment`, bounded, async t => {
+      const f = home(t);
+      mkdirSync(f.file("no-node"));
+      symlinkSync("/usr/bin/env", f.file("no-node/env"));
+      Object.assign(f.env, { PATH: branch ? nodeShim(f.settings.cwd, branch) : f.file("no-node"), NODE_OPTIONS: "--no-warnings", CLAUDE_CODE_SESSION_ID: "session" });
+      const command = ["/bin/sh", "-c", 'printf x >>ran; printf "%s %s" "$NODE_OPTIONS" "$CLAUDE_CODE_SESSION_ID"; exit 4'];
+      const result = await f.launch("/bin/sh", ["--subagent"], command);
+      assert.deepEqual([result.status, result.stdout, result.stderr, f.runs()], [4, "--no-warnings session", unavailable("node cannot strip TypeScript types"), "x"]);
+      assert.equal(existsSync(f.receipt), false);
+    });
+  }
+
+  test("a managed fallback runs the direct launcher with every log and records run IDs beside the receipt", bounded, async t => {
+    const f = home(t);
+    f.refuse();
+    f.env.PATH = nodeShim(f.settings.cwd, recordDirect);
+    const logs = ["--log", f.file("one log"), "--log", f.file("it's two")];
+    const command = [process.execPath, "-e", appendRun + "process.stdin.pipe(process.stdout);process.exitCode=5"];
+    const result = await exec("/bin/sh", [launcher, "--managed-fallback", ...logs, "--receipt", f.receipt, "--label", "unit", "--", ...command], { ...f.settings, input: "input" });
+    assert.deepEqual([result.status, result.stdout, f.runs()], [5, "input", "x"]);
+    assert.ok(result.stderr.includes(unavailable(f.read("receipt.json").reason)), result.stderr);
+    assert.deepEqual(f.recorded("direct").argv, [join(root, "scripts/direct-run.ts"), "--worker-node-env", "--run-id-file", f.file("run-ids"), ...logs, "--", ...command]);
+    assert.match(readFileSync(f.file("run-ids"), "utf8"), /^[a-f0-9-]{36}\n$/);
+  });
+
+  for (const module of directModules) {
+    test(`a missing ${module} keeps the queue and leaves a refused command to a plain fallback`, bounded, async t => {
+      const f = home(t);
+      const kit = kitCopy(f.settings.cwd, [module]);
+      const invocation = f.args(["--log", f.file("log"), "--managed-fallback"], [process.execPath, "-e", appendRun + "process.exitCode=5"], join(kit, "scripts/heavy-launch.sh"));
+      const queued = await exec("/bin/sh", invocation, f.settings);
+      assert.deepEqual([queued.status, queued.stderr, f.read("receipt.json").launch, f.runs()], [5, "", "started", "x"]);
+      rmSync(f.receipt);
+      rmSync(f.file(".local"), { recursive: true });
+      f.refuse();
+      const refused = await exec("/bin/sh", invocation, f.settings);
+      assert.deepEqual([refused.status, f.runs(), existsSync(f.file("run-ids"))], [5, "xx", false]);
+      assert.ok(refused.stderr.endsWith(unavailable(f.read("receipt.json").reason) + `heavy-launch: managed fallback unavailable, helper missing at ${join(kit, module)}\n`), refused.stderr);
+    });
+  }
+
+  test("the guide's subagent command hides the session from the helper and the queued command", bounded, async t => {
+    const f = home(t);
+    const guide = readFileSync(join(root, "references/workflow/heavy-runs.md"), "utf8");
+    const [program, ...others] = [...guide.matchAll(/^\x60{3}sh\n([\s\S]*?)^\x60{3}$/gm)].map(match => match[1]).filter(block => block.includes("--subagent"));
+    assert.deepEqual(others, []);
+    Object.assign(f.env, { PATH: nodeShim(f.settings.cwd, recordRun), CLAUDE_CODE_SESSION_ID: "session", kit_root: root, run_label: "unit", receipt: f.receipt });
+    const result = await exec("/bin/sh", ["-c", program, "sh", "/bin/sh", "-c", 'printf "%s" "${CLAUDE_CODE_SESSION_ID-absent}"'], f.settings);
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, "absent", ""]);
+    assert.equal(f.recorded("helper").names.includes("CLAUDE_CODE_SESSION_ID"), false);
+  });
+
+  test("a launcher reached through a linked scripts directory by a relative path finds its modules and keeps the working directory", bounded, async t => {
+    const f = home(t);
+    mkdirSync(f.file("linked"));
+    symlinkSync(join(root, "scripts"), f.file("linked/scripts"));
+    const result = await exec("/bin/sh", f.args([], [process.execPath, "-p", "process.cwd()"], "linked/scripts/heavy-launch.sh"), f.settings);
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, f.settings.cwd + "\n", ""]);
+    assert.equal(f.read("receipt.json").launch, "started");
+  });
+
+  for (const shell of shells) {
+    test(`${shell} queues a command whose caller closed standard input`, bounded, async t => {
+      const f = home(t);
+      const result = await exec("/bin/sh", ["-c", 'exec "$@" <&-', "sh", shell, ...f.args([], ["/bin/cat"])], f.settings);
+      assert.deepEqual([result.status, result.stdout, result.stderr, f.read("receipt.json").launch], [0, "", "", "started"]);
+    });
+  }
+});
