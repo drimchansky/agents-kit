@@ -45,6 +45,7 @@ Default absent Domain to `engineering`. Load requested phase files from `referen
 - **Pack-free skills** apply the neutral core and resolve no pack themselves:
   - `ask-me` collects questions awaiting the user from the conversation, the session task and its inherited groups, and asks them. It reads `CONTEXT.md`, `plan.md`, `goals.md`, a pending `approaches.md`, the active Blocked section and Open findings in `result.md`, and inherited or cited `GROUP_CONTEXT.md` files.
   - `archive-task` and `maintain` operate on task envelopes and store artifacts. Read `task-layout.md`, its filing/role-file satellites, and `task-lifecycle.md`. Archive uses location and terminal-state rules. Maintain uses format and registry rules.
+  - `review-sessions` reads host session logs through native probes and writes one report. It touches no task and no work product.
   - `prepare-ticket` writes a domain-neutral upstream artifact before a Domain marker exists; apply `ticket-format.md` and `task-layout.md`.
   - `prepare-epic` writes a domain-neutral epic description as a standalone file, not a task role file; read `task-layout.md` and `task-store.md` to resolve source tasks and conventions.
   - `init-config` writes machine paths, secretary-duty settings, and review defaults in the global configuration and touches no task.
@@ -54,7 +55,7 @@ Default absent Domain to `engineering`. Load requested phase files from `referen
 The skills `create-notion-page`, `prepare-daily-status`, `prepare-release-announcement`, `review-note`, `run-knowledge-session`, `sync-meeting-notes`, and `translate` resolve no domain pack; their Core Rules apply the working repository's instruction files.
 Only `prepare-release-announcement` and `sync-meeting-notes` link `./references`.
 
-A composite's delegated skills retain their own pack loads unless explicitly overridden. `maintain` invokes no sibling skill; its Phase 4 read-only probes resolve no pack either.
+A composite's delegated skills retain their own pack loads unless explicitly overridden. `maintain` invokes no sibling skill and launches no agent. `review-sessions` invokes no sibling skill, and its probes resolve no pack.
 
 ## Utility skills
 

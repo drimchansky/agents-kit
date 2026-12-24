@@ -3,7 +3,7 @@ import childProcess, { spawn, spawnSync } from "node:child_process";
 import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -503,6 +503,21 @@ test("both roles count all timing classes once and list only the required rows",
     ["missing", "commit-unknown"], ["merge", "at-reviewed-head"],
   ]);
   assert.deepEqual(rows(own), [["before", "before-first-review"], ...rows(reviewed).slice(0, 4), ["newer", "newer-commit"], ["merge", "at-reviewed-head"]]);
+  const dir = mkdtempSync(join(tmpdir(), "agents-kit-review-misses-page-"));
+  try {
+    const misses = join(dir, "misses.json"), findings = join(dir, "findings.json");
+    writeFileSync(misses, JSON.stringify(report));
+    writeFileSync(findings, JSON.stringify({
+      date: "2026-03-12", period: { since: "2026-03-10T00:00:00Z", until: "2026-03-11T00:00:00Z", source: "1d" },
+      coverage: { conversations: 0, scripted: 0, scouted: 0, marked: { kit: 0, workflow: 0, mistake: 0, cost: 0, other: 0 }, markedConversations: 0, deepRead: 0 },
+      findings: [], unread: [], unscouted: [], uncertain: [], notes: [], reviewMisses: { window: "w" },
+    }));
+    const page = spawnSync(process.execPath, [join(REPO_DIR, "scripts", "session-report.ts"), "render", findings, "--dir", dir, "--review-misses", misses], { encoding: "utf8" });
+    assert.deepEqual([page.status, page.stderr], [0, ""]);
+    assert.match(readFileSync(page.stdout.trim(), "utf8"), /https:\/\/example\.test\/c\/covered/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   const shared = { "before-first-review": 1, "at-reviewed-head": 2, "newer-commit": 1, "commit-unknown": 3 };
   assert.deepEqual(report.totals.threads, { reviewed: { ...shared, "before-first-review": 2 }, own: shared });
   assert.deepEqual([report.totals.atReviewedHead, report.totals.afterApproval, report.totals.ownThreads], [2, 2, 7]);

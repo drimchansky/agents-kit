@@ -49,7 +49,8 @@ A modal flag modifies one phase; scattered conditionals suggest a misclassified 
 
 - `review-code-triage-verify` — review a PR, branch, range, or path set; batch findings; verify each batch.
 - `triage-findings-verify` — batch existing findings, then verify each batch.
-- `maintain` — format sweep, health sweep, active-task listing, session analysis, then a GitHub review-miss report. Its phases run inline without invoking sibling skills. Its Handoff routes task-content drift to `resume-task`. This composite has no base skill.
+- `maintain` — format sweep, health sweep, then active-task listing. Its phases run inline without invoking sibling skills. Its Handoff routes task-content drift to `resume-task`. This composite has no base skill.
+- `review-sessions` — index a period's conversations, scout all of them, deep-read the marked ones, read GitHub review misses after a yes, then report. Its phases launch native probes and invoke no sibling skill. This composite has no base skill.
 - `decompose-task` — propose ordered sibling parts from an approved source; after confirmation, materialize each through `prepare-ticket` and seeded `CONTEXT.md`.
 - `review-pr-loop` — review a PR, publish available findings before waiting for checks, then watch its head for up to 10 passes. Stop on PR closure or a clean submission, including a high-risk COMMENT. Each pass displays progress, provenance, risk, and each submission or its absence and reason. The loop's gate authorizes publication and the loop pins `publish-pr-review`'s selection. PR checks replace verification scripts. Head checks supervise the review phase under § *The rule*.
 
@@ -107,6 +108,7 @@ Name cross-project, registered-root, or installed-state sweep scope in the propo
 - `archive-task` — a filing write with no preview of its own; the proposal is its § *1. Resolve the target task folder*.
 - `sync-meeting-notes` — a filing write with no preview of its own; the proposal is its § *Resolve the folder*.
 - `maintain` — a sweep beyond the current project; the proposal is its § *Setup — resolve targets*.
+- `review-sessions` — a sweep beyond the current project; the proposal is its § *Setup*.
 - `init-config` — a sweep beyond the current project; the proposal is its § *2. Select setup and inspect inputs*.
 - `start-secretary` — a sweep beyond the current project for runbook maintenance, and filing writes with no preview of their own for meeting sync; the proposal is its § *Setup*.
 
