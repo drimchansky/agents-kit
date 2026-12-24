@@ -68,7 +68,8 @@ env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$HOME/.claude/references/hooks/cla
 It needs no watch of its own. Stop it when no managed check remains.
 
 - Exit 0 — it prints a notice no hook collected. Report the silence, then restart the backup if a managed check still runs.
-- Any other exit you didn't cause — [report the gap](#how-to-wait) and arm the [manual watch](#manual-watch) for each running check.
+- Exit 1 with `watchdog backup lost its launching process (session <ID>)` — the session may continue in a new process. If `<ID>` is still your `CLAUDE_CODE_SESSION_ID`, restart the backup once, because that inbox is still in use.
+- Any other exit you didn't cause, including a repeat or another `<ID>` — [report the gap](#how-to-wait) and arm the [manual watch](#manual-watch) for each running check.
 
 On Codex, `exec_command` gives the launcher a pipe or terminal the watch cannot observe. So also run the [manual watch's Codex check](#manual-watch) from launch, judging silence from command output. After each return without `exit_code`, run the collector in a separate `exec_command` in the same thread and read stdout before waiting again.
 

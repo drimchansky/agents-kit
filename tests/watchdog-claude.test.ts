@@ -67,7 +67,7 @@ function fixture(t: TestContext) {
   async function notice(at: string) {
     return JSON.parse(await waitFor(at)).event;
   }
-  return { file, invoke, start, run, notice, wait };
+  return { owner, file, invoke, start, run, notice, wait };
 }
 
 describe("Claude Code event delivery", { concurrency: true }, () => {
@@ -132,7 +132,7 @@ describe("Claude Code event delivery", { concurrency: true }, () => {
       const file_path = await start();
       const changed = { file_path, event: "change" };
       const backup = wait({ CLAUDE_PID: String(process.pid) });
-      const fresh = publishNotice(file_path, phase);
+      const fresh = publishNotice(file_path, phase, 45_000);
       assert.equal(await Promise.race([backup, delay(2_500, "waiting")]), "waiting");
       const wake = await invoke("FileChanged", changed);
       assert.deepEqual([wake.status, wake.stderr], [2, fresh]);
@@ -143,15 +143,23 @@ describe("Claude Code event delivery", { concurrency: true }, () => {
     });
   }
 
-  test("the backup reports unavailable delivery", async t => {
-    const { invoke, start, wait } = fixture(t);
+  test("a notice dated ahead of the clock still wakes the owner", async t => {
+    const { invoke, start } = fixture(t);
+    const file_path = await start();
+    const ahead = publishNotice(file_path, "direct", -2_000);
+    const wake = await invoke("FileChanged", { file_path, event: "change" });
+    assert.deepEqual([wake.status, wake.stderr], [2, ahead]);
+  });
+
+  test("the backup reports unavailable delivery and a lost launching process", async t => {
+    const { owner, invoke, start, wait } = fixture(t);
     const unavailable = [1, "", "watchdog delivery unavailable\n"];
     assert.deepEqual(await wait(), unavailable);
     await start();
-    const refused = [
-      { CLAUDE_CODE_SESSION_ID: undefined }, { CODEX_SESSION_ID: "other" }, { CODEX_THREAD_ID: "other" }, { CLAUDE_PID: String(await deadPid()) }
-    ];
+    const refused = [{ CLAUDE_CODE_SESSION_ID: undefined }, { CODEX_SESSION_ID: "other" }, { CODEX_THREAD_ID: "other" }];
     for (const result of await Promise.all(refused.map(wait))) assert.deepEqual(result, unavailable);
+    const orphaned = await wait({ CLAUDE_PID: String(await deadPid()) });
+    assert.deepEqual(orphaned, [1, "", `watchdog backup lost its launching process (session ${owner})\n`]);
     const backup = wait();
     assert.equal(await Promise.race([backup, delay(2_500, "waiting")]), "waiting");
     await invoke("SessionEnd");

@@ -15,8 +15,9 @@ function backup() {
       const messages = session.collect(HOOK_GRACE_MS);
       if (messages.length) console.log(messages.join("\n"));
       else setTimeout(poll, POLL_MS);
-    } catch {
-      console.error("watchdog delivery unavailable");
+    } catch (error) {
+      const orphaned = error instanceof Error && "code" in error && error.code === "ESRCH";
+      console.error(orphaned ? `watchdog backup lost its launching process (session ${CLAUDE_CODE_SESSION_ID})` : "watchdog delivery unavailable");
       process.exitCode = 1;
     }
   };

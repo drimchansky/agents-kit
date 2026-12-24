@@ -42,7 +42,7 @@ const readable = (stat: Stats) => stat.isFile() && stat.size <= MAX_NOTICE_BYTES
 
 function claim(path: string, pid: number, minAge: number) {
   const published = privateStat(path);
-  if (!readable(published) || Date.now() - published.mtimeMs < minAge) return;
+  if (!readable(published) || (minAge > 0 && Date.now() - published.mtimeMs < minAge)) return;
   const claimed = path + ".claimed-" + randomUUID();
   renameSync(path, claimed);
   let stat: Stats;
