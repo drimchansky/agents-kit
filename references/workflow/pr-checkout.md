@@ -64,4 +64,4 @@ Each still lists with mode `120000` in `git ls-tree <head-sha> -- <path>`, so th
 Treat their text as the target path, not file content, in reads and searches alike.
 A review in that worktree records `Divergence` as `None`.
 
-The PR checkout lines in `./probe-shape-cold-review.md` carry a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
+The PR checkout lines in `./probe-shape-cold-review.md` copy this section and § *Hook-free checkout*'s array rule, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
