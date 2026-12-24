@@ -18,7 +18,7 @@ Creating an assigned directory and removing it under § *Cleanup* count as launc
 
 ## Agent rules
 
-- Write and remove scratch files only inside the assigned directory.
+- Write and remove scratch files only inside the assigned directory. Exception: when a browser server can write a file only in its own temporary directory, save it there. Then move it into the assigned directory by exact path.
 - When the scratch directory is `none (<reason>)`, create no scratch files.
 - Delete by exact path, never by glob at the shared scratch root.
 - Create links with `ln -sn`, so an existing link at the destination fails instead of being followed into its target.

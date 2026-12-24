@@ -25,7 +25,7 @@
 - Check whether an action completed before retrying it; avoid repeating submissions or transactions.
 - When verifying UI, check console errors and failed network requests where the integration exposes them.
 - Save screenshots used as evidence to files, and record each one's page, viewport, and state.
-- Save Chrome DevTools MCP files in the server's OS temporary directory, then copy them to where the evidence is kept. The server refuses other paths unless the host advertises them as workspace roots. A sandboxed shell's `$TMPDIR` can differ from the server's.
+- Save Chrome DevTools MCP files in the server's OS temporary directory, then move them to where the evidence is kept. The server's directory is normally `/tmp` on Linux and the output of `getconf DARWIN_USER_TEMP_DIR` on macOS. Avoid the shell's `$TMPDIR`, which a sandbox can change. The server refuses other paths unless the host advertises them as workspace roots.
 
 ## Regressions in the user's session
 
