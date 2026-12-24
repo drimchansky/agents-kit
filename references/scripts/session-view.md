@@ -51,7 +51,7 @@ Every entry is one line that starts with its transcript and source line. `f2:140
 
 - `user:`, `assistant:`: a message, cut to 400 characters. In a subagent's transcript, `user:` can also be its coordinating agent, such as the prompt that launched it.
 - `user (refused <tool>):`: what the user said when they refused a Claude call. `user (answered <tool>):`: their answers to a question tool, with any note they added.
-- `queued:`: a message sent to Claude while it was working. `injected:`: text the host added in the user's name, such as a skill body, a reminder, a compaction summary, a command's output, editor context or the rules a forked subagent starts with. It is cut to 120 characters, enough to name it. The user's own words in the same message get their own entry.
+- `queued:`: a message sent to Claude while it was working. `injected:`: text the host added in the user's name, such as a skill body, a reminder, a compaction summary, a command's output, editor context, the rules a forked subagent starts with or a prompt for Codex's approval reviewer. It is cut to 120 characters, enough to name it. The user's own words in the same message get their own entry.
 - `agent <id>:`: a report or message from another Claude agent, without the text the host wraps around it. `agent coordinator:` is a message to a subagent that was already running. A note sent with a report comes first, as its own entry. Between Codex agents the label is `agent <author> to <recipient>:`.
 - `task:`: a notice that a background command, a monitor or an agent stopped or has news, with the report the notice carries.
 - `tool <name> <input>`: a call, with its input cut to 120 characters. In a longer input, a long path keeps only its last two parts, as in `…/scripts/setup.ts`.

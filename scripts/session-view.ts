@@ -330,6 +330,7 @@ function identify(records: readonly ParsedRecord[], host: Host, path: string) {
     });
     return {
       id, parentId, isChild: !!parentId || Object.hasOwn(source, "subagent") || payload.source === "subagent",
+      isReviewer: object(source.subagent).other === "guardian",
       scripted: payload.source === "exec", createdMs: meta?.timeMs ?? null, forkLine: fork?.line ?? 0,
     };
   }
@@ -341,7 +342,7 @@ function identify(records: readonly ParsedRecord[], host: Host, path: string) {
   const entrypoints = new Set(records.map(({ record }) => string(record.entrypoint)).filter(Boolean));
   return {
     id: isChild ? (sessionId && agentId ? `${sessionId}/agent/${agentId}` : "") : sessionId,
-    parentId: isChild ? sessionId : "", isChild,
+    parentId: isChild ? sessionId : "", isChild, isReviewer: false,
     scripted: entrypoints.size === 1 && entrypoints.has("sdk-cli"), createdMs: null, forkLine: 0,
   };
 }
@@ -501,7 +502,7 @@ function splitCodexText(text: string): { injected: string; words: string } {
   return at === -1 ? { injected: "", words: text } : { injected: text.slice(0, at), words: text.slice(at + CODEX_REQUEST.length) };
 }
 
-function codexEntries(record: JsonObject, tools: Map<string, string>, reported: Set<string>): string[] {
+function codexEntries(record: JsonObject, tools: Map<string, string>, reported: Set<string>, isReviewer: boolean): string[] {
   if (record.type === "compacted") return ["event: compacted"];
   const payload = object(record.payload);
   const type = string(payload.type);
@@ -510,9 +511,11 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
   if (type === "message" || type === "agent_message") {
     if (payload.role === "developer" || payload.role === "system") return [];
     const texts = Array.isArray(payload.content) ? payload.content.map((block) => textOf([block])) : [];
-    const parts = texts.map((text) => payload.role === "user" ? splitCodexText(text) : { injected: "", words: text });
+    const isUser = payload.role === "user";
+    const parts = texts.map((text) => isUser && !isReviewer ? splitCodexText(text) : { injected: "", words: text });
     const words = parts.map((part) => part.words).join("\n");
-    const speaker = type === "message" ? string(payload.role) : `agent ${string(payload.author)} to ${string(payload.recipient)}`;
+    const sender = isUser && isReviewer ? "injected" : string(payload.role);
+    const speaker = type === "message" ? sender : `agent ${string(payload.author)} to ${string(payload.recipient)}`;
     return [...parts.filter(({ injected }) => injected).map(({ injected }) => said("injected", injected)), ...(words.trim() ? [said(speaker, words)] : [])];
   }
   if (type.endsWith("_call_output")) {
@@ -585,7 +588,7 @@ function readTranscript(file: SessionFile, period: Period, tally: Index): Transc
     return null;
   }
   const records = knownRecords(parsed, host, tally);
-  const { id, parentId, isChild, scripted, createdMs, forkLine } = identify(records, host, file.path);
+  const { id, parentId, isChild, isReviewer, scripted, createdMs, forkLine } = identify(records, host, file.path);
   if (!id) tally.unidentifiedPaths.push(file.path);
 
   const usage = new Map<string, number>();
@@ -600,7 +603,7 @@ function readTranscript(file: SessionFile, period: Period, tally: Index): Transc
     if (isMessage && entry.timeMs === null) tally.undatedRecords++;
     previousMs = entry.timeMs ?? previousMs;
     const timeMs = previousMs ?? file.mtimeMs;
-    const shown = host === "codex" ? codexEntries(entry.record, tools, reported) : claudeEntries(entry.record, tools);
+    const shown = host === "codex" ? codexEntries(entry.record, tools, reported, isReviewer) : claudeEntries(entry.record, tools);
     const inherited = isChild && (entry.line <= forkLine || (createdMs !== null && timeMs < createdMs));
     if (inherited || timeMs < period.sinceMs || timeMs >= period.untilMs) continue;
     const spent = usageOf(entry, file.path);

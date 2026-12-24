@@ -678,6 +678,19 @@ test("a tool input too long for its limit keeps the end of each long path", () =
   ]);
 });
 
+test("a prompt for Codex's approval reviewer is one injected entry", () => {
+  const prompt = ["Assess this command", "ls -la"].map((text) => ({ type: "input_text", text }));
+  const root = corpus("codex-reviewer", {
+    "a-parent.jsonl": [codexMeta("p"), codexMessage("user", "Go")],
+    "b-reviewer.jsonl": [
+      codexMeta("g", { parent_thread_id: "p", source: { subagent: { other: "guardian" } } }, "2026-03-11T09:01:00Z"),
+      codex("response_item", { type: "message", role: "user", content: prompt }, "2026-03-11T09:01:01Z"), codexMessage("assistant", "Allowed", "2026-03-11T09:01:02Z"),
+    ],
+  });
+  const rows = views(root).texts["c001.txt"].split("\n").filter((row) => /^f\d:/.test(row));
+  assert.deepStrictEqual(rows, ["f1:2 user: Go", "f2:2 injected: Assess this command ls -la", "f2:3 assistant: Allowed"]);
+});
+
 test("a Codex view shows calls, failures and stops, and a child's starts after its copied history", () => {
   const output = (call: string, value: unknown) => codex("response_item", { type: "custom_tool_call_output", call_id: call, output: value });
   const call = (id: string, name: string, input: string) => codex("response_item", { type: "custom_tool_call", call_id: id, name, input });
@@ -768,6 +781,17 @@ test("a failed Codex call shows once, under its tool's name and with the reason 
     "f1:4 failed exec_command: exit 2 no such file", "f1:7 failed exec_command: exit 3 later", "f1:8 failed FileChange: hunk did not apply",
     "f1:9 failed McpToolCall: server closed", "f1:10 failed McpToolCall: timed out", "f1:11 failed McpToolCall: not found", "f1:12 failed DynamicToolCall: bad input",
   ]);
+});
+
+test("a Codex result shows its exit code from every envelope, and a zero exit code hides a quoted failure", () => {
+  const envelopes: [unknown, string | null][] = [
+    [{ exit_code: 1, output: "from an object" }, "exit 1 from an object"], [JSON.stringify({ exitCode: 4, output: "camel case" }), "exit 4 camel case"],
+    ["Exit code: 5\nOutput:\nshort header", "exit 5 short header"],
+    [[{ type: "input_text", text: "Process exited with code 6\nOutput:\n" }, { type: "input_text", text: "second block" }], "exit 6 second block"],
+    ["Process exited with code 0\nOutput:\nScript failed\nProcess exited with code 9", null],
+  ];
+  const rows = codexRows("codex-envelopes", [codexCall("k", "shell"), ...envelopes.map(([output]) => codexOutput("k", output))]);
+  assert.deepStrictEqual(rows, envelopes.flatMap(([, shown], position) => shown === null ? [] : [`f1:${position + 4} failed shell: ${shown}`]));
 });
 
 test("only Codex's own sentences mark a plain result as failed", () => {
