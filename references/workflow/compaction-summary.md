@@ -11,7 +11,8 @@ Keep each item below in the summary. Write `none` for an item with nothing to ke
 - **Task folder.** Keep the task folder. Give its absolute path and the task files the session read or changed.
 - **Running work.** Keep the running sub-agents and background commands, with what each is for. Give each one's ID or output file, and what the session does with its result.
 - **Open questions.** Keep the open questions with their options. Preserve each question's recommendation or the reason none is supportable, whether the user was asked yet, and the work that waits on its answer.
-- **Unsettled findings.** Keep each finding this session's review, triage, or verify output delivered that still awaits a verdict, a decision, or a fix. Give its severity marker, anchor, verdict, and chosen fix option. Copy its text and fix options word for word, because the verify and fix skills take findings verbatim.
+- **Unsettled findings.** Keep each finding this session holds or has reported from a review, triage, or verify step that still awaits a verdict, a decision, or a fix. Copy its whole entry word for word under its concern batch, with any `Pre-existing` label and chosen fix option, because the verify and fix skills take findings verbatim.
+  Once per source, copy what identifies the reviewed object: the **Reviewed**, **Evidence**, **Review pass** and **Divergence** lines, a paths review's pathspecs, a PR's head branch, and a comment source's URL and head SHA. Copy the latest review's lines even when it left no finding open. Without them, the verify, fix, and publish skills stop or ask for a new review.
 - **Last checked state.** Keep the last checked code state with its results. Give the working root, branch, and changed files, each check's exact command and result, and the edits made after that check.
 
 Name a skill and the `SKILL.md` path the conversation shows for it. Do not copy skill text into the summary.
