@@ -19,7 +19,8 @@ Drafts a PR title and body and writes them to one open PR, or only prints them o
 
 - The first non-flag argument names the target PR when it is a `#<n>` token or a PR URL `https://<host>/<owner>/<repo>/pull/<n>`. A URL names its repository: scope every `gh` call in the run to it, the PR read included, with `GH_HOST` and `GH_REPO`, as `./references/workflow/pr-lookup.md` scopes a reviewed repository. For `#<n>`, read the PR under gh's default repository, take the repository from the returned `url`, and scope every later `gh` call the same way.
 - When the first non-flag argument only resembles a target, stop and ask whether it names the PR, because a wrong guess could overwrite the current branch's PR. This covers a token of only digits, `<owner>/<repo>#<n>`, and a PR URL with anything after `<n>`.
-- With no such argument, read the current branch's PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`. An open PR takes § *Drafting path*. Scope every later `gh` call to the repository in its returned `url` as above, because `gh api` otherwise calls gh's default host. Without an open PR, the run takes § *No-PR path* or stops, as that lookup lists.
+- Without a target argument, a run requested in the user's own words targets the PR that those words, or the command they came with, name. Scope its `gh` calls the same way. When it is unclear which PR they mean, stop and ask, because a wrong guess could overwrite another PR.
+- When no PR is named, read the current branch's PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`. An open PR takes § *Drafting path*. Scope every later `gh` call to the repository in its returned `url` as above, because `gh api` otherwise calls gh's default host. Without an open PR, the run takes § *No-PR path* or stops, as that lookup lists.
 
 ## Sources
 
@@ -39,7 +40,7 @@ Find the task that records the drafted branch. A folder matches when its `result
 1. Take the branch. On § *No-PR path*, take the current branch. On § *Drafting path*, take the PR's `headRefName` when `isCrossRepository` is false and a checkout remote matches the PR's repository under `./references/workflow/pr-lookup.md` § *The PR base*. For any other PR, skip discovery.
 2. When `git rev-parse --verify refs/heads/<branch>` fails, skip discovery.
 3. When the task this session established matches, use it.
-4. Otherwise, a run that is not requested skips discovery. A requested run walks active task folders as `./references/workflow/task-layout.md` § *Discovery rules for skills* walks them for a bare slug, without its Archive and Backlog fallback.
+4. Otherwise, only a run started by this skill's typed command, or by a confirmed proposal that named this search, walks active task folders as `./references/workflow/task-layout.md` § *Discovery rules for skills* walks them for a bare slug, without its Archive and Backlog fallback. Any other run skips discovery, because the walk reads other projects' task roots (`./references/workflow/skill-conventions.md` § *The invocation gate*).
 5. Read the task step 3 selects, or step 4's sole match, as `./references/workflow/pr-description.md` reads a task. Use step 4's match only when its problem or approach describes what the diff changes, because another repository's task can record the same branch name. Otherwise draft without it. Below the body's fence, name the task used or set aside. With several matches, use none and name each. With none, draft without a task.
 
 ## Drafting path
