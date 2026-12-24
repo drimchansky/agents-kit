@@ -4,6 +4,20 @@ Maintainer-only helper contracts, rationale, and mirror notes. Before editing a 
 
 Paths are source-root-relative unless explicitly linked.
 
+## `scripts/commit-scan.ts`
+
+Contract: `references/scripts/commit-scan.md`.
+
+**Why the scan is a script.** An agent that retypes the program for every commit can change a pattern without any error. A one-line call runs the same tested text each time and keeps the program out of the skill's context.
+
+**Why the program stays shell and awk.** The fallback must run without the kit's checkout, so the program must work as an inline block. A TypeScript rewrite would leave two implementations whose matches could drift. The helper therefore passes one shell program to `bash --norc -c` and adds only its failure handling.
+
+**Why the fallback copy exists.** A `setup.ts` home has `references/` but no `scripts/`. Without the copy, a commit there would have no scan. `references/workflow/commit-edges.md` § *Inline scan* holds it, and `tests/commit-scan.test.ts` fails unless that fence equals the program the helper passes to `bash`. Change both together.
+
+**Why `.env` templates are exempt from the name match.** A name match is a hit without a read, and a hit is a mandatory question. A tracked `.env.example` holds placeholder settings, so that question stops unattended runs for nothing. The line patterns still read every added line of a template.
+
+**Why output waits for the program to succeed.** The coverage lines are ready before the patch read runs. Streaming them would leave a partial list that reads like a scan with no matches when that read fails. The buffer has no size limit, so a large change cannot fail the scan. Output stays bytes, because a path need not be valid UTF-8.
+
 ## `scripts/corpus.ts`
 
 Imports supply the corpus for `dup-check.ts`; this module has no CLI. `corpusFiles(root, handlers)` returns sorted absolute paths, with callers deciding how to handle unreadable entries.

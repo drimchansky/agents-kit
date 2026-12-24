@@ -133,8 +133,6 @@ echo 'CALL-ENDED'
 
 Only `CALL-ENDED` proves the call ended. An empty or missing PID or saved start time never does. Without that proof, preserve the attempt, report the PID and any lock, and stay blocked.
 
-Remove only verified owned evidence after settlement and confirmed replacement of the pending record. Never reuse a path.
-
 Use the original repository and branch. On any drift, unreadable evidence or uncertainty, retain the attempt, report the discrepancy and stay blocked.
 
 Route `failed — already landed` records directly to the observed-commit rules below: never retry, require the parent check and the tree or saved `index`-digest check, and settle via **Manual coverage** or stay blocked on mismatch or missing evidence.
@@ -170,3 +168,5 @@ Recheck the shared tree on resume, on any working-tree change or when the compar
 Withhold coverage for work absent from the commit. Recheck identity, tip, index, working tree and coverage after checks. Any further drift or unverified work stays blocked. Only a remaining attributable diff may take another authorized gate.
 
 Never repeat a recorded success. On resume, repair missing step lines from the recorded SHA only after confirming that gate still covers those steps. Stop on uncertain coverage. A missing Final record or new implementation after final success takes the final gate. Apply the same boundary reuse rules on resume.
+
+Once the gate is settled and the pending record's replacement is confirmed, remove the attempt directory. Remove only evidence verified as owned, and never reuse its path.

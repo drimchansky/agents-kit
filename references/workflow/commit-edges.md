@@ -1,6 +1,59 @@
-# commit: Separate Checks and Stops
+# commit: Inline Scan, Separate Checks and Stops
 
-Read the applicable section when its `commit` trigger fires. `commit §N` refers to that skill's process step. The separate checks call and both hand-over blocks are allowed inline exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
+Read the applicable section when its `commit` trigger fires. `commit §N` refers to that skill's process step. The inline scan, the separate checks call and both hand-over blocks are allowed inline exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
+
+## Inline scan
+
+When commit §2's helper is unavailable, run this whole block unchanged at the root. A retyped pattern can miss a credential without any error. Only exit 0 completes the scan; on any other exit, stop. It prints the lines that `../scripts/commit-scan.md` § *Output* lists.
+
+The fence is a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
+
+```sh
+(
+  set -o pipefail || exit 1
+  export LC_ALL=C
+  git -c core.quotePath=false diff --cached --name-status --no-renames --ignore-submodules=none |
+    awk -F '\t' '
+      { print "coverage", $0 }
+      $1 != "D" && tolower($2) ~ /(^"?|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx|pk8|ppk|der|jks|keystore|bks|kdbx))"?$/ &&
+          tolower($2) !~ /(^"?|\/)\.env(\.[^\/]*)?\.(example|sample|template)"?$/ {
+        print "credential file", $2
+      }' || exit 1
+  git -c core.quotePath=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
+    tr '\000' '\001' |
+    awk '
+      function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
+      BEGIN {
+        tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"
+        tok = tok "|(^|[^a-z0-9])(gh[pousr]_|[rs]k_(live|test)_|xapp-|sk-" rep("[a-z0-9_-]", 12) "|(akia|asia)" rep("[a-z0-9]", 16)
+        tok = tok "|aiza" rep("[a-z0-9_-]", 20) "|ya29[.]" rep("[a-z0-9_-]", 20) "|hf_" rep("[a-z0-9]", 20) "|npm_" rep("[a-z0-9]", 10) ")"
+        tok = tok "|://[^/[:space:]:@]+:[^/[:space:]@]+@|bearer[[:space:]]+" rep("[a-z0-9._~+/=-]", 16)
+        tok = tok "|eyj[a-z0-9_-]+[.]eyj|hooks[.]slack[.]com/services/"
+        tok = tok "|<(pass(word|wd)?|secret|token|(api|access|account|private)[_-]?key)>[^<[:space:]]"
+      }
+      /^diff --git / { file = $0; hunk = 0; next }
+      !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); sub(/\t$/, "", file); next }
+      /^@@ / { line = $3 + 0; hunk = 1; next }
+      hunk && (/^ / || $0 == "") { line++; next }
+      hunk && /^\+/ {
+        r = tolower(substr($0, 2))
+        s = r
+        gsub(/\001/, "", s)
+        sub(/^(\377\376|\376\377|\357\273\277)/, "", s)
+        if (r ~ tok || s ~ tok ||
+            s ~ /(pass(word|wd)?|token|secret|authorization|(api|access|account|private)[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
+          print "secret", file, line
+        if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*(log|debug|trace)|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])(print|breakpoint|dbg!)[[:space:]]*\(|pdb[.]set_trace|binding[.]pry/ ||
+            tolower(file) !~ /\.(md|mdx|txt)"?[[:space:]]*$/ &&
+            (tolower(file) !~ /\.(c|h|cc|cpp|hpp|m|cs)"?[[:space:]]*$/ ||
+              s !~ /^[[:space:]]*#(define|undef|if|ifn?def|elif|else|endif|include|import|pragma|error|warning|line)([^a-z0-9_]|$)/) &&
+            s !~ /^[[:space:]]*(--[^[:space:]]|\*[[:space:]]*@)/ &&
+            s ~ /^[[:space:]]*(\/\*|<!--|\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]])/)
+          print "debug", file, line
+        line++
+      }'
+)
+```
 
 ## Separate checks call
 

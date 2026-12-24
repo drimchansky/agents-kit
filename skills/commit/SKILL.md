@@ -86,53 +86,11 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     - **Provenance**: never cite a friction record, such as an entry in a `session-findings-*` report or the consumer-project task behind a kit change.
     - **Outside text**: word the message under `../../CORE_RULES.md` § *Outside text*.
 
-2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run this inline at the root. Return locations without printing added lines.
+2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run `node <kit-root>/scripts/commit-scan.ts` at the root. It returns locations without printing added lines. Only exit 0 completes the scan.
 
-    ```sh
-    (
-      set -o pipefail || exit 1
-      export LC_ALL=C
-      git -c core.quotePath=false diff --cached --name-status --no-renames --ignore-submodules=none |
-        awk -F '\t' '
-          { print "coverage", $0 }
-          $1 != "D" && tolower($2) ~ /(^"?|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx|pk8|ppk|der|jks|keystore|bks|kdbx))"?$/ {
-            print "credential file", $2
-          }' || exit 1
-      git -c core.quotePath=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
-        tr '\000' '\001' |
-        awk '
-          function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
-          BEGIN {
-            tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"
-            tok = tok "|(^|[^a-z0-9])(gh[pousr]_|[rs]k_(live|test)_|xapp-|sk-" rep("[a-z0-9_-]", 12) "|(akia|asia)" rep("[a-z0-9]", 16)
-            tok = tok "|aiza" rep("[a-z0-9_-]", 20) "|ya29[.]" rep("[a-z0-9_-]", 20) "|hf_" rep("[a-z0-9]", 20) "|npm_" rep("[a-z0-9]", 10) ")"
-            tok = tok "|://[^/[:space:]:@]+:[^/[:space:]@]+@|bearer[[:space:]]+" rep("[a-z0-9._~+/=-]", 16)
-            tok = tok "|eyj[a-z0-9_-]+[.]eyj|hooks[.]slack[.]com/services/"
-            tok = tok "|<(pass(word|wd)?|secret|token|(api|access|account|private)[_-]?key)>[^<[:space:]]"
-          }
-          /^diff --git / { file = $0; hunk = 0; next }
-          !hunk && /^\+\+\+ "?b\// { file = substr($0, 5); sub(/b\//, "", file); sub(/\t$/, "", file); next }
-          /^@@ / { line = $3 + 0; hunk = 1; next }
-          hunk && (/^ / || $0 == "") { line++; next }
-          hunk && /^\+/ {
-            r = tolower(substr($0, 2))
-            s = r
-            gsub(/\001/, "", s)
-            sub(/^(\377\376|\376\377|\357\273\277)/, "", s)
-            if (r ~ tok || s ~ tok ||
-                s ~ /(pass(word|wd)?|token|secret|authorization|(api|access|account|private)[_-]?key)[a-z0-9_-]*["\047[:space:]]*[:=][[:space:]]*[^[:space:]]/)
-              print "secret", file, line
-            if (s ~ /(^|[^a-z0-9_$])(console[[:space:]]*\.[[:space:]]*(log|debug|trace)|debugger)([^a-z0-9_$]|$)|(^|[^a-z0-9_$.])(print|breakpoint|dbg!)[[:space:]]*\(|pdb[.]set_trace|binding[.]pry/ ||
-                tolower(file) !~ /\.(md|mdx|txt)"?[[:space:]]*$/ &&
-                (tolower(file) !~ /\.(c|h|cc|cpp|hpp|m|cs)"?[[:space:]]*$/ ||
-                  s !~ /^[[:space:]]*#(define|undef|if|ifn?def|elif|else|endif|include|import|pragma|error|warning|line)([^a-z0-9_]|$)/) &&
-                s !~ /^[[:space:]]*(--[^[:space:]]|\*[[:space:]]*@)/ &&
-                s ~ /^[[:space:]]*(\/\*|<!--|\/\/|#|--|\*).*([(){};=]|=>|[[:space:]](return|import|from|def|class|const|let|var|if|for|while|throw)[[:space:]])/)
-              print "debug", file, line
-            line++
-          }'
-    )
-    ```
+    Unless this session already resolved `<kit-root>`, resolve it per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*. <!-- cold -->
+    When no kit root resolves or the helper cannot start, do not ask for a path. Run the fenced scan in `./references/workflow/commit-edges.md` § *Inline scan* inline at the root instead. <!-- cold -->
+    On any other failure, stop. When its status or output needs explaining, read the CLI contract: `./references/scripts/commit-scan.md`. <!-- cold -->
 
     **Binary paths.** Before reading any path's diff or hunk, check whether it is binary. A path is binary when its blob holds a NUL byte in its first 8000 bytes, whatever its diff attributes say. Judge a staged path by its staged blob, `<object>` being `:0:<path>`, and a deletion by its `HEAD` blob, `<object>` being `HEAD:<path>`. Fill in `<path>` as for step 1's path command. When `git cat-file -t <object>` prints `blob`, count with `git cat-file blob <object> | head -c 8000 | LC_ALL=C tr -cd '\000' | wc -c`; a nonzero count means binary. Any other result, such as a gitlink's `commit` or a failed lookup, leaves the path unknown. Read an unknown path only with step 1's path command minus `--text`. Also check the `HEAD` blob of a path in both `HEAD` and the index, since staged text can replace a binary blob. When only that `HEAD` blob is binary, never read the path's diff, which prints the old bytes. In place of each diff, hunk or added-lines read, read its staged blob with `git cat-file blob :0:<path>` and confirm its matches there. Never read a binary path's diff or hunks. Count each `secret` match on it as a hit without reading it. Drop its `debug` matches unless `git cat-file blob :0:<path> | head -c 8000 | od -An -v -tu1 | awk '{ for (i = 1; i <= NF; i++) b[n++] = $i } END { u = (n > 1 && (b[0] b[1] == "255254" || b[0] b[1] == "254255")); for (i = 0; i < n; i++) if (b[i] == 0) z[i % 2]++; for (p = 0; p < 2; p++) if (n > 3 && z[p] * 4 >= n / 2 && z[1 - p] * 8 <= z[p]) u = 1; if (u) print "utf16"; else print "other" }'` prints `utf16`. It does for a UTF-16 byte-order mark, or when NULs fill at least a quarter of the code units at one byte parity and the other parity holds at most an eighth as many. Non-Latin text breaks exact alternation, since some of its code units hold no NUL or hold it at the other parity. Count each `debug` match on such a UTF-16 path as a hit without reading it. The name pattern misses many credential containers, so also judge the name of every other added or modified binary path. Count a name that suggests a private key, keystore, keyring or password database, such as `secring.gpg`, as a `credential file` hit.
 
@@ -264,7 +222,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     fi
     ```
 
-    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, the step 2 scan, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
+    The re-checks run immediately before the commit and before any hand-over. Keep them inside the executed or handed-over command, including after any permission approval. Keep step 1's read call, step 2's fallback scan, the guarded command, and the step 2 message write inline. They are allowed exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
 
     Outside the signing hand-over, whenever the run ends with the message file on disk, name its absolute path and the log's, when a log exists. Say the user can delete them.
 

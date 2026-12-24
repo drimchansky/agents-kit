@@ -1,0 +1,29 @@
+# `scripts/commit-scan.ts`
+
+Scans the staged change for `commit` step 2. It reports credential file names, secret-looking lines, debug lines and every staged path. Reading and confirming each match remains with the caller; this script changes nothing.
+
+```
+node <kit-root>/scripts/commit-scan.ts
+```
+
+`<kit-root>` per `../workflow/task-store.md` § *Resolving `<kit-root>`*. Run it at the root of the checkout whose index it scans. It takes no argument. It needs `git`, `bash`, `awk` and `tr` on `PATH`.
+
+## Output
+
+stdout holds the lines below, and never the content of an added line:
+
+- `coverage <status>\t<path>`, with a tab at `\t`: a staged path and its Git status letter. Every staged path has one. A rename gives a deletion and an addition.
+- `credential file <path>`: an added or modified path whose name suggests a credential. A `.env` name ending in `.example`, `.sample` or `.template` gets no such line. Its added lines are still scanned.
+- `secret <file> <line>`: an added line that looks like a credential, at its line in the staged file.
+- `debug <file> <line>`: an added line that looks like a debug statement or commented-out code.
+
+Git quotes a path that holds a tab, newline, quote or backslash. The scan prints that quoted form. Paths with other characters, spaces included, appear unquoted.
+
+With nothing staged, a completed scan prints nothing.
+
+## Exit status
+
+- 0: the scan completed, with or without matches.
+- 2: the scan did not complete. Causes are an argument, a failed Git read, a missing `bash`, `git`, `awk` or `tr`, or a failed scan program. stdout stays empty, and stderr gives the reason on a `[commit-scan]` line.
+
+There is no exit 1 from the scan itself. Node exits with its own status when it cannot load the script.
