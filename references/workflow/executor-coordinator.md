@@ -22,7 +22,7 @@ Registered `./executor-routing.md` consumers place each unit inline or delegated
 
 Selected tester returns take `./tester-contract.md` § *Coordinator intake*; the following executor intake retains its successful-check requirements.
 
-**Engineering diagnostics.** Authorize the extra lint and type checks under `./executor-contract.md` § *Launch packet*. Reserve the comparison path in session-owned scratch (`./agent-scratch.md` § *Session-owned scratch*). Copy needed captures before executor cleanup for open checks and later re-proof.
+**Engineering diagnostics.** Authorize the extra lint, type and spec checks under `./executor-contract.md` § *Launch packet*. Reserve the comparison path in session-owned scratch (`./agent-scratch.md` § *Session-owned scratch*). Copy needed captures before executor cleanup for open checks and later re-proof.
 
 If executor scratch is `none` or unwritable on the selected route, launch one engineering unit per segment. Before each launch, capture the unit's entire edit surface from its effective root in session-owned scratch. Use `../engineering/verification.md` § *Two verification tiers* → **Diagnostic procedure**. Supply `none (<reason>)` for executor scratch and the capture's absolute path in the packet.
 
