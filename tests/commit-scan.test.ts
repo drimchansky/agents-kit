@@ -182,7 +182,13 @@ function runScan({ base = [], files, config = [], extraEnv = {}, probes = [], co
     const home = join(dir, "home");
     mkdirSync(repo);
     mkdirSync(home);
-    const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1", NODE_COMPILE_CACHE };
+    const env = {
+      PATH: process.env.PATH,
+      HOME: home,
+      GIT_CONFIG_NOSYSTEM: "1",
+      NODE_COMPILE_CACHE,
+      NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
+    };
     const git = (...args: string[]) => {
       const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
       assert.equal(run.status, 0, run.stderr);
