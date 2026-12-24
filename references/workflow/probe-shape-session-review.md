@@ -130,4 +130,4 @@ The session has no pass of its own to compare against, so use these rules in pla
 
 - **Scout return.** Check that every view of the batch appears under `mark`, `clear` or `unread`. A view that does not appear counts as unread. Drop a `workflow` mark from a scripted conversation.
 - **Deep-read return.** Open each finding's first locator and confirm the transcript shows the behavior. For a `kit` finding, also open the cited rule. Drop a finding that fails either check, and say so. Keep an `uncertain` line out of the findings and list it as uncertain.
-- **Same finding, several conversations.** Combine findings with the same behavior and the same cause into one. Keep every locator, the highest level and the count of conversations.
+- **Same finding, several conversations.** Combine findings with the same behavior and the same cause into one. Keep every locator, the highest level and the count of conversations. A branched Claude session repeats the earlier session's records with the same `uuid`, so count a behavior in those records once.

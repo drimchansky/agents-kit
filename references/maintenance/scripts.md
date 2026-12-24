@@ -242,6 +242,10 @@ Contract: `references/scripts/session-view.md`.
 
 **Why older files are matched by identity.** A quiet parent or a finished subagent was last written before the period, so modification time alone would drop it. Claude's file layout names the session and the agent, even when an agent's file sits in a folder below `subagents/`. A Codex log names its thread and parent in its first line, so only that line is read until the file proves related. An older file holds no record of the period, so its defects are no gap in coverage and stay out of the counts.
 
+**Why a vanished log is searched for.** Codex archives and compresses logs on its own schedule, also between the listing and the read. Its `rollout-` names are unique, so the same name under any given root is the same log. Counting such a file as unreadable would hold back the last-run marker over a log that was read, compressed or deleted. Claude's file names repeat, as `journal.jsonl` does, so only Codex logs are searched for.
+
+**Why some Codex records are no activity.** Codex writes settings events and developer messages into threads nobody used. Counting them listed conversations with an empty view.
+
 **Why failures come from three places in a Codex log.** Codex runs most commands inside its `exec` tool, whose own output says `Script completed` even when an inner command failed. Only the `item_completed` event reports that failure. Direct tool outputs carry an exit header or a JSON envelope. A tool that never ran returns a plain sentence, so `CODEX_FAILURE` lists Codex's own sentences and matches only the start of the text. A looser pattern flagged results such as `No tests failed`. Output that merely quotes an old failure stays out too.
 
 **Why a failed Codex turn comes from its last record.** Codex shows errors and stream errors on screen but never writes those events to a log. Only the `error` field on `task_complete` or `turn_aborted` keeps the message.
@@ -265,6 +269,8 @@ Contract: `references/scripts/session-view.md`.
 **Why long paths are shortened.** Worktree and scratch paths often fill the whole input limit. In one day of transcripts, 71% of file calls lost the file's name. A short input keeps its full path, because the folder can matter.
 
 **Why entry text is copied through a buffer.** V8 keeps a whole string alive behind a short slice of it. Copying each cut entry lets the raw transcript go before the next file is read.
+
+**Why every name is cut.** An agent's or a tool's name comes from the log and can have any length. One uncut name could push a view past the batch limit.
 
 **Why batches are packed here.** A coordinator would otherwise add up hundreds of sizes by hand. First-fit packing fills batches almost completely, and it splits no view that fits one batch.
 

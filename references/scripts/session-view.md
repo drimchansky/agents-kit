@@ -21,14 +21,14 @@ stdout is one JSON object. Each top-level field starts its own line, and each ba
 - `since`, `until`: the exact period as UTC instants, or null when the period is invalid.
 - `totals`: how many `conversations` the index lists, how many of them are `scripted`, and how many `uncountedTranscripts` their `uncountedPaths` name.
 - `scanned`: how many files written since the period began the helper opened. This count and the diagnostics below leave out the older files it added.
-- `compressedFiles`: how many `.jsonl.zst` logs were written since the period began. Codex compresses a log after about a week, and the helper cannot read one, so its conversation is missing.
-- `unreadablePaths`, `unreadableDirs`: what it could not read. Treat the period as not fully covered when either has an entry. A directory that does not exist gets a warning only, since a host may not be installed.
+- `compressedFiles`: how many `.jsonl.zst` logs were written since the period began. Codex compresses a log after about a week, and the helper cannot read one, so its conversation is missing. A log that Codex compressed during the run counts too.
+- `unreadablePaths`, `unreadableDirs`: what it could not read. Treat the period as not fully covered when either has an entry. A directory that does not exist gets a warning only, since a host may not be installed. So does a file deleted during the run, because no later run could read it. A log that Codex archived during the run is read at its new place.
 - `unrecognizedPaths`: files in neither host's format.
 - `unidentifiedPaths`: files with no usable session identity. Each one stands as its own conversation.
 - `unknownTypes`: how often each unknown record type appeared. An entry means a host changed its log format and the index may miss content.
 - `malformedRecords`, `undatedRecords`: counts. An undated message takes the time of the record before it, or the file's modification time when none precedes it.
 - `batches`: every view file, packed into groups of at most 400 KB (409,600 bytes), each with its `bytes` and `views`. One reader takes one batch.
-- `conversations`: the conversations with a message in the period, ordered by their first one. A message queued while Claude worked counts.
+- `conversations`: the conversations with a message in the period, ordered by their first one. A message queued while Claude worked counts. In a Codex log, a developer message or an event that no view shows does not.
 
 Each conversation has these fields:
 
@@ -41,7 +41,7 @@ Each conversation has these fields:
 - `members`: every readable transcript, with the parent first and its subagents after it. One with no message in the period is still listed.
 - `views`: its view files, each with `file` and `bytes`. One file unless the view exceeds a batch.
 
-Subagents join their parent through the identities the logs record, never through a shared folder or a close start time. History that Codex copied into a child transcript counts for neither messages nor tokens.
+Subagents join their parent through the identities the logs record, never through a shared folder or a close start time. History that Codex copied into a child transcript counts for neither messages nor tokens. A branched Claude session starts with a copy of the earlier session's records, and both conversations show and count that copy.
 
 ## Views
 
@@ -59,7 +59,7 @@ Every entry is one line that starts with its transcript and source line. `f2:140
 - `declined <name>: <input>`: a Codex command or patch that never ran, because the user or a policy refused it. The log does not say which.
 - `event:`: a compaction, or a turn that was stopped. In a Codex log also a turn that ended on an error, with its message, and in a Claude log also a hook that failed.
 
-Whitespace collapses to single spaces, and `…` ends a text that was cut. Reports, notices and the user's answers are cut at 400 characters too. Other successful results, reasoning, developer messages and copied Codex history are left out. Open the transcript at the named line to read the rest.
+Whitespace collapses to single spaces, and `…` ends a text that was cut. Names in a label, such as a tool's or an agent's, are cut at 120 characters. Reports, notices and the user's answers are cut at 400 characters too. Other successful results, reasoning, developer messages and copied Codex history are left out. Open the transcript at the named line to read the rest.
 
 A view above the batch limit splits into `c012-1.txt`, `c012-2.txt` and so on. Each part repeats the heading and names its own files.
 

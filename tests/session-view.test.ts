@@ -230,6 +230,46 @@ test("compressed logs written since the period began are counted, not read", () 
   assert.deepStrictEqual([compressedFiles, scanned, unreadablePaths], [1, 0, []]);
 });
 
+test("a log that moves, is compressed or is deleted during the run leaves no unreadable path", () => {
+  const thread = (id: string) => [codexMeta(id), codexMessage("user", "Go")];
+  const root = corpus("vanishing", {
+    "sessions/rollout-early.jsonl": thread("early"), "sessions/rollout-late.jsonl": thread("late"), "sessions/rollout-packed.jsonl": thread("packed"),
+    "sessions/s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Deleted")], "archived/rollout-kept.jsonl": thread("kept"),
+  });
+  const [sessions, archived] = [join(root, "sessions"), join(root, "archived")];
+  const steps = {
+    [sessions]: [["rollout-early.jsonl", "rollout-early.jsonl"]],
+    [archived]: [["rollout-late.jsonl", "rollout-late.jsonl"], ["rollout-packed.jsonl", "rollout-packed.jsonl.zst"], ["s1.jsonl", null]],
+  };
+  const hook = `import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const steps = ${JSON.stringify(steps)};
+    const list = fs.readdirSync;
+    fs.readdirSync = (dir, options) => {
+      const entries = list(dir, options);
+      for (const [from, to] of steps[dir] ?? []) to ? fs.renameSync(${JSON.stringify(sessions)} + "/" + from, ${JSON.stringify(archived)} + "/" + to) : fs.rmSync(${JSON.stringify(sessions)} + "/" + from);
+      delete steps[dir];
+      return entries;
+    };
+    syncBuiltinESMExports();`;
+  const { status, stdout } = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(hook)}`, SCRIPT, ...PERIOD, sessions, archived], { encoding: "utf8" });
+  const index: Index = JSON.parse(stdout);
+  assert.deepStrictEqual([status, index.unreadablePaths, index.compressedFiles, index.scanned], [0, [], 1, 3]);
+  assert.deepStrictEqual(index.conversations.flatMap(({ members }) => members), ["early", "kept", "late"].map((name) => join(archived, `rollout-${name}.jsonl`)));
+});
+
+test("a Codex log with only settings events and developer messages is no conversation", () => {
+  const settings = (timestamp?: string) => codex("event_msg", { type: "thread_settings_applied" }, timestamp);
+  const root = corpus("codex-activity", {
+    "a.jsonl": [codexMeta("a"), settings(), codexMessage("developer", "Rules")],
+    "b.jsonl": [codexMeta("b"), codexMessage("user", "Go", "2026-03-11T09:00:01Z"), settings("2026-03-11T10:00:00Z")],
+    "c.jsonl": [codexMeta("c"), codex("event_msg", { type: "turn_aborted", reason: "interrupted" }, "2026-03-11T09:00:02Z")],
+  });
+  assert.deepStrictEqual(read(root).conversations.map(({ members, durationMs }) => ({ members, durationMs })), [
+    { members: [join(root, "b.jsonl")], durationMs: 0 }, { members: [join(root, "c.jsonl")], durationMs: 0 },
+  ]);
+});
+
 test("scripted runs are flagged from the Claude entrypoint and the Codex source", () => {
   const root = corpus("scripted", {
     "claude-print.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Run", { sessionId: "p", entrypoint: "sdk-cli" })],
@@ -350,12 +390,12 @@ test("unknown, malformed and undated records are counted while host telemetry is
   const root = corpus("diagnostics", {
     "s1.jsonl": [
       claude("user", "2026-03-11T09:00:00Z", "Go"), { type: "cost-state", sessionId: "s1" }, { type: "brand-new" }, { type: "brand-new" },
-      "{not json", "null", { type: "user", timestamp: "2026-03-11T09:00:05Z", message: {} },
+      { type: "constructor" }, { type: "__proto__" }, "{not json", "null", { type: "user", timestamp: "2026-03-11T09:00:05Z", message: {} },
       { ...claude("assistant", "", [{ type: "text", text: "undated" }]), timestamp: undefined },
     ],
   });
   const { unknownTypes, malformedRecords, undatedRecords, conversations } = read(root);
-  assert.deepStrictEqual(unknownTypes, { "brand-new": 2 });
+  assert.deepStrictEqual(Object.entries(unknownTypes), [["brand-new", 2], ["constructor", 1], ["__proto__", 1]]);
   assert.deepStrictEqual([malformedRecords, undatedRecords, conversations[0].durationMs], [3, 1, 0]);
 });
 
@@ -835,6 +875,30 @@ test("an oversize view splits into parts that fit a batch, name their files and 
   assert.deepStrictEqual(rows.map((row) => Number(/^f1:(\d+) /.exec(row)?.[1])), long.map((_, position) => position + 1));
   assert.match(texts["c001-2.txt"], /\nf2:1 user: Child\n$/);
   assert.deepStrictEqual(index.batches.map((batch) => batch.views), [["c001-1.txt"], ["c001-2.txt", "c002.txt"]]);
+  for (const { bytes } of index.batches) assert.ok(bytes <= BATCH_BYTES);
+});
+
+test("a name of any length or shape stays short on its row, and the view fits a batch", () => {
+  const long = "n".repeat(BATCH_BYTES);
+  const short = `${"n".repeat(120)}…`;
+  const root = corpus("long-names", {
+    "claude/s1.jsonl": [
+      claude("user", "2026-03-11T09:00:00Z", `<agent-message from="${long}">Hi</agent-message>`, { cwd: `/${long}` }), claude("user", "2026-03-11T09:00:00Z", '<agent-message from="a\nb">Hi</agent-message>'),
+      claude("assistant", "2026-03-11T09:00:00Z", [{ type: "tool_use", id: "t1", name: long, input: {} }]),
+      claude("user", "2026-03-11T09:00:00Z", [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: "gone" }]),
+      { type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", attachment: { type: "hook_error_during_execution", hookName: long, content: "timed out" } },
+    ],
+    "codex/a.jsonl": [
+      codexMeta("p", {}, "2026-03-11T09:00:01Z"), codex("response_item", { type: "agent_message", author: long, recipient: long, content: [{ type: "input_text", text: "Hi" }] }, "2026-03-11T09:00:01Z"),
+      codexCall("k", long), codexOutput("k", "Script failed"), codexItem({ type: long, id: "i", status: "failed", stderr: "gone" }),
+    ],
+  });
+  const { index, texts } = views(root);
+  assert.ok(texts["c001.txt"].startsWith(`c001: claude, typed, 0m, 0 tokens, /${"n".repeat(399)}…\n`));
+  assert.deepStrictEqual(Object.values(texts).flatMap((text) => text.split("\n").slice(2, -1)), [
+    `f1:1 agent ${short}: Hi`, "f1:2 agent a b: Hi", `f1:3 tool ${short} {}`, `f1:4 failed ${short}: gone`, `f1:5 event: hook ${short} failed timed out`,
+    `f1:2 agent ${short} to ${short}: Hi`, `f1:3 tool ${short} {}`, `f1:4 failed ${short}: Script failed`, `f1:5 failed ${short}: gone`,
+  ]);
   for (const { bytes } of index.batches) assert.ok(bytes <= BATCH_BYTES);
 });
 

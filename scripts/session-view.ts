@@ -156,7 +156,7 @@ function emptyIndex(): Index {
   return {
     since: null, until: null, totals: { conversations: 0, scripted: 0, uncountedTranscripts: 0 },
     scanned: 0, compressedFiles: 0, unreadablePaths: [], unreadableDirs: [], unrecognizedPaths: [],
-    unidentifiedPaths: [], unknownTypes: {}, malformedRecords: 0, undatedRecords: 0, batches: [], conversations: [],
+    unidentifiedPaths: [], unknownTypes: Object.create(null), malformedRecords: 0, undatedRecords: 0, batches: [], conversations: [],
   };
 }
 
@@ -248,7 +248,7 @@ function collectFiles(dir: string, sinceMs: number, files: SessionFiles): void {
     const isCompressed = entry.name.endsWith(".jsonl.zst");
     if (!entry.isFile() || !(isCompressed || entry.name.endsWith(".jsonl"))) continue;
     try {
-      const { mtimeMs } = statSync(child);
+      const { mtimeMs } = statSync(child, { throwIfNoEntry: isCompressed }) ?? { mtimeMs: Date.now() };
       const isActive = mtimeMs >= sinceMs;
       if (!isCompressed) files[isActive ? "active" : "older"].push({ path: child, mtimeMs });
       else if (isActive) index.compressedFiles++;
@@ -257,6 +257,36 @@ function collectFiles(dir: string, sinceMs: number, files: SessionFiles): void {
       index.unreadablePaths.push(child);
     }
   }
+}
+
+function isGone(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false }) === undefined;
+  } catch {
+    return false;
+  }
+}
+
+function findMovedLog(path: string, dirs: readonly string[]): string | null {
+  const name = basename(path);
+  if (!name.startsWith("rollout-")) return null;
+  for (const dir of dirs) {
+    try {
+      const moved = readdirSync(dir, { recursive: true, withFileTypes: true }).find((entry) => entry.name === name || entry.name === `${name}.zst`);
+      if (moved) return join(moved.parentPath, moved.name);
+    } catch (err) {
+      warn(`unreadable directory ${dir}: ${reasonOf(err)}`);
+    }
+  }
+  return null;
+}
+
+function currentFile(file: SessionFile, dirs: readonly string[], listed: ReadonlySet<string>): SessionFile | null {
+  if (!isGone(file.path)) return file;
+  const moved = findMovedLog(file.path, dirs);
+  warn(`${file.path} went away during the run${moved ? `, now ${moved}` : ""}`);
+  if (moved?.endsWith(".zst")) index.compressedFiles++;
+  return moved?.endsWith(".jsonl") && !listed.has(moved) ? { ...file, path: moved } : null;
 }
 
 function parseLines(text: string, tally: Index): ParsedRecord[] {
@@ -386,6 +416,10 @@ function said(speaker: string, text: string): string {
   return `${speaker}: ${cut(text, speaker === "injected" ? INPUT_LIMIT : TEXT_LIMIT)}`;
 }
 
+function label(name: unknown): string {
+  return cut(string(name), INPUT_LIMIT);
+}
+
 function hostMessage(text: string, origin: unknown): string[] | null {
   const { kind } = object(origin);
   if (kind === "human") return null;
@@ -395,7 +429,7 @@ function hostMessage(text: string, origin: unknown): string[] | null {
     const [, sender, body] = message;
     const frame = AGENT_REPORT_FRAME.exec(body);
     const parts = frame ? [body.slice(0, frame.index), body.slice(frame.index + frame[0].length)] : [body];
-    return parts.filter((part) => part.trim()).map((part) => `agent ${sender}: ${cut(part, TEXT_LIMIT)}`);
+    return parts.filter((part) => part.trim()).map((part) => said(`agent ${label(sender)}`, part));
   }
   if (!TASK_NOTICE.test(text.trim())) return null;
   return text.trim().split(TASK_NOTICE_BREAK).map((part) => {
@@ -410,7 +444,7 @@ function claudeEvents(record: JsonObject): string[] {
   const { type, hookName, exitCode, stderr, content } = object(record.attachment);
   if (FAILED_HOOKS.has(string(type))) {
     const code = typeof exitCode === "number" ? `exit ${exitCode} ` : "";
-    return [`event: hook ${string(hookName)} failed ${cut(`${code}${string(stderr) || string(content)}`, FAILURE_LIMIT)}`];
+    return [`event: hook ${label(hookName)} failed ${cut(`${code}${string(stderr) || string(content)}`, FAILURE_LIMIT)}`];
   }
   if (record.type !== "system") return [];
   const errors = Array.isArray(record.hookErrors) ? record.hookErrors.map((error) => string(error) || JSON.stringify(error)) : [];
@@ -460,8 +494,9 @@ function claudeEntries(record: JsonObject, tools: Map<string, string>): string[]
       return hostMessage(text, record.origin) ?? [...(injected.trim() ? [said("injected", injected)] : []), ...(words.trim() ? [said("user", words)] : [])];
     }
     if (block.type === "tool_use") {
-      tools.set(string(block.id), string(block.name));
-      return [`tool ${string(block.name)} ${cutInput(JSON.stringify(block.input ?? {}))}`];
+      const name = label(block.name);
+      tools.set(string(block.id), name);
+      return [`tool ${name} ${cutInput(JSON.stringify(block.input ?? {}))}`];
     }
     if (block.type !== "tool_result") return [];
     const tool = tools.get(string(block.tool_use_id)) ?? "tool";
@@ -483,12 +518,12 @@ function codexEvents(payload: JsonObject, tools: ReadonlyMap<string, string>, re
   if (type === "item_completed" && (item.status === "failed" || item.status === "declined")) {
     const id = string(item.id);
     reported.add(id);
-    const label = `${item.status} ${tools.get(id) ?? string(item.type)}`;
-    if (item.status === "declined") return [`${label}: ${cutInput([item.command ?? Object.keys(object(item.changes))].flat().join(" "))}`];
+    const outcome = `${item.status} ${tools.get(id) ?? label(item.type)}`;
+    if (item.status === "declined") return [`${outcome}: ${cutInput([item.command ?? Object.keys(object(item.changes))].flat().join(" "))}`];
     const reason = string(item.aggregated_output) || string(item.stderr) || string(item.error) || string(object(item.error).message) ||
       textOf(object(item.result).content) || textOf(item.content_items);
     const code = typeof item.exit_code === "number" ? `exit ${item.exit_code} ` : "";
-    return [`${label}: ${cut(`${code}${reason}`, FAILURE_LIMIT)}`];
+    return [`${outcome}: ${cut(`${code}${reason}`, FAILURE_LIMIT)}`];
   }
   const error = string(object(payload.error).message);
   if (type === "turn_aborted" && payload.reason !== "replaced") return [`event: turn aborted ${cut(`${string(payload.reason)} ${error}`, TEXT_LIMIT)}`];
@@ -514,8 +549,8 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
     const isUser = payload.role === "user";
     const parts = texts.map((text) => isUser && !isReviewer ? splitCodexText(text) : { injected: "", words: text });
     const words = parts.map((part) => part.words).join("\n");
-    const sender = isUser && isReviewer ? "injected" : string(payload.role);
-    const speaker = type === "message" ? sender : `agent ${string(payload.author)} to ${string(payload.recipient)}`;
+    const sender = isUser && isReviewer ? "injected" : label(payload.role);
+    const speaker = type === "message" ? sender : `agent ${label(payload.author)} to ${label(payload.recipient)}`;
     return [...parts.filter(({ injected }) => injected).map(({ injected }) => said("injected", injected)), ...(words.trim() ? [said(speaker, words)] : [])];
   }
   if (type.endsWith("_call_output")) {
@@ -526,10 +561,17 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
     return failure === null ? [] : [`failed ${tool}: ${cut(failure, FAILURE_LIMIT)}`];
   }
   if (!type.endsWith("_call")) return [];
-  const name = string(payload.name) || type.slice(0, -"_call".length);
+  const name = label(payload.name) || label(type.slice(0, -"_call".length));
   tools.set(string(payload.call_id), name);
   const input = string(payload.arguments) || string(payload.input) || JSON.stringify(payload.action ?? {});
   return [`tool ${name} ${cutInput(input)}`];
+}
+
+function isActivity(record: JsonObject, shown: readonly string[]): boolean {
+  const { type, role } = object(record.payload);
+  if (record.type === "event_msg") return shown.length > 0;
+  if (record.type === "response_item" && type === "message") return role !== "developer" && role !== "system";
+  return true;
 }
 
 function firstLine(path: string): string {
@@ -609,7 +651,7 @@ function readTranscript(file: SessionFile, period: Period, tally: Index): Transc
     const spent = usageOf(entry, file.path);
     if (spent) usage.set(spent.response, spent.tokens);
     entries.push(...shown.map((line) => ({ line: entry.line, timeMs, text: Buffer.from(line).toString() })));
-    if (!isMessage) continue;
+    if (!isMessage || !isActivity(entry.record, shown)) continue;
     firstMs = Math.min(firstMs, timeMs);
     lastMs = Math.max(lastMs, timeMs);
   }
@@ -662,7 +704,7 @@ function minutes(ms: number): string {
 
 function renderViews(conversation: Omit<Conversation, "views">, members: readonly Transcript[]): string[] {
   const { id, host, project, scripted, durationMs, tokens } = conversation;
-  const title = `${host}, ${scripted ? "scripted" : "typed"}, ${minutes(durationMs)}, ${tokens ?? "unknown"} tokens, ${project ?? "unknown project"}`;
+  const title = `${host}, ${scripted ? "scripted" : "typed"}, ${minutes(durationMs)}, ${tokens ?? "unknown"} tokens, ${cut(project ?? "unknown project", TEXT_LIMIT)}`;
   const headingOf = (part: number, parts: number) => `${id}${parts > 1 ? ` part ${part} of ${parts}` : ""}: ${title}\n`;
   const budget = BATCH_BYTES - Buffer.byteLength(headingOf(9999, 9999));
   const bodies: string[][] = [[]];
@@ -776,8 +818,13 @@ function main(): void {
   index.until = new Date(period.untilMs).toISOString();
   const files: SessionFiles = { active: [], older: [] };
   for (const dir of dirs) collectFiles(dir, period.sinceMs, files);
-  index.scanned = files.active.length;
-  const transcripts = files.active.map((file) => readTranscript(file, period, index)).filter((file) => file !== null);
+  const listed = new Set(files.active.map(({ path }) => path));
+  const transcripts = files.active.flatMap((listing) => {
+    const file = currentFile(listing, dirs, listed);
+    if (file === null) return [];
+    index.scanned++;
+    return readTranscript(file, period, index) ?? [];
+  });
   const related = relatedFiles(transcripts, files.older).map((file) => readTranscript(file, period, emptyIndex())).filter((file) => file !== null);
   const groups = groupConversations([...related, ...transcripts]);
   const width = Math.max(3, String(groups.length).length);
