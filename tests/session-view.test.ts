@@ -33,6 +33,7 @@ interface Conversation {
 interface Index {
   readonly since: string | null;
   readonly until: string | null;
+  readonly totals: { readonly conversations: number; readonly scripted: number; readonly uncountedTranscripts: number };
   readonly scanned: number;
   readonly compressedFiles: number;
   readonly unreadablePaths: readonly string[];
@@ -237,8 +238,9 @@ test("scripted runs are flagged from the Claude entrypoint and the Codex source"
     "codex-exec.jsonl": [codexMeta("e", { source: "exec" }), codexMessage("user", "Run", "2026-03-11T09:02:00Z")],
     "codex-typed.jsonl": [codexMeta("i"), codexMessage("user", "Run", "2026-03-11T09:03:00Z")],
   });
-  const { conversations } = read(root);
+  const { conversations, totals } = read(root);
   assert.deepStrictEqual(conversations.map(({ scripted }) => scripted), [true, false, true, false]);
+  assert.deepStrictEqual(totals, { conversations: 4, scripted: 2, uncountedTranscripts: 2 });
 });
 
 test("records outside the period add neither duration nor tokens", () => {
@@ -363,7 +365,7 @@ test("a file last written before the period is not read", () => {
   assert.deepStrictEqual([read(root).scanned, read(root).conversations], [0, []]);
 });
 
-test("the printed index puts each conversation on its own line", () => {
+test("the printed index puts its totals before its lists and each conversation on its own line", () => {
   const root = corpus("lines", {
     "a.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Go", { sessionId: "a" })],
     "b.jsonl": [claude("user", "2026-03-11T09:00:01Z", "Go", { sessionId: "b" })],
@@ -371,6 +373,7 @@ test("the printed index puts each conversation on its own line", () => {
   const { stdout } = spawnSync(process.execPath, [SCRIPT, ...PERIOD, root], { encoding: "utf8" });
   const entries = stdout.split("\n").filter((line) => line.startsWith('{"id":"c'));
   assert.deepStrictEqual(entries.map((line) => JSON.parse(line.replace(/,$/, "")).id), ["c001", "c002"]);
+  assert.match(stdout, /^"totals":\{"conversations":2,[^\n]*\n[\s\S]*^"batches":/m);
 });
 
 describe("an index larger than the pipe buffer", () => {

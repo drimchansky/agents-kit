@@ -35,7 +35,9 @@ Every transcript the run reads goes to the vendor of the host that runs it. That
     ```
 
     Leave out `--until` unless the argument named an end. On a non-zero exit, report the reason and stop. Read `index.json` down to `conversations`, and look up single conversations by ID later.
-5. **Estimate.** Print `Estimate: <n> conversations (<k> scripted), <b> scout runs, up to 20 deep reads`, with one scout run per entry in `batches`. Above 50 scout runs, ask whether to go on or to take a shorter period, and wait. At 50 or fewer, continue.
+5. **Estimate.** Print `Estimate: <n> conversations (<k> scripted), <b> scout runs, up to 20 deep reads`, with both counts from `totals` and one scout run per entry in `batches`. Above 50 scout runs, ask whether to go on or to take a shorter period, and wait. At 50 or fewer, continue.
+
+    For a shorter period, print its line as in step 1. Remove the run directory by its exact path and repeat from step 3, because the helper never replaces a view. When the new period starts after the recorded instant, say that the last-run marker will stay where it is.
 6. **GitHub question.** On every run, typed or model-invoked, ask one yes or no question of its own, before any scout starts and before any `gh` call. Neither the proposal nor the estimate answers it. Name the searches for PRs the authenticated login reviewed or authored, in every repository that login can read. Name the reads of those PRs, the window start from § *Review misses*, and the write of `.review-misses-last-run`.
 
 With no conversation in the period, skip both passes and go to § *Review misses*.
@@ -70,9 +72,16 @@ When the helper fails, times out or returns no valid report, report `skipped` wi
 
 ## Output
 
-1. **Repeats.** Find the previous report: among `session-findings-*` files under `~/.local/state/agents-kit/` with a date before today's in their name, take the latest date, and on it the file written last. Read a page with `node <kit-root>/scripts/session-report.ts data <page>`, and an earlier Markdown report directly. A finding repeats one of its findings when both the behavior and the cause match, whatever the wording. The same tool or lens alone is no match. Give a repeat that report's date.
+1. **Repeats.** Find the previous report: among `session-findings-*` files under `~/.local/state/agents-kit/` with a date before today's in their name, take the latest date, and on it the file written last. Read an earlier Markdown report directly. A page's data is one long line, so save it and print only what the comparison needs:
+
+    ```
+    node <kit-root>/scripts/session-report.ts data <page> > <run-directory>/previous.json
+    node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).findings.map((finding) => `${finding.behavior} | ${finding.cause}`).join("\n")' <run-directory>/previous.json
+    ```
+
+    A finding repeats one of its findings when both the behavior and the cause match, whatever the wording. The same tool or lens alone is no match. Give a repeat that report's date.
 2. **Redaction check.** Check every text that came from a transcript, marks, sentences and paths included. Replace credentials, secrets, tokens, personal data, proprietary payloads and sensitive path parts with `[redacted]`, or paraphrase. Write neither the findings file nor the page until every excerpt passes.
-3. **Findings file and page.** Write `<run-directory>/findings.json` in the form `./references/scripts/session-report.md` § *Findings file* gives. Put unscouted and unread conversations, uncertain points and the index's limits in their fields. Limits are unreadable, unrecognized and unidentified paths, compressed logs, unknown record types, and transcripts without token counts.
+3. **Findings file and page.** Write `<run-directory>/findings.json` in the form `./references/scripts/session-report.md` § *Findings file* gives. Put unscouted and unread conversations, uncertain points and the index's limits in their fields. Limits are unreadable, unrecognized and unidentified paths, compressed logs, unknown record types, malformed and undated records, and transcripts without token counts. A missing log directory is a limit too, because that host's conversations are absent. The helper names it on stderr. A missing `archived_sessions` alone is normal.
 
     ```
     node <kit-root>/scripts/session-report.ts render <run-directory>/findings.json --dir ~/.local/state/agents-kit [--review-misses <run-directory>/review-misses.json]

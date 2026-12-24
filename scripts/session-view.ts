@@ -136,6 +136,7 @@ interface Conversation {
 interface Index {
   since: string | null;
   until: string | null;
+  totals: { conversations: number; scripted: number; uncountedTranscripts: number };
   scanned: number;
   compressedFiles: number;
   unreadablePaths: string[];
@@ -153,7 +154,8 @@ const index = emptyIndex();
 
 function emptyIndex(): Index {
   return {
-    since: null, until: null, scanned: 0, compressedFiles: 0, unreadablePaths: [], unreadableDirs: [], unrecognizedPaths: [],
+    since: null, until: null, totals: { conversations: 0, scripted: 0, uncountedTranscripts: 0 },
+    scanned: 0, compressedFiles: 0, unreadablePaths: [], unreadableDirs: [], unrecognizedPaths: [],
     unidentifiedPaths: [], unknownTypes: {}, malformedRecords: 0, undatedRecords: 0, batches: [], conversations: [],
   };
 }
@@ -780,6 +782,10 @@ function main(): void {
     const conversation = describeConversation(members, `c${String(position + 1).padStart(width, "0")}`);
     index.conversations.push({ ...conversation, views: writeViews(renderViews(conversation, members), conversation.id, out) });
   }
+  index.totals = {
+    conversations: index.conversations.length, scripted: index.conversations.filter(({ scripted }) => scripted).length,
+    uncountedTranscripts: sumOf(index.conversations.map(({ uncountedPaths }) => uncountedPaths.length)),
+  };
   index.batches = packBatches(index.conversations.flatMap(({ views }) => views));
 }
 

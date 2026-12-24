@@ -258,7 +258,7 @@ Contract: `references/scripts/session-view.md`.
 
 **Why some Codex messages are split.** Codex puts editor context or referenced chats before the user's request in the same text. A plain cut showed only that context, as the user's words. The split takes the last `CODEX_REQUEST`, as Codex does, because a selected file can hold the marker too.
 
-**Why the prompts explain an interrupted subagent.** Claude writes the same `[Request interrupted by user]` when a coordinator stops its subagent. The record does not tell the two apart, so the helper shows it unchanged.
+**Why the prompts explain an interrupted subagent.** Claude writes the same `[Request interrupted by user]` when a coordinator stops its subagent. Codex writes `turn_aborted` with the reason `interrupted` in both cases too. Neither record tells the two apart, so the helper shows it unchanged.
 
 **Why long paths are shortened.** Worktree and scratch paths often fill the whole input limit. In one day of transcripts, 71% of file calls lost the file's name. A short input keeps its full path, because the folder can matter.
 

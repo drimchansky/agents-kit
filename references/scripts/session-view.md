@@ -19,6 +19,7 @@ The period is `[since, until)`. `<N>d` starts N times 24 hours before the helper
 stdout is one JSON object. Each top-level field starts its own line, and each batch and conversation takes one line, so a caller can read the head of the file or search for one conversation.
 
 - `since`, `until`: the exact period as UTC instants, or null when the period is invalid.
+- `totals`: how many `conversations` the index lists, how many of them are `scripted`, and how many `uncountedTranscripts` their `uncountedPaths` name.
 - `scanned`: how many files written since the period began the helper opened. This count and the diagnostics below leave out the older files it added.
 - `compressedFiles`: how many `.jsonl.zst` logs were written since the period began. Codex compresses a log after about a week, and the helper cannot read one, so its conversation is missing.
 - `unreadablePaths`, `unreadableDirs`: what it could not read. Treat the period as not fully covered when either has an entry. A directory that does not exist gets a warning only, since a host may not be installed.
