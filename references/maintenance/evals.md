@@ -40,7 +40,9 @@ ReviewBench setup, 25 pull requests, one review each:
     node scripts/review-bench.ts compare <result set> <earlier result set>
     ```
 
-    `review` prints the result set's name. Each command continues where it stopped when it is repeated. Every `check:` line of `judge` names a finding that may miss its match, so read them all.
+    `review` prints the result set's folder. Pass only its last part, such as `codex-971c9598d852`, to `judge` and `compare`. Each command continues where it stopped when it is repeated. Every `check:` line of `judge` names a finding that may miss its match, so read them all.
+
+    `judge` skips a review that it has scored. To score one again after a correction, rename its `judged/` folder and repeat `judge`. After a change to the conversion, move its `findings.json` aside too. Leave a `findings.json` that you corrected by hand in place, because `judge` reuses it.
 4. Add the run to this file: a row in the ranking, an entry under § *Runs*, and its counts per pull request. State every difference from the setup.
 
 A gap below about 7 points can be chance with 25 pull requests and one iteration. `compare` can call a smaller gap "larger than chance", because its interval covers the choice of pull requests and not how much a repeated run varies. It says so about high or medium severity in runs 3 and 6, which had the same setup.
@@ -248,4 +250,4 @@ Real problems found, with high and medium severity in brackets, and valid findin
 
 ## Saved data
 
-The replies, findings and judgments are on the maintainer's machine, under `~/.local/state/agents-kit/review-bench/64281f31df0863f584544d481463d9efe14d8dfb/results/`. The changed scripts of runs 5 to 8 are in `harness/` next to `results/`. The results quote the answer key, so no review may read them. If they are gone, this file still holds the scores, and a new run needs only the setup above.
+The replies, findings and judgments are on the maintainer's machine, under `~/.local/state/agents-kit/review-bench/64281f31df0863f584544d481463d9efe14d8dfb/results/`. The changed scripts of runs 5 to 8 are in `harness/` next to `results/`. The results quote the answer key, so no review may read them. If they are gone, this file still holds the scores, and a new run needs only the setup above. `compare` then cannot read the earlier run, so compute the gap and its interval from the counts per pull request. In each redraw, a run's score is its problems found divided by the known problems, each summed over the drawn pull requests.
