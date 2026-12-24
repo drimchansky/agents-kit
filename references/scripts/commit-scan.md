@@ -17,7 +17,7 @@ stdout holds the lines below, and never the content of an added line:
 - `secret <file> <line>`: an added line that looks like a credential, at its line in the staged file.
 - `debug <file> <line>`: an added line that looks like a debug statement or commented-out code.
 
-Git quotes a path that holds a tab, newline, quote or backslash. The scan prints that quoted form. Paths with other characters, spaces included, appear unquoted.
+Git quotes a path that holds a double quote, a backslash or a control character such as a tab or newline. The scan prints that quoted form. Other paths, including those with spaces or non-ASCII characters, appear unquoted.
 
 With nothing staged, a completed scan prints nothing.
 
