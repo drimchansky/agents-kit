@@ -6,7 +6,7 @@ sh <kit-root>/scripts/heavy-launch.sh --label <text> --receipt <absolute-path> [
 
 Run one command through the [heavy-run queue](../workflow/heavy-runs.md). The launcher checks the queue's tooling, starts [`heavy-run.ts run`](./heavy-run.md) and decides whether to run the command directly instead. It needs a POSIX `sh` and takes the kit root from its own location.
 
-`--label`, `--receipt` and `--log` have the helper's meaning. Create the receipt's private directory first and remove it after collection. Don't launch with a receipt path that already exists. The helper refuses it, and an earlier refusal left at that path would then authorize a direct run.
+`--label`, `--receipt` and `--log` have the helper's meaning. Create the receipt's private directory first and remove it after collection. Give each launch an unused receipt path. The launcher refuses one that already exists, because an earlier refusal left there would otherwise authorize a direct run.
 
 The command keeps its working directory, environment, argument boundaries, standard streams and numeric exit status. The launcher writes nothing to stdout.
 
@@ -29,6 +29,7 @@ These are the only cases that run the command outside the queue. The first two u
 ## Exit status
 
 - A usage error starts nothing, writes the expected form to stderr and returns 125.
+- An existing receipt path starts nothing, writes `heavy-launch: receipt already exists at <path>` to stderr and returns 125. The launcher checks the path only after the queue's tooling passes, because a direct run without that tooling uses no receipt.
 - After a fallback, the status is the fallback's own.
 - Otherwise the status is the [helper's](./heavy-run.md), including 125 without a fallback line.
 

@@ -490,6 +490,10 @@ A background command starts with SIGINT ignored until Node resets signal disposi
 
 **Why a probe killed by a signal ends the launcher.** A launcher that inherited SIGINT or SIGHUP as ignored survives a group signal, but the Node probe resets its dispositions and dies. Reading that as a failed probe would run the command outside the queue after a cancellation. The launcher therefore exits with the probe's status when it is 129, 130 or 143.
 
+**Why the helper waits before it settles a `not-started` result.** A group signal during startup can also kill the `ps` that admission runs, or the new runner before it leaves the group. The helper can see that failure before its event loop delivers its own copy of the signal. A receipt written at that point would name no cancellation. A launcher that inherited the signal as ignored would then run the command directly. The helper therefore gives its event loop two turns first. One is not enough, because a wait that starts while the loop polls ends before the next poll.
+
+**Why an existing receipt path is refused.** The launcher cannot tell from a receipt which invocation wrote it. An earlier refusal would authorize a direct run, and an earlier success would hide that nothing ran. The check follows the preflight, so a missing helper or unusable Node still runs the command directly. The link test catches a dangling symlink, which the helper would refuse too.
+
 **Why the fallback reason is joined into one line.** A helper reason can span lines, for example when `ps` fails and its stderr follows the error. The caller repeats the fallback line in its reply and tests match it as one line.
 
 **Why it clears its traps before the last check.** A signal that arrives before the traps are cleared is recorded and suppresses the fallback. One that arrives later ends the launcher. Checking first would leave a gap in which a recorded signal still starts the command.

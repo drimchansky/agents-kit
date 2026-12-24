@@ -1236,6 +1236,7 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
     control.signal.throwIfAborted();
     ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions, logs }));
   } catch (error) { result = failure(error); }
+  for (let turn = 0; turn < 2 && result.launch === "not-started"; turn++) await new Promise(resolve => setImmediate(resolve));
   let unlisted: unknown = null;
   const conclude = (state: State) => {
     unlisted = null;

@@ -3221,8 +3221,10 @@ try {
       const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
       const launch = (argv: string[]) => ["run", "--label", "unit", "--receipt", f.receipt, "--", ...argv];
       const decide = async (status: number, argv: string[]) => {
-        const env = { ...f.options.env, PATH: nodeShim(mkdtempSync(join(f.home, "decide-")), refusedHelper(status)) };
-        const result = await exec("/bin/sh", [queueLauncher, ...launch(argv).slice(1)], { ...f.options, env, encoding: "utf8" });
+        const directory = mkdtempSync(join(f.home, "decide-"));
+        const decided = join(directory, "receipt.json");
+        const env = { ...f.options.env, PATH: nodeShim(directory, refusedHelper(status, `cp '${f.receipt}' "$2"`)) };
+        const result = await exec("/bin/sh", [queueLauncher, "--label", "unit", "--receipt", decided, "--", ...argv], { ...f.options, env, encoding: "utf8" });
         return [result.status, result.stderr];
       };
       const receipt = () => [read(f.receipt).complete, read(f.receipt).launch, read(f.receipt).cancellation];
@@ -3513,6 +3515,35 @@ process.exitCode = await run({ label: "held registration conclude", receipt, arg
       handle.child.kill("SIGKILL");
       await handle.done;
     }
+  });
+
+  test("a SIGINT that arrives with the runner's death before permission is recorded as a cancellation", bounded, async t => {
+    const f = fixture(t);
+    const script = join(f.home, "interrupted-registration.mjs");
+    writeFileSync(script, `import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const { fork } = childProcess;
+let exited;
+childProcess.fork = (...args) => {
+  const child = fork(...args);
+  exited = new Promise(resolve => child.once("exit", resolve));
+  let events = 0;
+  for (const event of ["exit", "disconnect"]) child.once(event, () => { if (++events === 2) process.kill(process.pid, "SIGINT"); });
+  return child;
+};
+syncBuiltinESMExports();
+const { run } = await import(${JSON.stringify(pathToFileURL(helper).href)});
+const [receipt, marker] = process.argv.slice(2);
+process.exitCode = await run({ label: "interrupted", receipt, argv: [process.execPath, "-e", "require('node:fs').writeFileSync(process.argv[1],'started')", marker] }, { barrier: async (stage, pid) => {
+  if (stage !== "ready") return;
+  process.kill(pid, "SIGKILL");
+  await exited;
+} });
+`);
+    const result = await start(f, script, [f.receipt, f.marker]);
+    assert.deepEqual([result.code, existsSync(f.marker)], [130, false], result.stderr);
+    assert.deepEqual(receiptFields(read(f.receipt)), [true, "not-started", null, null, "SIGINT"]);
+    assert.equal(read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json")).terminal[0].cancellation, "SIGINT");
   });
 
   test("runner death at the registered barrier before start permission returns 125 not-started", bounded, async t => {

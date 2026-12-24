@@ -78,7 +78,7 @@ The launcher makes this decision, so never rerun the command yourself. It runs t
 
 Before that run it writes `heavy-run queue unavailable: <reason>` to stderr. Include that exact line beside the run in your reply. The collected status then belongs to the direct run.
 
-Without that line, status 125 is final. A child exit of 125, an interrupted receipt, an unknown launch, or cancellation supplies no retry authorization. The one exception is a `heavy-launch: expected` diagnostic. It means nothing started, so correct the invocation and launch it.
+Without that line, status 125 is final. A child exit of 125, an interrupted receipt, an unknown launch, or cancellation supplies no retry authorization. The two exceptions are the diagnostics `heavy-launch: expected` and `heavy-launch: receipt already exists`. Both mean nothing started, so correct the invocation or give it a fresh receipt path, then launch it.
 
 The direct run can itself be long-running and stays in the same command session. With `--managed-fallback` it runs under the [direct launcher](../scripts/direct-run.md) after a refused launch. Match its notices to the `run-ids` file beside the receipt, and apply [direct cancellation](../scripts/direct-run.md#cancellation). If stderr shows `heavy-launch: managed fallback unavailable` or a failed preflight, arm the [manual watch](./delegated-waiting.md#manual-watch) for the run.
 

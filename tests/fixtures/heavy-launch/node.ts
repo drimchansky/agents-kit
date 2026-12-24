@@ -8,4 +8,4 @@ export function nodeShim(directory: string, branches: string) {
   return bin + delimiter + process.env.PATH;
 }
 
-export const refusedHelper = (status: number) => `*"/heavy-run.ts run") exit ${status} ;;`;
+export const refusedHelper = (status: number, writeReceipt = ":") => `*"/heavy-run.ts run") while [ "$1" != --receipt ]; do shift; done; ${writeReceipt}; exit ${status} ;;`;

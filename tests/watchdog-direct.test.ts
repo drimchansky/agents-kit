@@ -36,11 +36,11 @@ function managedLaunch({ file, options }: ReturnType<typeof fixture>, route: "di
   };
   if (route === "queue") return { env, program: queued };
   if (route === "direct") return { env, program: recipe(directGuide, "scripts/direct-run.ts") };
-  writeFileSync(env.receipt, JSON.stringify({
+  writeFileSync(file("refusal"), JSON.stringify({
     id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, launch: "not-started",
     reason: "refused", code: null, signal: null, cancellation: null
   }));
-  env.PATH = nodeShim(options.cwd, refusedHelper(125));
+  env.PATH = nodeShim(options.cwd, refusedHelper(125, 'cp "$HOME/refusal" "$2"'));
   return { env, program: recipe(heavyGuide, "--managed-fallback") };
 }
 

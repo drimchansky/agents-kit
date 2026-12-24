@@ -152,6 +152,10 @@ if ! heavy_launch_strips_types; then
   heavy_launch_report "node cannot strip TypeScript types"
   exec "$@"
 fi
+if [ -e "$heavy_launch_receipt" ] || [ -L "$heavy_launch_receipt" ]; then
+  printf '%s\n' "heavy-launch: receipt already exists at $heavy_launch_receipt" >&2
+  exit 125
+fi
 
 eval "set -- $heavy_launch_logs -- \"\$@\""
 
