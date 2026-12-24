@@ -18,7 +18,7 @@ Creating an assigned directory and removing it under § *Cleanup* count as launc
 
 ## Agent rules
 
-- Write and remove scratch files only inside the assigned directory. Exception: when a browser server can write a file only in its own temporary directory, save it there. Then move it into the assigned directory by exact path.
+- Write and remove scratch files only inside the assigned directory. Exception: save browser files as `./browser-tools.md` § *Act and verify* says.
 - When the scratch directory is `none (<reason>)`, create no scratch files.
 - Delete by exact path, never by glob at the shared scratch root.
 - Create links with `ln -sn`, so an existing link at the destination fails instead of being followed into its target.
@@ -27,7 +27,7 @@ Creating an assigned directory and removing it under § *Cleanup* count as launc
 
 A reviewer, verifier, or probe creates no file, directory, or symlink inside any worktree through its own commands. This covers saved diffs, extracted trees, links, and reproduction scripts. Only output from verification scripts a reviewer's or verifier's packet permits may be written at the effective root (`../engineering/review.md` § *Verification Scripts*).
 
-An executor edits its effective root under `./executor-contract.md` § *Execution boundaries* and keeps its scratch files in the assigned directory.
+An executor edits its effective root under `./executor-contract.md` § *Execution boundaries* and follows § *Agent rules* for its scratch files.
 
 A tester follows `./tester-contract.md` § *Test edits and checks* for work-product writes and keeps its case draft in assigned scratch.
 
