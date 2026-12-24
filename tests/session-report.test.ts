@@ -71,7 +71,7 @@ function section(html: string, id: string): string {
 test("markup and script from a transcript show as text everywhere in the page", () => {
   const hostile = `<script>alert("x")</script> & <img src=x onerror='go()'>`;
   const shown = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;img src=x onerror=&#39;go()&#39;&gt;";
-  const entry = missed(hostile, { reason: hostile, paths: [hostile], marks: [hostile] });
+  const entry = missed(`c007 ${hostile}`, { reason: hostile, paths: [hostile], marks: [hostile] });
   const { html } = render(findings({
     period: { since: "2026-03-10T20:00:00Z", until: "2026-03-11T20:00:00Z", source: hostile },
     findings: [finding({ lens: "kit", behavior: hostile, cause: hostile, consequence: hostile, nextStep: hostile, rule: hostile, excerpt: hostile, locators: [`${hostile}:1`] })],
@@ -162,7 +162,8 @@ test("a second page on one date adds its time and keeps the first", () => {
 test("an invalid findings file leaves no page and exits 1 with its problems", () => {
   const period = (since: string, until = "2026-03-11T20:00:00Z") => findings({ period: { since, until, source: "From the argument 1d" } });
   const located = (locator: string) => findings({ findings: [finding(), finding({ locators: ["/logs/a.jsonl:12", locator] })] });
-  const twice = { ...(findings() as { coverage: object }).coverage, markedConversations: 4 };
+  const covered = (extra: object) => ({ ...(findings() as { coverage: object }).coverage, ...extra });
+  const twice = covered({ markedConversations: 4 });
   const cases: [unknown, RegExp][] = [
     ["{", /is not JSON/],
     [{}, /date must be[\s\S]*findings must be a list/],
@@ -177,6 +178,12 @@ test("an invalid findings file leaves no page and exits 1 with its problems", ()
     [findings({ unscouted: [] }), /unscouted must list 1 conversation/],
     [findings({ unread: [missed("c1"), missed("c2")] }), /unread must list 1 conversation/],
     [findings({ coverage: twice, unread: [missed("c007"), missed("c007, the parser fix")] }), /unread names c007 more than once/],
+    [findings({ unread: [missed("the parser fix")] }), /unread\[0\]\.conversation must start with the index's ID/],
+    [findings({ coverage: twice, unread: [missed("c007"), missed("The parser fix, c007")] }), /unread\[1\]\.conversation must start with the index's ID/],
+    [findings({ coverage: covered({ scripted: 10 }) }), /coverage\.scripted must not be above coverage\.conversations/],
+    [findings({ coverage: covered({ markedConversations: 10, deepRead: 9 }) }), /coverage\.markedConversations must not be above coverage\.conversations/],
+    [findings({ coverage: covered({ marked: { kit: 1, workflow: 0, mistake: 4, cost: 0, other: 0 } }) }), /coverage\.marked\.mistake must not be above coverage\.markedConversations/],
+    [findings({ findings: [finding(), finding({ conversations: 10 })] }), /findings\[1\]\.conversations must not be above coverage\.conversations/],
     [period("2026-03-12T20:00:00Z"), /period\.since must be before period\.until/], [period("2026-03-11T20:00:00Z"), /period\.since must be before period\.until/],
     [period("2026-03-10"), /period\.since must be a real date and time with its zone/], [period("2026-03-10T20:00:00"), /period\.since must be a real date/],
     [period("2026-02-30T20:00:00Z"), /period\.since must be a real date/], [period("2026-03-10T20:00:00Z", "March 11, 2026"), /period\.until must be a real date/],
@@ -209,11 +216,11 @@ test("a malformed review-miss report leaves no page and exits 1 with each proble
 
 test("an earlier page that render would refuse today still gives its data", () => {
   const { page, html } = render(findings());
-  const changes = [['"scouted":8', '"scouted":6'], ['"/logs/a.jsonl:12"', '"f2:12"'], ['"until":"2026-03-11T20:00:00Z"', '"until":"2026-03-09"']];
+  const changes = [['"scouted":8', '"scouted":6'], ['"/logs/a.jsonl:12"', '"f2:12"'], ['"until":"2026-03-11T20:00:00Z"', '"until":"2026-03-09"'], ['"scripted":4', '"scripted":40'], ['"c007"', '"the parser fix"']];
   writeFileSync(page, changes.reduce((text, [from, to]) => text.replace(from, to), html));
   const { status, stdout } = run(["data", page]);
-  const { coverage, findings: [{ locators }], period } = JSON.parse(stdout);
-  assert.deepStrictEqual([status, coverage.scouted, locators, period.until], [0, 6, ["f2:12"], "2026-03-09"]);
+  const { coverage, findings: [{ locators }], period, unread: [{ conversation }] } = JSON.parse(stdout);
+  assert.deepStrictEqual([status, coverage.scouted, coverage.scripted, locators, period.until, conversation], [0, 6, 40, ["f2:12"], "2026-03-09", "the parser fix"]);
 });
 
 test("a page without findings data exits 1, and bad usage or an unreadable file exits 2", () => {

@@ -185,13 +185,27 @@ function listProblems({ coverage, unscouted, unread }: Report): string[] {
     ["unscouted", unscouted, coverage.conversations - coverage.scouted], ["unread", unread, coverage.markedConversations - coverage.deepRead],
   ];
   return lists.flatMap(([name, listed, left]) => {
-    const ids = listed.map(({ conversation }) => /^c\d+/.exec(conversation)?.[0] ?? conversation);
-    const repeated = new Set(ids.filter((id, position) => ids.indexOf(id) !== position));
+    const ids = listed.map(({ conversation }) => /^c\d+/.exec(conversation)?.[0]);
+    const repeated = new Set(ids.filter((id, position) => id && ids.indexOf(id) !== position));
     return [
       ...(listed.length === left ? [] : [`${name} must list ${plural(left, "conversation")} to match the coverage counts (got ${listed.length})`]),
+      ...ids.flatMap((id, position) => id ? [] : [`${name}[${position}].conversation must start with the index's ID, such as c012`]),
       ...[...repeated].map((id) => `${name} names ${id} more than once`),
     ];
   });
+}
+
+function countProblems({ coverage, findings }: Report): string[] {
+  const { conversations, markedConversations, marked, scripted } = coverage;
+  const above = (whole: string, limit: number, counts: readonly [string, number][]) =>
+    counts.filter(([, count]) => count > limit).map(([field]) => `${field} must not be above ${whole}`);
+  return [
+    ...above("coverage.conversations", conversations, [
+      ["coverage.scripted", scripted], ["coverage.markedConversations", markedConversations],
+      ...findings.map((finding, position): [string, number] => [`findings[${position}].conversations`, finding.conversations]),
+    ]),
+    ...above("coverage.markedConversations", markedConversations, (Object.keys(LENSES) as Lens[]).map((lens) => [`coverage.marked.${lens}`, marked[lens]])),
+  ];
 }
 
 function renderProblems(report: Report): string[] {
@@ -202,6 +216,7 @@ function renderProblems(report: Report): string[] {
     ...(loose.length === 0 && Date.parse(period.since) >= Date.parse(period.until) ? ["period.since must be before period.until"] : []),
     ...findings.flatMap(({ locators }, position) => locators.every((locator) => /[\\/].*:[1-9]\d*$/s.test(locator)) ? [] :
       [`findings[${position}].locators must give a transcript's path and a line above zero`]),
+    ...countProblems(report),
     ...listProblems(report),
   ];
 }
