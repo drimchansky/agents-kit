@@ -14,7 +14,7 @@ Spot-checking a prior `met` goal (drift or resume): open the file or run the com
 
 For each affected deployable target, inspect repository instructions, manifests, CI/release configuration, and dependency consumers. Resolve the repository, expected source/build identity, preprod and prod environments, Argo CD application/context, Kubernetes context/namespace/workload, and frontend URL where applicable. A library change includes deployed consumers affected by that change. A mixed repository is resolved per affected target, not by its repository label.
 
-A per-PR preview deployment is a preproduction environment. Its expected release is the commit its preview job built from the PR's final code. That is often the PR's merge commit, even when the plan names the head. A preview check stays evidence after the PR merges or the base branch moves. It lapses when a push changes the PR's code. A preview removed because its PR closed is `not applicable` from then on, citing that cleanup. A production check counts while the deployed commit contains the PR's merge.
+A per-PR preview deployment is a preproduction environment. Its expected release is the commit its preview job built from the PR's final code. That is often the PR's merge commit, even when the plan names the head. A preview check stays evidence after the PR merges or the base branch moves. It lapses when a push changes the PR's code. A preview removed because its PR closed is `not applicable` from then on, citing that cleanup. A goal visible only on previews that has not passed by then stays `pending live` until it passes on a later PR's preview whose build contains this PR's merge, so merging early does not waive the check. A production check counts while the deployed commit contains the PR's merge.
 
 Relevant configured runbook entries can supply mapping evidence (`../workflow/runbook.md`). Stored observations do not satisfy the live checks below.
 
@@ -32,7 +32,7 @@ Tag such a goal `met` only when its Acceptance entry cites a passed check that e
 
 Before parking a goal as `pending live`, exercise its main outcome locally on the delivered code wherever that is possible, so a broken goal cannot park. Earlier local evidence on the same code counts. A local failure makes the goal `unmet`. A `pending live` entry cites the local evidence, or why the outcome cannot be reached locally.
 
-Until a live check passes, tag the goal `pending live`, `(external)` or not, and park at `in-review`. A reported confirmation is not a passed check. A check that fails on a goal makes that goal `unmet`. When the plan's checks name no goals, match goals to checks yourself and add a journey leg where none fits.
+Until a live check passes, tag the goal `pending live`, `(external)` or not, and park at `in-review`. A reported confirmation is not a passed check. When the plan names the user as verifier, observe the check read-only in their signed-in browser session, and ask them to perform any write it needs (`../workflow/browser-tools.md`). A check that fails on a goal makes that goal `unmet`. When the plan's checks name no goals, match goals to checks yourself and add a journey leg where none fits.
 
 ## Observe each applicable environment
 
