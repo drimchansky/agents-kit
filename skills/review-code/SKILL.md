@@ -172,7 +172,7 @@ Read the links Setup extracted:
 
 - Read each `counterpart:` diff file at its named head, as a reviewer does (`./references/workflow/reviewer-contract.md` § *Launch packet*).
 - Fetch the other GitHub links through `gh` and the links marked `fetch` concurrently, or one native probe batching the retrieval per `./references/workflow/agent-fanout.md`, and merge what comes back into the review context. Leave links marked `no fetch` unfetched. <!-- cold -->
-- Record a link that cannot be accessed under **Inaccessible context** with the URL and reason. Do not fabricate what is behind it.
+- Record links under **Inaccessible context** as `./references/workflow/reviewer-contract.md` § *The return* defines that field. Do not fabricate what is behind them.
 
 Launch verification scripts per `./references/engineering/review.md` § *Verification Scripts*, always, unless the caller substitutes its own evidence, the PR form's checks stand in for them, or a Setup PR lookup returned a fork PR (`isCrossRepository` true, any state): as soon as the reviewed set is determined, start them over it and review while they run; failures and warnings land as findings before output.
 `./references/workflow/agent-fanout.md` fixes the route a candidate raised there settles by. <!-- cold -->
