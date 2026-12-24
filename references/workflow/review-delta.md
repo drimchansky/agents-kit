@@ -56,29 +56,36 @@ Otherwise, check the newest link not at the current head and its chain in this o
 - `<earlier> is not an ancestor of <later>`: a link head is not an ancestor of the next head or of the current head.
 - `chain does not reach a full review`: following the chain back finds no full link.
 
-After the walk takes a link, a failed threads read under § *Earlier findings* still makes the run full, as `read failed (review threads: <reason>)`.
+After the walk takes a link, the threads read under § *Earlier findings* can still make the run full:
 
-That read can also show a defect the chain missed. The run is full, as `finding outside the delta (<file:line | review by <login>>)`, when a thread or review body meets every condition below:
-
-- Another login wrote it after the `submittedAt` of the taken chain's full link. A thread counts only while unresolved.
-- It reports a defect in code that the delta's diff, `<prev-head>...<head-sha>`, does not change.
-- The defect would be Critical or Major if true (`../engineering/review.md` § *Calibrate Severity*). Judge the claim's text, because other reviewers' comments carry no marker.
-
-The full review this causes becomes the chain's newer full link once posted, so each report costs one full pass.
+- `read failed (review threads: <reason>)`: that read failed.
+- `finding outside the delta (<file:line | review by <login>>)`: § *Outside reports* keeps a report. Name the first one, because **Summary** lists them all.
 
 On the PR form and under `review-pr-loop` context, a missing, non-OPEN, or unreadable PR and a failed base fetch stop the review instead (`../../skills/review-code/SKILL.md` § *Setup*).
 
+## Outside reports
+
+Another login can report a serious defect that the chain missed, in code this delta would not read. The run is then full and checks the report itself. § *Earlier findings* **Read** already fetched the threads and review bodies.
+
+- **Set.** Take each unresolved thread whose first comment another login wrote, and each defect that a review body of theirs reports. Leave out general PR comments. They carry no anchor, commit or resolved state, so a handled one looks the same as an open one.
+- **Cutoff.** Drop a report submitted before the login's newest full link, because that review normally had it in context. Take the newest by `submittedAt` that names the current merge-base, at the current head or an ancestor of it, whichever chain the walk took. Date a thread by the `submittedAt` of the review its first comment's `reviewId` names, because `createdAt` is when a pending comment was drafted. Use `createdAt` only without that review. A report submitted while the full review ran is dropped unseen, because the link records only when the review was posted. Under `review-pr-loop`, also drop each report the loop supplies as already read.
+- **Code.** Keep a report only when its code is unchanged by the delta's diff, `<prev-head>...<head-sha>`, and by every commit since the report. The chain or this delta reads each such change. A thread's `isOutdated` shows a later change. For a review body, run `git diff <oid>...<head-sha> -- <path>` from that review's `commit.oid`. When that commit is missing from the checkout, count the code as unchanged.
+- **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one labeled `(Pre-existing)`, or outside the PR's changed files and their blast radius, because the PR does not own it.
+- **New.** Drop a report that makes the same claim as a finding **Send** carries, matched as **Supersede** matches copies. A delta already rechecks that finding.
+- **Check.** Send each report left in the packet's `earlier findings:` line, marked `outside report by <login>`. The full review also sends and settles the login's own findings there, because it would otherwise lose the recheck a delta makes. Apply **Verify** to both. An outside report still present joins **Findings** as this review's own, unless an entry there already makes its claim. Give each report's outcome in **Summary**.
+- **End.** Once posted, the full review is the newest full link, so a report normally costs one full pass. A full review that posts nothing moves no cutoff, so the same report makes the next run full again. The loop avoids that repeat within its own run by supplying the reports it already read.
+
 ## Earlier findings
 
-A delta review carries forward the authenticated login's earlier Critical/Major findings on the PR, whichever review posted them.
+A delta review carries forward the authenticated login's earlier Critical/Major findings on the PR, whichever review posted them. So does a full review that § *Outside reports* causes.
 
 - **Read.** Fetch review threads with `node <kit-root>/scripts/pr-comments.ts <PR-URL>`, reading its JSON per `../scripts/pr-comments.md`. Take review bodies from the PR's `reviews`. Missing tools, a failed read, `paginationComplete: false`, or incomplete thread comments count as a failed threads read.
 - **Set.** Take each thread whose first comment the login wrote and each entry in a body of the login's reviews. Keep those that open with the GitHub marker for Critical or Major (`../engineering/review.md` § *Finding markers*). Drop entries labeled `(Pre-existing)` after the marker. Drop CI entries, whose locator is a check name rather than a `file:line` or tracked path.
 - **Supersede.** When a later review of the login's posted the same finding again, the earlier copy is superseded. Match copies as `../../skills/review-pr-loop/SKILL.md` § *The pass* step 5 **Dedupe** matches entries. Send only the latest copy, so the run lists each finding once.
-- **Send.** On every delta pass, send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line. Send each one whether or not its thread is resolved or its anchored lines changed.
+- **Send.** On each of these passes, send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line. Send each one whether or not its thread is resolved or its anchored lines changed.
 - **Verify.** The reviewer returns each sent finding as fixed, still present, or not a defect. The session checks each `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`, a single reviewer included. Every other sent finding counts as still present, including one a return omits or marks any other way.
 - **Pre-existing.** Drop a finding still present when `../engineering/review.md` § *Pre-existing findings* covers it at the current merge-base, as **Set** drops one already labeled. The defect can reach the base branch through another change, and the PR then no longer owns it. Keep the finding when that check is unclear.
-- **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread.
+- **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread. When the review raised the same defect itself, matched as **Supersede** matches copies, keep only the earlier finding. If the new entry's severity is higher and it is not labeled `Pre-existing`, keep only that entry.
 - **Approval.** Both groups count as standing findings under `../engineering/review.md` § *Approval Bar* until withdrawn.
 
 ## Verifier batches

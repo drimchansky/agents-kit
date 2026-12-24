@@ -59,10 +59,10 @@ Launch verifiers under `./references/workflow/verify-pipeline.md` § *Verify sco
 
 Lists, not tables.
 
-- **Summary:** restate the review assessment after verification, even with no findings. Apply `./references/engineering/review.md` § *Approval Bar* to **Review pass**, **Divergence** and the remaining findings, including any re-entered finding unless **Withdrawn**. Keep the health verdict for `paths`.
+- **Summary:** restate the review assessment after verification, even with no findings. Restate each outside report's outcome, updated by its verdict. Apply `./references/engineering/review.md` § *Approval Bar* to **Review pass**, **Divergence** and the remaining findings, including any re-entered finding unless **Withdrawn**. Keep the health verdict for `paths`.
 - **Evidence:** forward the review field unchanged.
 - **Batches** and **Verified:** per `./references/workflow/verify-pipeline.md` § *Output: Batches and the Verified line*; `Batches` takes the whole reviewed object as its no-anchor locator and carries one entry per distinct claim with its `cited by k/N` marker. Batches is the only render of the findings: no separate Findings list follows it.
-- **Still open** (only under a delta with any): forwarded from the review phase unverified, as `review-code` specs it.
+- **Still open** (only with any): forwarded from the review phase unverified, as `review-code` specs it.
 - **Cross-check** (only with `-x`), **Improvements**, **Inaccessible context** (only if any), **Delta refused** (only when `-i` was refused): forwarded from the review phase as `review-code` specs them. Improvements pass through unverified.
 - **Reviewed:** the provenance line exactly as `review-code` specs it, in its kind's form; `/publish-pr-review` reads it to anchor and to pick its currency-check base.
 - **Review pass** and **Divergence:** forwarded from the review phase as `review-code` specs each.
