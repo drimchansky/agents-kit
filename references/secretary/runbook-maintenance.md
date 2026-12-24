@@ -105,7 +105,7 @@ After a review, render these blocks as lists, in order:
 
 Repeat no credential value from the reply or a source; name its location instead.
 
-After an apply, report its `Secretary:` outcome, its recorded `apply-result` outcome and seq, **Proposals**, **Pending**, and **Blockers**. Without a recorded result, say so instead. **Proposals** renders each revision this apply recorded as the review report's **Proposals** block does. Under **Pending**, mark each accepted revision left unapplied, as `../../skills/start-secretary/SKILL.md` § *Startup* step 4 does, and each obsolete one.
+After an apply, report its `Secretary:` outcome, its recorded `apply-result` outcome and seq, **Proposals**, **Pending**, and **Blockers**. Without a recorded result, say so instead. **Proposals** renders each revision this apply recorded as the review report's **Proposals** block does. Under **Pending**, mark each accepted revision left unapplied, as `../../skills/start-secretary/SKILL.md` § *Startup* step 4 does. Mark each obsolete one with its reason, and recommend `reject <proposal>@<revision>` instead of re-sending `accept`, because that apply would hold again while the file is there.
 
 Name each revision whose `apply-result` in this run is `applied`, with its target, or state that nothing was applied. A decision names `<proposal>@<revision>` in your message or through its question under `../../skills/start-secretary/SKILL.md` § *Decisions*; every other proposal stays pending.
 
