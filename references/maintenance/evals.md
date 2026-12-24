@@ -17,9 +17,9 @@ ReviewBench setup, 25 pull requests, one review each:
 | 7    | Claude Code's `/code-review` | Opus 5.6 at xhigh     | none       | 32%                 | 50%                     | 92%                   | 11.6            | $2.07       | 2   |
 
 - **Opus 5.6 on Claude Code beats both GPT models on Codex** by more than chance, in every pairing of ranks 1 to 3 with ranks 4 to 6.
-- **Opus at high against xhigh is open.** High is 2.6 points behind run 6, which can be chance, and 7.0 behind run 3. It costs about a quarter less.
+- **Opus at high against xhigh is open.** High is 2.6 points behind run 6, which can be chance, and 7.0 behind run 3, whose findings were converted differently. It costs about a quarter less.
 - **GPT-6.3 Astra at high and GPT-6.2 Sol at xhigh are level.** Astra uses about a third fewer tokens.
-- **The same setup does not repeat exactly.** Runs 3 and 6 differ by 4.4 points, runs 4 and 7 by 0.3.
+- **The same kit, model and effort do not score the same twice.** Runs 3 and 6 differ by 4.4 points, less than 2 of them from a different conversion of the findings. Runs 4 and 7 differ by 0.3.
 
 ## Repeat an eval
 
@@ -45,7 +45,7 @@ ReviewBench setup, 25 pull requests, one review each:
     `judge` skips a review that it has scored. To score one again after a correction, rename its `judged/` folder and repeat `judge`. After a change to the conversion, move its `findings.json` aside too. Leave a `findings.json` that you corrected by hand in place, because `judge` reuses it.
 4. Add the run to this file: a row in the ranking, an entry under § *Runs*, and its counts per pull request. State every difference from the setup.
 
-A gap below about 7 points can be chance with 25 pull requests and one iteration. `compare` can call a smaller gap "larger than chance", because its interval covers the choice of pull requests and not how much a repeated run varies. It says so about high or medium severity in runs 3 and 6, which had the same setup.
+A gap below about 7 points can be chance with 25 pull requests and one iteration. `compare` can call a smaller gap "larger than chance", because its interval covers the choice of pull requests and not how much a repeated run varies. It says so about high or medium severity in runs 3 and 6, which had the same kit, model and effort. Their different conversions of the findings may be part of the reason.
 
 ### Changes to the scripts
 
@@ -99,7 +99,7 @@ Runs 5 to 8 were made together to compare models and efforts on one kit commit.
 - **Host and reviewer:** Codex 0.179.0, `gpt-6.2-sol` at xhigh
 - **Iterations:** 1 per pull request; 25 counted out of 32. In the other 7 attempts, Sol ended within seconds, before it had seen any code. It offered a "defensive" review or said that it could not complete one. Run 4 had no such attempt.
 - **Results:** 123 of 342 real problems (36%), 16 of 35 high (46%), 82 of 163 high or medium (50%), 335 of 397 findings valid (84%). Critical and Major findings alone: 94 of 342 (27%) and 73 of 163 (45%).
-- **Against run 4, the same setup:** 0.3 points behind (interval -2.4 to 3.1) and level on high or medium (-3.6 to 4.4), both possibly chance
+- **Against run 4, the same setup:** 0.3 points behind (interval -2.4 to 3.1) and level on high or medium (-4.4 to 3.6), both possibly chance
 - **Against run 6:** 10.5 points behind (5.2 to 16.1) and 8.6 on high or medium (2.1 to 15.9), both more than chance
 - **Cost:** 92.3M tokens, 86.6M of them cached; weekly usage went from 36% to 41%. Judging cost $38.20 at API prices.
 - **Time:** about 45 minutes of reviewing, 12.5 for the longest review; about 50 minutes of judging
