@@ -49,13 +49,14 @@ _Updated: YYYY-MM-DD_
 - G3 — unmet (<what's missing, what's needed to close the gap>)
 - G4 — out of scope (excluded by plan scope, user-acknowledged)
 - G5 — pending external (awaiting <what>, verified by <who/how>)
+- G6 — pending live (<local evidence, or why the outcome cannot be reached locally>; awaiting <target / environment> check of <expected release>)
 
 ---
 
 ## In review
 
 - G<n> — <what is awaited, who or what verifies it>
-- <engineering target / environment> — <pending check>; owner <who>; next <action/evidence awaited>; goal <G<n> if one exists>
+- <engineering target / environment> — <pending check>; owner <who>; next <action/evidence awaited>; goals <each G<n> it exercises, if any>
 
 ---
 
@@ -71,7 +72,7 @@ _Updated: YYYY-MM-DD_
 ## Live verification
 
 - <target / environment> — <expected release>; <observed release and time>; <workload health>; <functional or browser behavior>; <evidence>
-- <target / environment> — not applicable (<repository evidence for absent deployment or environment>)
+- <target / environment> — not applicable (<evidence for one of the acceptance gate's not-applicable reasons>)
 
 ---
 

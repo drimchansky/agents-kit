@@ -13,7 +13,8 @@
 
 ## Live verification
 
-- <target / environment> — <preprod or prod disposition>; <expected-release evidence>; <workload and health checks>; <live functional check or browser journey>; verifier <who>; next <action>
+- <target / environment> — <preprod or prod disposition>; <expected-release evidence>; <workload and health checks>; <live functional check or browser journey>; goals <IDs this check exercises>; verifier <who>; next <action>
+- <goal IDs no permitted check can reach> — <why the state is unreachable; omit the line when there are none>
 
 ## Shared files
 

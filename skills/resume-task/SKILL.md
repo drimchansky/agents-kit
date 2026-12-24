@@ -45,7 +45,7 @@ Open only the task artifacts listed below for the brief. Keep the source ledger 
 - `approaches.md`, when present: current decision, unresolved questions, and original dated selection evidence. Surface pending discussion without treating it as an approved approach.
 - `ticket.md`, when present: the ask and acceptance criteria.
 
-Flag missing context as an incomplete scaffold and missing goals as preventing acceptance. Check `./references/workflow/task-lifecycle.md` § *Status values* and § *Companion result file* for missing companions or required sections. Report `skipped` as abandoned; a missing result there is expected. Report a valid blocked pause with its cause and in-review with its awaited external goals and engineering live checks.
+Flag missing context as an incomplete scaffold and missing goals as preventing acceptance. Check `./references/workflow/task-lifecycle.md` § *Status values* and § *Companion result file* for missing companions or required sections. Report `skipped` as abandoned; a missing result there is expected. Report a valid blocked pause with its cause and in-review with its awaited goals and engineering live checks.
 
 Report each answered entry, or answered part of one, still under `## Open Questions` in `CONTEXT.md` or `plan.md`, as `./references/workflow/task-writes.md` § *Answered entries under Open Questions* defines it.
 
@@ -70,7 +70,7 @@ Compare current inherited constraints with ticket scope, context direction, assu
 
 For code claims, apply `./references/engineering/exploration.md` § *Blast-radius / drift verification (used by review and resume)*. Other domains use their own artifacts and verification recipe.
 
-With Acceptance present, re-check every `met` goal on a done plan. On an executing plan, spot-check reachable met goals. For a current-format task, missing Acceptance on done is `block`; a met goal that no longer holds is `warn`. Carry `pending external` and engineering pending checks as outstanding with what is awaited; neither is drift nor unmet. Historically completed tasks follow `./references/engineering/acceptance-gate.md` § *Acceptance-gate recipe*.
+With Acceptance present, re-check every `met` goal on a done plan. On an executing plan, spot-check reachable met goals. For a current-format task, missing Acceptance on done is `block`; a met goal that no longer holds is `warn`. Carry `pending live`, `pending external`, and engineering pending checks as outstanding with what is awaited; none is drift or unmet. Historically completed tasks follow `./references/engineering/acceptance-gate.md` § *Acceptance-gate recipe*.
 
 Tag findings `info` (FYI), `warn` (review before resuming), or `block` (update required before execution). Always render Drift since plan, with `No drift detected.` when clean.
 
@@ -109,7 +109,7 @@ When asking about independent corrections, group them under `./references/workfl
 
 - G1 — <goal verbatim, preserving (external)> — _<latest verdict by ID in Acceptance>_
 
-<Keep met-with-caveats notes and pending-external requirements. Without a recorded verdict, use not yet checked; unresolved-marked goals use unresolved.>
+<Keep met-with-caveats notes and pending-live and pending-external requirements. Without a recorded verdict, use not yet checked; unresolved-marked goals use unresolved.>
 
 ## Done
 
@@ -129,7 +129,7 @@ When asking about independent corrections, group them under `./references/workfl
 
 ## In review
 
-<The active In review section verbatim, including awaited external goals>
+<The active In review section verbatim, including awaited goals>
 
 ## Drift since plan
 
