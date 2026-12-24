@@ -12,6 +12,7 @@ export const legacyWatchdog = (command: string) => command.slice(command.indexOf
 
 export const CLAUDE_START = { hooks: [claude] };
 export const CLAUDE_EVENTS = {
+  CwdChanged: [{ hooks: [claude] }],
   FileChanged: [{ hooks: [{ ...claude, asyncRewake: true }] }],
   SessionEnd: [{ hooks: [claude] }],
 };

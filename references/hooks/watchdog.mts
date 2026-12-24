@@ -40,8 +40,9 @@ function diagnostic(event: SilenceEvent) {
 
 const readable = (stat: Stats) => stat.isFile() && stat.size <= MAX_NOTICE_BYTES;
 
-function claim(path: string, pid: number) {
-  if (!readable(privateStat(path))) return;
+function claim(path: string, pid: number, minAge: number) {
+  const published = privateStat(path);
+  if (!readable(published) || (minAge > 0 && Date.now() - published.mtimeMs < minAge)) return;
   const claimed = path + ".claimed-" + randomUUID();
   renameSync(path, claimed);
   let stat: Stats;
@@ -84,8 +85,10 @@ export function channel(host: "claude" | "codex", session: unknown, thread?: unk
     const stat = privateStat(signal);
     return stat.isFile() && stat.nlink === 1;
   }
+  const ready = () => Boolean(privateInbox() && active());
   return {
     signal,
+    ready,
     start() {
       ensurePrivate(directory);
       ensurePrivate(inbox);
@@ -119,15 +122,15 @@ export function channel(host: "claude" | "codex", session: unknown, thread?: unk
         } catch {}
       };
     },
-    collect() {
+    collect(minAge = 0) {
       const messages: string[] = [];
-      if (!privateInbox() || !active()) return messages;
+      if (!ready()) return messages;
       for (const name of readdirSync(inbox)) {
         if (!name.startsWith(prefix)) continue;
         const [token, pid, extra] = name.slice(prefix.length).split(".");
         if (!UUID.test(token) || !/^[1-9]\d{0,9}$/.test(pid) || extra !== undefined) continue;
         try {
-          const message = claim(join(inbox, name), Number(pid));
+          const message = claim(join(inbox, name), Number(pid), minAge);
           if (message) messages.push(message);
         } catch {}
       }

@@ -89,7 +89,7 @@ Standard error names refused homes and each file left uninstalled or unmerged, w
 
 **Hook files.** Both hosts keep a compaction-only `SessionStart` entry. Watchdog entries have no matcher.
 
-- `~/.claude/settings.json` also receives `SubagentStart`, `PreCompact` and three entries running `claude-watchdog.mts`. A separate synchronous `SessionStart` registers the signal path. `FileChanged` sets `asyncRewake: true`. `SessionEnd` runs synchronously.
+- `~/.claude/settings.json` also receives `SubagentStart`, `PreCompact` and four entries running `claude-watchdog.mts`. A separate synchronous `SessionStart` registers the signal path, and `CwdChanged` registers it again. `FileChanged` sets `asyncRewake: true`. `SessionEnd` runs synchronously.
 - `~/.codex/hooks.json` also receives synchronous `UserPromptSubmit` and `SessionEnd` entries running `codex-watchdog.mts`, each with a three-second timeout.
 
 Check enablement and trust separately in each host. File comparisons cannot prove [watchdog delivery](./scripts.md#scriptswatchdogts-and-scriptswatchdog-eventsts).

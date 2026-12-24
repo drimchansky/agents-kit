@@ -117,6 +117,7 @@ const KIT_HOOKS = {
       { event: "PreCompact", entry: { hooks: [{ type: "command", command: `node -e '${PRE_COMPACT_HOOK_SCRIPT}'` }] } },
       sessionStartHook("claude"),
       { event: "SessionStart", entry: { hooks: [CLAUDE_WATCHDOG] } },
+      { event: "CwdChanged", entry: { hooks: [CLAUDE_WATCHDOG] } },
       { event: "FileChanged", entry: { hooks: [{ ...CLAUDE_WATCHDOG, asyncRewake: true }] } },
       { event: "SessionEnd", entry: { hooks: [CLAUDE_WATCHDOG] } },
     ],
@@ -130,7 +131,7 @@ const KIT_HOOKS = {
     ],
   },
 } satisfies Record<"claude" | "codex", HookFile>;
-const CLAUDE_WATCH_LIST_EVENTS = ["CwdChanged", "FileChanged"];
+const CLAUDE_WATCH_LIST_EVENTS = ["FileChanged"];
 
 function hookName({ event, entry }: KitHook): string {
   return event === "SessionStart" && entry.hooks[0].command === CLAUDE_WATCHDOG.command ? "SessionStart watchdog" : event;

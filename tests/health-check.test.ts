@@ -561,7 +561,7 @@ function writeDeliveryFixtures(): void {
     SessionEnd: [CLAUDE_START, hookEntry(legacyWatchdog(CLAUDE_START.hooks[0].command))],
   });
   writeSettings(WATCH_LIST_HOME, {
-    CwdChanged: [{ hooks: [{ type: "command", command: "direnv export json" }] }],
+    CwdChanged: [...CLAUDE_EVENTS.CwdChanged, { hooks: [{ type: "command", command: "direnv export json" }] }],
     FileChanged: [...CLAUDE_EVENTS.FileChanged, hookEntry("echo user-env", ".envrc")],
   });
   writeFileSync(join(SETTINGS_INVALID_HOME, "settings.json"), '{\n  "hooks": {\n');
@@ -1859,7 +1859,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
     const { report, stderr } = installsRun;
     assert.strictEqual(stderr, "", "readable install fixtures must produce no warnings");
     assert.strictEqual(report.scanned, 5, "scanned count of marker-owned items");
-    assert.strictEqual(findingCount(report, "install-drift"), 32, "install-drift finding count");
+    assert.strictEqual(findingCount(report, "install-drift"), 33, "install-drift finding count");
     assert.deepStrictEqual(
       [
         findingDetail(report, "install-drift", ".claude/rules/agents-kit-core-rules.md"),
@@ -1873,6 +1873,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
         `${PRE_COMPACT_EVENT} hook entry missing in install`,
         `${SESSION_EVENT} hook entry missing in install`,
         "SessionStart watchdog hook entry missing in install",
+        "CwdChanged hook entry missing in install",
         "FileChanged hook entry missing in install",
         "SessionEnd hook entry missing in install",
         "core-rules block missing in install",
@@ -2241,7 +2242,7 @@ describe("each single-home --installs fixture, compared once", () => {
   test("a missing settings.json reports each kit hook entry missing", () => {
     assertHookDrift(
       SETTINGS_MISSING_HOME,
-      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT, "SessionStart watchdog", "FileChanged", "SessionEnd"].map((event) => `${event} hook entry missing in install`),
+      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT, "SessionStart watchdog", "CwdChanged", "FileChanged", "SessionEnd"].map((event) => `${event} hook entry missing in install`),
       "no settings.json holds no kit entry",
     );
   });
@@ -2268,10 +2269,10 @@ describe("each single-home --installs fixture, compared once", () => {
     ], "Codex watchdog drift");
   });
 
-  test("each user CwdChanged or FileChanged entry is drift, while the kit FileChanged entry is not", () => {
-    const detail = (entry: string) =>
-      `hooks.${entry} is not a kit entry — it can return watchPaths, which replace the watchdog's watch list and silently stop managed-check wakes; remove it or use the manual watch`;
-    assertHookDrift(WATCH_LIST_HOME, [detail("CwdChanged[0]"), detail("FileChanged[1]")], "user watch-list hooks");
+  test("a user FileChanged entry is drift, while the kit entries and a user CwdChanged entry are not", () => {
+    assertHookDrift(WATCH_LIST_HOME, [
+      "hooks.FileChanged[1] is not a kit entry — it can return watchPaths, which replace the watchdog's watch list and silently stop managed-check wakes; remove it or use the manual watch",
+    ], "user watch-list hooks");
   });
 
   test("settings without the kit PreCompact entry report it missing while user PreCompact hooks stay", () => {

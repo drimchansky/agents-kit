@@ -6,6 +6,14 @@ A background command can hang without a completion notice, so watch every one yo
 
 At each check-in while work remains, give one line per launch: launched, still running, silent or collected. After readiness, mark servers and other processes you stop yourself `still running and ready`. Shorter quiet is normal, so report a watched command still running until a full silence interval passes. Then give `⚠️ Silent since <time>` and the last output or progress-log line, or `none yet`. Use the measured start of silence, even for delayed notices.
 
+On Claude Code, base every check-in and status answer on output age, because a notice can be lost and an old line can read like progress. Read the clock with the modification time of the output file and each progress log. Give the time of the last change, or count from launch while there is no output.
+
+Queue time is never silence. When a command that queues a run, directly or inside a script, has output at least five minutes old, run [`heavy-run.ts status --since <launch time>`](../scripts/heavy-run.md#queue-status). Find its latest run by the receipt `id`:
+
+- `startedAt` and `endedAt` both null — report `waiting in the queue since <arrivedAt>`, not silence.
+- Otherwise — count silence from the latest of `startedAt`, `endedAt` and the last output.
+- `status` failed twice — report the phase as unconfirmed with the last output time.
+
 Without a listed host surface or watch tool, run commands awaited through exit in the foreground at the scheduled launch point. Honor stricter launch contracts and permission denials. Collect normally any the host backgrounds anyway. Report each missing watch to the launching contract as a gap and mark the command `still running, watch missing`. Keep collecting it, since it may still finish: a gap never authorizes a repeat.
 
 ## What is not a wait
@@ -32,7 +40,7 @@ Run in the assigned working root. For both managed and manual watches, use the h
 
 Managed checks rely on watchdog notices reaching the launching session. They need the Claude Code or Codex watchdog hooks that `setup.ts` installs, in a session started after setup. The launcher must also pass the [notice-store probe](./heavy-runs.md#launcher-preflight), which fails in Codex executors under `workspace-write` and other sandboxed sessions. Otherwise use the [manual watch](#manual-watch), since a hung check would still read as running.
 
-On Claude Code, the SessionStart hook adds the line `agents-kit watchdog active` to your context, again after compaction. Without the hook, notices drop silently, so use managed checks only when your context carries that exact line. The line proves only registration at session start. A user, project or plugin `CwdChanged` or `FileChanged` hook returning `watchPaths` replaces the watch list and silently stops wakes, so use the manual watch while any is installed. [`health-check --installs`](../scripts/health-check.md#--installs-mode) flags those in user settings. Claude Code subagents inherit the main session's ID, so their notices wake only that session; they and Claude executors launched via `claude -p` use the manual watch.
+On Claude Code, the SessionStart hook adds the line `agents-kit watchdog active` to your context, again after compaction. Without the hook, notices drop silently, so use managed checks only when your context carries that exact line. The line proves only registration at session start. A non-kit `FileChanged` hook in user, project or plugin settings that returns `watchPaths` replaces the watch list and silently stops wakes, so use the manual watch while any is installed. [`health-check --installs`](../scripts/health-check.md#--installs-mode) flags those in user settings. Claude Code subagents inherit the main session's ID, so their notices wake only that session; they and Claude executors launched via `claude -p` use the manual watch.
 
 Where managed checks apply, [launch and collect](#shell-commands) checks under supervision, including specs and scripts. Follow [heavy runs](./heavy-runs.md) for queued commands, even inside scripts. In Claude Code subagents, follow its [subagent variant](./heavy-runs.md#claude-code-subagents). Wrap a script once, never the heavy runner, which publishes its own notices.
 
@@ -51,7 +59,19 @@ Pass one `--log` per known progress file, none without logs. Notices name runs b
 
 To cancel, [signal the host job's process group](../scripts/direct-run.md#cancellation): a signal to the launcher PID alone kills ordinary workers after three seconds without cleanup, returning 137. After a hard group stop or launcher crash, run the [invocation-gate worker cleanup](../scripts/direct-run.md#invocation-gate-recovery).
 
-Launch arms the watch; on Claude Code, skip manual steps. On Codex, `exec_command` gives the launcher a pipe or terminal the watch cannot observe. So also run the [manual watch's Codex check](#manual-watch) from launch, judging silence from command output. After each return without `exit_code`, run the collector in a separate `exec_command` in the same thread and read stdout before waiting again.
+Launch arms the watch. On Claude Code, back it up instead of watching manually. Keep one backup per session running while any managed check runs. Start it with `run_in_background` in the same message as the launch:
+
+```sh
+env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$HOME/.claude/references/hooks/claude-watchdog.mts" --wait
+```
+
+It needs no watch of its own. Stop it when no managed check remains.
+
+- Exit 0 — it prints a notice no hook collected. Report the silence, then restart the backup if a managed check still runs.
+- Exit 1 with `watchdog backup lost its launching process (session <ID>)` — the session may continue in a new process. If `<ID>` is still your `CLAUDE_CODE_SESSION_ID`, restart the backup once, because that inbox is still in use.
+- Any other exit you didn't cause, including a repeat or another `<ID>` — [report the gap](#how-to-wait) and arm the [manual watch](#manual-watch) for each running check.
+
+On Codex, `exec_command` gives the launcher a pipe or terminal the watch cannot observe. So also run the [manual watch's Codex check](#manual-watch) from launch, judging silence from command output. After each return without `exit_code`, run the collector in a separate `exec_command` in the same thread and read stdout before waiting again.
 
 ```sh
 env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$HOME/.codex/references/hooks/codex-watchdog.mts" --collect

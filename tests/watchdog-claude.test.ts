@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { exec } from "./fixtures/process.ts";
+import { deadPid, exec } from "./fixtures/process.ts";
+import { publishNotice } from "./fixtures/watchdog/notice.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const hook = 'try{require(require("path").join(require("os").homedir(),".claude","references","hooks","claude-watchdog.mts"))}catch{}';
@@ -25,6 +26,9 @@ function fixture(t: TestContext) {
   const invoke = (hook_event_name: string, extra = {}, session = owner) => exec(process.execPath, ["-e", hook], {
     ...options, env: { ...env, CLAUDE_CODE_SESSION_ID: session }, input: JSON.stringify({ hook_event_name, session_id: session, ...extra })
   });
+  const wait = (extra: Record<string, string | undefined> = {}) =>
+    exec(process.execPath, [join(hooks, "claude-watchdog.mts"), "--wait"], { ...options, env: { ...env, ...extra } })
+      .then(({ status, stdout, stderr }) => [status, stdout, stderr]);
   async function start(session = owner) {
     const { stdout } = await invoke("SessionStart", {}, session);
     const { hookSpecificOutput } = JSON.parse(stdout);
@@ -63,7 +67,7 @@ function fixture(t: TestContext) {
   async function notice(at: string) {
     return JSON.parse(await waitFor(at)).event;
   }
-  return { file, invoke, start, run, notice };
+  return { owner, file, invoke, start, run, notice, wait };
 }
 
 describe("Claude Code event delivery", { concurrency: true }, () => {
@@ -107,10 +111,59 @@ describe("Claude Code event delivery", { concurrency: true }, () => {
     assert.ok(existsSync(other));
   });
 
-  test("a start the hook does not own prints no output", async t => {
+  test("a directory change watches the same signal again", async t => {
+    const { invoke, start } = fixture(t);
+    const watchPaths = [await start()];
+    const { status, stdout } = await invoke("CwdChanged", { old_cwd: "/before", new_cwd: "/after" });
+    assert.equal(status, 0);
+    assert.deepEqual(JSON.parse(stdout), { hookSpecificOutput: { hookEventName: "CwdChanged", watchPaths } });
+  });
+
+  test("a start or directory change the hook does not own prints no output", async t => {
     const { invoke } = fixture(t);
-    const results = await Promise.all([invoke("SessionStart", { agent_id: "child" }), invoke("SessionStart", { session_id: randomUUID() })]);
+    const results = await Promise.all(["SessionStart", "CwdChanged"].flatMap(event =>
+      [invoke(event, { agent_id: "child" }), invoke(event, { session_id: randomUUID() })]));
     for (const result of results) assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", ""]);
+  });
+
+  for (const phase of ["queued", "direct"] as const) {
+    test(`the backup leaves a fresh ${phase} notice to the hook and prints an uncollected one once`, async t => {
+      const { invoke, start, wait } = fixture(t);
+      const file_path = await start();
+      const changed = { file_path, event: "change" };
+      const backup = wait({ CLAUDE_PID: String(process.pid) });
+      const fresh = publishNotice(file_path, phase, 45_000);
+      assert.equal(await Promise.race([backup, delay(2_500, "waiting")]), "waiting");
+      const wake = await invoke("FileChanged", changed);
+      assert.deepEqual([wake.status, wake.stderr], [2, fresh]);
+      const uncollected = publishNotice(file_path, phase, 61_000);
+      assert.deepEqual(await backup, [0, uncollected, ""]);
+      const late = await invoke("FileChanged", changed);
+      assert.deepEqual([late.status, late.stdout, late.stderr], [0, "", ""]);
+    });
+  }
+
+  test("a notice dated ahead of the clock still wakes the owner", async t => {
+    const { invoke, start } = fixture(t);
+    const file_path = await start();
+    const ahead = publishNotice(file_path, "direct", -2_000);
+    const wake = await invoke("FileChanged", { file_path, event: "change" });
+    assert.deepEqual([wake.status, wake.stderr], [2, ahead]);
+  });
+
+  test("the backup reports unavailable delivery and a lost launching process", async t => {
+    const { owner, invoke, start, wait } = fixture(t);
+    const unavailable = [1, "", "watchdog delivery unavailable\n"];
+    assert.deepEqual(await wait(), unavailable);
+    await start();
+    const refused = [{ CLAUDE_CODE_SESSION_ID: undefined }, { CODEX_SESSION_ID: "other" }, { CODEX_THREAD_ID: "other" }];
+    for (const result of await Promise.all(refused.map(wait))) assert.deepEqual(result, unavailable);
+    const orphaned = await wait({ CLAUDE_PID: String(await deadPid()) });
+    assert.deepEqual(orphaned, [1, "", `watchdog backup lost its launching process (session ${owner})\n`]);
+    const backup = wait();
+    assert.equal(await Promise.race([backup, delay(2_500, "waiting")]), "waiting");
+    await invoke("SessionEnd");
+    assert.deepEqual(await backup, unavailable);
   });
 
   test("a launch without the session ID leaves the owner's inbox untouched", async t => {

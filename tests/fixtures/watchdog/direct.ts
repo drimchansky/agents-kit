@@ -153,5 +153,5 @@ export async function installedWatchdog(host: "claude" | "codex", { read, option
     const result = claude ? await invoke("FileChanged", { file_path, event: "change" }) : await invoke("UserPromptSubmit");
     assert.deepEqual([result.status, result.stdout, result.stderr], claude && expected ? [2, "", expected] : [0, expected, ""]);
   }
-  return { env, collect, end: () => invoke("SessionEnd") };
+  return { env, signal: file_path, collect, end: () => invoke("SessionEnd") };
 }
