@@ -623,6 +623,32 @@ test("a view shows what the user said when refusing a call and what they answere
   ]);
 });
 
+test("an answer Codex sends back as a message shows as the user's answer, and an unreadable one shows whole", () => {
+  const reply = (body: string) => `<send_user_message_question_reply>\n${body}\n</send_user_message_question_reply>`;
+  const answer = (question: string, text: string) => ({ answer: text, question, questionItemId: "i1" });
+  const rows = codexRows("codex-replies", [
+    codexMessage("user", reply(JSON.stringify([answer("Which?", "Both"), answer("When?", "Today")]))), codexMessage("user", reply("[not json")),
+    codexMessage("user", `Why does ${reply("[]")} appear?`),
+  ]);
+  assert.deepStrictEqual(rows, [
+    "f1:3 user (answered request_user_input_async): Both; Today", `f1:4 user: ${reply("[not json").replaceAll("\n", " ")}`,
+    `f1:5 user: Why does ${reply("[]").replaceAll("\n", " ")} appear?`,
+  ]);
+});
+
+test("a message logged late adds no gap to the entry after it", () => {
+  const root = corpus("late-entry", {
+    "s1.jsonl": [
+      claude("user", "2026-03-11T09:00:00Z", "Go"), claude("assistant", "2026-03-11T09:10:00Z", [{ type: "text", text: "Working" }]),
+      { type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:01:00Z", attachment: { type: "queued_command", prompt: "Stop", commandMode: "prompt" } },
+      claude("assistant", "2026-03-11T09:10:30Z", [{ type: "text", text: "Stopped" }]), claude("user", "2026-03-11T09:12:00Z", "Thanks"),
+    ],
+  });
+  assert.deepStrictEqual(views(root).texts["c001.txt"].split("\n").slice(2, -1), [
+    "f1:1 user: Go", "f1:2 (+10m) assistant: Working", "f1:3 queued: Stop", "f1:4 assistant: Stopped", "f1:5 (+2m) user: Thanks",
+  ]);
+});
+
 test("text a host adds in the user's name is injected, while a user who quotes its tags keeps their label", () => {
   const user = (content: string, extra?: object) => claude("user", "2026-03-11T09:00:00Z", content, extra);
   const queued = (extra: object) => ({ type: "attachment", sessionId: "s1", timestamp: "2026-03-11T09:00:00Z", attachment: { type: "queued_command", prompt: "Look here", ...extra } });
@@ -669,13 +695,16 @@ test("context Codex puts before a message is injected, and the request after it 
     "a.jsonl": [
       codexMeta("p"), codexMessage("user", `${ide}Revert the parser`), codexMessage("user", "## Referenced chats with Codex:\n- Old chat\n## My request for Codex:\nGo on"),
       codexMessage("user", "Why does it say ## My request for Codex: there?"),
+      codexMessage("user", "# Files mentioned by the user:\n\n## a.png: /tmp/a.png\n\n## My request:\nWhy does ## My request: show?"),
+      codexMessage("user", "Fill this form:\n## My request:\nA new parser"),
     ],
   });
   const rows = views(root).texts["c001.txt"].split("\n").slice(2, -1);
   assert.match(rows[0], /^f1:2 injected: # Context from my IDE setup: [^…]+…$/);
   assert.deepStrictEqual(rows.slice(1), [
     "f1:2 user: Revert the parser", "f1:3 injected: ## Referenced chats with Codex: - Old chat", "f1:3 user: Go on",
-    "f1:4 user: Why does it say ## My request for Codex: there?",
+    "f1:4 user: Why does it say ## My request for Codex: there?", "f1:5 injected: # Files mentioned by the user: ## a.png: /tmp/a.png",
+    "f1:5 user: Why does ## My request: show?", "f1:6 user: Fill this form: ## My request: A new parser",
   ]);
 });
 
@@ -853,7 +882,7 @@ test("a Codex message sent while the turn goes on shows as the assistant's", () 
   assert.deepStrictEqual(rows, ["f1:3 assistant: Which scope?", "f1:5 assistant: Still working"]);
 });
 
-test("an oversize view splits into parts that fit a batch, name their files and share no batch", () => {
+test("an oversize view splits into parts that each fit a batch and name their files", () => {
   const text = "w".repeat(500);
   const long = Array.from({ length: 1900 }, (_, position) => claude("user", "2026-03-11T09:00:00Z", `${position} ${text}`));
   const root = corpus("oversize", {

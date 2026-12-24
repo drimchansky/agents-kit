@@ -44,7 +44,7 @@ With no conversation in the period, skip both passes and go to § *Review misses
 
 ## Scouts
 
-Launch one scout per batch with the prompt in `./references/workflow/probe-shape-session-review.md` § *Scout prompt*. Give it the absolute paths of that batch's views, at most 400 KB together. The helper already splits a larger view into parts and puts them in different batches. Start as many scouts at once as the host allows, then the rest as places free up. Wait under `./references/workflow/delegated-waiting.md` § *How to wait*.
+Launch one scout per batch with the prompt in `./references/workflow/probe-shape-session-review.md` § *Scout prompt*. Give it the absolute paths of that batch's views, at most 400 KB together. The helper already splits a larger view into parts that each fit a batch. Start as many scouts at once as the host allows, then the rest as places free up. Wait under `./references/workflow/delegated-waiting.md` § *How to wait*.
 
 Take each return through `./references/workflow/probe-shape-session-review.md` § *Intake*. Relaunch once for views a scout left unread or never returned. A conversation is scouted when scouts returned every one of its views as `mark` or `clear`. Name each conversation that is not, with its transcript paths.
 

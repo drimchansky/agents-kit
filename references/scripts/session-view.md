@@ -47,7 +47,7 @@ Subagents join their parent through the identities the logs record, never throug
 
 A view covers the parent and then each subagent. Its first line gives the conversation's ID, host, `scripted` or `typed`, duration, tokens and project. A line such as `f2 = <path> (subagent, from 2026-03-11 13:01, 912 tokens)` names each transcript before its first entry.
 
-Every entry is one line that starts with its transcript and source line. `f2:140` is line 140 of the file `f2` names. `(+7m)` after it marks a gap of a minute or more since the entry before.
+Every entry is one line that starts with its transcript and source line. `f2:140` is line 140 of the file `f2` names. `(+7m)` after it marks a gap of a minute or more since the latest entry before it in that transcript. A host can log an entry late, so its time can lie before its neighbours'.
 
 - `user:`, `assistant:`: a message, cut to 400 characters. In a subagent's transcript, `user:` can also be its coordinating agent, such as the prompt that launched it.
 - `user (refused <tool>):`: what the user said when they refused a Claude call. `user (answered <tool>):`: their answers to a question tool, with any note they added.

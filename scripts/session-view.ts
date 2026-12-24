@@ -42,8 +42,9 @@ const COORDINATOR_FRAME = /^The coordinator sent a message while you were workin
 const FORK_FRAME = /^\s*<fork-boilerplate>[\s\S]*?<\/fork-boilerplate>(?:\s*Your directive:)?/;
 const HOST_WRAPPER = /^\s*(?:<(environment_context|agent_message_board_notification|skill|turn_aborted|subagent_notification|recommended_plugins|goal_context|external_[^>]+|local-command-(?:caveat|stdout|stderr)|ide_selection|ide_opened_file|browser_instruction)>[\s\S]*<\/\1>|<(codex_internal_context|hook_prompt|terminal|browser)\s[\s\S]*<\/\2>|<bash-stdout>[\s\S]*<\/bash-std(?:out|err)>|# AGENTS\.md instructions[\s\S]*<\/INSTRUCTIONS>)\s*$/i;
 const REMINDER = /<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/g;
-const CODEX_CONTEXT = /^\s*(?:# Context from my IDE setup:|## Referenced chats with Codex:)/;
-const CODEX_REQUEST = "## My request for Codex:";
+const CODEX_CONTEXT = /^\s*(?:# Context from my IDE setup:|## Referenced chats with Codex:|# Files mentioned by the user:)/;
+const CODEX_REQUEST = /^## My request(?: for Codex)?:/gm;
+const CODEX_REPLY = /^\s*<send_user_message_question_reply>([\s\S]*)<\/send_user_message_question_reply>\s*$/;
 const SUBAGENT_PATH = /^(?:.*\/)?([^/]+)\/subagents\/(?:(?:.*\/)?agent-)?([^/]+)\.jsonl$/;
 const FAILED_HOOKS = new Set(["hook_non_blocking_error", "hook_error_during_execution"]);
 const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"]);
@@ -173,11 +174,11 @@ function object(value: unknown): JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
-function parseObject(text: string): JsonObject {
+function parseJson(text: string): unknown {
   try {
-    return object(JSON.parse(text));
+    return JSON.parse(text);
   } catch {
-    return {};
+    return undefined;
   }
 }
 
@@ -399,7 +400,7 @@ function codexFailure(output: unknown): string | null {
   let exitCode = envelope.exit_code ?? envelope.exitCode ?? codes.find((code) => code !== 0) ?? codes[0];
   let shown = typeof envelope.output === "string" ? envelope.output : body;
   if (exitCode === undefined && body.startsWith("{")) {
-    const inner = parseObject(body);
+    const inner = object(parseJson(body));
     exitCode = inner.exit_code ?? inner.exitCode;
     if (exitCode !== undefined) shown = textOf(inner.output);
   }
@@ -464,7 +465,7 @@ function claudeAnswers(result: unknown): string {
 }
 
 function codexAnswers(output: unknown): string {
-  return Object.values(object(parseObject(textOf(output)).answers)).flatMap((answer) => object(answer).answers).map(string).filter(Boolean).join("; ");
+  return Object.values(object(object(parseJson(textOf(output))).answers)).flatMap((answer) => object(answer).answers).map(string).filter(Boolean).join("; ");
 }
 
 function splitClaudeText(text: string): { injected: string; words: string } {
@@ -531,10 +532,17 @@ function codexEvents(payload: JsonObject, tools: ReadonlyMap<string, string>, re
   return [];
 }
 
-function splitCodexText(text: string): { injected: string; words: string } {
-  if (HOST_WRAPPER.test(text)) return { injected: text, words: "" };
-  const at = CODEX_CONTEXT.test(text) ? text.lastIndexOf(CODEX_REQUEST) : -1;
-  return at === -1 ? { injected: "", words: text } : { injected: text.slice(0, at), words: text.slice(at + CODEX_REQUEST.length) };
+function codexReply(text: string): string {
+  const replies = parseJson(CODEX_REPLY.exec(text)?.[1] ?? "");
+  return Array.isArray(replies) ? replies.map((reply) => string(object(reply).answer)).filter(Boolean).join("; ") : "";
+}
+
+function splitCodexText(text: string): { injected: string; answers: string; words: string } {
+  if (HOST_WRAPPER.test(text)) return { injected: text, answers: "", words: "" };
+  const answers = codexReply(text);
+  if (answers) return { injected: "", answers, words: "" };
+  const request = CODEX_CONTEXT.test(text) ? [...text.matchAll(CODEX_REQUEST)].at(-1) : undefined;
+  return request ? { injected: text.slice(0, request.index), answers, words: text.slice(request.index + request[0].length) } : { injected: "", answers, words: text };
 }
 
 function codexEntries(record: JsonObject, tools: Map<string, string>, reported: Set<string>, isReviewer: boolean): string[] {
@@ -547,11 +555,15 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
     if (payload.role === "developer" || payload.role === "system") return [];
     const texts = Array.isArray(payload.content) ? payload.content.map((block) => textOf([block])) : [];
     const isUser = payload.role === "user";
-    const parts = texts.map((text) => isUser && !isReviewer ? splitCodexText(text) : { injected: "", words: text });
+    const parts = texts.map((text) => isUser && !isReviewer ? splitCodexText(text) : { injected: "", answers: "", words: text });
     const words = parts.map((part) => part.words).join("\n");
     const sender = isUser && isReviewer ? "injected" : label(payload.role);
     const speaker = type === "message" ? sender : `agent ${label(payload.author)} to ${label(payload.recipient)}`;
-    return [...parts.filter(({ injected }) => injected).map(({ injected }) => said("injected", injected)), ...(words.trim() ? [said(speaker, words)] : [])];
+    return [
+      ...parts.filter(({ injected }) => injected).map(({ injected }) => said("injected", injected)),
+      ...parts.filter(({ answers }) => answers).map(({ answers }) => said("user (answered request_user_input_async)", answers)),
+      ...(words.trim() ? [said(speaker, words)] : []),
+    ];
   }
   if (type.endsWith("_call_output")) {
     const tool = tools.get(string(payload.call_id)) ?? "tool";
@@ -723,7 +735,7 @@ function renderViews(conversation: Omit<Conversation, "views">, members: readonl
     for (const { line, timeMs, text } of file.entries) {
       const gap = timeMs - previousMs >= GAP_MS ? `(+${minutes(timeMs - previousMs)}) ` : "";
       const row = `${alias}:${line} ${gap}${text}`;
-      previousMs = timeMs;
+      previousMs = Math.max(previousMs, timeMs);
       const needed = Buffer.byteLength(row) + 1 + (isListed ? 0 : Buffer.byteLength(legend) + 1);
       if (bytes > 0 && bytes + needed > budget) {
         bodies.push([]);
