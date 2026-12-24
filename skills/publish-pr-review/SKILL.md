@@ -48,6 +48,7 @@ Publishes one review from this session's upstream review. Git writes include the
      Published: <selected cumulative tiers>; <N> inline, <M> in the body
      [Unsettled: <count> Critical/Major not posted]
      [Ignored failing checks: <check>[, <check>…]]
+     [Ignored pending checks: <check>[, <check>…]]
      [Target: <JSON string>]
      [Approval: <automatic | user-directed> (risk <tier>)]
      ```
@@ -56,7 +57,7 @@ Publishes one review from this session's upstream review. Git writes include the
 
      Add the `Unsettled:` line only when step 1 skipped an unsettled entry, with `<count>` counting those entries. The line keeps the review out of the coverage chain (`./references/workflow/review-delta.md` § *Coverage chain*).
 
-     For PR-form and loop reviews, retain the `ignored failing checks` array from **Review pass** or the loop's latest **CI snapshot**, respectively. Require it and the run's `review.ignoredChecks` to be arrays of nonempty strings. Stop if either is missing or invalid, or any ignored failure falls outside that list. Add `Ignored failing checks:` only for nonempty failures, joining names in source order with `, `.
+     For PR-form and loop reviews, retain the `ignored failing checks` array from **Review pass** or the loop's latest **CI snapshot**, respectively. For loop reviews, also retain that snapshot's `ignored pending checks` array. Require each retained array and the run's `review.ignoredChecks` to be arrays of nonempty strings. Stop if any is missing or invalid, or any retained name falls outside the run's list. Add `Ignored failing checks:` and `Ignored pending checks:` each only for a nonempty array, joining names in source order with `, `.
 
      Include `Target:` exactly once only for branch approvals, including own-PR COMMENT. Encode the reviewed `baseRefName` from **Review pass** or the loop's Sync as a JSON string.
 
@@ -84,7 +85,7 @@ Publishes one review from this session's upstream review. Git writes include the
 
    Before every submission, repeat the Preconditions for the same host, repository and PR number. Do this immediately after any refresh, even a failed one. Require the same login, OPEN state, exact reviewed head and matching base under the branch or range rule. For branch approvals, require the live `baseRefName` to match the payload's target exactly.
 
-   On refresh, derive ignored failing check names from the reported buckets and states. Compare exact name sets against step 3, including the empty set. Stop on any difference before rendering or returning CI to the loop. Recheck step 3 with any refreshed CI, preserving the retained name order.
+   On refresh, derive ignored failing check names from the reported buckets and states. Compare exact name sets against step 3, including the empty set. In the loop, derive the ignored pending names too. A pending name that step 3 lacks is also a difference, because the body would not disclose it. A disclosed check that has since finished without failing is not a difference, and the payload keeps its line. Stop on any difference before rendering or returning CI to the loop. Recheck step 3 with any refreshed CI, preserving the retained name order.
 
    Only in the loop, a valid refresh with no other drift permits two returns without posting the selected payload.
    - If a non-ignored check reports `fail` or `cancel` with state other than `ACTION_REQUIRED`, return `CI failed` with the full refreshed snapshot, including pending checks.
@@ -94,4 +95,4 @@ Publishes one review from this session's upstream review. Git writes include the
 
    Submit once with `gh api --method POST repos/{owner}/{repo}/pulls/<number>/reviews --input <file>` against the selected PR. Report any failure and stop without retry.
 
-6. **Report.** Name PR number/title/URL, selected tier, selection method (structured picker, numbered chat or loop), verdict, and inline count. Report any automatic or user-directed approval and own-PR fallback. For `high` without a posted APPROVE, use the own-PR check to report who can approve per `./references/engineering/review.md` § *Approval Bar*. Name each check the posted `Ignored failing checks:` line names, when the body carries one. Name every skipped, already posted, and **Still open** entry. When step 1 skipped the drop, report that already-posted entries were not checked, naming the helper's unavailability reason. Post nothing reports no call. When all standalone source tiers are empty, report that fact and the selected option. A loop clean review reports that its original Critical/Major tier held no entry without the `Pre-existing` label, even when lower-tier or labeled entries were posted.
+6. **Report.** Name PR number/title/URL, selected tier, selection method (structured picker, numbered chat or loop), verdict, and inline count. Report any automatic or user-directed approval and own-PR fallback. For `high` without a posted APPROVE, use the own-PR check to report who can approve per `./references/engineering/review.md` § *Approval Bar*. Name each check the posted `Ignored failing checks:` and `Ignored pending checks:` lines name, when the body carries them. Name every skipped, already posted, and **Still open** entry. When step 1 skipped the drop, report that already-posted entries were not checked, naming the helper's unavailability reason. Post nothing reports no call. When all standalone source tiers are empty, report that fact and the selected option. A loop clean review reports that its original Critical/Major tier held no entry without the `Pre-existing` label, even when lower-tier or labeled entries were posted.

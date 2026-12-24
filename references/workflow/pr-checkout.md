@@ -15,8 +15,20 @@ No output with exit status 1 means no configured drivers; pass no filter flags.
 For a `git worktree add`, run the add with `--no-checkout`, passing the hook flags listed in the caller's checkout.
 Then list hooks and filter drivers again with the same patterns, reading the new worktree's configuration through `git -C <path> config --get-regexp`.
 Populate the worktree with `git -C <path> reset --hard --no-recurse-submodules`, passing `-c core.sparseCheckout=false` and the flags that second listing produced.
+Send the fetch, the add, and the populate step as separate commands, so a refusal names the step it stopped.
 A caller taking this rule without its filter flags still disables hooks this way and keeps filter drivers enabled.
 That caller's populate step still passes `-c core.sparseCheckout=false`.
+
+Carry the flags in a shell array and expand it as `"${flags[@]}"`, because zsh passes an unquoted string variable to Git as one word:
+
+```bash
+flags=(-c core.hooksPath=/dev/null -c core.fsmonitor=false)
+git "${flags[@]}" fetch --refmap= --no-tags <pr-remote> <ref> && git "${flags[@]}" rev-parse 'FETCH_HEAD^{commit}'
+```
+
+Add each further flag as its own array elements.
+Join a `FETCH_HEAD` read to its fetch with `&&`, because a failed fetch leaves the earlier value in place.
+Write a revision before a colon as `${sha}:<path>`, because zsh can read the text after a bare `$sha:` as a modifier.
 
 ## PR checkout
 
@@ -26,6 +38,8 @@ The rule binds the session, delegated reviewers and verifiers, and the `-x` prob
 It also covers a `git worktree remove` of either checkout run without `--force`.
 In the checkout where the command runs, list configured hooks and read the listing as in § *Hook-free checkout*.
 Pass `-c core.fsmonitor=false -c core.hooksPath=/dev/null` and `-c hook.<name>.enabled=false` for every listed name to each such command.
+Carry them in a shell array, as § *Hook-free checkout* shows.
+A delegated reviewer or verifier takes them from its packet's `git flags:` line instead of listing hooks again, so every agent in one checkout passes the same flags.
 Every `git diff`, `git log`, `git show`, and `git blame` run there also passes `--no-ext-diff --no-textconv`.
 Its read gate lets a file tool read a path only when `git ls-tree <head-sha> -- <path>` lists it with mode `100644` or `100755`.
 Read the file at the path that listing prints.
