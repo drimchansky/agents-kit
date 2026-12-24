@@ -27,7 +27,8 @@ git "${flags[@]}" fetch --refmap= --no-tags <pr-remote> <ref> && git "${flags[@]
 ```
 
 Add each further flag as its own array elements.
-Join a `FETCH_HEAD` read to its fetch with `&&`, because a failed fetch leaves the earlier value in place.
+Join a `FETCH_HEAD` read to its fetch with `&&`, because a fetch that never started, or another session's fetch in the same checkout, can leave a different commit there.
+Joining narrows the second case without closing it.
 Write a revision before a colon as `${sha}:<path>`, because zsh can read the text after a bare `$sha:` as a modifier.
 
 ## PR checkout
