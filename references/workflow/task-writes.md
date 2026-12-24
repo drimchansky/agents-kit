@@ -38,6 +38,8 @@ Require evidence that the request or shared constraint changed. Preserve the ask
 
 Name the ticket section or selected-root-relative group path in the decision's Source. For content edits, record the prior and new wording. A broken ticket link takes the annotation rule below. When correcting a group Decisions line, end it with the date the rule was set. Keep the evidence in the task history and leave history and task-record citations off the line under the [group file contract](./task-store.md#shared-group-context-optional).
 
+A content edit that changes what `ticket.md` asks for leaves the tracker ticket with the old wording. When the task records a link to that tracker ticket, append `— _tracker copy differs since YYYY-MM-DD_` to the line holding the link, keeping an earlier date. In the reply, say the tracker still shows the old wording and give the new wording as text to paste there, because outside reviewers judge the work against the tracker. Remove the annotation once the user reports the tracker updated.
+
 ## Reference changes
 
 On context References or Open Questions, plan steps or Open Questions, and ticket citing lines, replace a known redirect with its target. For a newly observed broken link, append `— _broken as of YYYY-MM-DD (404)_`, substituting the actual date and failure. Refresh the date when the failure changes. Keep a correct existing annotation.
