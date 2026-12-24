@@ -72,7 +72,7 @@ _Updated: YYYY-MM-DD_
 ## Live verification
 
 - <target / environment> — <expected release>; <observed release and time>; <workload health>; <functional or browser behavior>; <evidence>
-- <target / environment> — not applicable (<repository evidence for absent deployment or environment>)
+- <target / environment> — not applicable (<evidence for one of the acceptance gate's not-applicable reasons>)
 
 ---
 
