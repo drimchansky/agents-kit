@@ -3,16 +3,16 @@
 Keeps the secretary's activity records and derived status for the runbook in `../workflow/runbook.md`. Agents read and write these records only through the commands below, never through the raw checkpoint or history directory.
 
 ```
-node scripts/secretary-state.ts append --type <type> --json <file|->
-node scripts/secretary-state.ts apply --attempt <token> --proposal <id> --revision <n>
-node scripts/secretary-state.ts hold --attempt <token> --proposal <id> --revision <n>
-node scripts/secretary-state.ts recover
-node scripts/secretary-state.ts status [--cursor <cursor>]
-node scripts/secretary-state.ts rejected [--cursor <target>]
-node scripts/secretary-state.ts history [--after <seq>] [--type <type>] [--proposal <id>]
-node scripts/secretary-state.ts event --seq <seq>
-node scripts/secretary-state.ts body --hash <sha256> [--offset <n>] [--limit <n>]
-node scripts/secretary-state.ts wake --at <iso-utc-instant>
+node <kit-root>/scripts/secretary-state.ts append --type <type> --json <file|->
+node <kit-root>/scripts/secretary-state.ts apply --attempt <token> --proposal <id> --revision <n>
+node <kit-root>/scripts/secretary-state.ts hold --attempt <token> --proposal <id> --revision <n>
+node <kit-root>/scripts/secretary-state.ts recover
+node <kit-root>/scripts/secretary-state.ts status [--cursor <cursor>]
+node <kit-root>/scripts/secretary-state.ts rejected [--cursor <target>]
+node <kit-root>/scripts/secretary-state.ts history [--after <seq>] [--type <type>] [--proposal <id>]
+node <kit-root>/scripts/secretary-state.ts event --seq <seq>
+node <kit-root>/scripts/secretary-state.ts body --hash <sha256> [--offset <n>] [--limit <n>]
+node <kit-root>/scripts/secretary-state.ts wake --at <iso-utc-instant>
 ```
 
 Every command except `wake` also accepts `--expect-runbook <physical-root>` or the paired `--runbook <physical-root> --interval-minutes <n>` options.

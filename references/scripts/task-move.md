@@ -3,7 +3,7 @@
 Archive one recognized task with a terminal plan at the destination in `../workflow/task-archiving.md`. Read the terminal statuses from `scripts/lifecycle-constants.ts`, the sanctioned copy of `../workflow/task-lifecycle.md` § *Status values*.
 
 ```
-node scripts/task-move.ts <slug-or-path> --to archive
+node <kit-root>/scripts/task-move.ts <slug-or-path> --to archive
 ```
 
 **Contract.** Success prints `moved <src> -> <dest>` to stdout, both paths absolute, and exits 0. Refusal prints one reason to stderr and exits 1 with no disk changes. Exit 2 means bad usage, no/ambiguous slug match, incomplete store lookup, or unexpected failure, with one stderr line.

@@ -32,4 +32,4 @@ Text for people outside the session names only what exists beyond the user's mac
 
 Queue every multi-project Nx command (including `nx affected` and `nx run-many`) through `references/workflow/heavy-runs.md`. Also queue e2e runs covering at least one whole project. Within one project, run named spec files directly, with or without a test-name filter.
 
-Prefer precise, inspectable tools and commands. Inspect discovery results before acting. Combine searches, inline single-use literals, and put multiline programs in scratch. Use variables or loops when clearer. Guard variable `rm` targets with `"${VAR:?}"`.
+Prefer precise, inspectable tools and commands. Where the host has a file-reading tool, read kit skill and reference files with it, one file per call. A shell read past the output cap returns only a stub. Inspect discovery results before acting. Combine searches, inline single-use literals, and put multiline programs in scratch. Use variables or loops when clearer. Guard variable `rm` targets with `"${VAR:?}"`.

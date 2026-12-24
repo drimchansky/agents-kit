@@ -3,7 +3,7 @@
 Fetches normalized PR review threads for `triage-findings`.
 
 ```
-node scripts/pr-comments.ts <pr-number-or-url>
+node <kit-root>/scripts/pr-comments.ts <pr-number-or-url>
 ```
 
 A number uses the current directory's repository, owner, and host through `gh`. A PR URL supplies all three and works outside a checkout, including enterprise hosts.

@@ -3,15 +3,15 @@
 Meeting filesystem authority for the secretary entry to `sync-meeting-notes`.
 
 ```
-node scripts/meeting-sync-state.ts configure <request.json|->
-node scripts/meeting-sync-state.ts status <request.json|->
-node scripts/meeting-sync-state.ts start <request.json|->
-node scripts/meeting-sync-state.ts finish <request.json|->
-node scripts/meeting-sync-state.ts create <request.json|->
-node scripts/meeting-sync-state.ts observe <request.json|->
-node scripts/meeting-sync-state.ts archive <request.json|->
-node scripts/meeting-sync-state.ts reconcile <request.json|->
-node scripts/meeting-sync-state.ts remove <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts configure <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts status <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts start <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts finish <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts create <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts observe <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts archive <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts reconcile <request.json|->
+node <kit-root>/scripts/meeting-sync-state.ts remove <request.json|->
 ```
 
 Requests are JSON objects. `configure` takes `owner` and returns null when disabled, otherwise retained settings.

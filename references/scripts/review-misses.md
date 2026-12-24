@@ -1,7 +1,7 @@
 # Review-miss report
 
 ```
-node scripts/review-misses.ts --since <date-or-instant>
+node <kit-root>/scripts/review-misses.ts --since <date-or-instant>
 ```
 
 Supply a valid ISO date at UTC midnight or a timezone-qualified instant at or before the start of the run. The helper prints one JSON report for the UTC interval `[since, until)`. Its end is the instant the run began. Exit 0 returns a complete or partial report. Exit 2 reports invalid arguments. Exit 1 reports an unavailable or unauthenticated `gh`, a failed search, or an interrupted run. A no-report exit writes one reason to stderr.

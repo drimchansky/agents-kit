@@ -9,7 +9,7 @@
 
 ## Connect
 
-- Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work.
+- Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work. § *Server registration* gives the commands that create them.
 - Recognize its tools by name, such as `list_pages` and `take_snapshot`. § *Host notes* gives each host's prefix or call form.
 - Discover the host's browser tools, including deferred ones, before choosing another integration or reporting a browser unavailable.
 - Check each integration's connection separately. One failure does not establish another's unavailability.
@@ -25,6 +25,7 @@
 - Check whether an action completed before retrying it; avoid repeating submissions or transactions.
 - When verifying UI, check console errors and failed network requests where the integration exposes them.
 - Save screenshots used as evidence to files, and record each one's page, viewport, and state.
+- Chrome DevTools MCP accepts a `filePath` only inside the workspace roots or the OS temporary directory, `$TMPDIR` when set. Save there, then copy the file to where the evidence is kept.
 
 ## Regressions in the user's session
 
@@ -33,6 +34,19 @@
 - Assert stable behavior and relationships. Derive expected results from the scenario and observed inputs rather than fixed historical values.
 - Record the observation time, relevant starting state, changing inputs, actions, expected outcomes, observed results, and supporting evidence.
 - Distinguish application failures, changed preconditions, and unavailable dependencies. Leave unexercised checks unverified.
+
+## Server registration
+
+The user registers both servers once per host. When one is missing, report it and give the user the matching command.
+
+```sh
+claude mcp add --scope user chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect
+claude mcp add --scope user chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated
+codex mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect
+codex mcp add chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated
+```
+
+`--autoConnect` attaches to the user's running Chrome. It needs Chrome 144 or newer with remote debugging enabled at `chrome://inspect/#remote-debugging`, and Chrome asks the user to allow the connection. `--isolated` starts a temporary profile that the server removes when the browser closes. On Antigravity, add the same two server commands to its MCP configuration.
 
 ## Host notes
 
