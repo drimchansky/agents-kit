@@ -284,6 +284,10 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
     assertFailed(runScan({ files, command: [...HELPER, "--all"] }), /usage: node scripts\/commit-scan\.ts$/);
   });
 
+  test("when stdout refuses the write", () => {
+    assertFailed(runScan({ files, command: ["bash", "--norc", "-c", '"$@" 1</dev/null', "bash", ...HELPER] }), /EBADF: /);
+  });
+
   const TOOL_FAILURES: readonly (readonly [string, Readonly<Record<string, string | null>>, RegExp])[] = [
     ["without bash", { bash: null }, /cannot run bash: /],
     ["without awk", { awk: null }, /scan failed with status 1$/],
@@ -300,6 +304,28 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
       assertFailed(withTools(replaced, (path) => runScan({ files, extraEnv: { PATH: path } })), reason);
     });
   }
+});
+
+describe("a result written to a file", () => {
+  const files: Files = [["many.js", ["console", ".log(x);\n"].join("").repeat(200)]];
+  const complete = runScan({ files }).stdout;
+  const toFile = (setup: string) =>
+    runScan({
+      files,
+      command: ["bash", "--norc", "-c", `(${setup}"$@" >../out); status=$?; cat ../out; exit "$status"`, "bash", ...HELPER],
+      extraEnv: { NODE_DISABLE_COMPILE_CACHE: "1" },
+    });
+
+  test("arrives whole", () => {
+    const { status, stdout } = toFile("");
+    assert.deepEqual([status, stdout], [0, complete]);
+  });
+
+  test("exits 2 with a reason when the file takes only part of it", () => {
+    const { status, stdout, stderr } = toFile("ulimit -f 1; ");
+    assert.deepEqual([status, stdout], [2, complete.slice(0, 1024)], stderr);
+    assert.match(stderr, /^\[commit-scan\] EFBIG: /m);
+  });
 });
 
 describe("the step 2 scan over staged fixtures", () => {

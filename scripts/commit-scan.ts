@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { fstatSync, writeSync } from "node:fs";
 
 const USAGE = "usage: node scripts/commit-scan.ts";
 
@@ -59,14 +60,26 @@ function scan(): Buffer {
   return stdout;
 }
 
+function writeOutput(output: Buffer): void {
+  if (!fstatSync(1).isFile()) {
+    process.stdout.write(output);
+    return;
+  }
+  for (let written = 0; written < output.length;) written += writeSync(1, output, written);
+}
+
+function fail(err: unknown): void {
+  console.error(`[commit-scan] ${(err as Error).message}`);
+  process.exitCode = 2;
+}
+
 process.stdout.on("error", (err: NodeJS.ErrnoException) => {
-  if (err.code !== "EPIPE" && err.code !== "ENOTCONN") throw err;
+  if (err.code !== "EPIPE" && err.code !== "ENOTCONN") fail(err);
 });
 
 try {
   if (process.argv.length > 2) throw new Error(USAGE);
-  process.stdout.write(scan());
+  writeOutput(scan());
 } catch (err) {
-  console.error(`[commit-scan] ${(err as Error).message}`);
-  process.exitCode = 2;
+  fail(err);
 }

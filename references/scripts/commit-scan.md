@@ -24,6 +24,6 @@ With nothing staged, a completed scan prints nothing.
 ## Exit status
 
 - 0: the scan completed, with or without matches.
-- 2: the scan did not complete. Causes are an argument, a failed Git read, a missing `bash`, `git`, `awk` or `tr`, or a failed scan program. stdout stays empty, and stderr gives the reason on a `[commit-scan]` line.
+- 2: the scan did not complete, or its result could not be written. Causes are an argument, a failed Git read, a missing `bash`, `git`, `awk` or `tr`, a failed scan program, or a failed or short write to stdout. stderr gives the reason on a `[commit-scan]` line. stdout stays empty, except that a short write leaves part of the result there. A reader that closes its pipe early is not a failure.
 
 There is no exit 1 from the scan itself. Node exits with its own status when it cannot load the script.

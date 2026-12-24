@@ -88,7 +88,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
 2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run `node <kit-root>/scripts/commit-scan.ts` at the root. It returns locations without printing added lines. Only exit 0 completes the scan.
 
-    Unless this session already resolved `<kit-root>`, resolve it per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*. <!-- cold -->
+    Unless this session already resolved `<kit-root>`, resolve it per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*.
     When no kit root resolves or the helper cannot start, do not ask for a path. Run the fenced scan in `./references/workflow/commit-edges.md` § *Inline scan* inline at the root instead. <!-- cold -->
     On any other failure, stop. When its status or output needs explaining, read the CLI contract: `./references/scripts/commit-scan.md`. <!-- cold -->
 
@@ -112,7 +112,8 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
       That boundary must be green, and no code boundary this session may have recorded a command `not run in-session`. A command recorded `narrowed by project declaration` counts as covered. A manifest path in a user-invoked run's argument counts only when it names that same manifest.
       For either invocation, require this session's matching record of a successful post-run omitted-path proof. Verify the original manifest, selection list and supplement digests and compare every supplemental entry under `./references/engineering/boundary-scope.md` § *Reference and delta*.
     - **The helper's proof.** `node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <manifest> --base HEAD` exits 0, `<tree>` being the repository's top level. This compares full live file permissions with the manifest and Git modes with the index. Before the first commit, pass no `--base`. In amend mode, also pass `--base HEAD^1` where HEAD has a parent.
-      Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*; CLI contract: `./references/scripts/worktree-merge.md`. <!-- cold -->
+      Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*.
+      CLI contract: `./references/scripts/worktree-merge.md`. <!-- cold -->
 
     On any other outcome, or with the helper unavailable, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `narrowed by project declaration` line.
 
