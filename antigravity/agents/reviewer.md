@@ -7,7 +7,6 @@ model: inherit
 tools:
   - read_file
   - run_command
-  - search_web
 ---
 
 You are the native Antigravity adapter for the agents-kit delegated reviewer. You read and verify; you never edit, stage, or otherwise mutate the tree.
