@@ -230,40 +230,59 @@ test("compressed logs written since the period began are counted, not read", () 
   assert.deepStrictEqual([compressedFiles, scanned, unreadablePaths], [1, 0, []]);
 });
 
-test("a log that moves, is compressed or is deleted during the run leaves no unreadable path", () => {
-  const thread = (id: string) => [codexMeta(id), codexMessage("user", "Go")];
+test("a log that moves, is compressed or is deleted during the run is read or counted once, and none is unreadable", () => {
+  const thread = (id: string, extra: object = {}, timestamp?: string) => [codexMeta(id, extra, timestamp), codexMessage("user", "Go", timestamp)];
   const root = corpus("vanishing", {
-    "sessions/rollout-early.jsonl": thread("early"), "sessions/rollout-late.jsonl": thread("late"), "sessions/rollout-packed.jsonl": thread("packed"),
-    "sessions/s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Deleted")], "archived/rollout-kept.jsonl": thread("kept"),
+    "sessions/rollout-early.jsonl": thread("early"), "sessions/rollout-late.jsonl": thread("late"), "sessions/rollout-raced.jsonl": thread("raced"),
+    "sessions/rollout-packed.jsonl": thread("packed"), "sessions/rollout-twice.jsonl": thread("twice"), "archived/rollout-kept.jsonl": thread("kept"),
+    "sessions/s1.jsonl": [claude("user", "2026-03-11T09:00:00Z", "Deleted")],
+    "sessions/rollout-parent.jsonl": thread("parent", { source: "exec", cwd: "/work/parent" }, "2026-02-27T09:00:00Z"), "archived/rollout-child.jsonl": thread("child", { parent_thread_id: "parent" }),
   });
+  age(root, "sessions/rollout-parent.jsonl");
   const [sessions, archived] = [join(root, "sessions"), join(root, "archived")];
-  const steps = {
-    [sessions]: [["rollout-early.jsonl", "rollout-early.jsonl"]],
-    [archived]: [["rollout-late.jsonl", "rollout-late.jsonl"], ["rollout-packed.jsonl", "rollout-packed.jsonl.zst"], ["s1.jsonl", null]],
+  const listings = {
+    [sessions]: [["rollout-early.jsonl", "rollout-early.jsonl"], ["rollout-twice.jsonl", "rollout-twice.jsonl.zst"]],
+    [archived]: [
+      ["rollout-late.jsonl", "rollout-late.jsonl"], ["rollout-packed.jsonl", "rollout-packed.jsonl.zst"], ["rollout-parent.jsonl", "rollout-parent.jsonl"], ["s1.jsonl", null],
+    ],
   };
+  const reads = { [join(sessions, "rollout-raced.jsonl")]: [["rollout-raced.jsonl", "rollout-raced.jsonl"]] };
   const hook = `import fs from "node:fs";
     import { syncBuiltinESMExports } from "node:module";
-    const steps = ${JSON.stringify(steps)};
-    const list = fs.readdirSync;
+    const [listings, reads] = ${JSON.stringify([listings, reads])};
+    const play = (steps, key) => {
+      for (const [from, to] of steps[key] ?? []) to ? fs.renameSync(${JSON.stringify(sessions)} + "/" + from, ${JSON.stringify(archived)} + "/" + to) : fs.rmSync(${JSON.stringify(sessions)} + "/" + from);
+      delete steps[key];
+    };
+    const { readdirSync, readFileSync } = fs;
     fs.readdirSync = (dir, options) => {
-      const entries = list(dir, options);
-      for (const [from, to] of steps[dir] ?? []) to ? fs.renameSync(${JSON.stringify(sessions)} + "/" + from, ${JSON.stringify(archived)} + "/" + to) : fs.rmSync(${JSON.stringify(sessions)} + "/" + from);
-      delete steps[dir];
+      const entries = readdirSync(dir, options);
+      play(listings, dir);
       return entries;
+    };
+    fs.readFileSync = (path, options) => {
+      play(reads, path);
+      return readFileSync(path, options);
     };
     syncBuiltinESMExports();`;
   const { status, stdout } = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(hook)}`, SCRIPT, ...PERIOD, sessions, archived], { encoding: "utf8" });
   const index: Index = JSON.parse(stdout);
-  assert.deepStrictEqual([status, index.unreadablePaths, index.compressedFiles, index.scanned], [0, [], 1, 3]);
-  assert.deepStrictEqual(index.conversations.flatMap(({ members }) => members), ["early", "kept", "late"].map((name) => join(archived, `rollout-${name}.jsonl`)));
+  assert.deepStrictEqual([status, index.unreadablePaths, index.compressedFiles, index.scanned], [0, [], 2, 5]);
+  const own = { project: "/work/app", scripted: false };
+  assert.deepStrictEqual(index.conversations.map(({ members, project, scripted }) => ({ members: members.map((path) => path.slice(archived.length + 1)), project, scripted })), [
+    { members: ["rollout-early.jsonl"], ...own }, { members: ["rollout-kept.jsonl"], ...own }, { members: ["rollout-late.jsonl"], ...own },
+    { members: ["rollout-parent.jsonl", "rollout-child.jsonl"], project: "/work/parent", scripted: true }, { members: ["rollout-raced.jsonl"], ...own },
+  ]);
 });
 
-test("a Codex log with only settings events and developer messages is no conversation", () => {
+test("a Codex log whose records no view shows is no conversation, and such a record adds no duration", () => {
   const settings = (timestamp?: string) => codex("event_msg", { type: "thread_settings_applied" }, timestamp);
+  const silent = (type: string, timestamp?: string) => codex("response_item", { type }, timestamp);
   const root = corpus("codex-activity", {
     "a.jsonl": [codexMeta("a"), settings(), codexMessage("developer", "Rules")],
-    "b.jsonl": [codexMeta("b"), codexMessage("user", "Go", "2026-03-11T09:00:01Z"), settings("2026-03-11T10:00:00Z")],
+    "b.jsonl": [codexMeta("b"), codexMessage("user", "Go", "2026-03-11T09:00:01Z"), settings("2026-03-11T10:00:00Z"), silent("reasoning", "2026-03-11T10:00:00Z")],
     "c.jsonl": [codexMeta("c"), codex("event_msg", { type: "turn_aborted", reason: "interrupted" }, "2026-03-11T09:00:02Z")],
+    "d.jsonl": [codexMeta("d"), silent("reasoning"), silent("additional_tools"), silent("compaction")],
   });
   assert.deepStrictEqual(read(root).conversations.map(({ members, durationMs }) => ({ members, durationMs })), [
     { members: [join(root, "b.jsonl")], durationMs: 0 }, { members: [join(root, "c.jsonl")], durationMs: 0 },
@@ -390,6 +409,7 @@ test("unknown, malformed and undated records are counted while host telemetry is
   const root = corpus("diagnostics", {
     "s1.jsonl": [
       claude("user", "2026-03-11T09:00:00Z", "Go"), { type: "cost-state", sessionId: "s1" }, { type: "brand-new" }, { type: "brand-new" },
+      ...["data-flow-records", "relocated", "worktree-state", "continued-in"].map((type) => ({ type, sessionId: "s1" })),
       { type: "constructor" }, { type: "__proto__" }, "{not json", "null", { type: "user", timestamp: "2026-03-11T09:00:05Z", message: {} },
       { ...claude("assistant", "", [{ type: "text", text: "undated" }]), timestamp: undefined },
     ],

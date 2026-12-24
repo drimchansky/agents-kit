@@ -30,7 +30,8 @@ const CODEX_TYPES = new Set([
 const TELEMETRY_TYPES = new Set([
   "cost-state", "atis-latch", "api-request-shape", "api-request-blob", "api-request", "progress",
   "api-request-route", "session-owner", "call-started", "tools-used", "agent-setting",
-  "artifact-autoreact-ledger", "bridge-session", "fork-context-ref",
+  "artifact-autoreact-ledger", "bridge-session", "fork-context-ref", "data-flow-records", "relocated",
+  "worktree-state", "continued-in",
 ]);
 const MESSAGE_TYPES = new Set(["assistant", "user", "response_item", "event_msg"]);
 const AGENT_MESSAGE = /^(?:Another Claude session sent a message:\s*)?<agent-message from="([^"]*)">([\s\S]*)<\/agent-message>/;
@@ -79,6 +80,13 @@ interface SessionFile {
 interface SessionFiles {
   readonly active: SessionFile[];
   readonly older: SessionFile[];
+  readonly compressed: Set<string>;
+}
+
+interface Logs {
+  readonly dirs: readonly string[];
+  readonly listed: ReadonlySet<string>;
+  readonly compressed: Set<string>;
 }
 
 interface Identity {
@@ -252,19 +260,11 @@ function collectFiles(dir: string, sinceMs: number, files: SessionFiles): void {
       const { mtimeMs } = statSync(child, { throwIfNoEntry: isCompressed }) ?? { mtimeMs: Date.now() };
       const isActive = mtimeMs >= sinceMs;
       if (!isCompressed) files[isActive ? "active" : "older"].push({ path: child, mtimeMs });
-      else if (isActive) index.compressedFiles++;
+      else if (isActive) files.compressed.add(child);
     } catch (err) {
       warn(`unreadable file ${child}: ${reasonOf(err)}`);
       index.unreadablePaths.push(child);
     }
-  }
-}
-
-function isGone(path: string): boolean {
-  try {
-    return statSync(path, { throwIfNoEntry: false }) === undefined;
-  } catch {
-    return false;
   }
 }
 
@@ -273,7 +273,7 @@ function findMovedLog(path: string, dirs: readonly string[]): string | null {
   if (!name.startsWith("rollout-")) return null;
   for (const dir of dirs) {
     try {
-      const moved = readdirSync(dir, { recursive: true, withFileTypes: true }).find((entry) => entry.name === name || entry.name === `${name}.zst`);
+      const moved = readdirSync(dir, { recursive: true, withFileTypes: true }).find((entry) => entry.isFile() && (entry.name === name || entry.name === `${name}.zst`));
       if (moved) return join(moved.parentPath, moved.name);
     } catch (err) {
       warn(`unreadable directory ${dir}: ${reasonOf(err)}`);
@@ -282,12 +282,16 @@ function findMovedLog(path: string, dirs: readonly string[]): string | null {
   return null;
 }
 
-function currentFile(file: SessionFile, dirs: readonly string[], listed: ReadonlySet<string>): SessionFile | null {
-  if (!isGone(file.path)) return file;
-  const moved = findMovedLog(file.path, dirs);
-  warn(`${file.path} went away during the run${moved ? `, now ${moved}` : ""}`);
-  if (moved?.endsWith(".zst")) index.compressedFiles++;
-  return moved?.endsWith(".jsonl") && !listed.has(moved) ? { ...file, path: moved } : null;
+function readLog(path: string, logs: Logs, read: (path: string) => string): { path: string; text: string } | null {
+  try {
+    return { path, text: read(path) };
+  } catch (err) {
+    if (object(err).code !== "ENOENT") throw err;
+  }
+  const moved = findMovedLog(path, logs.dirs);
+  warn(`${path} went away during the run${moved ? `, now ${moved}` : ""}`);
+  if (moved?.endsWith(".zst")) logs.compressed.add(moved);
+  return moved?.endsWith(".jsonl") && !logs.listed.has(moved) ? readLog(moved, logs, read) : null;
 }
 
 function parseLines(text: string, tally: Index): ParsedRecord[] {
@@ -579,13 +583,6 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
   return [`tool ${name} ${cutInput(input)}`];
 }
 
-function isActivity(record: JsonObject, shown: readonly string[]): boolean {
-  const { type, role } = object(record.payload);
-  if (record.type === "event_msg") return shown.length > 0;
-  if (record.type === "response_item" && type === "message") return role !== "developer" && role !== "system";
-  return true;
-}
-
 function firstLine(path: string): string {
   const descriptor = openSync(path, "r");
   try {
@@ -602,48 +599,55 @@ function firstLine(path: string): string {
   }
 }
 
-function identityOf({ path }: SessionFile): Identity | null {
+function identityOf({ path }: SessionFile, logs: Logs): Identity | null {
   if (!basename(path).startsWith("rollout-")) {
     const [, session, agent] = SUBAGENT_PATH.exec(path) ?? ["", basename(path, ".jsonl"), ""];
     return { path, key: `claude:${session}${agent ? `/agent/${agent}` : ""}`, parent: agent ? `claude:${session}` : null };
   }
   try {
-    const { id, parentId } = identify(parseLines(firstLine(path), emptyIndex()), "codex", path);
-    return { path, key: id ? `codex:${id}` : path, parent: id && parentId ? `codex:${parentId}` : null };
+    const log = readLog(path, logs, firstLine);
+    if (log === null) return null;
+    const { id, parentId } = identify(parseLines(log.text, emptyIndex()), "codex", log.path);
+    return { path: log.path, key: id ? `codex:${id}` : log.path, parent: id && parentId ? `codex:${parentId}` : null };
   } catch (err) {
     warn(`unreadable file ${path}: ${reasonOf(err)}`);
     return null;
   }
 }
 
-function relatedFiles(transcripts: readonly Transcript[], older: readonly SessionFile[]): SessionFile[] {
+function relatedFiles(transcripts: readonly Transcript[], older: readonly SessionFile[], logs: Logs): SessionFile[] {
   const candidates = older.flatMap((file) => {
-    const identity = identityOf(file);
-    return identity ? [{ file, identity }] : [];
+    const identity = identityOf(file, logs);
+    return identity ? [{ file: { ...file, path: identity.path }, identity }] : [];
   });
   const identities = new Map([...candidates.map(({ identity }) => identity), ...transcripts].map((entry) => [entry.key, entry]));
   const roots = new Set(transcripts.filter(({ firstMs }) => firstMs < Infinity).map((entry) => conversationRoot(entry, identities)));
   return candidates.filter(({ identity }) => roots.has(conversationRoot(identity, identities))).map(({ file }) => file);
 }
 
-function readTranscript(file: SessionFile, period: Period, tally: Index): Transcript | null {
-  let text;
+function readTranscript(file: SessionFile, period: Period, tally: Index, logs: Logs): Transcript | null {
+  let log;
   try {
-    text = readFileSync(file.path, "utf8");
+    log = readLog(file.path, logs, (path) => readFileSync(path, "utf8"));
   } catch (err) {
-    warn(`unreadable file ${file.path}: ${reasonOf(err)}`);
-    tally.unreadablePaths.push(file.path);
+    const path = string(object(err).path) || file.path;
+    warn(`unreadable file ${path}: ${reasonOf(err)}`);
+    tally.scanned++;
+    tally.unreadablePaths.push(path);
     return null;
   }
+  if (log === null) return null;
+  tally.scanned++;
+  const { path, text } = log;
   const parsed = parseLines(text, tally).filter(({ record }) => !TELEMETRY_TYPES.has(string(record.type)) && record.kind !== "telemetry");
   const host = sniffHost(parsed);
   if (host === null) {
-    tally.unrecognizedPaths.push(file.path);
+    tally.unrecognizedPaths.push(path);
     return null;
   }
   const records = knownRecords(parsed, host, tally);
-  const { id, parentId, isChild, isReviewer, scripted, createdMs, forkLine } = identify(records, host, file.path);
-  if (!id) tally.unidentifiedPaths.push(file.path);
+  const { id, parentId, isChild, isReviewer, scripted, createdMs, forkLine } = identify(records, host, path);
+  if (!id) tally.unidentifiedPaths.push(path);
 
   const usage = new Map<string, number>();
   const tools = new Map<string, string>();
@@ -660,15 +664,15 @@ function readTranscript(file: SessionFile, period: Period, tally: Index): Transc
     const shown = host === "codex" ? codexEntries(entry.record, tools, reported, isReviewer) : claudeEntries(entry.record, tools);
     const inherited = isChild && (entry.line <= forkLine || (createdMs !== null && timeMs < createdMs));
     if (inherited || timeMs < period.sinceMs || timeMs >= period.untilMs) continue;
-    const spent = usageOf(entry, file.path);
+    const spent = usageOf(entry, path);
     if (spent) usage.set(spent.response, spent.tokens);
     entries.push(...shown.map((line) => ({ line: entry.line, timeMs, text: Buffer.from(line).toString() })));
-    if (!isMessage || !isActivity(entry.record, shown)) continue;
+    if (!isMessage || (host === "codex" && shown.length === 0)) continue;
     firstMs = Math.min(firstMs, timeMs);
     lastMs = Math.max(lastMs, timeMs);
   }
   return {
-    path: file.path, host, project: firstProject(records, host), key: id ? `${host}:${id}` : file.path,
+    path, host, project: firstProject(records, host), key: id ? `${host}:${id}` : path,
     parent: id && parentId ? `${host}:${parentId}` : null, isChild, scripted, firstMs, lastMs, usage,
     uncounted: host === "codex" && firstMs < Infinity && !records.some(({ record }) => record.type === "token_usage_record"),
     entries,
@@ -828,16 +832,13 @@ function main(): void {
   index.unreadableDirs = [];
   index.since = new Date(period.sinceMs).toISOString();
   index.until = new Date(period.untilMs).toISOString();
-  const files: SessionFiles = { active: [], older: [] };
+  const files: SessionFiles = { active: [], older: [], compressed: new Set() };
   for (const dir of dirs) collectFiles(dir, period.sinceMs, files);
-  const listed = new Set(files.active.map(({ path }) => path));
-  const transcripts = files.active.flatMap((listing) => {
-    const file = currentFile(listing, dirs, listed);
-    if (file === null) return [];
-    index.scanned++;
-    return readTranscript(file, period, index) ?? [];
-  });
-  const related = relatedFiles(transcripts, files.older).map((file) => readTranscript(file, period, emptyIndex())).filter((file) => file !== null);
+  const logs: Logs = { dirs, listed: new Set([...files.active, ...files.older].map(({ path }) => path)), compressed: files.compressed };
+  const transcripts = files.active.map((file) => readTranscript(file, period, index, logs)).filter((file) => file !== null);
+  index.compressedFiles = files.compressed.size;
+  const olderLogs: Logs = { ...logs, compressed: new Set() };
+  const related = relatedFiles(transcripts, files.older, olderLogs).map((file) => readTranscript(file, period, emptyIndex(), olderLogs)).filter((file) => file !== null);
   const groups = groupConversations([...related, ...transcripts]);
   const width = Math.max(3, String(groups.length).length);
   for (const [position, members] of groups.entries()) {

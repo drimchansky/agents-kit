@@ -28,7 +28,7 @@ stdout is one JSON object. Each top-level field starts its own line, and each ba
 - `unknownTypes`: how often each unknown record type appeared. An entry means a host changed its log format and the index may miss content.
 - `malformedRecords`, `undatedRecords`: counts. An undated message takes the time of the record before it, or the file's modification time when none precedes it.
 - `batches`: every view file, packed into groups of at most 400 KB (409,600 bytes), each with its `bytes` and `views`. One reader takes one batch.
-- `conversations`: the conversations with a message in the period, ordered by their first one. A message queued while Claude worked counts. In a Codex log, a developer message or an event that no view shows does not.
+- `conversations`: the conversations with a message in the period, ordered by their first one. A message queued while Claude worked counts. In a Codex log, a record that no view shows does not.
 
 Each conversation has these fields:
 
