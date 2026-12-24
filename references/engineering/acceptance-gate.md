@@ -30,7 +30,9 @@ In the plan's `## Live verification`, each check names the goals it exercises. A
 
 Tag such a goal `met` only when its Acceptance entry cites a passed check that exercised it on the delivered release. One environment is enough, though each applicable environment still gets its own check below. For an unreachable goal, cite a test or local run that forced its state on the delivered code, a passed check that the release is deployed, and the reason.
 
-Until then tag the goal `pending live`, `(external)` or not, and park at `in-review`. A reported confirmation is not a passed check. A check that fails on a goal makes that goal `unmet`. When the plan's checks name no goals, match goals to checks yourself and add a journey leg where none fits.
+Before parking a goal as `pending live`, exercise its main outcome locally on the delivered code wherever that is possible, so a broken goal cannot park. Earlier local evidence on the same code counts. A local failure makes the goal `unmet`. A `pending live` entry cites the local evidence, or why the outcome cannot be reached locally.
+
+Until a live check passes, tag the goal `pending live`, `(external)` or not, and park at `in-review`. A reported confirmation is not a passed check. A check that fails on a goal makes that goal `unmet`. When the plan's checks name no goals, match goals to checks yourself and add a journey leg where none fits.
 
 ## Observe each applicable environment
 

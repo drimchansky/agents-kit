@@ -49,7 +49,7 @@ _Updated: YYYY-MM-DD_
 - G3 — unmet (<what's missing, what's needed to close the gap>)
 - G4 — out of scope (excluded by plan scope, user-acknowledged)
 - G5 — pending external (awaiting <what>, verified by <who/how>)
-- G6 — pending live (awaiting <target / environment> check of <expected release>)
+- G6 — pending live (<local evidence, or why the outcome cannot be reached locally>; awaiting <target / environment> check of <expected release>)
 
 ---
 
