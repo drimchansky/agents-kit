@@ -34,7 +34,7 @@ const TELEMETRY_TYPES = new Set([
   "worktree-state", "continued-in",
 ]);
 const MESSAGE_TYPES = new Set(["assistant", "user", "response_item", "event_msg"]);
-const AGENT_MESSAGE = /^(?:Another Claude session sent a message:\s*)?<agent-message from="([^"]*)">([\s\S]*)<\/agent-message>/;
+const AGENT_MESSAGE = /^(?:Another Claude session sent a message:\s*)?<(agent|cross-session)-message from="([^"]*)"(?: from-name="([^"]*)")?[^>]*>([\s\S]*)<\/\1-message>/;
 const AGENT_REPORT_FRAME = /^[ \t]*\[Subagent hand-back\][\s\S]*?The report follows:(?:\s*\[harness: subagent output matched[^\n]*?\](?=[ \t]*$))?/m;
 const TASK_NOTICE = /^(?:\[SYSTEM NOTIFICATION[\s\S]*?)?<task-notification>([\s\S]*)<\/task-notification>/;
 const TASK_NOTICE_BREAK = /(?<=<\/task-notification>)\s*(?=<task-notification>)/;
@@ -60,7 +60,9 @@ const LONG_PATH = /(?<="(?:file_|notebook_)?path":")\/[^"]+|(?<![\w:/.~$}])(?:\/
 const CODEX_FORK_MESSAGE = "You are now a newly spawned child agent";
 const CODEX_OUTPUT_HEADER = /^(?:(?:(?:Chunk ID|Wall time|Original token count|Total token count):[^\n]*|(?:Process exited with code|Exit code:) -?\d+[ \t]*)(?:\n|$))+(?:Output:(?:\n|$))?/;
 const CODEX_EXIT_CODE = /^(?:Process exited with code|Exit code:) (-?\d+)[ \t]*$/gm;
-const CODEX_FAILURE = /^(?:(?:exec_command|apply_patch verification|write_stdin(?: approval)?|collab (?:spawn|tool)|Script) failed\b|(?:exec command|patch) rejected by user\b|This action was rejected\b|(?:<tool_use_error>)?InputValidationError\b)/;
+const CODEX_FAILURE = /^(?:(?:exec_command|apply_patch verification|write_stdin(?: approval)?|collab (?:spawn|tool)|Script) failed\b|(?:exec command|patch) rejected by user\b|This action was rejected\b)/;
+const ENCRYPTED_ARGUMENT = /"gAAAA[\w=-]{95,}"/g;
+const ENCRYPTED_LABEL = "(encrypted)";
 const TEXT_BLOCKS = new Set(["input_text", "output_text", "text", "inputText", "Text"]);
 
 class Exit extends Error {
@@ -442,10 +444,10 @@ function hostMessage(text: string, origin: unknown): string[] | null {
   if (kind === "coordinator") return [said("agent coordinator", text.trim().replace(COORDINATOR_FRAME, ""))];
   const message = AGENT_MESSAGE.exec(text.trim());
   if (message) {
-    const [, sender, body] = message;
+    const [, , id, name, body] = message;
     const frame = AGENT_REPORT_FRAME.exec(body);
     const parts = frame ? [body.slice(0, frame.index), body.slice(frame.index + frame[0].length)] : [body];
-    return parts.filter((part) => part.trim()).map((part) => said(`agent ${label(sender)}`, part));
+    return parts.filter((part) => part.trim()).map((part) => said(`agent ${label(name || id)}`, part));
   }
   if (!TASK_NOTICE.test(text.trim())) return null;
   return text.trim().split(TASK_NOTICE_BREAK).map((part) => {
@@ -568,7 +570,7 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
   if (record.type !== "response_item") return [];
   if (type === "message" || type === "agent_message") {
     if (payload.role === "developer" || payload.role === "system") return [];
-    const texts = Array.isArray(payload.content) ? payload.content.map((block) => textOf([block])) : [];
+    const texts = Array.isArray(payload.content) ? payload.content.map((block) => object(block).type === "encrypted_content" ? ENCRYPTED_LABEL : textOf([block])) : [];
     const isUser = payload.role === "user";
     const parts = texts.map((text) => isUser && !isReviewer ? splitCodexText(text) : { injected: "", answers: "", words: text });
     const words = parts.map((part) => part.words).join("\n");
@@ -591,7 +593,7 @@ function codexEntries(record: JsonObject, tools: Map<string, string>, reported: 
   const name = label(payload.name) || label(type.slice(0, -"_call".length));
   tools.set(string(payload.call_id), name);
   const input = string(payload.arguments) || string(payload.input) || JSON.stringify(payload.action ?? {});
-  return [`tool ${name} ${cutInput(input)}`];
+  return [`tool ${name} ${cutInput(input.replace(ENCRYPTED_ARGUMENT, JSON.stringify(ENCRYPTED_LABEL)))}`];
 }
 
 function firstLine(path: string): string {

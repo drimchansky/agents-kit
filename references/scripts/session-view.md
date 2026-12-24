@@ -52,14 +52,14 @@ Every entry is one line that starts with its transcript and source line. `f2:140
 - `user:`, `assistant:`: a message, cut to 400 characters. In a subagent's transcript, `user:` can also be its coordinating agent, such as the prompt that launched it.
 - `user (refused <tool>):`: what the user said when they refused a Claude call. `user (answered <tool>):`: their answers to a question tool, with any note they added.
 - `queued:`: a message sent to Claude while it was working. `injected:`: text the host added in the user's name, such as a skill body, a reminder, a compaction summary, a command's output, editor context, the rules a forked subagent starts with or a prompt for Codex's approval reviewer. It is cut to 120 characters, enough to name it. The user's own words in the same message get their own entry.
-- `agent <id>:`: a report or message from another Claude agent, without the text the host wraps around it. `agent coordinator:` is a message to a subagent that was already running. A note sent with a report comes first, as its own entry. Between Codex agents the label is `agent <author> to <recipient>:`.
+- `agent <id or name>:`: a report or message from another Claude agent or session, without the text the host wraps around it. `agent coordinator:` is a message to a subagent that was already running. A note sent with a report comes first, as its own entry. Between Codex agents the label is `agent <author> to <recipient>:`.
 - `task:`: a notice that a background command, a monitor or an agent stopped or has news, with the report the notice carries.
 - `tool <name> <input>`: a call, with its input cut to 120 characters. In a longer input, a long path keeps only its last two parts, as in `…/scripts/setup.ts`.
 - `failed <name>: <output>`: a failed result, cut to 200 characters.
 - `declined <name>: <input>`: a Codex command or patch that never ran, because the user or a policy refused it. The log does not say which.
 - `event:`: a compaction, or a turn that was stopped. In a Codex log also a turn that ended on an error, with its message, and in a Claude log also a hook that failed.
 
-Whitespace collapses to single spaces, and `…` ends a text that was cut. Names in a label, such as a tool's or an agent's, are cut at 120 characters. Reports, notices and the user's answers are cut at 400 characters too. Other successful results, reasoning, developer messages and copied Codex history are left out. Open the transcript at the named line to read the rest.
+Whitespace collapses to single spaces, and `…` ends a text that was cut. `(encrypted)` stands for text that Codex logs only in encrypted form. Names in a label, such as a tool's or an agent's, are cut at 120 characters. Reports, notices and the user's answers are cut at 400 characters too. Other successful results, reasoning, developer messages and copied Codex history are left out. Open the transcript at the named line to read the rest.
 
 A view above the batch limit splits into `c012-1.txt`, `c012-2.txt` and so on. Each part repeats the heading and names its own files.
 

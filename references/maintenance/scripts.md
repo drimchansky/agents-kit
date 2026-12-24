@@ -268,7 +268,7 @@ Contract: `references/scripts/session-view.md`.
 
 **Why the approval reviewer's prompts are injected.** Codex asks a thread of its own whether a command may run. Nobody types there, so its prompts are no words of the user's. `identify` finds that thread by the `guardian` source in its `session_meta`, because only some logs also name it in `thread_source`. A prompt can hold dozens of text blocks, and all of them make one entry.
 
-**Why the prompts explain an interrupted subagent.** Claude writes the same `[Request interrupted by user]` when a coordinator stops its subagent. Codex writes `turn_aborted` with the reason `interrupted` in both cases too. Neither record tells the two apart, so the helper shows it unchanged.
+**Why the prompts explain an interrupted subagent.** Claude writes the same `[Request interrupted by user]` when a coordinator stops its subagent. Codex writes `turn_aborted` with the reason `interrupted` in both cases too. Neither record tells the two apart, so the helper shows it unchanged. The parent's own record of the stop does. In stored logs it lay at most 25 ms away in Claude and, in eight of nine cases, 61 ms in Codex.
 
 **Why long paths are shortened.** Worktree and scratch paths often fill the whole input limit. In one day of transcripts, 71% of file calls lost the file's name. A short input keeps its full path, because the folder can matter.
 

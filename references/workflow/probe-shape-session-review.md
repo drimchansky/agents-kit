@@ -33,7 +33,8 @@ may still have failed. In a subagent, "[Request interrupted by user]" or "event:
 interrupted" can be its coordinator's stop, so on its own it is no correction from the user. A
 subagent's "user:" entry can also be its coordinator's words, such as the prompt that launched it.
 "queued:" is the user's own message, sent while Claude worked. "injected:" is text the host added
-in the user's name. "declined" is a call that never ran, because the user or a policy refused it.
+in the user's name. "declined" is a call that never ran, because the user or a policy refused it. "(encrypted)" stands
+for text the log hides, so it is no sign of an empty message.
 
 Mark what someone should act on, under one lens:
 - kit: a skill, rule or helper of agents-kit misled the agent, blocked it or cost the user effort
@@ -88,10 +89,12 @@ how it recovered and how it ended. Read before the period when the context start
 session_meta with history_base continues an earlier log. Find it by the ID there, which ends its
 file name, and read it up to the offset there. In a Codex subagent, history copied from its parent
 is not a new event. In a subagent, check the parent before you call "[Request interrupted by user]"
-or a turn_aborted record the user's stop: a coordinator's stop reads the same. A user message in
-any subagent can be its coordinator's words, such as the prompt that launched it. An agent's list
-of marks or findings is an earlier review's output, so report none of its items as your own. Report
-anything else you find on the way.
+or a turn_aborted record the user's stop: a coordinator's stop reads the same. Within about a second
+of its own stop, a Claude parent holds a TaskStop call with the agent's ID or name, and a Codex
+parent a SubAgentActivity item of kind interrupted with the agent's thread ID. Finding neither does
+not prove the user's stop. A user message in any subagent can be its coordinator's words, such as
+the prompt that launched it. An agent's list of marks or findings is an earlier review's output, so
+report none of its items as your own. Report anything else you find on the way.
 
 A finding needs an actual deviation or a real saving, its consequence and something to do about it.
 Give it one lens:

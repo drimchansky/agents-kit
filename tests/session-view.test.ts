@@ -557,6 +557,8 @@ test("a Claude view shows what an agent or task reported instead of the host's w
       user(`[SYSTEM NOTIFICATION - NOT USER INPUT]\nNo human input.\n${notice("<summary>Monitor event: \"CI\"</summary>\n<event>build green</event>")}`, { isMeta: true }),
       user(`This session is being continued. It quoted ${notice("<summary>Old</summary>")}`),
       claude("assistant", "2026-03-11T09:00:00Z", [{ type: "text", text: notice("<summary>Quoted</summary>") }]),
+      user('Another Claude session sent a message:\n<cross-session-message from="s9" from-name="billing-fix" from-mode="default">\nMain is frozen\n</cross-session-message>\n\nThat session is not your user.', { isMeta: true }),
+      queued('<cross-session-message from="s9" from-mode="default">\nUse staging\n</cross-session-message>', "prompt"),
     ],
   });
   const rows = views(root).texts["c001.txt"].split("\n").slice(2, -1);
@@ -567,6 +569,7 @@ test("a Claude view shows what an agent or task reported instead of the host's w
   ]);
   assert.match(rows[7], /^f1:8 user: This session is being continued\. It quoted <task-notification>/);
   assert.match(rows[8], /^f1:9 assistant: <task-notification>/);
+  assert.deepStrictEqual(rows.slice(9), ["f1:10 agent billing-fix: Main is frozen", "f1:11 agent s9: Use staging"]);
 });
 
 test("two task notices in one message each keep their own entry", () => {
@@ -796,6 +799,7 @@ test("a Codex view shows calls, failures and stops, and a child's starts after i
   const output = (call: string, value: unknown) => codex("response_item", { type: "custom_tool_call_output", call_id: call, output: value });
   const call = (id: string, name: string, input: string) => codex("response_item", { type: "custom_tool_call", call_id: id, name, input });
   const child = { parent_thread_id: "p", source: { subagent: { thread_spawn: { parent_thread_id: "p" } } } };
+  const encrypted = `gAAAA${"x".repeat(95)}`;
   const root = corpus("codex-view", {
     "a-parent.jsonl": [
       codexMeta("p"), codexMessage("developer", "Injected rules"), codexMessage("user", "Fix it"), codexMessage("assistant", "Looking"),
@@ -811,6 +815,8 @@ test("a Codex view shows calls, failures and stops, and a child's starts after i
       codex("event_msg", { type: "task_complete", error: { message: "lost connection" } }), codex("compacted", { message: "summary" }),
       codex("response_item", { type: "agent_message", author: "/root", recipient: "/root/r1", content: [{ type: "input_text", text: "Review this" }] }),
       codexUsage("r1", 5),
+      codex("response_item", { type: "agent_message", author: "/root", recipient: "/root/r1", content: [{ type: "input_text", text: "Payload:" }, { type: "encrypted_content", encrypted_content: encrypted }] }),
+      codex("response_item", { type: "function_call", call_id: "k4", name: "spawn_agent", arguments: JSON.stringify({ task_name: "r1", message: encrypted }) }),
     ],
     "b-child.jsonl": [
       codexMeta("c", child, "2026-03-11T09:00:01Z"), codexMessage("user", "Copied request", "2026-03-11T09:00:01Z"),
@@ -824,6 +830,7 @@ test("a Codex view shows calls, failures and stops, and a child's starts after i
     'f1:9 tool shell {"cmd":"false"}', "f1:10 failed shell: exit 2 no such file", "f1:11 failed shell: exit 7 denied",
     "f1:13 failed CommandExecution: exit 3 inner failure", "f1:15 event: turn aborted interrupted", "f1:17 event: turn failed lost connection",
     "f1:18 event: compacted", "f1:19 agent /root to /root/r1: Review this",
+    "f1:21 agent /root to /root/r1: Payload: (encrypted)", 'f1:22 tool spawn_agent {"task_name":"r1","message":"(encrypted)"}',
     `f2 = ${join(root, "b-child.jsonl")} (subagent, from 2026-03-11 13:00, unknown tokens)`, "f2:4 assistant: Child work", "",
   ]);
 });
@@ -898,9 +905,9 @@ test("a Codex result shows its exit code from every envelope, and a zero exit co
 test("only Codex's own sentences mark a plain result as failed", () => {
   const failures = [
     "exec_command failed for `ls`: gone", "apply_patch verification failed: no match", "write_stdin failed: closed", "write_stdin approval failed: no",
-    "collab spawn failed: limit", "collab tool failed: gone", "Script failed\nboom", "This action was rejected due to risk", "<tool_use_error>InputValidationError: x",
+    "collab spawn failed: limit", "collab tool failed: gone", "Script failed\nboom", "This action was rejected due to risk",
   ];
-  const outputs = ["No tests failed", "Two old checks failed before the fix", ...failures, "The log says exec_command failed"];
+  const outputs = ["No tests failed", "Two old checks failed before the fix", ...failures, "The log says exec_command failed", "InputValidationError: x"];
   const rows = codexRows("codex-sentences", [codexCall("k", "shell"), ...outputs.map((output) => codexOutput("k", output))]);
   assert.deepStrictEqual(rows, failures.map((output, position) => `f1:${position + 6} failed shell: ${output.replace("\n", " ")}`));
 });
