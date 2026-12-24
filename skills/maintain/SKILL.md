@@ -151,7 +151,7 @@ Confine writes to the resolved kit/task roots, listed linked worktrees, and conf
 Close with one Handoff block for the whole run (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
 - **Done:** the findings reported and the confirmed changes applied, each pointing at its bucket.
-- **Know:** that this run's writes sit uncommitted, pointing at **Git** for the paths. Ask the user to review `git diff` and commit them in the kit and each affected root's repository. This skill commits nothing. Name skipped phases and partial coverage. If **Installs** includes the trust instruction, remind the user to trust all listed kit hooks in Codex `/hooks`.
+- **Know:** that this run's writes sit uncommitted, pointing at **Git** for the paths. Ask the user to review `git diff` and commit them in the kit and each affected root's repository. This skill commits nothing. Name skipped phases or probes and partial coverage. If **Installs** includes the trust instruction, remind the user to trust all listed kit hooks in Codex `/hooks`.
 - **Next:** the routes below that this run's findings reach.
 
 Use a bare slug only where `./references/workflow/task-layout.md` § *One task, one flat folder* resolves it. For grouped tasks in an unregistered canonical root, use paths. Resolve duplicate-slug ambiguity before other slug-based handoffs.

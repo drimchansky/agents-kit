@@ -28,33 +28,34 @@ Every transcript the run reads goes to the vendor of the host that runs it. That
     Print the period and where it came from before anything is read, such as `Period: since 2026-12-16 18:40, where the last run ended`. Name the readers on the next line, such as `Readers: Claude agents, for the Claude and the Codex conversations`.
 2. **Proposal.** A model-invoked run asks here and waits, before the helper starts. Name the sweep: every Claude and Codex conversation of that period, in every project, read by native subagents, one per 400 KB of view plus up to 20 deep readers. Say that this host's vendor also receives the other host's conversations. Name every write: the report page `~/.local/state/agents-kit/session-findings-<date>.html` and the marker `.review-sessions-last-run` beside it. Say that GitHub reads and the marker `.review-misses-last-run` wait for their own question. A typed run has passed this gate.
 3. **Run directory.** Make one private directory with `mktemp -d "<shared scratch root>/review-sessions-XXXXXX"` (`./references/workflow/agent-scratch.md` § *Assignment*). It holds unredacted transcript text. Remove it by its exact path on every exit, including a declined estimate and a failure. Stop any agent that still reads from it first.
-4. **Index and views.** Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*. Without it or Node, say so and stop. Contract: `./references/scripts/session-view.md`.
+4. **Index.** Resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*. Without it or Node, say so and stop. Contract: `./references/scripts/session-view.md`. Run the helper without `--out` first, so no transcript text lies on disk while a question waits:
 
     ```
-    node <kit-root>/scripts/session-view.ts --since <start> --until <end> --out <run-directory> ~/.claude/projects ~/.codex/sessions ~/.codex/archived_sessions > <run-directory>/index.json
+    node <kit-root>/scripts/session-view.ts --since <start> --until <end> ~/.claude/projects ~/.codex/sessions ~/.codex/archived_sessions > <run-directory>/index.json
     ```
 
     Leave out `--until` unless the argument named an end. On a non-zero exit, report the reason and stop. Read `index.json` down to `conversations`, and look up single conversations by ID later.
 5. **Estimate.** Print `Estimate: <n> conversations (<k> scripted), <b> scout runs, up to 20 deep reads`, with both counts from `totals` and one scout run per entry in `batches`. Above 50 scout runs, ask whether to go on or to take a shorter period, and wait. At 50 or fewer, continue.
 
-    For a shorter period, print its line as in step 1. Remove the run directory by its exact path and repeat from step 3, because the helper never replaces a view. When the new period starts after the recorded instant, say that the last-run marker will stay where it is.
+    For a shorter period, print its line as in step 1 and repeat step 4. When the new period starts after the recorded instant, say that the last-run marker will stay where it is.
 6. **GitHub question.** On every run, typed or model-invoked, ask one yes or no question of its own, before any scout starts and before any `gh` call. Neither the proposal nor the estimate answers it. Name the searches for PRs the authenticated login reviewed or authored, in every repository that login can read. Name the reads of those PRs, the window start from § *Review misses*, and the write of `.review-misses-last-run`.
+7. **Views.** After the last answer, run the command of step 4 again with `--out <run-directory>`. Set `--since` and `--until` to the exact `since` and `until` of the index. This run writes the views and replaces the index. On a non-zero exit, stop as in step 4. Use only the new index from here on, because a log can move between the two runs.
 
-With no conversation in the period, skip both passes and go to § *Review misses*.
+With no conversation in the period, skip step 7 and both passes, and go to § *Review misses*.
 
 ## Scouts
 
 Launch one scout per batch with the prompt in `./references/workflow/probe-shape-session-review.md` § *Scout prompt*. Give it the absolute paths of that batch's views, at most 400 KB together. The helper already splits a larger view into parts that each fit a batch. Start as many scouts at once as the host allows, then the rest as places free up. Wait under `./references/workflow/delegated-waiting.md` § *How to wait*.
 
-Take each return through `./references/workflow/probe-shape-session-review.md` § *Intake*. Relaunch once for views a scout left unread or never returned. A conversation is scouted when scouts returned every one of its views as `mark` or `clear`. Name each conversation that is not, with its transcript paths.
+Take each return through `./references/workflow/probe-shape-session-review.md` § *Intake*. Relaunch once for views a scout left unread or never returned. A conversation is scouted when the last return for each of its views says `mark` or `clear`, and not `unread`. Name each conversation that is not, with its transcript paths.
 
 ## Deep reads
 
 Combine the marks of one conversation, parts included, and launch one deep reader per marked conversation with the prompt in `./references/workflow/probe-shape-session-review.md` § *Deep-read prompt*. Take its member paths from its line in `index.json`. The cap is 20 readers per run.
 
-When more than 20 are marked, take turns across the lenses in the order `kit`, `workflow`, `mistake`, `cost`, `other`. On its turn, a lens gives its unread conversation with the worst level, `high` before `medium` before `low`, then the one with more marks. One read covers all marks of a conversation. A lens with none left is passed over.
+When more than 20 are marked, take turns across the lenses in the order `kit`, `workflow`, `mistake`, `cost`, `other`. On its turn, a lens gives its unread conversation with the worst level, `high` before `medium` before `low`. On one level, a typed conversation goes before a scripted one, because the user took part in it. After that, the one with more marks goes first. One read covers all marks of a conversation. A lens with none left is passed over.
 
-Relaunch once for a reader that died. Take each return through the intake rules cited above. List every marked conversation beyond the cap, and every one whose reader never returned, as unread with its scout marks.
+Take each return through the intake rules cited above. Relaunch once for a reader that died or left a mark unanswered. List every marked conversation beyond the cap as unread, with its scout marks. Do the same when no reader returned. When a mark stays unanswered, list its conversation there with that mark.
 
 ## Review misses
 
@@ -103,6 +104,7 @@ When the helper fails, times out or returns no valid report, report `skipped` wi
 7. **Chat summary.** Keep the full report in the page. Print:
     - The period and where it came from.
     - The counts: conversations, scripted, scouted, marked under each lens, read in depth, and marked but unread.
+    - What the deep reads dismissed: the number of scout marks for each reason, and each dropped finding with the check it failed.
     - The three review-miss totals with their window, marked provisional when partial, or `skipped` with the reason.
     - The top three findings of each lens in page order, one line each: level, behavior, next step, and the date when it repeats. Say `none` for an empty lens.
     - The page's absolute path, and whether each last-run marker moved.

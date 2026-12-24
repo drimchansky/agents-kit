@@ -53,7 +53,8 @@ Give each mark the consequence you expect and its level:
 - low: small friction
 
 Return only these lines. A view's ID is its file name without .txt, such as c012 or c012-2.
-Use every view's ID at least once.
+Use every view's ID at least once. A view you did not finish needs an unread line, even when you
+marked something in it.
 mark | <view ID> | <lens> | <high|medium|low> | <transcript path>:<line> | <what happened> | <expected consequence>
 clear | <IDs of views read in full with nothing notable, comma-separated>
 unread | <view ID> | <why it was not read in full>
@@ -106,6 +107,7 @@ Give it the level its consequence earned, whatever the scout expected:
 Return one block per finding:
 finding | <kit|workflow|mistake|cost|other> | <high|medium|low>
 locator: <transcript path>:<line>, more when needed
+marks: <the locator of each scout mark this finding settles, or none>
 behavior: <what happens, in one sentence that fits other sessions too>
 cause: <why it happens>
 consequence: <what it cost or risked here>
@@ -116,6 +118,7 @@ excerpt: <the shortest quote that shows it, redacted, or a paraphrase>
 Return one line for each mark that is no finding:
 none | <mark locator> | <expected decision|environment limitation|already fixed|not confirmed> | <reason>
 Use "uncertain" there when the transcript cannot settle it, and name what would.
+Every scout mark needs a place in a marks line or a none line. Without one it counts as unread.
 
 Before returning, replace credentials, secrets, tokens, personal data, proprietary payloads and
 sensitive path parts with [redacted]. When that erases the point, paraphrase. Leave every locator
@@ -128,6 +131,6 @@ You read and report only: change nothing, run no build, typecheck, or test, and 
 
 The session has no pass of its own to compare against, so use these rules in place of `./agent-fanout.md` § *Merge contract*.
 
-- **Scout return.** Check that every view of the batch appears under `mark`, `clear` or `unread`. A view that does not appear counts as unread. Drop a `workflow` mark from a scripted conversation.
-- **Deep-read return.** Open each finding's first locator and confirm the transcript shows the behavior. For a `kit` finding, also open the cited rule. Drop a finding that fails either check, and say so. Keep an `uncertain` line out of the findings and list it as uncertain.
+- **Scout return.** Check that every view of the batch appears under `mark`, `clear` or `unread`. A view that does not appear counts as unread. An `unread` line outweighs any other line for the same view in that return. Drop a `workflow` mark from a scripted conversation.
+- **Deep-read return.** Open each finding's first locator and confirm the transcript shows the behavior. For a `kit` finding, also open the cited rule. Drop a finding that fails either check, and name it in the chat summary. A scout mark that no `marks:` or `none` line names is unanswered. Keep an `uncertain` line out of the findings and list it as uncertain.
 - **Same finding, several conversations.** Combine findings with the same behavior and the same cause into one. Keep every locator, the highest level and the count of conversations. A branched Claude session repeats the earlier session's records with the same `uuid`, so count a behavior in those records once.
