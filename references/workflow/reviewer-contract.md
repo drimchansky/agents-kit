@@ -21,7 +21,7 @@ Supply the object by identity, not pasted text:
 - One absolute effective root, possibly a worktree.
 - One scratch directory for this reviewer under `./agent-scratch.md` § *Assignment*: an absolute path, or `none (<reason>)` when creation fails.
 - The manual silence-watch command `node <kit-root>/scripts/silence-watch.ts` or `none (<reason>)`. Apply [Shell commands](./delegated-waiting.md#shell-commands) to background checks. On Claude Code, arm the [manual watch](./delegated-waiting.md#manual-watch) as [managed checks](./delegated-waiting.md#managed-background-checks) direct.
-- PR context, and the links sorted from it, the commit messages and the user's context. Each non-GitHub URL carries `fetch` or `no fetch`. Any resolved tracker text sits beside its URL, labeled private background. Each linked pull request has one `counterpart: <owner>/<repo>#<n> <state> head <sha> diff <path>` line.
+- PR context, and the links sorted from it, the commit messages and the user's context. Each non-GitHub URL carries `fetch` or `no fetch`. Any resolved tracker text sits beside its URL, labeled private background. Each linked pull request the session resolved has one `counterpart: <owner>/<repo>#<n> <state> head <sha> diff <path>` line. It ends with `diff unavailable (<reason>)` when the session could not save the diff.
 - Absolute paths under the install root (`./reviewer-session.md` § *Adapter defaults*) for `../engineering/review.md`, its per-surface checklists, CORE_RULES, and `../engineering/rules.md`.
 - User context/constraints verbatim or `none`; host Review Focus verbatim; verification-scripts instruction.
 - Only a sliced review adds these four lines to the whole object's packet:
@@ -44,7 +44,8 @@ The reviewer:
 - Runs commands at that root, without inferring another from adapter or shell.
 - Of the links in its context, fetches only those the packet lists, under § *Posture* → **Network**: GitHub links through `gh`, others when marked `fetch`. Reports every other link it needed as inaccessible context. Loads triggered checklists.
 - Treats tracker text as private background and quotes none of it in the return, because findings can be published.
-- Under a packet carrying `counterpart:` lines, reads each counterpart from its named diff file and judges against the named head. It downloads no counterpart diff itself. It searches no disk outside the effective root, its scratch directory and the packet's paths, because another clone can hold a different version.
+- Under a packet carrying `counterpart:` lines, reads each counterpart it needs from its named diff file and judges against the named head. It downloads no counterpart diff itself. Under `diff unavailable (<reason>)`, it reads the counterpart's files through `gh` at the named head.
+- Searches no disk outside the effective root, its scratch directory, the install root and the packet's paths, because another clone can hold a different version.
 - On an unsliced review, builds the change map and searches blast radius for every modified export.
 - On a slice packet, examines the assigned files and uses the supplied whole-object map to read related changes in other slices. Searches the whole tree for callers of each export the slice modifies, including callers of its old name after a rename or removal. Reports defects this search or the related reads uncover, citing the affected file even when it belongs to another slice.
 - On a `pr` object, reads diff hunks and line ranges where they answer the question, not whole files, so a large slice fits in context.
