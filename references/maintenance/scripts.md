@@ -224,7 +224,7 @@ Contract: `references/scripts/session-report.md`.
 
 **Why a kit finding without a rule is refused.** A reader cannot act on kit friction without knowing which text to change.
 
-**Why only `render` compares counts with lists.** A gap between them means a conversation nobody read goes unnamed on the page. `data` skips the check, because the next run must still read a page made before it existed.
+**Why some checks run only in `render`.** A gap between counts and lists means a conversation nobody read goes unnamed on the page, and an ID listed twice hides such a gap. A reversed period or a locator without a transcript path sends the reader to the wrong place. `data` skips these checks, because the next run must still read a page made before they existed. Put a new check of this kind in `renderProblems`, not in `problemsIn`, which both commands run.
 
 ## `scripts/session-view.ts`
 

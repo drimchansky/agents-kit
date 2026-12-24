@@ -136,7 +136,7 @@ test("the review-miss section shows totals, PR lines and caveats, or the reason 
   assert.ok(!read.includes("b.ts") && !read.includes("javascript:"), "only reviewed-head threads and https links appear");
   assert.match(read, /provisional[\s\S]*o\/r#7: reviews: page limit/);
   assert.match(read, /candidate miss/);
-  const complete = section(render(findings({ reviewMisses: { window: "Since 2026-03-01" } }), { ...misses, complete: true }).html, "review-misses");
+  const complete = section(render(findings({ reviewMisses: { window: "Since 2026-03-01" } }), { ...misses, complete: true, diagnostics: [] }).html, "review-misses");
   assert.ok(!complete.includes("provisional"));
   assert.match(section(render(findings()).html, "review-misses"), /<p>skipped \(declined\)<\/p>/);
 });
@@ -160,6 +160,9 @@ test("a second page on one date adds its time and keeps the first", () => {
 });
 
 test("an invalid findings file leaves no page and exits 1 with its problems", () => {
+  const period = (since: string, until = "2026-03-11T20:00:00Z") => findings({ period: { since, until, source: "From the argument 1d" } });
+  const located = (locator: string) => findings({ findings: [finding(), finding({ locators: ["/logs/a.jsonl:12", locator] })] });
+  const twice = { ...(findings() as { coverage: object }).coverage, markedConversations: 4 };
   const cases: [unknown, RegExp][] = [
     ["{", /is not JSON/],
     [{}, /date must be[\s\S]*findings must be a list/],
@@ -173,6 +176,11 @@ test("an invalid findings file leaves no page and exits 1 with its problems", ()
     [findings({ reviewMisses: { window: "Since 2026-03-01" } }), /either reviewMisses\.skipped or --review-misses/],
     [findings({ unscouted: [] }), /unscouted must list 1 conversation/],
     [findings({ unread: [missed("c1"), missed("c2")] }), /unread must list 1 conversation/],
+    [findings({ coverage: twice, unread: [missed("c007"), missed("c007, the parser fix")] }), /unread names c007 more than once/],
+    [period("2026-03-12T20:00:00Z"), /period\.since must be before period\.until/], [period("2026-03-11T20:00:00Z"), /period\.since must be before period\.until/],
+    [period("2026-03-10"), /period\.since must be a real date and time with its zone/], [period("2026-03-10T20:00:00"), /period\.since must be a real date/],
+    [period("2026-02-30T20:00:00Z"), /period\.since must be a real date/], [period("2026-03-10T20:00:00Z", "March 11, 2026"), /period\.until must be a real date/],
+    [located(":12"), /findings\[1\]\.locators/], [located("/logs/a.jsonl:0"), /findings\[1\]\.locators/], [located("f2:140"), /findings\[1\]\.locators/],
   ];
   for (const [value, problem] of cases) {
     const { path, dir } = store(value);
@@ -183,10 +191,12 @@ test("an invalid findings file leaves no page and exits 1 with its problems", ()
 });
 
 test("a malformed review-miss report leaves no page and exits 1 with each problem", () => {
+  const listing = (thread: unknown) => missReport({ pullRequests: [{ repository: "o/r", number: 7, role: "own", size: 3, threads: [thread] }] });
   const cases: [unknown, RegExp][] = [
     [[], /until[\s\S]*complete[\s\S]*totals\.atReviewedHead[\s\S]*totals\.approximateOldLineFindings[\s\S]*pullRequests/],
     [missReport({ until: "soon" }), /until/], [missReport({ complete: "yes" }), /complete/], [missReport({ diagnostics: [7] }), /diagnostics/],
     [missReport({ totals: { atReviewedHead: 3 } }), /totals\.afterApproval/], [missReport({ pullRequests: [{ repository: "o/r", number: 7, role: "own", threads: [] }] }), /pullRequests/],
+    [listing(null), /pullRequests/], [listing({ class: "late" }), /pullRequests/], [missReport({ diagnostics: ["o/r#7: reviews: page limit"] }), /is complete but lists diagnostics/],
   ];
   for (const [value, problem] of cases) {
     const { path, dir } = store(findings({ reviewMisses: { window: "Since 2026-03-01" } }));
@@ -197,11 +207,13 @@ test("a malformed review-miss report leaves no page and exits 1 with each proble
   }
 });
 
-test("an earlier page whose counts disagree with its lists still gives its data", () => {
+test("an earlier page that render would refuse today still gives its data", () => {
   const { page, html } = render(findings());
-  writeFileSync(page, html.replace('"scouted":8', '"scouted":6'));
+  const changes = [['"scouted":8', '"scouted":6'], ['"/logs/a.jsonl:12"', '"f2:12"'], ['"until":"2026-03-11T20:00:00Z"', '"until":"2026-03-09"']];
+  writeFileSync(page, changes.reduce((text, [from, to]) => text.replace(from, to), html));
   const { status, stdout } = run(["data", page]);
-  assert.deepStrictEqual([status, JSON.parse(stdout).coverage.scouted], [0, 6]);
+  const { coverage, findings: [{ locators }], period } = JSON.parse(stdout);
+  assert.deepStrictEqual([status, coverage.scouted, locators, period.until], [0, 6, ["f2:12"], "2026-03-09"]);
 });
 
 test("a page without findings data exits 1, and bad usage or an unreadable file exits 2", () => {

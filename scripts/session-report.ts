@@ -19,6 +19,7 @@ const LENSES = {
 } as const;
 const LEVELS = ["high", "medium", "low"] as const;
 const MISS_TOTALS = ["atReviewedHead", "afterApproval", "ownThreads", "oldLineFindings", "laterRoundFindings", "approximateOldLineFindings"];
+const MISS_CLASSES: readonly unknown[] = ["before-first-review", "at-reviewed-head", "newer-commit", "commit-unknown"];
 const DATA_OPEN = '<script type="application/json" id="findings">';
 const DATA_CLOSE = "</script>";
 const CAVEATS = [
@@ -175,24 +176,49 @@ function problemsIn(value: unknown): string[] {
   return problems;
 }
 
-function countProblems({ coverage, unscouted, unread }: Report): string[] {
-  const lists: [string, number, number][] = [
-    ["unscouted", unscouted.length, coverage.conversations - coverage.scouted], ["unread", unread.length, coverage.markedConversations - coverage.deepRead],
+function isExactInstant(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && isDate(value.slice(0, 10));
+}
+
+function listProblems({ coverage, unscouted, unread }: Report): string[] {
+  const lists: [string, readonly Missed[], number][] = [
+    ["unscouted", unscouted, coverage.conversations - coverage.scouted], ["unread", unread, coverage.markedConversations - coverage.deepRead],
   ];
-  return lists.filter(([, listed, left]) => listed !== left)
-    .map(([name, listed, left]) => `${name} must list ${plural(left, "conversation")} to match the coverage counts (got ${listed})`);
+  return lists.flatMap(([name, listed, left]) => {
+    const ids = listed.map(({ conversation }) => /^c\d+/.exec(conversation)?.[0] ?? conversation);
+    const repeated = new Set(ids.filter((id, position) => ids.indexOf(id) !== position));
+    return [
+      ...(listed.length === left ? [] : [`${name} must list ${plural(left, "conversation")} to match the coverage counts (got ${listed.length})`]),
+      ...[...repeated].map((id) => `${name} names ${id} more than once`),
+    ];
+  });
+}
+
+function renderProblems(report: Report): string[] {
+  const { period, findings } = report;
+  const loose = [["since", period.since], ["until", period.until]].filter(([, value]) => !isExactInstant(value));
+  return [
+    ...loose.map(([edge]) => `period.${edge} must be a real date and time with its zone`),
+    ...(loose.length === 0 && Date.parse(period.since) >= Date.parse(period.until) ? ["period.since must be before period.until"] : []),
+    ...findings.flatMap(({ locators }, position) => locators.every((locator) => /[\\/].*:[1-9]\d*$/s.test(locator)) ? [] :
+      [`findings[${position}].locators must give a transcript's path and a line above zero`]),
+    ...listProblems(report),
+  ];
 }
 
 function missProblems(value: unknown): string[] {
   const { until, complete, diagnostics, totals, pullRequests } = object(value);
   const isPullRequest = ({ repository, number, role, size, threads }: JsonObject) =>
-    isText(repository) && isCount(number) && isText(role) && isCount(size) && Array.isArray(threads);
+    isText(repository) && isCount(number) && isText(role) && isCount(size) && Array.isArray(threads) && threads.every((thread) => MISS_CLASSES.includes(object(thread).class));
   const checks: [string, boolean][] = [
     ["until", isInstant(until)], ["complete", typeof complete === "boolean"], ["diagnostics", Array.isArray(diagnostics) && diagnostics.every(isText)],
     ...MISS_TOTALS.map((name): [string, boolean] => [`totals.${name}`, isCount(object(totals)[name])]),
     ["pullRequests", Array.isArray(pullRequests) && pullRequests.map(object).every(isPullRequest)],
   ];
-  return checks.filter(([, isValid]) => !isValid).map(([field]) => `--review-misses has no valid ${field}`);
+  return [
+    ...checks.filter(([, isValid]) => !isValid).map(([field]) => `--review-misses has no valid ${field}`),
+    ...(complete === true && list(diagnostics).length > 0 ? ["--review-misses is complete but lists diagnostics"] : []),
+  ];
 }
 
 function escape(value: unknown): string {
@@ -371,7 +397,7 @@ function writePage(dir: string, date: string, html: string): string {
 function render(findingsPath: string, dir: string, missesPath: string | undefined): void {
   const value = readJson(findingsPath);
   const problems = problemsIn(value);
-  if (problems.length === 0) problems.push(...countProblems(value as Report));
+  if (problems.length === 0) problems.push(...renderProblems(value as Report));
   const misses = missesPath === undefined ? undefined : readJson(missesPath);
   const isSkipped = isText(object(object(value).reviewMisses).skipped);
   if (isSkipped === (missesPath !== undefined)) problems.push("give either reviewMisses.skipped or --review-misses");
