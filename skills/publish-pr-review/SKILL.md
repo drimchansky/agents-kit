@@ -87,9 +87,9 @@ Publishes one review from this session's upstream review. Git writes include the
 
    On refresh, derive ignored failing check names from the reported buckets and states. Compare exact name sets against step 3, including the empty set. In the loop, derive the ignored pending names too. A pending name that step 3 lacks is also a difference, because the body would not disclose it. A disclosed pending check that has since finished without failing is not a difference, and the payload keeps its line. An ignored failing check that has since recovered is a difference. Outside the loop, stop on any difference before rendering. Recheck step 3 with any refreshed CI, preserving the retained name order.
 
-   Only in the loop, a valid refresh with no drift except in ignored check names permits three returns without posting the selected payload.
+   Only in the loop, a valid refresh whose only drift is in check results, ignored checks included, permits three returns without posting the selected payload.
    - If a non-ignored check reports `fail` or `cancel` with state other than `ACTION_REQUIRED`, return `CI failed` with the full refreshed snapshot, including pending checks.
-   - If only `pending` checks block clearance, return `CI pending`.
+   - If only `pending` checks block clearance, return `CI pending` with the full refreshed snapshot.
    - Otherwise, on a difference in ignored check names, return `Ignored checks changed` with the full refreshed snapshot, because the posted body would be out of date.
 
    Otherwise require any refreshed CI to be valid, nonempty and known, with only `pass` or `skipping` after ignores. Stop on a failed read or any drift, including a changed verdict or payload. Never substitute another payload. Use the named head-moved outcome above. Other drift requires a fresh review then `/publish-pr-review`, using the PR URL for a PR-form rerun.
