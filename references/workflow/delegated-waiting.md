@@ -8,10 +8,10 @@ At each check-in while work remains, give one line per launch: launched, still r
 
 On Claude Code, base every check-in and status answer on output age, because a notice can be lost and an old line can read like progress. Read the clock with the modification time of the output file and each progress log. Give the time of the last change, or count from launch while there is no output.
 
-When output at least five minutes old ends in the queue's own `heavy-run` lines, the command may not have started. This includes a direct check that wraps a queued run. Run [`heavy-run.ts status --since <now>`](../scripts/heavy-run.md#queue-status) and find the run by its receipt `id`:
+Queue time is never silence. When a command that queues a run, directly or inside a script, has output at least five minutes old, run [`heavy-run.ts status --since <launch time>`](../scripts/heavy-run.md#queue-status). Find its latest run by the receipt `id`:
 
-- Phase `waiting` — report `waiting in the queue since <waitingAt>`, not silence.
-- `startedAt` set — count silence from `startedAt` or the last output, whichever is later.
+- `startedAt` and `endedAt` both null — report `waiting in the queue since <arrivedAt>`, not silence.
+- Otherwise — count silence from the latest of `startedAt`, `endedAt` and the last output.
 - `status` failed twice — report the phase as unconfirmed with the last output time.
 
 Without a listed host surface or watch tool, run commands awaited through exit in the foreground at the scheduled launch point. Honor stricter launch contracts and permission denials. Collect normally any the host backgrounds anyway. Report each missing watch to the launching contract as a gap and mark the command `still running, watch missing`. Keep collecting it, since it may still finish: a gap never authorizes a repeat.
