@@ -82,6 +82,18 @@ test("markup and script from a transcript show as text everywhere in the page", 
   assert.deepStrictEqual(html.match(/<script[^>]*>/g), ['<script type="application/json" id="findings">']);
 });
 
+test("markup in a review-miss report shows as text", () => {
+  const hostile = "<img src=x onerror='go()'>";
+  const { html } = render(findings({ reviewMisses: { window: "Since 2026-03-01" } }), missReport({
+    complete: false, diagnostics: [hostile],
+    pullRequests: [{ repository: hostile, number: 7, role: hostile, url: `https://x/"${hostile}`, size: 1, threads: [
+      { url: `https://x/"${hostile}`, path: hostile, line: 1, class: "at-reviewed-head" }, { url: null, path: hostile, line: 1, class: "at-reviewed-head" },
+    ] }],
+  }));
+  assert.ok(!html.includes("<img"));
+  assert.strictEqual(html.split("&lt;img src=x onerror=&#39;go()&#39;&gt;").length - 1, 9);
+});
+
 test("the page blocks scripts and every external load, and its policy admits only its own style", () => {
   const { html } = render(findings());
   const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)?.[1] ?? "";

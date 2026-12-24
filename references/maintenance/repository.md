@@ -127,7 +127,7 @@ At each local boundary, run the union of suites mapped to changed surfaces. An a
 - `scripts/goal-structure.ts`: task-state, health-check, sweep-scope, task-move, and templates suites; its reference classification also governs task-repair.
 - `scripts/task-repair.ts`: task-state, health-check, and sweep-scope suites, because task-state imports it for the direct CLI.
 - `scripts/sweep-scope.ts`: `node --test tests/sweep-scope.test.ts`.
-- `scripts/session-report.ts` or `references/scripts/session-report.md`: `node --test tests/session-report.test.ts`.
+- `scripts/session-report.ts` or `references/scripts/session-report.md`: `node --test tests/session-report.test.ts tests/review-misses.test.ts`.
 - `scripts/session-view.ts` or `references/scripts/session-view.md`: `node --test tests/session-view.test.ts`.
 - `scripts/silence-watch.ts` or `references/scripts/silence-watch.md`: `node --test tests/silence-watch.test.ts`.
 - `scripts/watchdog*.ts`, `scripts/direct-run.ts`, its [CLI contract](../scripts/direct-run.md), `references/workflow/delegated-waiting.md`, watchdog hooks and their integrations in setup, the heavy runner and silence watcher: `node --test tests/watchdog*.test.ts`. The watchdog suites run the recipes these documents fence.
@@ -211,6 +211,7 @@ Both walkers receive recognition and prunes through `classifyWalkEntry`. Sweep-s
 
 - `references/workflow/review-delta.md` § *Coverage forms*: update `reviewKind` in `scripts/review-misses.ts` when the published full, delta, or range form changes.
 - `references/engineering/review.md` § *Finding markers* owns the prefixes and immediate `(Pre-existing)` placement mirrored by `findingMarker` in `scripts/review-misses.ts`. Update the parser and its fixtures together if the format changes.
+- `timingClasses` and the totals in `scripts/review-misses.ts`: update `MISS_CLASSES`, `MISS_TOTALS`, `missProblems` and the class `renderPullRequest` filters on in `scripts/session-report.ts`. A stale copy would refuse every report or list no thread. `tests/review-misses.test.ts` renders a real report and fails on it.
 - `references/workflow/task-siblings.md` sibling citation form and the `**Depends on:**` placeholder in `references/templates/plan.md`: update `taskCitation` and `stepRefsIn` in `scripts/task-state.ts` with that form. The form is `<folder>` or `<folder> Step <n>`. A stale copy would list a changed form's step numbers in `dependsOn` as the plan's own steps, or drop the plan's real ones. The mirror note is in `references/workflow/task-siblings.md`.
 - `references/workflow/task-store.md` § *The root registry*: update `scripts/secretary-state.ts`'s `runbookRoot` resolution in `openStore` with the `runbookRoot` bullets. A stale copy would accept a path the registry rejects or refuse one it allows.
 - `references/secretary/runbook-maintenance.md` § *Configuration*: update `configuredInterval`, `intervalMinutes`, and `REVIEW_INTERVAL_MS` in `scripts/secretary-state.ts` with the interval rules. A stale copy would accept or reject intervals differently from the coordinator and `init-config`.

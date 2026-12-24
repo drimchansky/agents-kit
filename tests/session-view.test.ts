@@ -119,7 +119,7 @@ test("Claude subagent files join their parent and add their tokens to it", () =>
 test("a Codex child joins its parent thread, adds its total and leaves out copied history", () => {
   const root = corpus("codex-group", {
     "a-child.jsonl": [
-      codexMeta("child", { parent_thread_id: "parent", source: { subagent: { thread_spawn: { parent_thread_id: "parent" } } } }, "2026-03-11T09:05:00Z"),
+      codexMeta("child", { source: { subagent: { thread_spawn: { parent_thread_id: "parent" } } } }, "2026-03-11T09:05:00Z"),
       codexMessage("user", "Copied request", "2026-03-11T09:05:00Z"),
       codexUsage("copied", 5000, "2026-03-11T09:05:00Z"),
       codexMessage("developer", "You are now a newly spawned child agent. History ends here.", "2026-03-11T09:05:00Z"),
@@ -127,10 +127,12 @@ test("a Codex child joins its parent thread, adds its total and leaves out copie
       codexUsage("r2", 20, "2026-03-11T09:06:00Z"),
     ],
     "b-parent.jsonl": [codexMeta("parent"), codexMessage("user", "Request"), codexUsage("r1", 300)],
+    "c-nameless.jsonl": [codex("session_meta", { parent_thread_id: "parent" }), codexMessage("user", "Unnamed", "2026-03-11T09:10:00Z"), codexUsage("r3", 7)],
   });
   const { conversations } = read(root);
   assert.deepStrictEqual(conversations.map(({ host, members, tokens, durationMs }) => ({ host, members, tokens, durationMs })), [
     { host: "codex", members: [join(root, "b-parent.jsonl"), join(root, "a-child.jsonl")], tokens: 320, durationMs: 360000 },
+    { host: "codex", members: [join(root, "c-nameless.jsonl")], tokens: 7, durationMs: 0 },
   ]);
 });
 
@@ -425,10 +427,11 @@ test("unknown, malformed and undated records are counted while host telemetry is
       { type: "constructor" }, { type: "__proto__" }, "{not json", "null", { type: "user", timestamp: "2026-03-11T09:00:05Z", message: {} },
       { ...claude("assistant", "", [{ type: "text", text: "undated" }]), timestamp: undefined },
     ],
+    "codex.jsonl": [codexMeta("p"), codex("event_msg", {}), { type: "response_item", payload: "bad" }],
   });
   const { unknownTypes, malformedRecords, undatedRecords, conversations } = read(root);
   assert.deepStrictEqual(Object.entries(unknownTypes), [["brand-new", 2], ["constructor", 1], ["__proto__", 1]]);
-  assert.deepStrictEqual([malformedRecords, undatedRecords, conversations[0].durationMs], [3, 1, 0]);
+  assert.deepStrictEqual([malformedRecords, undatedRecords, conversations[0].durationMs], [5, 1, 0]);
 });
 
 test("a file last written before the period is not read", () => {
@@ -896,6 +899,8 @@ test("a Codex result shows its exit code from every envelope, and a zero exit co
     [{ exit_code: 1, output: "from an object" }, "exit 1 from an object"], [JSON.stringify({ exitCode: 4, output: "camel case" }), "exit 4 camel case"],
     ["Exit code: 5\nOutput:\nshort header", "exit 5 short header"],
     [[{ type: "input_text", text: "Process exited with code 6\nOutput:\n" }, { type: "input_text", text: "second block" }], "exit 6 second block"],
+    [[{ type: "input_text", text: "Wall time: 1 seconds\nOutput:" }, { type: "input_text", text: "This action was rejected" }], "This action was rejected"],
+    [[{ type: "input_text", text: "Wall time: 1 seconds\nOutput:" }, { type: "input_text", text: JSON.stringify({ output: "wrapped", exit_code: 8 }) }], "exit 8 wrapped"],
     ["Process exited with code 0\nOutput:\nScript failed\nProcess exited with code 9", null],
   ];
   const rows = codexRows("codex-envelopes", [codexCall("k", "shell"), ...envelopes.map(([output]) => codexOutput("k", output))]);
