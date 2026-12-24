@@ -23,7 +23,7 @@ A one-shot or irreversible outcome (an event held, a lease signed) is verified a
 A goal confirmed only outside the agent's session and after implementation, a human sign-off or a live state the agent cannot drive, carries `(external)` right after its ID:
 
 ```markdown
-- G5 (external) — Changes are deployed and verified live in production
+- G5 (external) — The partner's nightly import accepts the new export file
 - G6 (external) — Client confirms the new checkout flow works
 ```
 
