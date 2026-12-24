@@ -27,13 +27,13 @@ ReviewBench setup, 25 pull requests, one review each:
 
 1. Commit the skill change and install it with `node setup.ts`. When only the model or effort changes, install the logged kit commit instead, by running `node setup.ts` in the clone of step 3 after its first checkout. Tell the user first that this puts their live kit back to that commit, and reinstall the current kit after the reviews. In both cases the kit must stay installed unchanged until the reviews end.
 2. Tell the user the expected cost and time from the last run on that host. The request covers one review and one judging per pull request. Ask before you add a host or more iterations. Check that Claude Code is logged in on a Claude plan, also for a Codex run, because Claude converts and judges the reviews of both hosts.
-3. Run the eval outside the checkout. The kit ships no eval scripts. The ones that produced run 4 are in commit `94d2494b` of PR #126, and a throwaway clone can borrow them. Make the changes under § *Changes to the scripts* before the first review.
+3. Run the eval outside the checkout. The kit ships no eval scripts. The ones that produced run 4 are in commit `98938df9` of PR #126, and a throwaway clone can borrow them. Make the changes under § *Changes to the scripts* before the first review.
 
     ```sh
     git clone --quiet <kit checkout> <scratch>/eval && cd <scratch>/eval
     git checkout --quiet <kit commit>
     git fetch --quiet https://github.com/drimchansky/agents-kit.git refs/pull/126/head
-    git checkout --quiet 94d2494b -- scripts/review-bench.ts scripts/review-bench-judge.ts scripts/executor-run.ts
+    git checkout --quiet 98938df9 -- scripts/review-bench.ts scripts/review-bench-judge.ts scripts/executor-run.ts
     node scripts/review-bench.ts prepare
     node scripts/review-bench.ts review --host <claude or codex>
     node scripts/review-bench.ts judge <result set>
@@ -49,7 +49,7 @@ A gap below about 7 points can be chance with 25 pull requests and one iteration
 
 ### Changes to the scripts
 
-Runs 5 to 8 needed these changes to `scripts/review-bench.ts` from `94d2494b`, except where an item says that no run has tried it. The kit and its installed copy stay untouched.
+Runs 5 to 8 needed these changes to `scripts/review-bench.ts` from `98938df9`, except where an item says that no run has tried it. The kit and its installed copy stay untouched.
 
 - **Model, effort and name:** `readPins` returns the asked model and effort, and the result set's name gets a suffix. Without the suffix, a second run on the same kit commit finds the first run's results and starts nothing.
 - **Opus version:** on Claude Code, `readPins` returns the full model ID of the run you compare with, such as `claude-opus-5-6`, even when only the kit commit changes. The alias `opus` moves to each new Opus version, and the script accepts any of them. With the full ID, the reviewers follow the session's version and the script rejects any other. No run has tried it.
