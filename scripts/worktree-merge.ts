@@ -16,6 +16,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  readSync,
   realpathSync,
   renameSync,
   rmdirSync,
@@ -30,6 +31,8 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep 
 const ALWAYS_PRUNED = new Set([".git", "node_modules"]);
 const MANIFEST_VERSION = 3;
 const RECEIPT_VERSION = 2;
+const SUPPLEMENT_VERSION = 1;
+const HASH_CHUNK_BYTES = 1 << 16;
 const PERMISSION_MASK = 0o7777;
 const OWNER_EXEC = 0o100;
 const SYMLINK_EXPANSION_LIMIT = 256;
@@ -41,19 +44,27 @@ const USAGE = [
   "       node scripts/worktree-merge.ts remove <worktree> --receipt <file>",
   "       node scripts/worktree-merge.ts discard <worktree>",
   "       node scripts/worktree-merge.ts index <tree> --baseline <manifest> [--base <rev>]...",
+  "       node scripts/worktree-merge.ts supplement <tree> --baseline <manifest> --out <supplement> [--exclude <path>]...",
+  "       node scripts/worktree-merge.ts verify <tree> --baseline <manifest> --supplement <supplement>",
 ].join("\n");
 
 type FileEntry = { readonly t: "f"; readonly h: string; readonly mode: number };
 type LinkEntry = { readonly t: "l"; readonly d: string };
 type Entry = FileEntry | LinkEntry;
 
-function entryDictionary(pairs: Iterable<readonly [string, Entry]>): Record<string, Entry> {
-  const entries: Record<string, Entry> = Object.create(null);
+interface OmittedEntry {
+  readonly t: "f" | "l" | "d" | "p" | "s" | "c" | "b";
+  readonly mode: number;
+  readonly h?: string;
+}
+
+function entryDictionary<T = Entry>(pairs: Iterable<readonly [string, T]>): Record<string, T> {
+  const entries: Record<string, T> = Object.create(null);
   for (const [path, entry] of pairs) entries[path] = entry;
   return entries;
 }
 
-function ownEntry(entries: Record<string, Entry>, path: string): Entry | undefined {
+function ownEntry<T>(entries: Record<string, T>, path: string): T | undefined {
   return Object.hasOwn(entries, path) ? entries[path] : undefined;
 }
 
@@ -63,6 +74,13 @@ interface Manifest {
   readonly gitignore: boolean;
   readonly prunes: readonly string[];
   readonly entries: Record<string, Entry>;
+}
+
+interface Supplement {
+  readonly version: number;
+  readonly manifest: string;
+  readonly excludes: readonly string[];
+  readonly entries: Record<string, OmittedEntry>;
 }
 
 type Op = "added" | "modified" | "deleted";
@@ -232,11 +250,11 @@ function entryAt(path: string): Entry | undefined {
   return stat && entryFor(path, stat);
 }
 
-function normalizePrune(prune: string, root: string): string {
+function normalizePrune(prune: string, root: string, role = "prune"): string {
   const raw = rootRelativePath(prune, root);
-  if (leavesRoot(raw)) unrunnable(`prune outside the root: ${prune}`);
+  if (leavesRoot(raw)) unrunnable(`${role} outside the root: ${prune}`);
   const normalized = raw.split(sep).join("/").replace(/\/+$/, "");
-  if (normalized === "" || normalized === ".") unrunnable(`prune covers the whole tree: ${prune}`);
+  if (normalized === "" || normalized === ".") unrunnable(`${role} covers the whole tree: ${prune}`);
   return normalized;
 }
 
@@ -334,12 +352,20 @@ function sameEntry(a: Entry, b: Entry): boolean {
   return b.t === "f" && a.h === b.h && a.mode === b.mode;
 }
 
-function delta(baseline: Record<string, Entry>, current: Record<string, Entry>): Change[] {
+function sameOmittedEntry(a: OmittedEntry, b: OmittedEntry): boolean {
+  return a.t === b.t && a.mode === b.mode && a.h === b.h;
+}
+
+function delta<T>(
+  baseline: Record<string, T>,
+  current: Record<string, T>,
+  same: (a: T, b: T) => boolean,
+): Change[] {
   const changes: Change[] = [];
   for (const [path, entry] of Object.entries(current)) {
     const before = ownEntry(baseline, path);
     if (before === undefined) changes.push({ path, op: "added" });
-    else if (!sameEntry(entry, before)) changes.push({ path, op: "modified" });
+    else if (!same(entry, before)) changes.push({ path, op: "modified" });
   }
   for (const path of Object.keys(baseline)) {
     if (!Object.hasOwn(current, path)) changes.push({ path, op: "deleted" });
@@ -359,20 +385,31 @@ function inSurface(path: string, surfaces: readonly string[]): boolean {
   return surfaces.some((surface) => surface === "" || path === surface || path.startsWith(`${surface}/`));
 }
 
+function validMode(mode: unknown): boolean {
+  return Number.isInteger(mode) && (mode as number) >= 0 && (mode as number) <= PERMISSION_MASK;
+}
+
 function validEntry(entry: Entry): boolean {
   if (entry?.t === "l") return typeof entry.d === "string";
-  return entry?.t === "f" && typeof entry.h === "string" &&
-    Number.isInteger(entry.mode) && entry.mode >= 0 && entry.mode <= PERMISSION_MASK;
+  return entry?.t === "f" && typeof entry.h === "string" && validMode(entry.mode);
+}
+
+function validOmittedEntry(entry: OmittedEntry): boolean {
+  if (!validMode(entry?.mode)) return false;
+  if (entry.t === "f" || entry.t === "l") return typeof entry.h === "string";
+  return ["d", "p", "s", "c", "b"].includes(entry.t);
+}
+
+function parseJsonFile(file: string, role: string): unknown {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    unrunnable(`cannot read ${role} ${file}: ${(error as Error).message}`);
+  }
 }
 
 function readManifest(file: string): Manifest {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    unrunnable(`cannot read manifest ${file}: ${(error as Error).message}`);
-  }
-  const manifest = parsed as Manifest;
+  const manifest = parseJsonFile(file, "manifest") as Manifest;
   if (
     manifest?.version !== MANIFEST_VERSION ||
     typeof manifest.root !== "string" ||
@@ -386,6 +423,29 @@ function readManifest(file: string): Manifest {
     unrunnable(`not a worktree-merge manifest: ${file} — recapture the baseline with version ${MANIFEST_VERSION}`);
   }
   return { ...manifest, entries: entryDictionary(Object.entries(manifest.entries)) };
+}
+
+function readManifestOf(root: string, file: string): Manifest {
+  const manifest = readManifest(file);
+  if (manifest.root !== root) unrunnable(`the manifest measured ${manifest.root}, not ${root}`);
+  return manifest;
+}
+
+function readSupplement(file: string): Supplement {
+  const supplement = parseJsonFile(file, "supplement") as Supplement;
+  if (
+    supplement?.version !== SUPPLEMENT_VERSION ||
+    typeof supplement.manifest !== "string" ||
+    !Array.isArray(supplement.excludes) ||
+    !supplement.excludes.every((exclude) => typeof exclude === "string" && exclude !== "") ||
+    !supplement.entries ||
+    typeof supplement.entries !== "object" ||
+    Array.isArray(supplement.entries) ||
+    !Object.values(supplement.entries).every(validOmittedEntry)
+  ) {
+    unrunnable(`not a worktree-merge supplement: ${file}`);
+  }
+  return { ...supplement, entries: entryDictionary(Object.entries(supplement.entries)) };
 }
 
 function jsonText(value: unknown): string {
@@ -451,7 +511,7 @@ function checkWorktree(
   const baseline = entryDictionary(
     Object.entries(manifest.entries).filter(([path]) => !isPruned(path, allPrunes)),
   );
-  const changes = delta(baseline, current);
+  const changes = delta(baseline, current, sameEntry);
   const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
   const divergent = divergentIgnored(root, manifest, ignoredDropped, normalized);
   const escapes = changes.filter((change) => !inSurface(change.path, normalized));
@@ -500,6 +560,88 @@ function cmdCheck(
   };
   writeJson(resolve(out), manifest);
   return [...checked.lines, `baseline ${checked.root} -> ${resolve(out)}`, `paths ${Object.keys(entries).length}`];
+}
+
+function fileDigest(path: string): string {
+  const fd = openSync(path, "r");
+  try {
+    const hash = createHash("sha256");
+    const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
+    for (let size = readSync(fd, chunk); size > 0; size = readSync(fd, chunk)) hash.update(chunk.subarray(0, size));
+    return hash.digest("hex");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function linkDigest(path: string): string {
+  return createHash("sha256").update(readlinkSync(path, { encoding: "buffer" })).digest("hex");
+}
+
+function omittedEntry(path: string, stat: ReturnType<typeof lstatSync>): OmittedEntry {
+  const mode = stat.mode & PERMISSION_MASK;
+  if (stat.isFile()) return { t: "f", h: fileDigest(path), mode };
+  if (stat.isSymbolicLink()) return { t: "l", h: linkDigest(path), mode };
+  if (stat.isDirectory()) return { t: "d", mode };
+  if (stat.isFIFO()) return { t: "p", mode };
+  if (stat.isSocket()) return { t: "s", mode };
+  return { t: stat.isCharacterDevice() ? "c" : "b", mode };
+}
+
+function readOrRefuse<T>(path: string, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    unrunnable(`cannot measure ${path}: ${(error as Error).message}`);
+  }
+}
+
+function omittedEntries(root: string, manifest: Manifest, excludes: readonly string[]): Record<string, OmittedEntry> {
+  const entries = entryDictionary<OmittedEntry>([]);
+  const visit = (dir: string, prefix: string): void => {
+    for (const name of readOrRefuse(dir, () => readdirSync(dir).sort())) {
+      const path = prefix + name;
+      if (inSurface(path, excludes)) continue;
+      const full = join(dir, name);
+      const stat = readOrRefuse(full, () => lstatSync(full));
+      const inManifest = stat.isFile() && ownEntry(manifest.entries, path)?.t === "f";
+      if (!inManifest) entries[path] = readOrRefuse(full, () => omittedEntry(full, stat));
+      if (stat.isDirectory()) visit(full, `${path}/`);
+    }
+  };
+  visit(root, "");
+  return entries;
+}
+
+function cmdSupplement(tree: string, manifestFile: string, out: string, rawExcludes: readonly string[]): string[] {
+  const root = canonical(tree);
+  const manifest = readManifestOf(root, manifestFile);
+  const excludes = rawExcludes.map((exclude) => normalizePrune(exclude, root, "exclude"));
+  const supplement: Supplement = {
+    version: SUPPLEMENT_VERSION,
+    manifest: fileDigest(manifestFile),
+    excludes,
+    entries: omittedEntries(root, manifest, excludes),
+  };
+  writeJson(resolve(out), supplement);
+  return [`supplement ${root} -> ${resolve(out)}`, `paths ${Object.keys(supplement.entries).length}`];
+}
+
+function cmdVerify(tree: string, manifestFile: string, supplementFile: string): string[] {
+  const root = canonical(tree);
+  const manifest = readManifestOf(root, manifestFile);
+  const supplement = readSupplement(supplementFile);
+  if (supplement.manifest !== fileDigest(manifestFile)) {
+    unrunnable(`the supplement was not written for these manifest bytes: ${supplementFile}`);
+  }
+  const current = omittedEntries(root, manifest, supplement.excludes);
+  const changes = delta(supplement.entries, current, sameOmittedEntry);
+  if (changes.length > 0) {
+    const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
+    process.stdout.write(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
+    decided(`paths the manifest omits changed since ${resolve(supplementFile)}: ${changes.length}`);
+  }
+  return ["delta 0", `paths ${Object.keys(current).length} · matches ${resolve(supplementFile)}`];
 }
 
 type Listings = Map<string, ReadonlySet<string>>;
@@ -1446,8 +1588,7 @@ function cmdIndex(tree: string, manifestFile: string, bases: readonly string[]):
   const root = canonical(tree);
   const top = checkoutHolding(root);
   if (top === undefined || canonical(top) !== root) unrunnable(`${root} is not the top level of a Git checkout`);
-  const manifest = readManifest(manifestFile);
-  if (manifest.root !== root) unrunnable(`the manifest measured ${manifest.root}, not ${root}`);
+  const manifest = readManifestOf(root, manifestFile);
   if (!manifest.gitignore) unrunnable(`the manifest measured ${root} without its git-ignore filter`);
 
   const format = gitBytes(root, ["rev-parse", "--show-object-format"]).toString("utf8").trim();
@@ -1503,8 +1644,8 @@ interface Args {
   readonly values: Record<string, string[]>;
 }
 
-const REPEATABLE = new Set(["--surface", "--shared", "--prune", "--base"]);
-const SINGLE = new Set(["--out", "--baseline", "--into", "--receipt"]);
+const REPEATABLE = new Set(["--surface", "--shared", "--prune", "--base", "--exclude"]);
+const SINGLE = new Set(["--out", "--baseline", "--into", "--receipt", "--supplement"]);
 
 const COMMAND_OPTIONS: Record<string, readonly string[]> = {
   baseline: ["--out", "--prune"],
@@ -1513,6 +1654,8 @@ const COMMAND_OPTIONS: Record<string, readonly string[]> = {
   remove: ["--receipt"],
   discard: [],
   index: ["--baseline", "--base"],
+  supplement: ["--baseline", "--out", "--exclude"],
+  verify: ["--baseline", "--supplement"],
 };
 
 function parseArgs(argv: readonly string[]): Args {
@@ -1582,6 +1725,10 @@ function main(argv: readonly string[]): string[] {
       return cmdDiscard(args.positional);
     case "index":
       return cmdIndex(args.positional, one(args, "--baseline"), many(args, "--base", false));
+    case "supplement":
+      return cmdSupplement(args.positional, one(args, "--baseline"), one(args, "--out"), many(args, "--exclude", false));
+    case "verify":
+      return cmdVerify(args.positional, one(args, "--baseline"), one(args, "--supplement"));
 
     default:
       unrunnable(`unknown command ${args.command}\n${USAGE}`);

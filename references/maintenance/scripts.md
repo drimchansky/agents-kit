@@ -425,6 +425,22 @@ Resolve tree arguments with `realpathSync.native` first. Lexical normalization c
 
 **Why `check --out` drops the paths only its baseline measured.** A check keeps measuring a path its baseline measured, even one now ignored and untracked, so no false deletion appears. A fresh `baseline` drops that path. Keeping it in the written manifest would make `index` report it absent from the index and forfeit reuse.
 
+**Why `supplement` has no built-in exclusions.** Reuse skips a check on the strength of this proof, so a guessed exclusion could hide a changed input. `baseline` prunes `.git` and `node_modules` by name and drops ignored files, and each can still feed a check. The caller knows which output its commands write. An exclusion missing from the supplement costs a rerun, while a wrong one costs a false pass.
+
+**Why `verify` takes no exclusions.** Exclusions added after a run could hide the change that run made. The supplement records them before launch, and `verify` rejects `--exclude`.
+
+**Why a supplement holds the digest of its manifest's bytes.** An entry counts as omitted only relative to one manifest. Under another manifest, a path neither file measures would go unnoticed. The digest also binds the tree, since the manifest records its root.
+
+**Why the supplement records directories.** Manifests hold only files and symlinks. A new empty directory or a directory's permission change can alter a check while every file stays the same.
+
+**Why the supplement hashes a link's target bytes.** Node decodes a link target as UTF-8 and turns every invalid byte into U+FFFD. Targets that differ only in such bytes would then compare equal.
+
+**Why the root directory is not an entry.** Entries are root-relative, and `--exclude` cannot name the root. Its own mode is the one permission `verify` leaves unproved.
+
+**Why an unreadable ignored path refuses here.** `baseline` tolerates one because it drops ignored paths anyway. The supplement exists to measure them, so skipping one would leave an unproved input behind a passing result.
+
+**Why the supplement hashes files in chunks.** Ignored and pruned files include database dumps and binaries past the 2 GiB limit of `readFileSync`. That limit would refuse every supplement of such a tree.
+
 **Why modified and deleted entries use a holding directory and `<receipt>.pending`.** Checking an entry and then unlinking it by path deletes a save that lands between the two. On a volume that folds case or Unicode normalization, unlinking the old spelling can also clear the wrong alias. Syncing `<receipt>.pending` before moving the entry into a private sibling directory records its displaced path and inode for crash recovery. Moving aside lets `apply` verify the displaced inode against the baseline before disposal, and restore it on drift without overwriting newcomers.
 
 ## `scripts/meeting-sync-state.ts`

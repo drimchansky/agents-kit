@@ -12,9 +12,12 @@ node <kit-root>/scripts/worktree-merge.ts apply <worktree> --baseline <manifest>
 node <kit-root>/scripts/worktree-merge.ts remove <worktree> --receipt <file>
 node <kit-root>/scripts/worktree-merge.ts discard <worktree>
 node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <manifest> [--base <rev>]...
+node <kit-root>/scripts/worktree-merge.ts supplement <tree> --baseline <manifest> --out <supplement>
+                               [--exclude <path>]...
+node <kit-root>/scripts/worktree-merge.ts verify <tree> --baseline <manifest> --supplement <supplement>
 ```
 
-**Contract.** stdout gives delta/outcome, one path per line. Exit 0 succeeds. Exit 1 reports refusal on stderr and stops: surface escape, conflict, unverified incorporation, missing verified receipt, attempted repository-content removal, or an index that does not hold the manifest's bytes. Exit 2 refuses before writes: bad usage, unreadable tree, invalid manifest, or incompatible measurement, such as a manifest of another root.
+**Contract.** stdout gives delta/outcome, one path per line. Exit 0 succeeds. Exit 1 reports refusal on stderr and stops: surface escape, conflict, unverified incorporation, missing verified receipt, attempted repository-content removal, an index that does not hold the manifest's bytes, or a changed path the manifest omits. Exit 2 refuses before writes: bad usage, unreadable tree, invalid manifest or supplement, or incompatible measurement, such as a manifest of another root.
 
 After apply copies, a failed measurement instead exits 1 and reports the landed/did-not-land split as uncomputable. An unreadable root fails; unreadable subdirectories are deferred until check-ignore determines whether they are ignored. Unignored unreadability refuses the run.
 
@@ -37,7 +40,7 @@ Manifests and receipts record each tree argument's spelling after resolving syml
 `apply` exits 2 if the worktree and `--into` identify the same directory or either contains the other.
 Compare each root's device and inode with the other root and its ancestors, including across case aliases.
 
-For relative `--shared`, `--surface`, and `--prune` arguments, resolve `.`, `..`, and repeated `/` before validation.
+For relative `--shared`, `--surface`, `--prune`, and `--exclude` arguments, resolve `.`, `..`, and repeated `/` before validation.
 For absolute paths, resolve existing ancestors in filesystem order, following symlinks before applying `..`.
 If an ancestor is a symlink that cannot be resolved, exit 2 and name it.
 Keep missing components and the literal leaf, even when the leaf is a symlink.
@@ -46,7 +49,7 @@ Ordinary child names can describe a directory that will replace a file.
 If the baseline directory is absent, `check` resolves the stored root's nearest existing ancestor and keeps the missing components.
 `apply` still requires that directory as its destination.
 Only a leaf outside the tree that resolves to the baseline root counts as a root alias.
-Exit 2 for paths outside the tree or for `--prune` or `--shared` naming the root. A root surface covers the whole tree.
+Exit 2 for paths outside the tree or for `--prune`, `--exclude` or `--shared` naming the root. A root surface covers the whole tree.
 
 **`apply --shared <path>` hands one declared shared path to the coordinator's merge.** It matches that root-relative path exactly. A change there still counts against the surface. `apply` neither copies nor refuses it, and leaves it out of verification and the receipt, so `remove` skips it. After the delta, stdout lists each such change as `shared   <path>`.
 
@@ -65,6 +68,16 @@ The coordinator supplies exact restoration bytes. Reports name applied paths and
 **`index` proves the index holds a manifest's measured bytes** (`skills/commit/SKILL.md`, verification gate). `<tree>` must be a checkout's top level and the manifest's `root`, measured through its git-ignore filter. Each stage-0 index path must be a manifest entry whose live bytes match both the entry and the index blob. Its index mode must match the entry's type and the owner's execute bit, the only bit Git stages. No index path may be an intent-to-add entry, which `git commit` omits. Every manifest entry must be in the index. No index path, and no path a `--base` tree tracks, may be pruned. A path a `--base` tree tracks but the index lacks must hold no file or symlink in the tree under that exact name. A directory at that path, a symlink among its ancestors, or a name differing only in case counts as absent. Exit 0 when all hold; stdout names the tree and the path count. Otherwise exit 1 with one reason per stderr line; an unmerged index exits 1 too. Clean, smudge, and end-of-line filters make index blobs differ from tree bytes, so affected paths exit 1. Exit 2 for a tree that is not a checkout's top level, a manifest of another root or measured without the filter, or an unresolvable `--base`. `HEAD` is unresolvable before the first commit.
 
 Some checkouts never pass `index`, so their commits run the full gate. A populated submodule makes the git-ignore filter exit 2, so no manifest is written. A tracked path under `node_modules` is pruned by name. An untracked nested repository's files are measured but never in the index.
+
+**`supplement` records what a manifest omits** (`../engineering/boundary-scope.md` § *Reference and delta* → **Omitted-path proof**). `<tree>` must be the manifest's `root`. It walks the whole tree without following links and records every path under the root except the regular files the manifest measured. The root directory is not an entry, so `verify` does not compare its own mode. That covers ignored paths, `.git`, `node_modules`, `--prune` paths, directories, and special files such as sockets. Each entry holds:
+
+- `t`, the entry type: `f` file, `l` symlink, `d` directory, `p` FIFO, `s` socket, `c` character device, `b` block device.
+- `mode`, the `lstat` permissions masked with `0o7777`.
+- `h`, the SHA-256 of a file's bytes or of a symlink's target bytes.
+
+Symlinks the manifest measured appear too, because its link entries hold no mode. Nothing is excluded by default. `--exclude` is root-relative like `--prune`, hides that path and everything under it, and may name a path that does not exist yet. The file also records the exclusions and the SHA-256 of the manifest's bytes. Keep `--out` outside `<tree>` or under an excluded path, or `verify` reports it as added. stdout names the tree, the file and the path count. Exit 2 without writing when any path outside the exclusions cannot be read, even an ignored one.
+
+**`verify` compares a saved supplement with the live tree.** It repeats that walk with the recorded exclusions and takes none of its own. Exit 0 prints `delta 0` and the path count. Exit 1 prints one `added`, `modified` or `deleted` line per path, then a `delta <n>` trailer. A type, content, link-target or mode difference is `modified`. A path created since the manifest is `added`, even one a new `baseline` would measure. Exit 2 when a path cannot be read, the supplement is malformed, the manifest measured another root, or the supplement was written for other manifest bytes. `verify` does not compare the regular files the manifest measured. Pair it with `check` or `index`.
 
 **Git-ignored content.** Checkout walks drop ignored untracked paths and record `gitignore`. Refuse comparisons unable to reproduce a `gitignore: true` measure. Each tree uses its own index, but paths measured in the baseline remain measured on the other side. Thus a shared-tree staged force-add is not mistaken for a deletion in a worktree whose index is HEAD.
 
