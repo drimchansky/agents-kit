@@ -111,6 +111,10 @@ One entry per issue, each carrying its severity, `file:line`, the recommendation
 
 The coordinating session, not a delegated reviewer or verifier, keeps the raw report. It prepares each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Restate each finding in plain, direct words without inferring a new cause or fix. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Keep quotations, commands, code, and identifiers verbatim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
 
+### Private background
+
+Private background is the text of a tracker ticket, and content from any repository other than the reviewed one unless you know it is public. Neither quote nor restate it in a finding, an Improvement, the Summary or a verdict, because publication can show it to people who cannot open the source. Refer to the source only by its key or URL. Describe a mismatch by the reviewed code's own behavior.
+
 ## Risk
 
 For a branch or range, the coordinating session classifies the whole change and records the reason.

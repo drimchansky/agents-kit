@@ -43,7 +43,7 @@ The reviewer:
     Preserve `LC_ALL=C` and `--full-name`; digest mismatch hard-stops settlement.
 - Runs commands at that root, without inferring another from adapter or shell.
 - Of the links in its context, fetches only those the packet lists, under § *Posture* → **Network**: GitHub links through `gh`, others when marked `fetch`. Reports every other link it needed as inaccessible context. Loads triggered checklists.
-- Treats tracker text as private background and quotes none of it in the return, because findings can be published.
+- Applies `../engineering/review.md` § *Private background* to the whole return.
 - Under a packet carrying `counterpart:` lines, reads each counterpart it needs from its named diff file and judges against the named head. It downloads no counterpart diff itself. Under `diff unavailable (<reason>)`, it reads the counterpart's files through `gh` at the named head.
 - Searches no disk outside the effective root, its scratch directory, the install root and the packet's paths, because another clone can hold a different version.
 - On an unsliced review, builds the change map and searches blast radius for every modified export.
