@@ -2,7 +2,7 @@ import "./fixtures/compile-cache.ts";
 import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
 import { deadPid, exec, runWorker, spawnLiveChild } from "./fixtures/process.ts";
 import { releaseStateLock } from "./fixtures/heavy-run/lock.ts";
-import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
+import { emptyState, formatStatus, identity, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1667,6 +1667,41 @@ describe("concurrent", { concurrency: 18 }, () => {
     } finally {
       blocker.child.kill("SIGTERM");
       await blocker.done;
+    }
+  });
+
+  for (const [place, detached] of [["its process group", false], ["a session of its own", true]] as const) {
+    test("a run started inside a queued command, in " + place + ", is refused before it joins the queue", bounded, async t => {
+      const f = fixture(t);
+      const receipt = join(f.home, "inner.json");
+      const nest = `require('node:child_process').spawn(process.execPath,process.argv.slice(1),{stdio:'inherit',detached:${detached}}).once('exit',code=>{process.exitCode=code})`;
+      const result = await f.run(process.execPath, "-e", nest, helper, "run", "--label", "inner", "--receipt", receipt, "--", process.execPath, "-e", append, f.marker);
+      const { active, terminal } = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
+      assert.deepEqual([active, terminal.map(run => [run.label, run.result.code])], [[], [["unit", 125]]]);
+      const { id, ...proof } = read(receipt);
+      const reason = `Error: started inside queued run "unit" (${terminal[0].id}), which keeps its place until its command exits`;
+      assert.deepEqual(proof, { complete: true, launch: "not-started", code: null, signal: null, reason, cancellation: null });
+      assert.deepEqual([result.status, existsSync(f.marker)], [125, false]);
+      assert.ok(result.stderr.toString().endsWith(reason + "\n"), result.stderr.toString());
+      assert.doesNotMatch(result.stderr.toString(), /heavy-run waiting/);
+    });
+  }
+
+  test("a run whose ancestor reuses the PID of a stored runner joins the queue", bounded, async t => {
+    const f = fixture(t);
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    const wall = Date.now();
+    const holder = { ...retainedRun(1, wall), transitions: [{ kind: "started", seq: 1, at: wall }], finishedAt: null, durationMs: null, result: null,
+      caller: identity(process.pid), runner: { pid: process.pid, group: process.pid, start: "Thu Jan  1 00:00:00 1970" } };
+    mkdirSync(dirname(stateFile), { recursive: true });
+    writeFileSync(stateFile, JSON.stringify({ ...emptyState(), nextOrdinal: 2, highestSeq: 1, lastStart: { wall, mono: 2000 }, lastReservation: { id: holder.id, at: wall }, active: [holder] }));
+    const waiter = controlled(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker]);
+    try {
+      await until(() => (hasJson(f.receipt) && read(f.receipt).complete) || read(stateFile).active.some(run => run.label === "unit" && run.waitingAt !== null));
+      assert.equal(read(f.receipt).complete, false);
+    } finally {
+      waiter.child.kill("SIGTERM");
+      await waiter.done;
     }
   });
 

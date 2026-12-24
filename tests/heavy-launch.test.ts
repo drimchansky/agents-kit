@@ -229,6 +229,17 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.equal(result.stderr, reason + "\n" + unavailable(reason));
     });
 
+    test(`${shell} runs a launch made inside a queued command directly once and queues only the outer command`, bounded, async t => {
+      const f = home(t);
+      const inner = [shell, launcher, "--label", "inner", "--receipt", f.file("inner.json"), "--", process.execPath, "-e", appendRun + "process.exitCode=4"];
+      const result = await f.launch(shell, [], inner);
+      const { active, terminal } = f.read(".local/state/agents-kit/heavy-runs/state.json");
+      assert.deepEqual([active, terminal.map((run: { label: string }) => run.label)], [[], ["unit"]]);
+      const { reason } = f.read("inner.json");
+      assert.ok(reason.includes(terminal[0].id), reason);
+      assert.deepEqual([result.status, result.stdout, result.stderr, f.runs()], [4, "", reason + "\n" + unavailable(reason), "x"]);
+    });
+
     test(`${shell} refuses malformed invocations with status 125 before anything starts`, bounded, async t => {
       const f = home(t);
       const label = ["--label", "unit"];

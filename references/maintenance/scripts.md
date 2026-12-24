@@ -516,7 +516,11 @@ Admission and snapshot reads reconcile from one process listing under the queue 
 
 `MAX_RESERVATIONS` caps concurrent reservations at two because CPU windows alone cannot bound a burst. A suite that starts slowly reads as quiet, so the next waiter can qualify before the earlier commands show their load. Memory pressure does not show in those windows at all. The count covers every active record with `reservedAt` set. A record kept for a surviving command group counts too, because its processes still use the machine.
 
-The cap raises the cost of a stuck reservation. One command that never ends leaves a single place, so later runs go one at a time. Two leave no place, and low CPU cannot admit anyone. Every waiter then stays queued until one of those commands ends or is cancelled, or its surviving group empties. Queued commands that queue further runs can cause the same block, because each outer run keeps its place while its inner run waits.
+The cap raises the cost of a stuck reservation. One command that never ends leaves a single place, so later runs go one at a time. Two leave no place, and low CPU cannot admit anyone. Every waiter then stays queued until one of those commands ends or is cancelled, or its surviving group empties.
+
+**Why a run started inside a queued command is refused.** The outer run keeps its place until its command exits, and that command waits for the inner run. Two such commands would hold both places for good. The refusal comes before arrival, so it leaves no queue record, and the launcher then runs the inner command directly. Admitting the inner run without counting it would also have to bypass arrival order, because an earlier waiter stays first in line.
+
+The check walks the new run's parent processes and looks for an active run's registered runner. Registration commits before the command may start, so a nested run always finds that record. PID and start identity must both match, because a stored PID can name a later process. The walk crosses process groups, because a task runner can start its tasks in new sessions. `caller.ancestors` keeps its stop at the first group change, because `nestedQueue` relies on that list. When the process listing fails, the run joins the queue unchecked.
 
 The cap stays out of `policy`, which admission stores as each run's `applied` settings. Sessions share one state file, so a helper process that predates the cap can read and write it beside a newer one. Keeping the stored shape unchanged lets both read it. The older process does not apply the cap to its own admission.
 

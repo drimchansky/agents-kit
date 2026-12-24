@@ -22,7 +22,7 @@ Before any fallback the launcher writes one line to stderr, `heavy-run queue una
 
 - `helper missing at <absolute path>` — the queue helper or a module it loads does not exist.
 - `node cannot strip TypeScript types` — the Node probe failed or printed neither `strip` nor `transform`.
-- The receipt's `reason` — the helper returned 125 and its receipt is complete and uncancelled with `launch` set to `not-started`.
+- The receipt's `reason` — the helper returned 125 and its receipt is complete and uncancelled with `launch` set to `not-started`. A launch from inside a queued command ends here, because the helper [refuses nested runs](./heavy-run.md).
 
 These are the only cases that run the command outside the queue. The first two use the original command in every mode, because the direct launcher needs the same tooling.
 

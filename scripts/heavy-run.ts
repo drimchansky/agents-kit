@@ -685,20 +685,16 @@ export function identity(pid: number, ps = "ps", timeout?: number): Identity {
   return { pid, group: Number(match[1]), start: match[2] };
 }
 
-function callerWithAncestors(): Run["caller"] | null {
+function callerWithAncestors(): { caller: Run["caller"]; lineage: Identity[] } | null {
   const output = listingSync();
   const live = output === null ? null : processes(output);
   const caller = live?.get(process.pid);
   if (!live || !caller) return null;
-  const ancestors = new Set<number>();
-  let parent = caller.parent;
-  while (parent && !ancestors.has(parent)) {
-    const row = live.get(parent);
-    if (row?.group !== caller.group) break;
-    ancestors.add(parent);
-    parent = row.parent;
-  }
-  return { pid: process.pid, group: caller.group, start: caller.start, ancestors: [...ancestors] };
+  const lineage: Identity[] = [];
+  for (let row = live.get(caller.parent); row && !lineage.includes(row); row = live.get(row.parent)) lineage.push(row);
+  const outside = lineage.findIndex(row => row.group !== caller.group);
+  const ancestors = lineage.slice(0, outside < 0 ? undefined : outside).map(row => row.pid);
+  return { caller: { pid: process.pid, group: caller.group, start: caller.start, ancestors }, lineage };
 }
 
 function failure(reason: unknown, { uncertain = false }: { uncertain?: boolean } = {}): Result {
@@ -1138,7 +1134,7 @@ async function reclaimAbandonedLock(stop: AbortSignal) {
   }
 }
 
-async function admit({ id, label, caller }: { id: string; label: string; caller: Identity }, clock: Clock, signal: AbortSignal, joining: () => void) {
+async function admit({ id, label, caller, lineage }: { id: string; label: string; caller: Identity; lineage: Identity[] }, clock: Clock, signal: AbortSignal, joining: () => void) {
   let previous: Sample | null = null;
   let windows: Window[] = [];
   let generation: string | null = null;
@@ -1165,6 +1161,8 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       }
       const current = clock.now();
       if (!arrived) {
+        const outer = state.active.find(({ runner }) => runner && lineage.some(({ pid, start }) => pid === runner.pid && start === runner.start));
+        if (outer) invalid(`started inside queued run "${outer.label}" (${outer.id}), which keeps its place until its command exits`);
         joining();
         state.active.push({ id, label, cwd: process.cwd(), arrivedAt: current.wall, caller, runner: null,
           ordinal: state.nextOrdinal++, reservedAt: null, waitingAt: null, admission: null, samplingReason: null,
@@ -1233,8 +1231,8 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   let finish: Time | null = null;
   try {
     mkdirSync(dir(), { mode: 0o700, recursive: true });
-    const caller = callerWithAncestors() ?? identity(process.pid);
-    await admit({ id, label, caller }, timing, control.signal, () => { joined = true; });
+    const origin = callerWithAncestors() ?? { caller: identity(process.pid), lineage: [] };
+    await admit({ id, label, ...origin }, timing, control.signal, () => { joined = true; });
     control.signal.throwIfAborted();
     ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions, logs }));
   } catch (error) { result = failure(error); }
