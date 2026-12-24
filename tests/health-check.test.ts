@@ -2269,10 +2269,10 @@ describe("each single-home --installs fixture, compared once", () => {
     ], "Codex watchdog drift");
   });
 
-  test("each user CwdChanged or FileChanged entry is drift, while the kit entries are not", () => {
-    const detail = (entry: string) =>
-      `hooks.${entry} is not a kit entry — it can return watchPaths, which replace the watchdog's watch list and silently stop managed-check wakes; remove it or use the manual watch`;
-    assertHookDrift(WATCH_LIST_HOME, [detail("CwdChanged[1]"), detail("FileChanged[1]")], "user watch-list hooks");
+  test("a user FileChanged entry is drift, while the kit entries and a user CwdChanged entry are not", () => {
+    assertHookDrift(WATCH_LIST_HOME, [
+      "hooks.FileChanged[1] is not a kit entry — it can return watchPaths, which replace the watchdog's watch list and silently stop managed-check wakes; remove it or use the manual watch",
+    ], "user watch-list hooks");
   });
 
   test("settings without the kit PreCompact entry report it missing while user PreCompact hooks stay", () => {

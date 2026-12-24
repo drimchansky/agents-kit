@@ -131,7 +131,7 @@ const KIT_HOOKS = {
     ],
   },
 } satisfies Record<"claude" | "codex", HookFile>;
-const CLAUDE_WATCH_LIST_EVENTS = ["CwdChanged", "FileChanged"];
+const CLAUDE_WATCH_LIST_EVENTS = ["FileChanged"];
 
 function hookName({ event, entry }: KitHook): string {
   return event === "SessionStart" && entry.hooks[0].command === CLAUDE_WATCHDOG.command ? "SessionStart watchdog" : event;
