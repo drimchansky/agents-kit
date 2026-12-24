@@ -182,6 +182,8 @@ test("an invalid findings file leaves no page and exits 1 with its problems", ()
     [findings({ coverage: twice, unread: [missed("c007"), missed("The parser fix, c007")] }), /unread\[1\]\.conversation must start with the index's ID/],
     [findings({ coverage: covered({ scripted: 10 }) }), /coverage\.scripted must not be above coverage\.conversations/],
     [findings({ coverage: covered({ markedConversations: 10, deepRead: 9 }) }), /coverage\.markedConversations must not be above coverage\.conversations/],
+    [findings({ coverage: covered({ scouted: 10 }) }), /^(?!.*must list)[^\n]*coverage\.scouted must not be above coverage\.conversations/s],
+    [findings({ coverage: covered({ deepRead: 4 }) }), /^(?!.*must list)[^\n]*coverage\.deepRead must not be above coverage\.markedConversations/s],
     [findings({ coverage: covered({ marked: { kit: 1, workflow: 0, mistake: 4, cost: 0, other: 0 } }) }), /coverage\.marked\.mistake must not be above coverage\.markedConversations/],
     [findings({ findings: [finding(), finding({ conversations: 10 })] }), /findings\[1\]\.conversations must not be above coverage\.conversations/],
     [period("2026-03-12T20:00:00Z"), /period\.since must be before period\.until/], [period("2026-03-11T20:00:00Z"), /period\.since must be before period\.until/],

@@ -188,7 +188,7 @@ function listProblems({ coverage, unscouted, unread }: Report): string[] {
     const ids = listed.map(({ conversation }) => /^c\d+/.exec(conversation)?.[0]);
     const repeated = new Set(ids.filter((id, position) => id && ids.indexOf(id) !== position));
     return [
-      ...(listed.length === left ? [] : [`${name} must list ${plural(left, "conversation")} to match the coverage counts (got ${listed.length})`]),
+      ...(listed.length === left || left < 0 ? [] : [`${name} must list ${plural(left, "conversation")} to match the coverage counts (got ${listed.length})`]),
       ...ids.flatMap((id, position) => id ? [] : [`${name}[${position}].conversation must start with the index's ID, such as c012`]),
       ...[...repeated].map((id) => `${name} names ${id} more than once`),
     ];
@@ -196,15 +196,17 @@ function listProblems({ coverage, unscouted, unread }: Report): string[] {
 }
 
 function countProblems({ coverage, findings }: Report): string[] {
-  const { conversations, markedConversations, marked, scripted } = coverage;
+  const { conversations, markedConversations, marked, scripted, scouted, deepRead } = coverage;
   const above = (whole: string, limit: number, counts: readonly [string, number][]) =>
     counts.filter(([, count]) => count > limit).map(([field]) => `${field} must not be above ${whole}`);
   return [
     ...above("coverage.conversations", conversations, [
-      ["coverage.scripted", scripted], ["coverage.markedConversations", markedConversations],
+      ["coverage.scripted", scripted], ["coverage.scouted", scouted], ["coverage.markedConversations", markedConversations],
       ...findings.map((finding, position): [string, number] => [`findings[${position}].conversations`, finding.conversations]),
     ]),
-    ...above("coverage.markedConversations", markedConversations, (Object.keys(LENSES) as Lens[]).map((lens) => [`coverage.marked.${lens}`, marked[lens]])),
+    ...above("coverage.markedConversations", markedConversations, [
+      ["coverage.deepRead", deepRead], ...(Object.keys(LENSES) as Lens[]).map((lens): [string, number] => [`coverage.marked.${lens}`, marked[lens]]),
+    ]),
   ];
 }
 
@@ -325,7 +327,7 @@ function renderPage(report: Report, misses: unknown): string {
   const lenses = Object.keys(LENSES) as Lens[];
   const counts = [
     ["Conversations", coverage.conversations], ["Scripted", coverage.scripted], ["Scouted", coverage.scouted],
-    ["Marked", coverage.markedConversations], ["Read in depth", coverage.deepRead], ["Marked but unread", report.unread.length],
+    ["Marked", coverage.markedConversations], ["Fully checked", coverage.deepRead], ["Marked but not fully checked", report.unread.length],
   ];
   const sections = lenses.map((lens) => {
     const findings = rankFindings(report.findings, lens);
@@ -354,7 +356,7 @@ ${lenses.map((lens) => `<li><a href="#${lens}">${LENSES[lens]}</a></li>`).join("
 <li><a href="#review-misses">Review misses</a></li>
 </ul></nav>
 ${sections.join("\n")}
-${renderMissed("Marked but not read in depth", "unread", report.unread, "Every marked conversation was read.")}
+${renderMissed("Marked but not fully checked", "unread", report.unread, "Every marked conversation was fully checked.")}
 ${renderMissed("Not scouted", "unscouted", report.unscouted, "Scouts read every conversation.")}
 ${texts("Uncertain", "uncertain", report.uncertain)}
 ${renderMisses(report.reviewMisses, misses)}

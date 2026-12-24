@@ -55,7 +55,7 @@ Combine the marks of one conversation, parts included, and launch one deep reade
 
 When more than 20 are marked, take turns across the lenses in the order `kit`, `workflow`, `mistake`, `cost`, `other`. On its turn, a lens gives its unread conversation with the worst level, `high` before `medium` before `low`. On one level, a typed conversation goes before a scripted one, because the user took part in it. After that, the one with more marks goes first. One read covers all marks of a conversation. A lens with none left is passed over.
 
-Take each return through the intake rules cited above. Relaunch once for a reader that died or left a mark unanswered. List every marked conversation beyond the cap as unread, with its scout marks. Do the same when no reader returned. When a mark stays unanswered, list its conversation there with that mark.
+Take each return through the intake rules cited above. Relaunch once for a reader that died or left a mark unanswered. List every marked conversation beyond the cap as unread, with its scout marks. Do the same when no reader returned. When a mark stays unanswered, list its conversation there with that mark and leave it out of `deepRead`.
 
 ## Review misses
 
@@ -88,7 +88,7 @@ When the helper fails, times out or returns no valid report, report `skipped` wi
     node <kit-root>/scripts/session-report.ts render <run-directory>/findings.json --dir ~/.local/state/agents-kit [--review-misses <run-directory>/review-misses.json]
     ```
 
-    Pass the review-miss report when the helper returned a valid one. The page then shows its three totals, the date-based estimate, one line per PR with its threads, and the caveats. Otherwise set `reviewMisses.skipped` to the reason, such as `declined`.
+    Pass the review-miss report when the helper returned a valid one. The page then shows its three totals, the date-based estimate, one line per PR with its `at-reviewed-head` threads, and the caveats. Otherwise set `reviewMisses.skipped` to the reason, such as `declined`.
 
     It ranks findings within each lens by level, then by how many conversations show them. A later page on one date gets the time in its name, and the earlier page stays. On exit 1, correct the findings file and render again. If no page can be written, give the findings in chat and say why.
 4. **Open.** Open the page with the system's default opener: `open` on macOS, `xdg-open` on Linux, `start` on Windows. If that fails, print the path alone and go on.
@@ -103,7 +103,7 @@ When the helper fails, times out or returns no valid report, report `skipped` wi
 6. **Clean up.** Remove the run directory and any assigned scratch directory.
 7. **Chat summary.** Keep the full report in the page. Print:
     - The period and where it came from.
-    - The counts: conversations, scripted, scouted, marked under each lens, read in depth, and marked but unread.
+    - The counts: conversations, scripted, scouted, marked under each lens, fully checked, and marked but not fully checked.
     - What the deep reads dismissed: the number of scout marks for each reason, and each dropped finding with the check it failed.
     - The three review-miss totals with their window, marked provisional when partial, or `skipped` with the reason.
     - The top three findings of each lens in page order, one line each: level, behavior, next step, and the date when it repeats. Say `none` for an empty lens.
