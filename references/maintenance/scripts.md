@@ -14,7 +14,7 @@ Contract: `references/scripts/commit-scan.md`.
 
 **Why the fallback copy exists.** A `setup.ts` home has `references/` but no `scripts/`. Without the copy, a commit there would have no scan. `references/workflow/commit-edges.md` § *Inline scan* holds it, and `tests/commit-scan.test.ts` fails unless that fence equals the program the helper passes to `bash`. Change both together.
 
-**Why `.env` templates are exempt from the name match.** A name match is a hit without a read, and a hit is a mandatory question. A tracked `.env.example` holds placeholder settings, so that question stops unattended runs for nothing. The line patterns still read every added line of a template.
+**Why `.env` templates are exempt from the name match.** A name match is a hit without a read, and a hit is a mandatory question. A tracked `.env.example` holds placeholder settings, so that question stops unattended runs for nothing. The line patterns still read every added line of a template, and the agent's own reading covers the key formats they miss. That reading skips binary paths, so `commit` step 2 counts a binary template as a hit by name.
 
 **Why output waits for the program to succeed.** The coverage lines are ready before the patch read runs. Streaming them would leave a partial list that reads like a scan with no matches when that read fails. The buffer has no size limit, so a large change cannot fail the scan. Output stays bytes, because a path need not be valid UTF-8.
 
