@@ -19,13 +19,15 @@ Send the fetch, the add, and the populate step as separate commands, so a refusa
 A caller taking this rule without its filter flags still disables hooks this way and keeps filter drivers enabled.
 That caller's populate step still passes `-c core.sparseCheckout=false`.
 
-Carry the flags in a shell array and expand it as `"${flags[@]}"`, because zsh passes an unquoted string variable to Git as one word:
+Carry the flags in a shell array and expand it as `"${flags[@]:?}"`, because zsh passes an unquoted string variable to Git as one word:
 
 ```bash
 flags=(-c core.hooksPath=/dev/null -c core.fsmonitor=false)
-git "${flags[@]}" fetch --refmap= --no-tags <pr-remote> <ref> && git "${flags[@]}" rev-parse 'FETCH_HEAD^{commit}'
+git "${flags[@]:?}" fetch --refmap= --no-tags <pr-remote> <ref> && git "${flags[@]:?}" rev-parse 'FETCH_HEAD^{commit}'
 ```
 
+Define `flags` in every command that uses it, because separate shell calls share no variables.
+Keep the `:?`, because bash otherwise drops an unset array silently and Git runs with hooks enabled.
 Add each further flag as its own array elements.
 Join a `FETCH_HEAD` read to its fetch with `&&`, because a fetch that never started, or another session's fetch in the same checkout, can leave a different commit there.
 Joining narrows the second case without closing it.
@@ -41,6 +43,7 @@ In the checkout where the command runs, list configured hooks and read the listi
 Pass `-c core.fsmonitor=false -c core.hooksPath=/dev/null` and `-c hook.<name>.enabled=false` for every listed name to each such command.
 Carry them in a shell array, as § *Hook-free checkout* shows.
 A delegated reviewer or verifier takes them from its packet's `git flags:` line instead of listing hooks again, so every agent in one checkout passes the same flags.
+When the packet lacks that line, it lists the hooks as above, because an older session may have built the packet.
 Every `git diff`, `git log`, `git show`, and `git blame` run there also passes `--no-ext-diff --no-textconv`.
 Its read gate lets a file tool read a path only when `git ls-tree <head-sha> -- <path>` lists it with mode `100644` or `100755`.
 Read the file at the path that listing prints.
