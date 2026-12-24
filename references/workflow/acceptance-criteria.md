@@ -28,7 +28,7 @@ A goal confirmed only outside the agent's session and after implementation, a hu
 ```
 
 - It still names a concrete outcome and yardstick, verified against the proxy the user reports. `(external)` marks who verifies and when, not whether the goal is testable.
-- At the acceptance gate an `(external)` goal not confirmable in-session is tagged `pending external`, or `pending live` when it awaits an engineering live check that no proxy replaces (`../engineering/acceptance-gate.md` § *Live evidence per goal*). The task parks at `in-review` until a later run confirms it (`./task-lifecycle.md`).
+- At the acceptance gate an `(external)` goal not confirmable in-session is tagged `pending external`, or `pending live` when it awaits an engineering live check that no proxy replaces (`../engineering/acceptance-gate.md` § *Live evidence per goal*). That section also says when an unreachable goal is `met` without waiting. With either tag, the task parks at `in-review` until a later run confirms it (`./task-lifecycle.md`).
 - A sign-off or other confirmation covers only the version it was given for. Once a later change in the work alters what was approved or confirmed, the goal awaits a new one.
 - No marker means agent-verifiable.
 
