@@ -50,9 +50,11 @@ A proposal changes one target; a change across several files takes one proposal 
 
 Before proposing, read every status page and every `rejected` page. A finding whose target already has a pending proposal cites that `<proposal>@<revision>`. Record a new revision of it, passing its id as `proposal`, only when the body or evidence changed, the target's current SHA-256 differs from that revision's `before`, or its pointer's `apply.state` is `conflict`. Read `before` with `event --seq <pointer seq>`. A new revision after conflict still requires the user's acceptance, even when its body, evidence, and `before` are unchanged. Re-propose a target's rejected body only on new evidence; `history --proposal <id>` shows the evidence it was rejected on.
 
+A cited local file is absent only when reading it returns a not-found error, because an existence test also fails behind a locked folder. List its error as `absent since <UTC time>`, repeating the time the last review listed for it (`event --seq <lastReview.seq>`), or this review's time when there is none. Make no proposal until that time is a day old, because a file can be missing for a day. Then propose the entry with that citation rewritten as the source-gone record in `../workflow/runbook.md` § *Index and focused entries*, dated by that time. The proposal's evidence is the absence, with the path and that time.
+
 When a fact an earlier event recorded proves wrong and no new proposal revision carries the fix, record a `correction` with the packet's token as `attempt`, naming that event's seq and what changed. List each under `Findings` with its seq.
 
-Record `review-completed` last, with the packet's token as `attempt`. Its outcome is `partial`, listing each unread source, when any evidence was unavailable, and `complete` otherwise.
+Record `review-completed` last, with the packet's token as `attempt`. Its outcome is `complete`, or `partial` when any evidence was unavailable. List unread sources with their errors, grouped by site or absolute folder, naming as many absent files as the event limit allows, longest absent first.
 
 A refused `attempt-started` or a refusal naming an inactive attempt ends the review. The attempt may be live elsewhere, stopped, or superseded. Record nothing more and reply `refused` with the helper's message.
 
@@ -64,8 +66,8 @@ Run the helper's `apply --attempt <token> --proposal <id> --revision <n>` and `h
 
 1. Record `attempt-started` with the packet's token, owner label, and job `apply`. A refusal ends the job; reply `refused` with the helper's message.
 2. Find the proposal's pointer in the status pages and read its event with `event --seq <seq>`. When the pointer's `apply.state` is `intent`, an earlier write was interrupted. Run `apply` to settle without writing, then end this job. The helper records an already-landed body as applied, an untouched target as held, or another state as conflict. A fresh apply job rechecks the target and mutable evidence before any write.
-3. Otherwise re-read the target and compare its SHA-256 with the proposal's `before`. A null `before` means the target must be absent. Recheck the proposal's mutable evidence by re-reading each cited source.
-4. When the target changed or the evidence materially changed, never overwrite it. Record a new revision of that proposal under this attempt, with the target's current hash as `before`; it clears the old acceptance. Then run `hold` for the accepted revision. When a cited source cannot be read, run `hold` and report the source under `Unavailable evidence`.
+3. Otherwise re-read the target and compare its SHA-256 with the proposal's `before`. A null `before` means the target must be absent. Recheck the proposal's mutable evidence by re-reading each cited source. Where the evidence is a source's absence, confirm instead that § *Review* would still list the path as absent since the recorded time. A file found there, readable or not, or a later time is a material change.
+4. When the target changed or the evidence materially changed, never overwrite it. Record any change § *Review* still proposes as a new revision of that proposal under this attempt, with the target's current hash as `before`; it clears the old acceptance. Then run `hold` for the accepted revision, giving the reason under `Findings`. When a source cannot be rechecked, run `hold` and report it under `Unavailable evidence`.
 5. Otherwise run `apply` for the accepted revision.
 6. After `apply` exits non-zero, run `status`. While `activeAttempt` still names this token, run `hold` for that revision. A recorded conflict has already ended the job.
 

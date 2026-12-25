@@ -38,9 +38,11 @@ Require evidence that the request or shared constraint changed. Preserve the ask
 
 Name the ticket section or selected-root-relative group path in the decision's Source. For content edits, record the prior and new wording. A broken ticket link takes the annotation rule below. When correcting a group Decisions line, end it with the date the rule was set. Keep the evidence in the task history and leave history and task-record citations off the line under the [group file contract](./task-store.md#shared-group-context-optional).
 
+When a content edit changes what `ticket.md` asks for and the task has a tracker ticket not known to carry the new wording, say in the reply that the tracker may still show the old wording, because outside reviewers judge the work against it. Give `ticket.md`'s whole current ask as text to paste there.
+
 ## Reference changes
 
-On context References or Open Questions, plan steps or Open Questions, and ticket citing lines, replace a known redirect with its target. For a newly observed broken link, append `— _broken as of YYYY-MM-DD (404)_`, substituting the actual date and failure. Refresh the date when the failure changes. Keep a correct existing annotation.
+On context References or Open Questions, plan steps or Open Questions, and ticket citing lines, replace a known redirect with its target. For a newly observed broken link, append `— _broken as of YYYY-MM-DD (404)_` to the citing text, not to a link definition, substituting the actual date and failure. Refresh the date when the failure changes. Keep a correct existing annotation.
 
 If a result pointer changes or goes away, retain its identifier and add the dated change. A head move updates the pointer, and a new build can invalidate a pending verification source. A PR merge, closure, missing reference, or cleared blocker can change the next action. Prove any progress independently. For a link cited on more than one surface, apply each surface's own write permission.
 
