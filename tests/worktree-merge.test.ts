@@ -4971,18 +4971,17 @@ fs.readFileSync = (path, ...args) => {
   await run(0, ["verify", tree, "--baseline", manifest, "--supplement", supplement], replacing);
 });
 
-test("supplement refuses to write over its manifest, even through a link that appears during the walk", async () => {
+test("supplement refuses to write over its manifest, even through a link that appears right before the write", async () => {
   const { dir, tree, manifest } = await supplementCase();
   const saved = readFileSync(manifest);
   const alias = join(dir, "alias.json");
   symlinkSync(manifest, alias);
   const late = join(dir, "late.json");
   const linking = withFilesystemHook(dir, `
-const { existsSync, lstatSync, symlinkSync } = fs;
-const late = ${JSON.stringify(late)};
-fs.lstatSync = (path, ...args) => {
-  if (path === ${JSON.stringify(join(tree, "local.env"))} && !existsSync(late)) symlinkSync(${JSON.stringify(manifest)}, late);
-  return lstatSync(path, ...args);
+const { openSync, symlinkSync } = fs;
+fs.openSync = (path, ...args) => {
+  if (path === ${JSON.stringify(late)}) symlinkSync(${JSON.stringify(manifest)}, path);
+  return openSync(path, ...args);
 };
 `);
   for (const [out, env] of [[manifest], [alias], [late, linking]] as const) {
@@ -5143,6 +5142,9 @@ test("verify refuses a malformed supplement and one written for another manifest
     ...["", ".", "../outside", "/outside", "dist/"].map((exclude) => (parsed: any) => { parsed.excludes = [exclude]; }),
     (parsed: any) => { delete parsed.excludes; },
     (parsed: any) => { parsed.entries = []; },
+    ...["", ".", "../outside", "/outside", "dist/"].map((path) => (parsed: any) => {
+      parsed.entries[path] = parsed.entries["local.env"];
+    }),
     (parsed: any) => { delete parsed.entries["local.env"].h; },
     (parsed: any) => { parsed.entries["local.env"].h = ""; },
     (parsed: any) => { parsed.entries["local.env"].h = [parsed.entries["local.env"].h]; },

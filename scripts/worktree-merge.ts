@@ -9,6 +9,7 @@ import {
   fchmodSync,
   fstatSync,
   fsyncSync,
+  ftruncateSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -212,9 +213,9 @@ function suffixInTree(dir: string, rootId: string): string | undefined {
   }
 }
 
-function hasIdentity(path: string, identities: ReadonlySet<string>): boolean {
+function isAncestorLink(path: string, ancestors: ReadonlySet<string>): boolean {
   try {
-    return identities.has(statIdentity(path));
+    return ancestors.has(statIdentity(path));
   } catch {
     return false;
   }
@@ -435,18 +436,21 @@ function readManifestOf(root: string, file: string): ReturnType<typeof readManif
   return read;
 }
 
+function isTreePath(path: unknown): boolean {
+  return typeof path === "string" && path !== "" && resolve("/", path) === `/${path}`;
+}
+
 function readSupplement(file: string): Supplement {
   const supplement = parseJsonFile(file, "supplement").value as Supplement;
   if (
     supplement?.version !== SUPPLEMENT_VERSION ||
     typeof supplement.manifest !== "string" ||
     !Array.isArray(supplement.excludes) ||
-    !supplement.excludes.every(
-      (exclude) => typeof exclude === "string" && exclude !== "" && resolve("/", exclude) === `/${exclude}`,
-    ) ||
+    !supplement.excludes.every(isTreePath) ||
     !supplement.entries ||
     typeof supplement.entries !== "object" ||
     Array.isArray(supplement.entries) ||
+    !Object.keys(supplement.entries).every(isTreePath) ||
     !Object.values(supplement.entries).every(validOmittedEntry)
   ) {
     unrunnable(`not a worktree-merge supplement: ${file}`);
@@ -645,6 +649,20 @@ function omittedEntries(root: string, manifest: Manifest, excludes: readonly str
   return entries;
 }
 
+function writeSupplement(file: string, manifestFile: string, supplement: Supplement): void {
+  const text = jsonText(supplement);
+  mkdirSync(dirname(file), { recursive: true });
+  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT);
+  try {
+    const { dev, ino } = fstatSync(fd, { bigint: true });
+    if (`${dev}:${ino}` === statIdentity(manifestFile)) unrunnable(`--out is the manifest: ${file}`);
+    ftruncateSync(fd);
+    writeFileSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function cmdSupplement(tree: string, manifestFile: string, out: string, rawExcludes: readonly string[]): string[] {
   const root = canonical(tree);
   const { manifest, digest } = readManifestOf(root, manifestFile);
@@ -655,8 +673,7 @@ function cmdSupplement(tree: string, manifestFile: string, out: string, rawExclu
     excludes,
     entries: omittedEntries(root, manifest, excludes),
   };
-  if (hasIdentity(resolve(out), new Set([statIdentity(manifestFile)]))) unrunnable(`--out is the manifest: ${resolve(out)}`);
-  writeJson(resolve(out), supplement);
+  writeSupplement(resolve(out), manifestFile, supplement);
   return [`supplement ${root} -> ${resolve(out)}`, `paths ${Object.keys(supplement.entries).length}`];
 }
 
@@ -916,7 +933,7 @@ function expandLink(walk: LinkWalk, path: string): string | undefined {
 }
 
 function isAncestorStep(walk: LinkWalk, path: string): boolean {
-  return walk.rootAncestors.has(statIdentity(walk.parent)) && hasIdentity(path, walk.rootAncestors);
+  return walk.rootAncestors.has(statIdentity(walk.parent)) && isAncestorLink(path, walk.rootAncestors);
 }
 
 function enterDirectory(walk: LinkWalk, path: string, part: string, isFinalParent: boolean): void {
