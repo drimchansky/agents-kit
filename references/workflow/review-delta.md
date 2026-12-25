@@ -77,7 +77,7 @@ Every full or delta review of an open PR carries forward the authenticated login
 
 The same reviews check other logins' open reports as candidate findings.
 
-- **Set.** Take each unresolved thread whose first comment another login wrote. Leave out review bodies and general PR comments, because a handled one looks the same as an open one.
+- **Set.** Take each unresolved thread whose first comment another login wrote. Leave out review bodies and general PR comments, which have no resolved state.
 - **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one outside the PR's changed files and their blast radius, because the PR does not own it.
 - **Check.** Mark each report `outside report by <login>`, which keeps it from being posted, and send it in the packet's `earlier findings:` line. Drop it as **Verify** drops a finding, where a `not reproduced` return covers nothing. Otherwise it joins **Findings** at the highest severity returned. Label it where `../engineering/review.md` § *Pre-existing findings* covers it, and mark it `not reproduced (<reason>)` when no check settled it (`./reviewer-session.md` § *The settle*).
 
