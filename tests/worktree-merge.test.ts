@@ -4978,73 +4978,67 @@ test("supplement and verify refuse an unreadable ignored path", { skip: process.
 });
 
 test("supplement and verify count a path that disappears during the walk as absent", async () => {
-  for (const [reader, target, lost, replaced] of [
-    ["lstatSync", "local.env", ["local.env"]],
-    ["openSync", "local.env", ["local.env"]],
-    ["readlinkSync", "cache", ["cache"]],
-    ["readdirSync", "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
-    ["lstatSync", "node_modules/dep/index.js", ["node_modules/dep/index.js"], "node_modules/dep"],
+  for (const [reader, call, target, lost] of [
+    ["lstatSync", 1, "local.env", ["local.env"]],
+    ["openSync", 1, "local.env", ["local.env"]],
+    ["readlinkSync", 1, "cache", ["cache"]],
+    ["readdirSync", 1, "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
+    ["lstatSync", 2, "local.env", ["local.env"]],
   ] as const) {
     const { dir, tree, manifest, supplement } = await supplementCase();
     const recorded = Object.keys(JSON.parse(readFileSync(supplement, "utf8")).entries);
     const full = join(tree, target);
-    const moved = join(tree, replaced ?? target);
     const aside = join(dir, "aside");
     const vanishing = withFilesystemHook(dir, `
-const { ${reader}: read, renameSync, writeFileSync } = fs;
-let present = true;
+const { ${reader}: read, renameSync } = fs;
+let calls = 0;
 fs.${reader} = (path, ...args) => {
-  if (present && path === ${JSON.stringify(full)}) {
-    present = false;
-    renameSync(${JSON.stringify(moved)}, ${JSON.stringify(aside)});
-    ${replaced ? `writeFileSync(${JSON.stringify(moved)}, "");` : ""}
-  }
+  if (path === ${JSON.stringify(full)} && ++calls === ${call}) renameSync(path, ${JSON.stringify(aside)});
   return read(path, ...args);
 };
 `);
     const verified = await run(1, ["verify", tree, "--baseline", manifest, "--supplement", supplement], vanishing);
     assert.strictEqual(
-      verified.stdout, [...lost.map((path) => `deleted  ${path}`), `delta ${lost.length}`, ""].join("\n"), reader,
+      verified.stdout, [...lost.map((path) => `deleted  ${path}`), `delta ${lost.length}`, ""].join("\n"), `${reader} ${call}`,
     );
-    rmSync(moved, { force: true });
-    renameSync(aside, moved);
+    renameSync(aside, full);
     const out = join(dir, "vanishing.json");
     await run(0, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"], vanishing);
     assert.deepStrictEqual(
       Object.keys(JSON.parse(readFileSync(out, "utf8")).entries),
       recorded.filter((path) => !(lost as readonly string[]).includes(path)),
-      reader,
+      `${reader} ${call}`,
     );
   }
 });
 
-test("verify never reads through a path replaced during the walk", { timeout: 60_000 }, async () => {
-  const link = "symlinkSync(aside, path)";
-  const linked = "a symlink replaced it during the walk";
-  for (const [reader, target, replace, status, expected] of [
-    ["openSync", "local.env", link, 2, linked],
-    ["readdirSync", "node_modules/dep", link, 2, linked],
-    ["openSync", "local.env", 'execFileSync("mkfifo", [path])', 1, "modified local.env\ndelta 1\n"],
+test("verify refuses a path whose type or mode changed during the walk", { timeout: 60_000 }, async () => {
+  for (const [reader, read, target, replace] of [
+    ["openSync", "local.env", "local.env", "symlinkSync(aside, target)"],
+    ["readdirSync", "node_modules/dep", "node_modules/dep", "symlinkSync(aside, target)"],
+    ["openSync", "local.env", "local.env", 'execFileSync("mkfifo", [target])'],
+    ["openSync", "local.env", "local.env", 'writeFileSync(target, "SECRET=1\\n", { mode: 0o600 })'],
+    ["lstatSync", "node_modules/dep/index.js", "node_modules/dep", 'writeFileSync(target, "")'],
   ] as const) {
     const { dir, tree, manifest, supplement } = await supplementCase();
     const full = join(tree, target);
     const swapped = withFilesystemHook(dir, `
 import { execFileSync } from "node:child_process";
-const { ${reader}: read, renameSync, symlinkSync } = fs;
+const { ${reader}: read, renameSync, symlinkSync, writeFileSync } = fs;
+const target = ${JSON.stringify(full)};
 const aside = ${JSON.stringify(join(dir, "aside"))};
 let original = true;
 fs.${reader} = (path, ...args) => {
-  if (original && path === ${JSON.stringify(full)}) {
+  if (original && path === ${JSON.stringify(join(tree, read))}) {
     original = false;
-    renameSync(path, aside);
+    renameSync(target, aside);
     ${replace};
   }
   return read(path, ...args);
 };
 `);
-    const verified = await run(status, ["verify", tree, "--baseline", manifest, "--supplement", supplement], swapped);
-    if (status === 1) assert.strictEqual(verified.stdout, expected);
-    else assert.strictEqual(verified.stderr, `cannot measure ${full}: ${expected}\n`);
+    const refused = await run(2, ["verify", tree, "--baseline", manifest, "--supplement", supplement], swapped);
+    assert.strictEqual(refused.stderr, `cannot measure ${full}: its type or mode changed during the walk\n`);
   }
 });
 
@@ -5062,7 +5056,7 @@ fs.readdirSync = (path, ...args) =>
 `);
   const out = join(dir, "undecoded.json");
   for (const args of [
-    ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"],
+    ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git", "--exclude", "node_modules/dep/\ufffd.js"],
     ["verify", tree, "--baseline", manifest, "--supplement", supplement],
   ]) {
     const refused = await run(2, args, undecoded);
@@ -5081,6 +5075,7 @@ test("verify refuses a malformed supplement and one written for another manifest
     (parsed: any) => { delete parsed.excludes; },
     (parsed: any) => { parsed.entries = []; },
     (parsed: any) => { delete parsed.entries["local.env"].h; },
+    (parsed: any) => { parsed.entries["local.env"].h = ""; },
     (parsed: any) => { delete parsed.entries.cache.h; },
     (parsed: any) => { delete parsed.entries["node_modules/dep"].mode; },
     (parsed: any) => { parsed.entries["local.env"].t = "x"; },
@@ -5115,11 +5110,11 @@ test("supplement hashes a file spanning several read chunks and keeps collision 
   const { tree, manifest, supplement } = await supplementCase();
   const body = "0123456789abcdef".repeat(20_000);
   writeFileSync(join(tree, "local.env"), body);
-  write(join(tree, "node_modules", "__proto__"), "own\n");
+  write(join(tree, "__proto__"), "own\n");
   await run(0, ["supplement", tree, "--baseline", manifest, "--out", supplement, "--exclude", ".git"]);
   const { entries } = JSON.parse(readFileSync(supplement, "utf8"));
   assert.strictEqual(entries["local.env"].h, createHash("sha256").update(body).digest("hex"));
-  assert.ok(Object.hasOwn(entries, "node_modules/__proto__"));
+  assert.ok(Object.hasOwn(entries, "__proto__"));
   await run(0, ["verify", tree, "--baseline", manifest, "--supplement", supplement]);
   writeFileSync(join(tree, "local.env"), `${body.slice(0, -1)}X`);
   assert.match((await run(1, ["verify", tree, "--baseline", manifest, "--supplement", supplement])).stdout, /^modified local\.env$/m);

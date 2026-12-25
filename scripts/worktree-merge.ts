@@ -397,7 +397,7 @@ function validEntry(entry: Entry): boolean {
 
 function validOmittedEntry(entry: OmittedEntry): boolean {
   if (!validMode(entry?.mode)) return false;
-  if (entry.t === "f" || entry.t === "l") return typeof entry.h === "string";
+  if (entry.t === "f" || entry.t === "l") return /^[0-9a-f]{64}$/.test(entry.h);
   return ["d", "p", "s", "c", "b"].includes(entry.t);
 }
 
@@ -615,24 +615,24 @@ function omittedEntries(root: string, manifest: Manifest, excludes: readonly str
     for (const bytes of names) {
       const name = bytes.toString();
       const path = prefix + name;
-      if (inSurface(path, excludes)) continue;
       const full = join(dir, name);
       if (!isUtf8(bytes)) unrunnable(`cannot measure ${full}: its name is not valid UTF-8`);
+      if (inSurface(path, excludes)) continue;
       const found = readIfPresent(full, () => {
         const stat = lstatSync(full);
         const inManifest = stat.isFile() && ownEntry(manifest.entries, path)?.t === "f";
         return {
           entry: inManifest ? undefined : omittedEntry(full, stat),
           children: stat.isDirectory() ? list(full) : [],
-          link: stat.isSymbolicLink(),
+          mode: stat.mode,
         };
       });
       if (!found) continue;
       if (found.entry) entries[path] = found.entry;
       visit(full, found.children, `${path}/`);
-      if (!found.link && readOrRefuse(full, () => lstatOrAbsent(full))?.isSymbolicLink()) {
-        unrunnable(`cannot measure ${full}: a symlink replaced it during the walk`);
-      }
+      const after = readOrRefuse(full, () => lstatOrAbsent(full));
+      if (!after) delete entries[path];
+      else if (after.mode !== found.mode) unrunnable(`cannot measure ${full}: its type or mode changed during the walk`);
     }
   };
   visit(root, readOrRefuse(root, () => list(root)), "");

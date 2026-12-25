@@ -439,7 +439,7 @@ Resolve tree arguments with `realpathSync.native` first. Lexical normalization c
 
 **Why the root directory is not an entry.** Entries are root-relative, and `--exclude` cannot name the root. So `verify` does not compare its mode.
 
-**Why an unreadable ignored path refuses here.** `baseline` tolerates one because it drops ignored paths anyway. The supplement exists to measure them, so skipping one would leave an unproved input behind a passing result. A path that disappears during the walk is absent, not unreadable. The walk refuses a name outside UTF-8, because its decoded form names another file or none.
+**Why an unreadable ignored path refuses here.** The supplement exists to measure ignored paths, so skipping one would leave an unproved input behind a passing result. A path that disappears during the walk is absent, not unreadable. The walk refuses a name outside UTF-8, because its decoded form names another file or none.
 
 **Why the supplement hashes files in chunks.** Ignored and pruned files include database dumps and binaries past the 2 GiB limit of `readFileSync`. That limit would refuse every supplement of such a tree.
 
