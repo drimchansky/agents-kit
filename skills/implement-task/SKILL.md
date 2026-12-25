@@ -209,7 +209,7 @@ Proceed with open verification legs only if they hold no checkpoint under `./ref
 
 ### 8. Finalize
 
-An `out of scope` goal counts as acknowledged, because the plan's `## Scope` defers it.
+"Acknowledged" below means the §7 acknowledgement for every `met with caveats` and `out of scope` goal.
 
 **Park at `in-review`** when local implementation and every goal not awaiting downstream verification are satisfied but that verification remains:
 
