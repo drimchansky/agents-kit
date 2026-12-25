@@ -132,7 +132,7 @@ function ownerAlive(owner: LockOwner): boolean {
 function pidReused(pid: number, atMs: number): boolean {
   if (!Number.isFinite(atMs)) return false;
   const checked = Date.now();
-  const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8" });
+  const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", timeout: PS_LIMIT_MS, killSignal: "SIGKILL" });
   return listed.status === 0 && startedAfter(listed.stdout ?? "", checked, atMs);
 }
 
@@ -718,9 +718,9 @@ export const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 type Listed = Identity & { parent: number };
 
-function processSnapshot(timeout = PS_LIMIT_MS): Listed[] {
+function processSnapshot(failures = 0): Listed[] {
   const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,ppid=,lstart="], {
-    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout, killSignal: "SIGKILL"
+    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout: PS_LIMIT_MS * Math.min(failures + 1, 6), killSignal: "SIGKILL"
   });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);
@@ -741,8 +741,8 @@ function groupReused(processes: Identity[], group: number, command: Identity | n
   return leader !== undefined && leader.start !== command!.start;
 }
 
-function groupMembers(group: number, command: Identity | null = null): number[] {
-  const processes = processSnapshot();
+function groupMembers(group: number, command: Identity | null, failures: number): number[] {
+  const processes = processSnapshot(failures);
   if (groupReused(processes, group, command)) return [];
   return processes.filter(row => row.group === group).map(row => row.pid);
 }
@@ -756,7 +756,7 @@ function commandGroup(pid: number | undefined, readCommand: () => Identity | nul
   const deliver = (signal: NodeJS.Signals) => {
     if (pid === undefined || reused) return;
     try {
-      const processes = processSnapshot();
+      const processes = processSnapshot(failures);
       if (groupReused(processes, pid, readCommand())) {
         reused = true;
         failures = 0;
@@ -775,7 +775,7 @@ function commandGroup(pid: number | undefined, readCommand: () => Identity | nul
   const remaining = () => {
     if (pid === undefined || reused) return false;
     try {
-      const processes = processSnapshot(PS_LIMIT_MS * Math.min(failures + 1, 6));
+      const processes = processSnapshot(failures);
       failures = 0;
       if (groupReused(processes, pid, readCommand())) {
         reused = true;
@@ -852,12 +852,6 @@ type Supervision = {
 
 function notify(id: string, value: object) {
   if (process.connected) process.send!({ id, ...value }, () => {});
-}
-
-function checkRegistration(id: string) {
-  const registered = entry(readState(), id).runner;
-  const self = identity(process.pid);
-  if (registered?.pid !== self.pid || registered.start !== self.start || registered.group !== self.pid) invalid("runner registration mismatch");
 }
 
 type WorkerNodeEnv = { NODE_OPTIONS?: string; NODE_V8_COVERAGE?: string };
@@ -988,7 +982,6 @@ async function runner(id: string) {
   if (!process.send || !process.connected) invalid("runner requires private IPC");
   process.once("message", (message: { id: string; type: string; argv: string[]; nodeOptions?: WorkerNodeEnv; logs?: string[] }) => {
     if (message.id !== id || message.type !== "start") invalid("invalid runner permission");
-    checkRegistration(id);
     const supervision = spawnCommand(id, message.argv, message.nodeOptions);
     for (const signal of interrupts) process.on(signal, () => {});
     process.on("message", control => handleControl(supervision, control));
@@ -997,6 +990,10 @@ async function runner(id: string) {
     supervision.child.once("exit", (code, signal) => report(supervision, { launch: "started", code, signal, reason: null }, now()).catch(warn));
   });
   notify(id, { type: "ready", pid: process.pid });
+}
+
+async function takeSignals() {
+  for (let turn = 0; turn < 2; turn++) await new Promise(resolve => setImmediate(resolve));
 }
 
 async function launch(id: string, argv: string[], { cancellation, barrier, nodeOptions, logs }: { cancellation: AbortSignal; barrier?: Barrier; nodeOptions?: WorkerNodeEnv; logs?: string[] }): Promise<{ result: Result; cleaned: boolean; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
@@ -1034,6 +1031,7 @@ async function launch(id: string, argv: string[], { cancellation, barrier, nodeO
       if (who.group !== who.pid) invalid("runner did not create its group");
       if (!await writeWhenFree(state => { entry(state, id).runner = who; }, registrationSignal)) return;
       if (barrier) await barrier("registered", pid);
+      await takeSignals();
       cancellation.throwIfAborted();
       if (!child.connected || disconnected.signal.aborted) return;
       permission = true;
@@ -1174,7 +1172,7 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       let cleared: Run[];
       let listed: Listed[] = [];
       try {
-        cleared = reconcile(state, () => listed = processSnapshot());
+        cleared = state.active[0]?.id === id ? [] : reconcile(state, () => listed = processSnapshot());
       } catch (error) {
         if (!arrived) throw error;
         inspection = error;
@@ -1253,8 +1251,9 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
     control.signal.throwIfAborted();
     ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions, logs }));
   } catch (error) { result = failure(error); }
-  for (let turn = 0; turn < 2 && result.launch === "not-started"; turn++) await new Promise(resolve => setImmediate(resolve));
+  if (result.launch === "not-started") await takeSignals();
   let unlisted: unknown = null;
+  let failures = 0;
   const conclude = (state: State) => {
     unlisted = null;
     const index = state.active.findIndex(run => run.id === id);
@@ -1268,7 +1267,7 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
     if (finish) recordFinish(state, run, finish);
     if (!cleaned && run.commandPid !== null) {
       try {
-        if (groupMembers(run.commandPid, run.command).length > 0) return;
+        if (groupMembers(run.commandPid, run.command, failures).length > 0) return;
       } catch (error) {
         unlisted = error;
         return;
@@ -1280,10 +1279,10 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   try {
     if (result.launch !== "not-started") await writeWhenFree(conclude);
     else if (joined) await mutateAsync(conclude, AbortSignal.timeout(NOT_STARTED_WRITE_MS));
-    for (let failures = 0; unlisted !== null; failures++) {
+    while (unlisted !== null) {
       if (failures === 0) warn(unlisted);
       if (result.launch === "not-started") break;
-      await backoff(failures);
+      await backoff(failures++);
       await writeWhenFree(conclude);
     }
   } catch (error) { warn(error); }

@@ -103,6 +103,7 @@ function sleep(ms: number): void {
 
 const LOCK_CLOCK_SLACK_MS = 5000;
 const LOCK_ABANDONED_MS = 10000;
+const PS_LIMIT_MS = 5000;
 
 interface LockOwner {
   readonly pid: number;
@@ -151,7 +152,7 @@ function ownerAlive(owner: LockOwner): boolean {
 function pidReused(pid: number, atMs: number): boolean {
   if (!Number.isFinite(atMs)) return false;
   const checked = Date.now();
-  const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8" });
+  const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", timeout: PS_LIMIT_MS, killSignal: "SIGKILL" });
   const elapsed = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(listed.stdout?.trim() ?? "");
   if (listed.status !== 0 || elapsed === null) return false;
   const [days, hours, minutes, seconds] = elapsed.slice(1).map(field => Number(field ?? 0));

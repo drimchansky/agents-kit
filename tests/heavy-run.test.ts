@@ -870,7 +870,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       return { f, lock, owner };
     };
     const hourAgo = new Date(Date.now() - 3600000).toISOString();
-    const unreadable = [plant(holder.pid!, hourAgo, "exit 1"), plant(holder.pid!, hourAgo, "echo unreadable")];
+    const unreadable = [plant(holder.pid!, hourAgo, "exit 1"), plant(holder.pid!, hourAgo, "echo unreadable"), plant(holder.pid!, hourAgo, "[ -e hung ] && exit 1; : >hung; exec sleep 300")];
     const ambiguous = [plant(holder.pid!, "not-a-time"), plant(holder.pid!, new Date(spawned - 2000).toISOString())];
     const [statuses, runs] = await Promise.all([
       Promise.all(unreadable.map(({ f }) => start(f, helper, ["status"]))),
@@ -2897,9 +2897,11 @@ try {
     }
   });
 
-  test("a queued waiter keeps its place while process listings fail, warns once and runs once after the blocker", bounded, async t => {
+  test("a queued waiter whose process listings all fail keeps its place, warns once and runs once after the blocker", bounded, async t => {
     const f = fixture(t);
-    const { trigger, calls } = fakePs(f, failingListing);
+    const trigger = join(f.home, "trigger");
+    const calls = join(f.home, "calls");
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ] && "$real" -o args= -p "$PPID" | grep -q 'queue[.]ts'; then printf x >> '${calls}'; ${failingListing}; fi`);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const release = join(f.home, "release");
     const receipt = join(f.home, "queued.json");
@@ -2911,7 +2913,7 @@ try {
       queued = start(f, queueFixture, ["fifo", "queued", receipt, process.execPath, "-e", append, f.marker]);
       await until(() => read(stateFile).active.some(run => run.label === "queued" && run.waitingAt !== null));
       writeFileSync(trigger, "");
-      await until(() => read(receipt).complete || (existsSync(calls) && readFileSync(calls, "utf8") === "xxx"));
+      await until(() => read(receipt).complete || (existsSync(calls) && readFileSync(calls, "utf8").length >= 3));
       await delay(500);
       assert.equal(read(receipt).complete, false);
       assert.equal(existsSync(f.marker), false);
@@ -2954,6 +2956,13 @@ try {
     } finally {
       handle.child.kill("SIGKILL");
     }
+  });
+
+  test("a SIGTERM during the check of the runner's identity starts nothing", bounded, async t => {
+    const f = fixture(t);
+    psShim(f, `if [ "$4" = pgid=,lstart= ]; then kill -TERM "$PPID"; fi`);
+    const result = await f.run(process.execPath, "-e", append, f.marker);
+    assert.deepEqual([result.status, receiptFields(read(f.receipt)), existsSync(f.marker)], [143, [true, "not-started", null, null, "SIGTERM"], false], result.stderr.toString());
   });
 
   test("canceling the wrapper leaves a descendant in its own session running", bounded, async t => {
@@ -3109,6 +3118,14 @@ try {
     });
     assert.equal(readFileSync(calls, "utf8"), "xxx");
     assert.equal(result.stderr.match(/cannot inspect process groups/g)?.length, 1, result.stderr);
+  });
+
+  test("a final write whose every process listing takes longer than five seconds ends the run finished rather than cleared", bounded, async t => {
+    await unlistedGroup(t, f => {
+      const trigger = join(f.home, "trigger");
+      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ]; then sleep 6; fi`);
+      return trigger;
+    });
   });
 
   test("a cancellation during a final write's failing listings cuts none of its retries short, and the run ends finished with that cancellation", bounded, async t => {
@@ -4400,12 +4417,12 @@ describe("serial", { concurrency: false }, () => {
     rmSync(lock, { recursive: true, force: true });
   });
 
-  test("runner cleanup neither signals nor waits on a reused process group whose leader has a different start identity", bounded, async t => {
+  test("runner cleanup neither signals nor waits on a reused process group whose leader has a different start identity, even when a slow listing follows a failed one", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const reused = join(f.home, "reused");
     const failed = join(f.home, "failed");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then if [ ! -e '${failed}' ]; then : > '${failed}'; echo 'injected failure' >&2; exit 1; fi; p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then if [ ! -e '${failed}' ]; then : > '${failed}'; echo 'injected failure' >&2; exit 1; fi; sleep 6; p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
     const member = join(f.home, "member");
     const signals = join(f.home, "signals");
     const release = join(f.home, "release");
@@ -4436,7 +4453,7 @@ describe("serial", { concurrency: false }, () => {
       writeFileSync(release, "");
       const outcome = await handle.done;
       assert.deepEqual(outcome, { code: 17, signal: null });
-      assert.ok(performance.now() - started < 2500);
+      assert.ok(performance.now() - started < 8500);
       assert.equal(existsSync(failed), true);
       assert.equal(existsSync(signals), false);
       assert.equal(await live(memberPid), true);
