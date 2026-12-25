@@ -23,7 +23,7 @@ The `Coverage:` line of a published review (`../../skills/publish-pr-review/SKIL
 
 ## Coverage chain
 
-A link is a review on the PR by the authenticated login, with non-null `submittedAt`, whose `Coverage:` line takes the full or the delta form. A range review is never a link, and neither is a review without a `Coverage:` line. A review whose metadata block (`../../skills/publish-pr-review/SKILL.md` step 3) carries an `Unsettled:` line is never a link either. A dismissed review (`state` `DISMISSED`) counts as a link.
+A link is a review on the PR by the authenticated login, with non-null `submittedAt`, whose `Coverage:` line takes the full or the delta form. A range review is never a link, and neither is a review without a `Coverage:` line. A review whose metadata block (`../../skills/publish-pr-review/SKILL.md` step 3) carries an older version's `Unsettled:` line is never a link either. A dismissed review (`state` `DISMISSED`) counts as a link.
 
 A chain is one full link followed by zero or more delta links. The link before a delta link is a link whose head is that delta's `<prev-head>`. A link's chain is intact when every condition below holds:
 
