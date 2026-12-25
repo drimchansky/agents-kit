@@ -406,7 +406,7 @@ function fakeGh(name: string, view: string, checks: string): FakeGh {
   writeFileSync(join(root, "checks"), checks);
   const gh = join(bin, "gh");
   writeFileSync(gh, `#!/bin/sh
-printf '%s %s %s\\n' "$GH_HOST" "$GH_REPO" "$*" >> "$FAKE_GH_ROOT/calls"
+printf '%s %s %s%s %s\\n' "$GH_HOST" "$GH_REPO" "$CLICOLOR_FORCE" "$GH_FORCE_TTY" "$*" >> "$FAKE_GH_ROOT/calls"
 if [ "$(cat "$FAKE_GH_ROOT/$2")" = HANG ]; then
   trap '' TERM INT HUP
   echo $$ > "$FAKE_GH_ROOT/hung-pid"
@@ -417,7 +417,7 @@ cat "$FAKE_GH_ROOT/$2"
 `);
   chmodSync(gh, 0o755);
   return {
-    env: { ...process.env, NODE_COMPILE_CACHE, FAKE_GH_ROOT: root, GH_HOST: "elsewhere.example", GH_REPO: "other/repo", PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
+    env: { ...process.env, NODE_COMPILE_CACHE, FAKE_GH_ROOT: root, GH_HOST: "elsewhere.example", GH_REPO: "other/repo", CLICOLOR_FORCE: "1", GH_FORCE_TTY: "1", PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
     calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []),
     hungPid,
   };
@@ -445,8 +445,8 @@ describe("CLI", { concurrency: true }, () => {
     assert.strictEqual(result.stdout, "settled\n");
     assert.strictEqual(result.status, 0);
     assert.deepStrictEqual(gh.calls(), [
-      "git.example.com git.example.com/acme/widgets pr view 7 --json state,headRefOid",
-      "git.example.com git.example.com/acme/widgets pr checks 7 --json name,state,bucket",
+      "git.example.com git.example.com/acme/widgets 0 pr view 7 --json state,headRefOid",
+      "git.example.com git.example.com/acme/widgets 0 pr checks 7 --json name,state,bucket",
     ]);
   });
 

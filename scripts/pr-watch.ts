@@ -261,7 +261,7 @@ export function watch(options: Options, names: Names, clock: Clock, gh: Gh): Pro
 }
 
 function ghFor(options: Options, readTimeoutMs: number): Gh {
-  const env = { ...process.env, GH_HOST: options.host, GH_REPO: options.repository };
+  const env = { ...process.env, GH_HOST: options.host, GH_REPO: options.repository, CLICOLOR_FORCE: "0", GH_FORCE_TTY: "" };
   return (args) => {
     const result = spawnSync("gh", [...args], {
       env,

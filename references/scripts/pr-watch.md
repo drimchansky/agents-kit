@@ -21,7 +21,7 @@ NAMES
 | `pending` | `checks` | 30 minutes passed |
 | `queued: <continuation> <names>` | `checks` | Every pending check outside `ignored` has stayed queued for ten minutes. `<names>` lists them |
 | `updated: <sha>` | `push` | A new head stood for five minutes |
-| `cleared: <sha>` | `push` | No check outside `ignored` is pending, and each one in `failing` passed or is gone |
+| `cleared: <sha>` | `push` | No check outside `ignored` is pending, and none in `failing` still fails |
 | `error: <reason>` | `push` | Five head reads in a row failed |
 | `waiting: <continuation>` | `review`, `push` | 55 minutes passed |
 
