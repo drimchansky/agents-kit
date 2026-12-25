@@ -114,7 +114,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     - **The helper's proof.** `node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <manifest> --base HEAD` exits 0, `<tree>` being the repository's top level. This compares full live file permissions with the manifest and Git modes with the index. Before the first commit, pass no `--base`. In amend mode, also pass `--base HEAD^1` where HEAD has a parent.
       CLI contract: `./references/scripts/worktree-merge.md`. <!-- cold -->
 
-    On any other outcome, with the helper unavailable, or when CI no longer carries a boundary's `dependents left to CI`, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `dependents left to CI` or `narrowed by project declaration` line.
+    On any other outcome, or with the helper unavailable, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `narrowed by project declaration` line.
 
     A caller's boundary may carry a command `not run in-session`. Honor the caller's empty selections and deferrals while the proof holds. Never count them as passing checks.
 
@@ -230,4 +230,4 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
     Carry any explicit signing option into the guarded command and hand-over. Never substitute `--no-gpg-sign` in the commit or the hand-over, nor retry with it when a signature fails.
 
-5. **Report** the verification commands, scopes, and results, with any `dependents left to CI` line, then what was committed. Give step 4's full message and files. In ordinary mode, require `COMMIT-VERIFIED` for the captured landed SHA. Report that SHA and tree comparison. Compare its message with the draft and its files with the snapshot's paths. In amend mode, report the original and replacement SHAs and compare against the prospective replacement's full file list, parent list, author, and tree. Report any unexpected difference; what to do about it is the user's call.
+5. **Report** the verification commands, scopes, and results, then what was committed. Give step 4's full message and files. In ordinary mode, require `COMMIT-VERIFIED` for the captured landed SHA. Report that SHA and tree comparison. Compare its message with the draft and its files with the snapshot's paths. In amend mode, report the original and replacement SHAs and compare against the prospective replacement's full file list, parent list, author, and tree. Report any unexpected difference; what to do about it is the user's call.

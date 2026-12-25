@@ -11,7 +11,7 @@
 _Updated: YYYY-MM-DD_
 - **Status:** executing — <one line: where things stand; for done, distinguish accepted scope from later confirmed delivery>
 - **Pointers:** <branch `…` (base `…`), PR #… (url), SHA …, ticket … — or "none yet">
-- **Last green:** <latest passing boundary, location, outcome, steps and tree or commit, passing commands and scopes with any `dependents left to CI`, full tree ID once committed and verified clean, or `none` before the first pass>
+- **Last green:** <latest passing boundary, location, outcome, steps and tree or commit, passing commands and scopes, full tree ID once committed and verified clean, or `none` before the first pass>
 - **Unchecked paths:** <only while unchecked changes remain that Git cannot show: each path, or `too many to list`; removed when a boundary passes>
 - **Next:** <one current action, then any `/implement-task step by step` marker, or `none`; refresh after confirmed delivery changes even when plan Status is done>
 
@@ -32,7 +32,7 @@ _Updated: YYYY-MM-DD_
 
 ## Final implementation commit
 
-**Health:** <when a step or checkpoint owns the final implementation boundary, one summary line: its outcome, the tree or commit it covered, any uncovered or infra-bound command, any `dependents left to CI` record, and the owning section by name, optionally linked; otherwise a link to the section that owns the boundary. The owner's history evidence entry keeps the one full record; this line is not a second record>
+**Health:** <when a step or checkpoint owns the final implementation boundary, one summary line: its outcome, the tree or commit it covered, any uncovered or infra-bound command, and the owning section by name, optionally linked; otherwise a link to the section that owns the boundary. The owner's history evidence entry keeps the one full record; this line is not a second record>
 **Commit:** <SHA `<sha>`; `none — no task changes`; `local-only`; pending attempt as at a checkpoint with any last landed SHA in Notes; `failed — <reason>`; or `not run — final health failed`; omit this section when final commits were not authorized>
 **Notes:** <``covered by `<sha>` `` at a no-change gate, naming the most recent landed task-gate SHA when one exists; ``last landed `<sha>` `` for local-only work when available or across retries after new implementation invalidates a successful record; failure, signing hand-over, or resume settlement; otherwise omit>
 
