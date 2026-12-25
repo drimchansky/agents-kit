@@ -22,7 +22,7 @@ Keep each item below in the summary. Write `none` for an item with nothing to ke
   - the base tip SHA, fork status, and any pathspecs with their file list
   - any PR's URL, head branch, and head SHA as read
 
-  Always name the latest triage and review of each kind, oldest first, because follow-up skills start there. Copy the rest of those a skill can still use, printed or not. Mark anything withdrawn, fixed, or stale since.
+  Name each triage and review, oldest first, so skills find the latest. Copy whatever else a skill can still use, even for a final report, printed or not. Mark anything withdrawn, fixed, or stale since.
 - **Last checked state.** Keep the last checked code state with its results. Give the working root, branch, and changed files, each check's exact command and result, and the edits made after that check.
 
 Name a skill and the `SKILL.md` path the conversation shows for it, instead of copying its instructions.
