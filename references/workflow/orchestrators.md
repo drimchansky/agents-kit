@@ -50,8 +50,8 @@ How long should a session last?
 
 The worker cannot see this chat, so its brief gives:
 
-- **Request:** the user's words, copied exactly. When they answered a question, include the question and the option they chose.
-- **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files.
+- **Request:** the user's words, copied exactly, with any text they pasted marked as pasted. When they answered a question, include the question and the option they chose.
+- **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none of its writes until the user confirms the proposal its worker sends.
 - **Skill:** its name and arguments, plus any input it would have read from this chat.
 - **Agents:** whether the skill's own agents may run. A typed command allows them. Silence forbids them.
 - **Workspace:** its path, branch, and base, and whether the orchestrator made it for this task.
@@ -62,5 +62,5 @@ The worker cannot see this chat, so its brief gives:
 
 - **Make the writes the brief lists without asking again.** They already have the user's permission under `./skill-conventions.md` § *The invocation gate*. When a skill needs the user's typed command, the quoted command serves. Open a manual-only skill such as `implement` by reading its `SKILL.md`, because the skill tool refuses it.
 - **Ask your coordinator before any other write**, even one the task seems to need. Do the listed work first where it does not depend on the answer.
-- **Send every question to your coordinator** through the orchestrator, including one a skill puts in a dialog. Open no question dialog, because the user is not watching this session. Send the options, trade-offs, and recommendation, plus any output the user needs in order to answer.
+- **Send every question to your coordinator** through the orchestrator, including one a skill puts in a dialog. When the brief quotes only plain words for a confirm-gated skill, send that skill's proposal before its first write, even if the brief lists that write. Open no question dialog, because the user is not watching this session. Send the options, trade-offs, and recommendation, plus any output the user needs in order to answer.
 - **Launch the skill's own agents only when the brief allows them.** Then they are part of the task, even where the orchestrator tells workers to start no helpers unasked. Otherwise do their work yourself where the skill permits, and say so in the report.
