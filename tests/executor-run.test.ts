@@ -643,7 +643,7 @@ test("Claude receives a local executor definition referencing an independent con
   assert.equal(definition.model, f.request.model.name);
   assert.equal(definition.effort, f.request.model.effort);
   assert.equal(definition.permissionMode, "acceptEdits");
-  assert.deepEqual(definition.disallowedTools, ["Agent", "Workflow"]);
+  assert.deepEqual(definition.disallowedTools, ["Agent", "Workflow", "RemoteTrigger"]);
   assert(args.includes("--disable-slash-commands"));
   assert(definition.prompt.includes(JSON.stringify(f.request.contractRoot)));
   assert(definition.prompt.includes("references/workflow/executor-contract.md"));
@@ -953,7 +953,7 @@ for (const engine of ["codex", "claude"] as const) {
       assert.equal(definition.model, f.request.model.name);
       assert.equal(definition.effort, f.request.model.effort);
       assert.equal(definition.permissionMode, "acceptEdits");
-      assert.deepEqual(definition.disallowedTools, ["Agent", "Workflow"]);
+      assert.deepEqual(definition.disallowedTools, ["Agent", "Workflow", "RemoteTrigger"]);
       assert(observed.args.includes("--disable-slash-commands"));
       assert.equal(receipt.roleSource, join(REPO, "agents/tester.md"));
     }

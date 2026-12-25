@@ -287,7 +287,7 @@ function claudeRole(request: Request & { engine: "claude" }) {
   const prompt = parts[2].replace(/^Install root: .+$/m, () => `Install root (literal JSON path): ${JSON.stringify(request.contractRoot)}.`);
   const name = `agents-kit-${selectedRole}-${randomBytes(6).toString("hex")}`;
   return { source, name, definition: { [name]: { description, prompt, model: request.model.name, effort: request.model.effort,
-    permissionMode: request.policy.permissionMode, disallowedTools: ["Agent", "Workflow"] } } };
+    permissionMode: request.policy.permissionMode, disallowedTools: ["Agent", "Workflow", "RemoteTrigger"] } } };
 }
 
 function contractRoots(contractRoot: string): string[] {
