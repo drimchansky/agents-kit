@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 
 const SKILL = readFileSync(new URL("../skills/commit/SKILL.md", import.meta.url), "utf8");
-const SCAN = SKILL.match(/\n2\. \*\*Scan for secrets[^\n]*\n\n\s*```sh\n([\s\S]*?)\n\s*```/)?.[1] ?? "";
-assert.ok(SCAN, "the step 2 scan block is present");
+const HELPER_PATH = SKILL.match(/Run `node <kit-root>\/(scripts\/[^ `]+)` at the root/)?.[1] ?? "";
+assert.ok(HELPER_PATH, "step 2's helper command is present");
+const SCRIPT = fileURLToPath(new URL(`../${HELPER_PATH}`, import.meta.url));
+const EDGES = readFileSync(new URL("../references/workflow/commit-edges.md", import.meta.url), "utf8");
+const FALLBACK = EDGES.match(/\n## Inline scan\n(?:(?!\n## )[\s\S])*?\n```sh\n([\s\S]*?)\n```\n/)?.[1] ?? "";
+assert.ok(FALLBACK, "the fallback scan fence is present");
 const BINARY_TYPE = SKILL.match(/When `(git cat-file -t <object>)` prints `blob`/)?.[1] ?? "";
 const BINARY_COUNT = SKILL.match(/count with `(git cat-file blob <object> \| [^`]+)`/)?.[1] ?? "";
 assert.ok(BINARY_TYPE && BINARY_COUNT, "the Binary paths commands are present");
@@ -18,12 +24,19 @@ const PATH_COMMAND = SKILL.match(/Read `(git diff --cached [^`]+ -- <path spec> 
 const PATH_SPEC = SKILL.match(/Form `<path spec>` as `([^`]+)`/)?.[1] ?? "";
 const DESCENDANT_SPEC = SKILL.match(/and `<descendant spec>` as `([^`]+)`/)?.[1] ?? "";
 assert.ok(PATH_COMMAND && PATH_SPEC && DESCENDANT_SPEC, "step 1's path command and its specs are present");
+const GITLINK_OMITS = SKILL.match(/step 1's path command minus `([^`]+)` and `([^`]+)`/)?.slice(1) ?? [];
+assert.equal(GITLINK_OMITS.length, 2, "the parts a gitlink read omits are present");
 
 const staged = (path: string) => STAGED_OBJECT.replace("<path>", path);
 const pathRead = (path: string) =>
   PATH_COMMAND.replace("<path spec>", `'${PATH_SPEC.replace("<path>", path)}'`).replace(
     "<descendant spec>",
     `'${DESCENDANT_SPEC.replace("<path>", path)}'`,
+  );
+const gitlinkRead = (path: string) =>
+  GITLINK_OMITS.reduce((command, part) => command.replace(` ${part}`, ""), PATH_COMMAND).replace(
+    "<path spec>",
+    `'${PATH_SPEC.replace("<path>", path)}'`,
   );
 const utf16le = (text: string) => [...text].map((char) => `${char}\u0000`).join("");
 
@@ -107,6 +120,10 @@ const CREDENTIAL_FILES: readonly string[] = [
   ".env.café",
   ".env.tab\tname",
   "config/.env.local",
+  ".env.examples",
+  ".env.example.key",
+  ".env.d/foo.example",
+  "credentials.env.example",
   ".netrc",
   ".npmrc",
   ".pypirc",
@@ -126,7 +143,16 @@ const CREDENTIAL_FILES: readonly string[] = [
   "vault.kdbx",
 ];
 
-const NON_CREDENTIAL_FILES: readonly string[] = ["id_rsa.pub", ".envrc", "keys/readme.md"];
+const NON_CREDENTIAL_FILES: readonly string[] = [
+  "id_rsa.pub",
+  ".envrc",
+  "keys/readme.md",
+  ".env.example",
+  ".env.sample",
+  ".env.tab\tname.example",
+  "config/.env.production.template",
+  "upper/.ENV.EXAMPLE",
+];
 
 const DIFF_CONFIGS: readonly (readonly [string, string])[] = [
   ["diff.noprefix", "true"],
@@ -151,12 +177,16 @@ const lineNumbers = (hits: readonly string[], prefix: string) =>
 
 type Files = readonly (readonly [string, string | Uint8Array | null])[];
 
-function runScan({ base = [], files, config = [], extraEnv = {}, probes = [] }: {
+const HELPER: readonly string[] = [process.execPath, SCRIPT];
+const INLINE_FALLBACK: readonly string[] = ["bash", "--norc", "-c", FALLBACK];
+
+function runScan({ base = [], files, config = [], extraEnv = {}, probes = [], command = HELPER }: {
   base?: Files;
   files: Files;
   config?: readonly (readonly [string, string])[];
   extraEnv?: Readonly<Record<string, string>>;
   probes?: readonly string[];
+  command?: readonly string[];
 }) {
   const dir = mkdtempSync(join(tmpdir(), "commit-scan-"));
   try {
@@ -164,7 +194,13 @@ function runScan({ base = [], files, config = [], extraEnv = {}, probes = [] }: 
     const home = join(dir, "home");
     mkdirSync(repo);
     mkdirSync(home);
-    const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+    const env = {
+      PATH: process.env.PATH,
+      HOME: home,
+      GIT_CONFIG_NOSYSTEM: "1",
+      NODE_COMPILE_CACHE,
+      NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
+    };
     const git = (...args: string[]) => {
       const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
       assert.equal(run.status, 0, run.stderr);
@@ -188,10 +224,10 @@ function runScan({ base = [], files, config = [], extraEnv = {}, probes = [] }: 
     }
     write(files);
     git("add", "-A");
-    const result = spawnSync("bash", ["--norc", "-c", SCAN], { cwd: repo, env: { ...env, ...extraEnv }, encoding: "utf8" });
+    const result = spawnSync(command[0], command.slice(1), { cwd: repo, env: { ...env, ...extraEnv }, encoding: "utf8" });
     assert.ifError(result.error);
     const probed = probes.map((probe) => spawnSync("bash", ["--norc", "-c", probe], { cwd: repo, env, encoding: "utf8" }).stdout.trim());
-    return { status: result.status, stderr: result.stderr, lines: result.stdout.split("\n").filter(Boolean), probed };
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, lines: result.stdout.split("\n").filter(Boolean), probed };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -199,8 +235,203 @@ function runScan({ base = [], files, config = [], extraEnv = {}, probes = [] }: 
 
 const scan = (config: readonly (readonly [string, string])[] = []) => runScan({ files: FILES, config });
 
+const scanWithSubmodule = (options: Pick<Parameters<typeof runScan>[0], "config" | "probes">) =>
+  runScan({
+    files: [],
+    ...options,
+    command: [
+      "bash",
+      "--norc",
+      "-c",
+      `git init -q sub && printf '${["TOKEN", "="].join("")}fixture-value\\n' >sub/a.txt && git -C sub add a.txt &&
+        git -C sub -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m one &&
+        git -c advice.addEmbeddedRepo=false add sub && exec "$@"`,
+      "bash",
+      ...HELPER,
+    ],
+  });
+
+const quotedPath = (tool: string) => {
+  const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+  assert.ok(found, `${tool} is on PATH`);
+  return `'${found.replaceAll("'", "'\\''")}'`;
+};
+
+const SCAN_TOOLS: readonly string[] = ["bash", "git", "awk", "tr"];
+
+function withTools<T>(replaced: Readonly<Record<string, string | null>>, run: (path: string) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), "commit-scan-tools-"));
+  try {
+    for (const tool of SCAN_TOOLS) {
+      const body = tool in replaced ? replaced[tool] : `exec ${quotedPath(tool)} "$@"`;
+      if (body !== null) writeFileSync(join(dir, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    }
+    return run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the fallback fence is the program the helper passes to bash", () => {
+  const { status, stdout } = withTools({ bash: `for last; do :; done; printf '%s' "$last"` }, (path) =>
+    runScan({ files: [], extraEnv: { PATH: path } }),
+  );
+  assert.deepEqual([status, stdout], [0, FALLBACK]);
+});
+
 test("the scan uses no regex interval, which some awks lack", () => {
-  assert.doesNotMatch(SCAN, /\{[0-9]/);
+  assert.doesNotMatch(FALLBACK, /\{[0-9]/);
+});
+
+const ENV_FILE: Files = [["config/.env.local", `${["TOKEN", "="].join("")}fixture-value\n`]];
+const ENV_FILE_RESULT: readonly string[] = ["coverage A\tconfig/.env.local", "credential file config/.env.local", "secret config/.env.local 1"];
+
+describe("the caller's bash setup does not change the result", () => {
+  const SETUPS: readonly (readonly [string, string])[] = [
+    ["a BASH_ENV file that exits", "echo 'exit 0' >../startup; export BASH_ENV=../startup"],
+    ["an exported function named command", "command() { :; }; export -f command"],
+  ];
+  for (const [label, setup] of SETUPS) {
+    test(label, () => {
+      const result = runScan({ files: ENV_FILE, command: ["bash", "--norc", "-c", `${setup}; exec "$@"`, "bash", ...HELPER] });
+      assert.deepEqual([result.status, result.lines], [0, ENV_FILE_RESULT]);
+    });
+  }
+
+  test("shell functions named like the tools, in the fallback", () => {
+    const setup = "git() { :; }; awk() { :; }; tr() { :; }";
+    const result = runScan({ files: ENV_FILE, command: ["bash", "--norc", "-c", `${setup}\n${FALLBACK}`] });
+    assert.deepEqual([result.status, result.lines], [0, ENV_FILE_RESULT]);
+  });
+});
+
+test("a staged name that is not valid UTF-8 keeps its bytes", () => {
+  const { status, stdout } = runScan({
+    files: [],
+    command: [
+      "bash",
+      "--norc",
+      "-c",
+      `blob=$(printf 'a\\n' | git hash-object -w --stdin) &&
+        printf '100644 %s\\tname-\\377.txt\\n' "$blob" | git update-index --index-info &&
+        "$@" | od -An -v -tx1 | tr -d ' \\n'; exit "\${PIPESTATUS[0]}"`,
+      "bash",
+      ...HELPER,
+    ],
+  });
+  assert.deepEqual([status, stdout], [0, Buffer.from("coverage A\tname-\u00ff.txt\n", "latin1").toString("hex")]);
+});
+
+test("diff.relative in a subdirectory hides no staged path", () => {
+  const { status, lines } = runScan({
+    files: [...ENV_FILE, ["sub/a.txt", "a\n"]],
+    config: [["diff.relative", "true"]],
+    command: ["bash", "--norc", "-c", 'cd sub && exec "$@"', "bash", ...HELPER],
+  });
+  const [coverage, credentialFile, secret] = ENV_FILE_RESULT;
+  assert.deepEqual([status, lines], [0, [coverage, credentialFile, "coverage A\tsub/a.txt", secret]]);
+});
+
+test("diff.submodule=diff reports no line from inside a staged submodule", () => {
+  const { status, lines } = scanWithSubmodule({ config: [["diff.submodule", "diff"]] });
+  assert.deepEqual([status, lines], [0, ["coverage A\tsub"]]);
+});
+
+describe("a scan that cannot complete exits 2 with a reason and no output", () => {
+  const files = ENV_FILE;
+  const failure = ({ status, stdout, stderr }: { status: number | null; stdout: string; stderr: string }) => ({
+    status,
+    stdout,
+    reason: stderr.split("\n").find((line) => line.startsWith("[commit-scan] ")) ?? "",
+  });
+  const assertFailed = (result: Parameters<typeof failure>[0], reason: RegExp) => {
+    const failed = failure(result);
+    assert.deepEqual([failed.status, failed.stdout], [2, ""], result.stderr);
+    assert.match(failed.reason, reason);
+  };
+
+  test("the limited PATH itself completes the scan", () => {
+    const result = withTools({}, (path) => runScan({ files, extraEnv: { PATH: path } }));
+    assert.deepEqual([result.status, result.lines], [0, ENV_FILE_RESULT]);
+  });
+
+  test("outside a Git repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "commit-scan-outside-"));
+    try {
+      const env = {
+        PATH: process.env.PATH,
+        HOME: dir,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CEILING_DIRECTORIES: dirname(realpathSync(dir)),
+        NODE_COMPILE_CACHE,
+      };
+      assertFailed(spawnSync(process.execPath, [SCRIPT], { cwd: dir, env, encoding: "utf8" }), /scan failed with status 1$/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("with an argument", () => {
+    assertFailed(runScan({ files, command: [...HELPER, "--all"] }), /usage: node scripts\/commit-scan\.ts$/);
+  });
+
+  test("when stdout refuses the write", () => {
+    assertFailed(runScan({ files, command: ["bash", "--norc", "-c", '"$@" 1</dev/null', "bash", ...HELPER] }), /EBADF: /);
+  });
+
+  const TOOL_FAILURES: readonly (readonly [string, Readonly<Record<string, string | null>>, RegExp])[] = [
+    ["without bash", { bash: null }, /cannot run bash: /],
+    ["without awk", { awk: null }, /scan failed with status 1$/],
+    ["without tr", { tr: null }, /scan failed with status 127$/],
+    [
+      "when the patch read fails after the coverage read",
+      { git: `case " $* " in *" -U0 "*) exit 3 ;; esac; exec ${quotedPath("git")} "$@"` },
+      /scan failed with status 3$/,
+    ],
+    ["when the scan program is killed", { bash: "kill -KILL $$" }, /scan stopped by SIGKILL$/],
+  ];
+  for (const [label, replaced, reason] of TOOL_FAILURES) {
+    test(label, () => {
+      assertFailed(withTools(replaced, (path) => runScan({ files, extraEnv: { PATH: path } })), reason);
+    });
+  }
+});
+
+const debugLines = (count: number): Files => [["many.js", ["console", ".log(x);\n"].join("").repeat(count)]];
+
+test("a reader that closes the pipe before a result over 1 MiB ends leaves exit 0", () => {
+  const { status, stdout, stderr } = runScan({
+    files: debugLines(60_000),
+    command: ["bash", "--norc", "-c", '"$@" | head -c 64; exit "${PIPESTATUS[0]}"', "bash", ...HELPER],
+  });
+  assert.deepEqual([status, stderr, stdout.length], [0, "", 64]);
+});
+
+describe("a result written to a file", () => {
+  const files = debugLines(200);
+  let complete: string;
+  before(() => {
+    const { status, stdout, stderr } = runScan({ files });
+    assert.equal(status, 0, stderr);
+    complete = stdout;
+  });
+  const toFile = (setup: string) =>
+    runScan({
+      files,
+      command: ["bash", "--norc", "-c", `(${setup}"$@" >../out); status=$?; cat ../out; exit "$status"`, "bash", ...HELPER],
+      extraEnv: { NODE_DISABLE_COMPILE_CACHE: "1" },
+    });
+
+  test("arrives whole", () => {
+    const { status, stdout } = toFile("");
+    assert.deepEqual([status, stdout], [0, complete]);
+  });
+
+  test("exits 2 with a reason when the file takes only part of it", () => {
+    const { status, stdout, stderr } = toFile("ulimit -f 1; ");
+    assert.deepEqual([status, stdout], [2, complete.slice(0, 1024)], stderr);
+    assert.match(stderr, /^\[commit-scan\] EFBIG: /m);
+  });
 });
 
 describe("the step 2 scan over staged fixtures", () => {
@@ -263,6 +494,10 @@ describe("the step 2 scan over staged fixtures", () => {
       debugHits.filter((hit) => !DEBUG_FIXTURES.some(([path]) => hit.startsWith(`debug ${location(path)} `))),
       [],
     );
+  });
+
+  test("the inline fallback gives the same result", () => {
+    assert.deepEqual(runScan({ files: FILES, command: INLINE_FALLBACK }), result);
   });
 
   for (const [key, value] of DIFF_CONFIGS) {
@@ -475,6 +710,12 @@ describe("step 1's path command", () => {
   });
 });
 
+test("a staged submodule's commit shows in the read for a path whose object is no blob", () => {
+  const { status, lines, probed } = scanWithSubmodule({ probes: [binaryCheck(staged("sub")), gitlinkRead("sub")] });
+  assert.deepEqual([status, lines, probed[0]], [0, ["coverage A\tsub"], "unknown"]);
+  assert.match(probed[1], /^\+Subproject commit [0-9a-f]+$/m);
+});
+
 test("copy detection hides no secret or debug hit in a copied file", () => {
   const content = `${["console", ".log(x);"].join("")}\n${["TOKEN", "="].join("")}fixture-value\n`;
   const result = runScan({
@@ -489,6 +730,11 @@ test("copy detection hides no secret or debug hit in a copied file", () => {
     [result.status, result.lines.filter((line) => !line.startsWith("coverage "))],
     [0, ["debug src/copy.js 1", "secret src/copy.js 2"]],
   );
+});
+
+test("a .env template gets no credential file line and keeps its secret hit", () => {
+  const result = runScan({ files: [[".env.example", `${["TOKEN", "="].join("")}fixture-value\n`]] });
+  assert.deepEqual([result.status, result.lines], [0, ["coverage A\t.env.example", "secret .env.example 1"]]);
 });
 
 test("deletions and renames give coverage lines and no credential or secret hit", () => {
