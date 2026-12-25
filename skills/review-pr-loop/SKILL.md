@@ -21,7 +21,7 @@ PR checks replace local lint, typecheck, and tests. Keep any candidate reproduct
 
 ## Host
 
-Launch and collect the check poll and watch through `./references/workflow/delegated-waiting.md` § *Shell commands*. The check poll and the watch take the default silence interval. The check poll keeps it despite its own deadline, because a `gh` read inside it can block past that deadline (`./references/workflow/delegated-waiting.md` § *Manual watch*). If the host's named shell tools are unavailable, stop under § *Output* and name the missing capability. When the silence watch for the check poll or the watch is missing, denied, or failed, do not run that program unwatched. If it was launched, stop it under `./references/workflow/delegated-waiting.md` § *Per-host primitives*, including its cooperative-termination fallback. Then stop under § *Output* and name the missing watch.
+Launch and collect the check poll and watch through `./references/workflow/delegated-waiting.md` § *Shell commands*. The check poll and the watch take the default silence interval. The check poll keeps it despite its own deadline, because a `gh` read inside it can block past that deadline (`./references/workflow/delegated-waiting.md` § *Manual watch*). If the host's named shell tools are unavailable, stop under § *Output* and name the missing capability. When the silence watch for the check poll or the watch is missing, denied, or failed, do not run that program unwatched. If it was launched, stop it. Then stop under § *Output* and name the missing watch. Stop either program under `./references/workflow/delegated-waiting.md` § *Per-host primitives*. Without a stop primitive, end the process running its scratch file, because neither program takes a stop request.
 
 ## Setup
 
@@ -230,16 +230,14 @@ The loop keeps the CI bar, so it tells the user which checks hold approval and h
 
 - `🔵 In progress: CI holds approval at <head-sha>: <check> (<pending | failed | action required>)[; <check> (<state>)…]; to release a check for this run, say "ignore <check>"`
 
-**No check named.** When the user asks whether you can approve, or says something like "don't wait for CI", answer with the holding line. Also name any finding or unmet condition term that holds approval. Release nothing and leave the poll or watch running, because the user has not yet chosen which result to do without.
+**No check named.** When the user asks whether you can approve, or says something like "don't wait for CI", answer with what holds approval: the holding line for checks, and each finding or unmet condition term. Release nothing and leave the poll or watch running, because the user has not yet chosen which result to do without.
 
 **Fresh read.** Before answering a question or a release, repeat step 3 **CI snapshot**'s reads, because a check can register after the latest one. Answer from them, including a moved head or unknown CI, and match released names against them. They replace no **CI snapshot**.
 
-**Release.** Accept a change to the run's ignored checks at any point in the run. Add each released check under the name the PR reports, because later reads match names exactly. Add a name missing from that read as the user wrote it, because a check can register late. Match it again later, and report it missing with the holding line. Then apply the change where the run stands:
+**Release.** Accept a change to the run's ignored checks at any point in the run. Add each released check under the name the PR reports, because later reads match names exactly. Add a name missing from that read as the user wrote it, because a check can register late. Report it missing at once, and match it again later. Then apply the change where the run stands:
 
-- During the check poll, or the watch **Continue** started: stop that program without ending the loop, and clean up its files as its section says. Repeat steps 3–6 on the same reviewed head, without rerunning **Review** or advancing the pass counter. Count the pass as not yet polled, because another check may still be running. The new snapshot replaces this pass's earlier CI findings, as it does after `cleared: <sha>`.
-- During a watch **Already reviewed** started: stop it the same way. Then open the next pass at **Sync** with the same pass number, as `cleared: <sha>` does there.
-- Between this pass's **CI snapshot** and its submission in **Publish**, or **Continue** when it submits nothing: repeat steps 3–6 in the same way at once, because the post could otherwise follow the old list. Carry every unsubmitted entry except CI findings into **Decide** without counting it twice.
-- Between that submission and **Continue**: repeat steps 3–6 in the same way when **Continue** begins, before it polls, watches, or ends the loop.
+- After this pass's **CI snapshot**, unless **Head moved** applies: stop a running poll or watch without ending the loop, and clean up its files as its section says. Before the pass submits, or **Continue** polls, watches, or ends the loop, repeat steps 3–6 on the same reviewed head, without rerunning **Review** or advancing the pass counter. Carry every unsubmitted entry except CI findings into **Decide** without counting it twice. The new snapshot replaces this pass's earlier CI findings, as it does after `cleared: <sha>`. Count the pass as not yet polled, because another check may still be running.
+- After the checks read that settles a head under **Already reviewed**: stop its watch the same way, then open the next pass at **Sync** with the same pass number, as `cleared: <sha>` does there.
 - At any other time: the next checks read applies it.
 
 ## Ending
