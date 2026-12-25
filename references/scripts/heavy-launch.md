@@ -18,7 +18,7 @@ The command keeps its working directory, argument boundaries, standard streams a
 
 ## Direct fallback
 
-Before any fallback the launcher writes one line to stderr, `heavy-run queue unavailable: <reason>`. It then runs the command once and returns that run's status, unless a managed fallback [cannot record its run ID](#exit-status). A reason that spans several lines is joined into one. The reasons are:
+Before any fallback the launcher writes one line to stderr, `heavy-run queue unavailable: <reason>`. It then runs the command and returns that run's status, unless a managed fallback [cannot record its run ID](#exit-status). A reason that spans several lines is joined into one. The reasons are:
 
 - `helper missing at <absolute path>` — the queue helper or a module it loads does not exist.
 - `node cannot strip TypeScript types` — the Node probe failed or printed neither `strip` nor `transform`.

@@ -6,8 +6,6 @@ Queue e2e runs that cover a whole project or more, such as `npx nx e2e checkout-
 
 For background checks where [managed checks](./delegated-waiting.md#managed-background-checks) apply, follow their launch and collection. Direct means outside the queue. Keep each queued invocation inside a script on the heavy runner. Redirect the runner itself when the phase writes to a log.
 
-Run a command directly, outside the queue, when it queues runs of its own. Inside the queue, the outer command would hold a place while its inner runs waited for one. The helper therefore refuses those inner runs, and the launcher runs them directly. Several at once then run under the outer command's single place.
-
 Wrap each queued command from its original working directory. Preserve the executable, argument boundaries, environment and standard streams. Label the run with the repository and suite, affected target or run-many target, for example `shop checkout e2e`, `shop nx affected test` or `shop nx run-many test`.
 
 ## Launcher preflight
@@ -71,9 +69,7 @@ sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt"
 
 ## Decide whether to retry
 
-The launcher makes this decision, so never rerun the command yourself. If the receipt's `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback) once. Include that exact line beside the run in your reply. The collected status then belongs to the direct run if the command started. Without it, `not-started` means nothing ran, and anything else leaves the outcome unknown.
-
-If stderr shows a [refused invocation](../scripts/heavy-launch.md#exit-status), correct and relaunch it.
+The launcher makes this decision, so never rerun the command yourself. Read only the receipt this launch wrote. If its `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback). Include that exact line beside the run in your reply. Without that line, `not-started` means nothing ran unless stderr shows `receipt ownership changed`. With no receipt from this launch, correct and relaunch a [refused invocation](../scripts/heavy-launch.md#exit-status) shown on stderr. Anything else leaves the outcome unknown.
 
 If `<receipt>.run-ids` exists, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to that file, and apply [direct cancellation](../scripts/direct-run.md#cancellation).
 
