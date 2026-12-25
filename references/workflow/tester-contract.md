@@ -78,7 +78,7 @@ Tester evidence changes neither task lifecycle vocabulary nor deployment authori
 
 Before implementation, assess whether each engineering unit warrants independent testing; reassess when new evidence reveals risk.
 Record the selected unit and concrete risk in the consumer's execution evidence.
-Interacting state transitions, retries, cancellation, authorization, compatibility, uncovered failures, and repeat findings can justify selection; use no score or automatic trigger.
+Interacting state transitions, retries, cancellation, authorization, compatibility, uncovered failures, and recently fixed logic can justify selection; use no score or automatic trigger.
 Keep each unit's immediate checks for selected and unselected work, whether it ran inline or delegated.
 
 ## Coordinator launch
