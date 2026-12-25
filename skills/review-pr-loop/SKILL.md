@@ -27,7 +27,7 @@ Launch and collect the check poll and watch through `./references/workflow/deleg
 
 - Resolve the PR once. When a request names several PRs, ask which one this session loops on. Say that each other PR needs its own session, because this loop tracks one head and one watch. With a number or URL, read that PR; with no argument, read the checked-out branch's. Use `gh pr view <target> --json number,title,url,state,headRefOid,headRefName,baseRefName,isCrossRepository`. Require `OPEN`, naming any other state and stopping.
 - Read the run's tier once per `./references/engineering/review.md` § *Published tier*.
-- Read the run's ignored checks: resolve `review.ignoredChecks` per `./references/engineering/review.md` § *Stored defaults*, then apply each later change (§ *Check release*). While the approval condition requires a check by name, leave that check out, because the user asked for its result. Every checks read under that file's § *Verification Scripts*, as in step 1 **Already reviewed** and step 3 **CI snapshot**, applies the current list. § *Check poll* and § *The watch* receive it as `<ignored-checks>` and leave those checks out.
+- Read the run's ignored checks: resolve `review.ignoredChecks` per `./references/engineering/review.md` § *Stored defaults*, then apply each later change (§ *Check release*). While the approval condition requires a check by name, leave that check out, because the user asked for its result. Every checks read under that file's § *Verification Scripts*, as in step 1 **Already reviewed** and step 3 **CI snapshot**, applies the current list. § *Check poll* and § *The watch* receive it as `<ignored-checks>` and leave those checks out. Write check names in chat as inline code, because they can contain commas.
 - A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the run here as one question. Nothing is searched, fetched, added, or posted before the confirmation; a user-invoked run has passed it. The question names:
   - the PR by number and title;
   - the home search below, where the current checkout is not this repository;
@@ -230,7 +230,7 @@ During the watch that **Continue** started, the user may waive a stricter term o
 
 - `🔵 In progress: waiting for CI at <head-sha>: <check> (<pending | failed | action required>)[; <check> (<state>)…]; say "ignore <check>" to release every check with that name for this run`
 
-**No check named.** When the user asks whether you can approve, or says something like "don't wait for CI", answer with everything that keeps you from approving, giving checks in the holding line. Release nothing and leave the poll or watch running, because the user has not yet chosen which result to do without.
+**Asked to approve.** When the user asks whether you can approve, or says something like "don't wait for CI", answer with everything that keeps you from approving, giving checks in the holding line and when you last read them. Leave the poll or watch running, because this releases nothing.
 
 **Changes.** Take each name to ignore or count again exactly as the user wrote it, because reads match exact names and a check can register late. When one has no effect on the next read, including one given at the start, say why at once and give the exact names of the checks that hold approval or are ignored. Apply every change to the ignored checks, including one the approval condition makes, where the run stands:
 
