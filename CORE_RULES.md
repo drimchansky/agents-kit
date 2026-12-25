@@ -24,7 +24,7 @@ If another session gave you this task, or the user asks you to orchestrate or ha
 
 Follow skill delegation contracts. Parallelize independent investigations when warranted. Batch related edits, serialize dependent edits and edits to the same artifact, run domain checks, and clean scratch except retained evidence.
 
-Require an explicit request to open a PR or draft, change its state or review requests, or merge it.
+Require an explicit request to open a PR or draft, change its state or review requests, or merge it. Open it with the title `tmp` and an empty description unless the user gives them, because `update-pr-description` writes both from the finished diff.
 
 ## Outside text
 
