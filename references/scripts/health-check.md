@@ -3,8 +3,8 @@
 Reports task health and install drift for `maintain`.
 
 ```
-node scripts/health-check.ts [--stale-days N] [--task-max-kb N] <root> [<root>...]
-node scripts/health-check.ts --installs <kit-root> <home> [<home>...]
+node <kit-root>/scripts/health-check.ts [--stale-days N] [--task-max-kb N] <root> [<root>...]
+node <kit-root>/scripts/health-check.ts --installs <kit-root> <home> [<home>...]
 ```
 
 **Contract.** stdout is one JSON object: `{"findings":[…],"scanned":N,"unreadable":N,"unreadablePaths":[…]}`. Task findings are `{check,path,detail,root}`; `root` is the resolved absolute task root. Install findings are `{check,path,detail}`. `scanned` counts task folders or marker-owned items compared. Warnings go to stderr; exit status is always 0, including partial reads.

@@ -3,7 +3,7 @@
 Reports fetchable citations for the explicit check in [Source check](../workflow/source-check.md#scope). Fetching, material-change judgment, and ledger writes remain with the caller; this script fetches and writes nothing.
 
 ```
-node scripts/sweep-scope.ts <task-dir>
+node <kit-root>/scripts/sweep-scope.ts <task-dir>
 ```
 
 **Contract.** stdout is exactly one JSON object: `{taskDir,planStatus,deliverable,deliverableCandidates,ledger,citations}`.

@@ -9,12 +9,12 @@
 
 ## Connect
 
-- Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work.
+- Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work (§ *Server registration*).
 - Recognize its tools by name, such as `list_pages` and `take_snapshot`. § *Host notes* gives each host's prefix or call form.
 - Discover the host's browser tools, including deferred ones, before choosing another integration or reporting a browser unavailable.
 - Check each integration's connection separately. One failure does not establish another's unavailability.
 - Report a connection failure with its integration name and exact error.
-- Before acting in the user's session, confirm the page list shows their open tabs rather than a browser the server launched.
+- Before acting, confirm the page list shows the user's open tabs in their session, or none of them in isolated work. A server's saved options can select another browser.
 
 ## Act and verify
 
@@ -24,7 +24,7 @@
 - Resolve permitted side effects and cleanup from the request and established authorization before acting.
 - Check whether an action completed before retrying it; avoid repeating submissions or transactions.
 - When verifying UI, check console errors and failed network requests where the integration exposes them.
-- Save screenshots used as evidence to files, and record each one's page, viewport, and state.
+- Record each evidence screenshot's page, viewport, state, and observed result. Save it to a file only when asked, because the browser server can refuse the path.
 
 ## Regressions in the user's session
 
@@ -33,6 +33,19 @@
 - Assert stable behavior and relationships. Derive expected results from the scenario and observed inputs rather than fixed historical values.
 - Record the observation time, relevant starting state, changing inputs, actions, expected outcomes, observed results, and supporting evidence.
 - Distinguish application failures, changed preconditions, and unavailable dependencies. Leave unexercised checks unverified.
+
+## Server registration
+
+When the server the task needs is missing, report it and ask the user to start a new session to load it. If the host has no entry for it, they first run the matching command, which can overwrite one. Continue with another integration only if it provides the chosen context.
+
+```sh
+<add> chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect --no-performance-crux
+<add> chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated --no-performance-crux
+```
+
+`<add>` is `claude mcp add --scope user`, `codex mcp add`, or `agy mcp add`.
+
+`--no-performance-crux` keeps the server from sending traced page addresses to Google. `--autoConnect` needs Chrome 144 or newer, remote debugging enabled at `chrome://inspect/#remote-debugging`, and the user's approval in Chrome.
 
 ## Host notes
 

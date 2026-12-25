@@ -3,8 +3,8 @@
 Reports task state or applies an explicit structural repair. The default mode is read-only.
 
 ```
-node scripts/task-state.ts <task-dir>
-node scripts/task-state.ts --repair <task-dir>
+node <kit-root>/scripts/task-state.ts <task-dir>
+node <kit-root>/scripts/task-state.ts --repair <task-dir>
 ```
 
 **Contract.** stdout is one JSON object:
