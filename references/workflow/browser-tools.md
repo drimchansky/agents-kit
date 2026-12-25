@@ -36,18 +36,16 @@
 
 ## Server registration
 
-When the server the task needs is missing, report it and give the user the matching command. Continue with another integration only when it provides the context chosen in § *Choose the context*.
+When the server the task needs is missing, report it and ask the user to run the matching command and start a new session. Continue with another integration only if it provides the chosen context.
 
 ```sh
-claude mcp add --scope user chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect --no-performance-crux
-claude mcp add --scope user chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated --no-performance-crux
-codex mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect --no-performance-crux
-codex mcp add chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated --no-performance-crux
-agy mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect --no-performance-crux
-agy mcp add chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated --no-performance-crux
+<add> chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect --no-performance-crux
+<add> chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated --no-performance-crux
 ```
 
-`--autoConnect` attaches to the user's running Chrome. It needs Chrome 144 or newer with remote debugging enabled at `chrome://inspect/#remote-debugging`, and Chrome asks the user to allow the connection.
+`<add>` is `claude mcp add --scope user`, `codex mcp add`, or `agy mcp add`. If Claude Code says the name exists, first run `claude mcp remove --scope user <name>`.
+
+`--no-performance-crux` keeps the server from sending traced page addresses to Google. `--autoConnect` needs Chrome 144 or newer with remote debugging enabled at `chrome://inspect/#remote-debugging`, and Chrome asks the user to allow the connection.
 
 ## Host notes
 
