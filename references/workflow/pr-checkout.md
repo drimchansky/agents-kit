@@ -54,7 +54,7 @@ Its search gate lets a Grep, Glob, or `rg` call take a path only when `git ls-tr
 The checkout root passes the search gate without a listing.
 Search at the path that listing prints.
 Never follow a link out of the reviewed tree.
-In the PR-form review worktree, Git commands read only commits and stored objects.
+In the PR-form review worktree, Git commands read content only from commits and stored objects.
 Examples are `git show <head-sha>:<path>`, `git diff <merge-base> <head-sha>`, `git log`, `git blame <head-sha> -- <path>`, `git rev-parse`, and `git merge-base`.
 No Git command there reads or refreshes the working tree or index, such as `git status`, a `git diff` naming fewer than two revisions, or `git blame` without a revision.
 Read and search files there with file tools wherever the read and search gates allow.

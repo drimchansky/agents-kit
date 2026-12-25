@@ -23,5 +23,5 @@ The session lists the working root's hooks under `./pr-checkout.md` § *Hook-fre
 When the working root is the PR-form review worktree, also add this line after the `The working root holds a PR's code:` line:
 
 ```
-The working root checks out each committed symlink as a plain file holding its link target. Its git ls-tree HEAD -- path listing shows mode 120000. Resolve its target relative to the link's directory. Treat its text as the target path, not file content, in reads and searches alike. Run Git there only on commits and stored objects, such as git show HEAD:path, git log, git rev-parse, git merge-base, git blame with a revision, and a git diff naming two revisions. Never run git status, a git diff naming fewer than two revisions, or git blame without a revision.
+The working root checks out each committed symlink as a plain file holding its link target. Its git ls-tree HEAD -- path listing shows mode 120000. Resolve its target relative to the link's directory. Treat its text as the target path, not file content, in reads and searches alike. Run Git there to read content only from commits and stored objects, such as git show HEAD:path, git log, git rev-parse, git merge-base, git blame with a revision, and a git diff naming two revisions. Never run git status, a git diff naming fewer than two revisions, or git blame without a revision.
 ```
