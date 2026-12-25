@@ -6,7 +6,7 @@ Scans the staged change for `commit` step 2. It reports credential file names, s
 node <kit-root>/scripts/commit-scan.ts
 ```
 
-`<kit-root>` per `../workflow/task-store.md` § *Resolving `<kit-root>`*. Run it at the root of the checkout whose index it scans. It takes no argument. It needs `git`, `bash`, `awk` and `tr` on `PATH`.
+Run it at the root of the checkout whose index it scans. It takes no argument. It needs `git`, `bash`, `awk` and `tr` on `PATH`.
 
 ## Output
 

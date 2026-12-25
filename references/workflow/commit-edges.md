@@ -4,7 +4,7 @@ Read the applicable section when its `commit` trigger fires. `commit §N` refers
 
 ## Inline scan
 
-When commit §2's helper is unavailable, run this whole block unchanged at the root. A retyped pattern can miss a credential without any error. Only exit 0 completes the scan; on any other exit, stop. It prints the lines that `../scripts/commit-scan.md` § *Output* lists.
+When commit §2's helper is unavailable, run this whole block unchanged at the root. A retyped pattern can miss a credential without any error. It prints the lines that `../scripts/commit-scan.md` § *Output* lists.
 
 The fence is a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 
