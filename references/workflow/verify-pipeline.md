@@ -38,7 +38,7 @@ Run the review skill's **Assess risk** and **Prepare finding wording** before tr
 
 ### The triage phase
 
-Execute `triage-findings` with the source pinned to the review phase's findings: no PR-comment merge, no other sources. Expect everything **open**; the classify step still applies, and anything landing outside open keeps its bucket into the final display. Print one progress line with the zones and their counts; hold the batch detail for the final Output.
+Execute `triage-findings` with the source pinned to the review phase's findings: no PR-comment merge, no other sources. Take every finding as **open** without classifying it, because the review just checked it at the head. Print one progress line with the zones and their counts; hold the batch detail for the final Output.
 
 ## Verify scope and launch
 
