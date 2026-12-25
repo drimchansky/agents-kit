@@ -29,6 +29,7 @@ git "${flags[@]:?}" fetch --porcelain --refmap= --no-tags <pr-remote> <ref>
 Define `flags` in every command that uses it, because separate shell calls share no variables.
 Keep the `:?`, because bash otherwise drops an unset array silently and Git runs with hooks enabled.
 Add each further flag as its own array elements.
+Write `${sha}:<path>`, because zsh can apply modifiers to `$sha:`.
 `git fetch --porcelain` needs Git 2.41 or newer, so name that version when Git rejects the option.
 
 ## PR checkout
@@ -43,7 +44,7 @@ Carry them in a shell array, as § *Hook-free checkout* shows.
 Every `git diff`, `git log`, `git show`, and `git blame` run there also passes `--no-ext-diff --no-textconv`.
 Its read gate lets a file tool read a path only when `git ls-tree <head-sha> -- <path>` lists it with mode `100644` or `100755`.
 Read the file at the path that listing prints.
-Read any other file with `git show "${head_sha:?}:<path>"`.
+Read any other file with `git show <head-sha>:<path>`.
 Resolve a symlink (mode `120000`) on the path relative to the link's directory, whether it is the path itself or an ancestor directory.
 An ancestor link leaves the path unlisted, so list each ancestor directory to find it.
 Check the resolved path the same way.
@@ -52,7 +53,7 @@ The checkout root passes the search gate without a listing.
 Search at the path that listing prints.
 Never follow a link out of the reviewed tree.
 In the PR-form review worktree, Git commands read content only from commits and stored objects.
-Examples are `git show "${head_sha:?}:<path>"`, `git diff <merge-base> <head-sha>`, `git log`, `git blame <head-sha> -- <path>`, `git rev-parse`, and `git merge-base`.
+Examples are `git show <head-sha>:<path>`, `git diff <merge-base> <head-sha>`, `git log`, `git blame <head-sha> -- <path>`, `git rev-parse`, and `git merge-base`.
 No Git command there reads or refreshes the working tree or index, such as `git status`, a `git diff` naming fewer than two revisions, or `git blame` without a revision.
 Read and search files there with file tools wherever the read and search gates allow.
 Committed symlinks there check out as plain files holding the link target.
