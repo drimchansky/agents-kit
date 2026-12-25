@@ -34,7 +34,7 @@ Remove duplicate cases with the existing test's locator and a reason. No useful 
 
 ## Test edits and checks
 
-Edit only the assigned tests and necessary fixtures at the packet root. Keep temporary files in assigned scratch, except as `./agent-scratch.md` § *Agent rules* allows for Chrome DevTools MCP files.
+Edit only the assigned tests and necessary fixtures at the packet root. Keep temporary files in assigned scratch.
 Production changes, dependencies, task records, Git operations, and nested delegation are outside the tester's authority.
 Return a needed outside edit to the coordinator; do not widen the surface yourself.
 Follow `../engineering/testing.md` and `../engineering/code-style.md` § *Comments* for authored tests and fixtures.
