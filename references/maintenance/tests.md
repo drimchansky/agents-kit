@@ -40,7 +40,7 @@ The default suite proves neither agent compliance with instructions nor real ven
 
 **The `pr-comments` suite never reaches the real CLI or the network.** Cases use fixture pages, arguments rejected before fetching, or a fake `gh` first on PATH. Cases requiring live CLI or network access do not belong here.
 
-**The `probe-engines-cross-vendor` suite runs the embedded MCP listing.** A fake `codex` first on PATH prints fixture JSON or fails. The suite starts `bash --norc` so no startup file can put a real `codex` ahead of the fake. Some bash builds read `~/.bashrc` for `-c` when standard input is a socket, as `spawnSync` provides. The suite proves the filter's output and exit status, not Codex's real listing schema.
+**The `probe-engines-cross-vendor` suite runs the embedded MCP listing and both launch commands.** A fake CLI first on PATH prints fixture JSON or fails, or records a launch's arguments and input. The suite starts `bash --norc` so no startup file can put a real `codex` ahead of the fake. Some bash builds read `~/.bashrc` for `-c` when standard input is a socket, as `spawnSync` provides. The suite proves the filter's output and exit status, not Codex's real listing schema. Its launch cases prove what each CLI receives. `references/maintenance/scripts.md` § *`scripts/executor-run.ts`* explains the skill and agent switches.
 
 **The `review-misses` suite uses synthetic GitHub responses.** Injected responses exercise paging, ancestry, classification and totals at a fixed cutoff. Subprocess cases isolate PATH so `gh` is absent or a fixture executable. Automated tests never invoke the real GitHub CLI or reach the network.
 

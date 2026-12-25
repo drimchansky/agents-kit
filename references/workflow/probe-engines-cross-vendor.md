@@ -2,7 +2,7 @@
 
 The engines the opt-in `-x` cross-check runs on. The contract binding every engine is `./agent-fanout.md`; `./probe-cross-check.md` selects between these two. Wait per `./delegated-waiting.md` § *How to wait*; when `skipped` is legitimate is the degrade rule in `./agent-fanout.md` § *Probe contract (every engine)*.
 
-- **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` 0.176.0 or later on PATH (`command -v codex`) and an active login. A failed login degrades to `skipped`. Check `codex --version` before listing MCP servers. For older versions, launch no Codex probe and report `Cross-check: skipped (CLI version <version> older than 0.176.0)`.
+- **`codex`**: OpenAI Codex CLI, headless, for a Claude Code host. Requires `codex` 0.179.0 or later on PATH (`command -v codex`) and an active login. A failed login degrades to `skipped`. Check `codex --version` before listing MCP servers. For older versions, launch no Codex probe and report `Cross-check: skipped (CLI version <version> older than 0.179.0)`.
 
   Set the shell variable `WORKING_ROOT` to the same absolute working directory for the listing and each Codex launch.
 
@@ -10,6 +10,7 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
   codex exec --ephemeral --sandbox read-only --skip-git-repo-check \
     -c 'approval_policy="never"' -c 'notify=[]' <search mode> \
     --disable apps --disable plugins --disable hooks <server overrides> \
+    --no-subagents --disable multi_agent_v2 -c skills.include_instructions=false \
     -C "$WORKING_ROOT" -o <scratch>/probe.md - < <scratch>/probe-prompt.md
   ```
 
@@ -51,6 +52,7 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
   ```bash
   cd <working-root> && claude -p --permission-mode plan \
     --no-session-persistence --setting-sources user --strict-mcp-config \
+    --disable-slash-commands --disallowedTools Agent Workflow RemoteTrigger \
     < <scratch>/probe-prompt.md > <scratch>/probe.md
   ```
 
