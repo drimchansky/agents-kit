@@ -84,8 +84,8 @@ Give each probe its own assigned scratch directory (`./references/workflow/agent
 - On the PR form, use the read from **Resolve the PR** as PR context. That step stops the review unless the PR is `OPEN`.
 - On the PR form, the PR's checks replace the project's verification scripts on both passes. The session reads them after the review, under **Read the PR's checks** below.
 - On a range with any other `b`, find the PR whose head is that SHA per `./references/workflow/pr-lookup.md`, naming `isCrossRepository` among its fields; this skill is its **no-stop consumer**: no match, no `gh`, or no remote means no PR context. Then read fork status at that SHA per `./references/workflow/pr-lookup.md` § *Fork status at a head SHA*. That read supplies no PR context.
-- If a PR exists: read its title, description, and review threads, and extract every URL from them. The URLs travel to the reviewer, which opens the ones it needs.
-- Read the private sources that `./references/engineering/review.md` § *Linked sources* allows. For the session task's own change, use that task's `ticket.md`.
+- If a PR exists: read its title, description, and review threads, and extract every URL from them. The URLs travel to the reviewer.
+- Gather the private sources that `./references/engineering/review.md` § *Linked sources* allows. For the session task's own change, use that task's `ticket.md`.
 - With no PR, proceed on the commits and the user's context. A path set has neither: its context is whatever the user gave.
 
 **Read earlier findings** (only with an open PR, on the no-argument and PR forms). Read the authenticated login with `gh api user --jq .login`, scoped with `GH_HOST=<host>` from the PR's URL. Read the review threads per `./references/workflow/review-delta.md` § *Earlier findings*, with `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*, asking for a path only under `-i`. Take the PR's `reviews` from the PR read this Setup already made. Before the launch, build the packet's `earlier findings:` list per `./references/workflow/review-delta.md` §§ *Outside reports* and *Earlier findings*.
@@ -109,7 +109,7 @@ Above 3,000 raw additions plus deletions, apply `./references/workflow/review-sl
 - the line `base tip: <sha>` in every reviewer's packet on a `pr` object, naming the base SHA Setup resolved, or on a range the SHA `a` resolved to (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - in every reviewer's packet, the line `earlier findings: <list | none>` once **Read earlier findings** has built it, and the line `delta: <prev-head>..<head-sha>` under a resolved delta (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - only on a sliced review, the four lines from `./references/workflow/reviewer-contract.md` § *Launch packet*: `slice: <s>/<S> — <name>`, `slice files: <normalized assignment paths, retaining rename endpoints for reads>`, `slice pass: <p>/<N>`, and `change map: <all slice IDs, names, files and counted per-file lines>`. Send the same whole change map to every reviewer.
-- the PR context Setup gathered, every extracted URL and each allowed private source's content or read error, or an explicit `none`
+- the PR context, URLs and private sources Setup gathered, or an explicit `none`
 - the line `reproduction: verify route only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/engineering/review.md` § *Verification Scripts*)
 - the line `instruction files: merge-base only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/workflow/reviewer-contract.md` § *Posture*)
 - the line `git commands: PR checkout rule` in every reviewer's packet on the PR form and with supplied `review-pr-loop` context (`./references/workflow/pr-checkout.md` § *PR checkout*)
@@ -158,7 +158,7 @@ Build the change map:
 - If the diff bundles refactoring with feature work or bug fixes, flag "separate the refactor", except refactors required to enable the feature.
 - On a `paths` object the map is the reviewed files grouped by concern, with the blast-radius search unchanged; the two split findings do not arise.
 
-Read the links the review needs under `./references/engineering/review.md` § *Linked sources*.
+Read links under `./references/engineering/review.md` § *Linked sources*.
 
 Launch verification scripts per `./references/engineering/review.md` § *Verification Scripts*, always, unless the caller substitutes its own evidence, the PR form's checks stand in for them, or a Setup PR lookup returned a fork PR (`isCrossRepository` true, any state): as soon as the reviewed set is determined, start them over it and review while they run; failures and warnings land as findings before output.
 `./references/workflow/agent-fanout.md` fixes the route a candidate raised there settles by. <!-- cold -->
@@ -193,7 +193,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
 - **Divergence:** combine the reviewers' and session's records per `./references/engineering/review.md` § *Verification Scripts*, including any uncertainty. Include Setup's index-versus-head record on a `paths` object. On the PR form it is `None` under `./references/workflow/pr-checkout.md` § *PR checkout*.
 - **Cross-check** (only with `-x`): the `Cross-check:` outcome line per `./references/workflow/probe-cross-check.md`, with its coverage segment above one probe. <!-- cold -->
 - **Improvements** (optional): non-blocking suggestions; on a delegated pass the return's `Improvements`, passed through.
-- **Inaccessible context** (only if any): as `./references/workflow/reviewer-contract.md` § *The return* defines it, and which findings might shift with that context. Include any failed read that left outside reports and your earlier findings unchecked.
+- **Inaccessible context** (only if any): each private source Setup could not read, what `./references/workflow/reviewer-contract.md` § *The return* defines, and which findings might shift with that context. Include any failed read that left outside reports and your earlier findings unchecked.
 
 End with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 

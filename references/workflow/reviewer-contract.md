@@ -20,7 +20,7 @@ Supply the object by identity, not pasted text:
 - One absolute effective root, possibly a worktree.
 - One scratch directory for this reviewer under `./agent-scratch.md` § *Assignment*: an absolute path, or `none (<reason>)` when creation fails.
 - The manual silence-watch command `node <kit-root>/scripts/silence-watch.ts` or `none (<reason>)`. Apply [Shell commands](./delegated-waiting.md#shell-commands) to background checks. On Claude Code, arm the [manual watch](./delegated-waiting.md#manual-watch) as [managed checks](./delegated-waiting.md#managed-background-checks) direct.
-- PR context, every extracted URL and each allowed private source's content or read error.
+- PR context, every extracted URL and the allowed private sources.
 - Absolute paths under the install root (`./reviewer-session.md` § *Adapter defaults*) for `../engineering/review.md`, its per-surface checklists, CORE_RULES, and `../engineering/rules.md`.
 - User context/constraints verbatim or `none`; host Review Focus verbatim; verification-scripts instruction.
 - Only a sliced review adds these four lines to the whole object's packet:
@@ -41,7 +41,7 @@ The reviewer:
 
     Preserve `LC_ALL=C` and `--full-name`; digest mismatch hard-stops settlement.
 - Runs commands at that root, without inferring another from adapter or shell.
-- Opens links and sends requests only under `../engineering/review.md` § *Linked sources*; loads triggered checklists.
+- Follows `../engineering/review.md` § *Linked sources*; loads triggered checklists.
 - Searches no disk outside the effective root, its scratch directory, the install root and the packet's paths, because another clone can hold a different version.
 - On an unsliced review, builds the change map and searches blast radius for every modified export.
 - On a slice packet, examines the assigned files and uses the supplied whole-object map to read related changes in other slices. Searches the whole tree for callers of each export the slice modifies, including callers of its old name after a rename or removal. Reports defects this search or the related reads uncover, citing the affected file even when it belongs to another slice.
