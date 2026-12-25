@@ -111,8 +111,6 @@ One entry per issue, each carrying its severity, `file:line`, the recommendation
 
 The coordinating session, not a delegated reviewer or verifier, keeps the raw report. It prepares each new finding once before triage, verification, or publication, including candidates discovered by a verifier. Restate each finding in plain, direct words without inferring a new cause or fix. Preserve severity, location, labels, recommendation, impact, certainty, and each distinct claim. Keep quotations, commands, code, and identifiers verbatim. Preparation assigns no verdict. Keep imported and prepared wording verbatim through later handoffs, applying only the prescribed marker, attribution, and verdict changes.
 
-In a finding, its verification note or an Improvement, neither quote nor restate anything that readers of the PR may not be able to open, because publication would expose it. Name it only by its key. This overrides every rule that keeps wording verbatim.
-
 ## Risk
 
 For a branch or range, the coordinating session classifies the whole change and records the reason.
