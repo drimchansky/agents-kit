@@ -30,7 +30,7 @@ Every other argument is a source for the draft under `./references/workflow/pr-d
 - A bare kebab-case token meant as a task names one when it resolves as `./references/workflow/task-layout.md` § *Discovery rules for skills* resolves a bare slug. With two or more tasks named, use none and name each. With none named, use the one § *Task by branch* finds.
 - Any other bare token outside the note's sentences is a file to read when it names an existing regular file, so a filename such as `proposal.md` is not taken for a note.
 - All remaining text, including a kebab-case token that resolves to no task or file, is the user's note.
-- Below the body's fence, name each URL, and each path given outside the note's sentences, that could not be read, so a mistyped source is not dropped silently.
+- Below the body's fence, name each URL, path, or task meant as a source that could not be read, so a mistyped one is not dropped silently.
 
 ## Task by branch
 
