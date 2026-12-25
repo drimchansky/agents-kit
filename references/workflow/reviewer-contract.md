@@ -42,7 +42,6 @@ The reviewer:
     Preserve `LC_ALL=C` and `--full-name`; digest mismatch hard-stops settlement.
 - Runs commands at that root, without inferring another from adapter or shell.
 - Opens links and sends requests only under `../engineering/review.md` § *Linked sources*; loads triggered checklists.
-- Applies `../engineering/review.md` § *Private background* to the whole return.
 - Searches no disk outside the effective root, its scratch directory, the install root and the packet's paths, because another clone can hold a different version.
 - On an unsliced review, builds the change map and searches blast radius for every modified export.
 - On a slice packet, examines the assigned files and uses the supplied whole-object map to read related changes in other slices. Searches the whole tree for callers of each export the slice modifies, including callers of its old name after a rename or removal. Reports defects this search or the related reads uncover, citing the affected file even when it belongs to another slice.

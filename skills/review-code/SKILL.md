@@ -134,7 +134,7 @@ Treat a missing or changed base branch or merge-base as a failed PR read. If any
 
 **Assess risk.** Apply `./references/engineering/review.md` § *Risk* once to the whole object, including earlier commits and all slices. Retain **Evidence** for Output and any caller, even with no findings.
 
-**Prepare finding wording.** Apply `./references/engineering/review.md` § *Finding wording* before findings leave this pass. Use it on inline findings and any later script or `-x` candidate before session verification and adoption. Preparation runs even when a composite suppresses standalone settlement. Apply that file's § *Private background* to the findings, the **Summary** and **Improvements**, a reviewer's included.
+**Prepare finding wording.** Apply `./references/engineering/review.md` § *Finding wording* before findings leave this pass. Use it on inline findings and any later script or `-x` candidate before session verification and adoption. Preparation runs even when a composite suppresses standalone settlement.
 
 A composite driving this skill through `./references/workflow/verify-pipeline.md` § *The review phase* runs intake, pooling of the reviewers' returns and of the `-x` probes, any `earlier findings:` settlement, **Read the PR's checks** on the PR form, **Assess risk**, the `Pre-existing` label spot-check, and wording preparation, then defers adoption, anchor spot-checks, and verdicts to its verify phase; any other composite runs the settle in full. The PR-form check findings and every `earlier findings:` item still present join the set the review phase holds and forwards to triage. The `-x` probes' novel candidates reach the verify phase pooled, one per distinct claim. <!-- cold -->
 
