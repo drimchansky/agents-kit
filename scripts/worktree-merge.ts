@@ -441,7 +441,9 @@ function readSupplement(file: string): Supplement {
     supplement?.version !== SUPPLEMENT_VERSION ||
     typeof supplement.manifest !== "string" ||
     !Array.isArray(supplement.excludes) ||
-    !supplement.excludes.every((exclude) => typeof exclude === "string" && exclude !== "") ||
+    !supplement.excludes.every(
+      (exclude) => typeof exclude === "string" && exclude !== "" && resolve("/", exclude) === `/${exclude}`,
+    ) ||
     !supplement.entries ||
     typeof supplement.entries !== "object" ||
     Array.isArray(supplement.entries) ||
@@ -646,7 +648,6 @@ function omittedEntries(root: string, manifest: Manifest, excludes: readonly str
 function cmdSupplement(tree: string, manifestFile: string, out: string, rawExcludes: readonly string[]): string[] {
   const root = canonical(tree);
   const { manifest, digest } = readManifestOf(root, manifestFile);
-  if (hasIdentity(resolve(out), new Set([statIdentity(manifestFile)]))) unrunnable(`--out is the manifest: ${resolve(out)}`);
   const excludes = rawExcludes.map((exclude) => normalizePrune(exclude, root, "exclude"));
   const supplement: Supplement = {
     version: SUPPLEMENT_VERSION,
@@ -654,6 +655,7 @@ function cmdSupplement(tree: string, manifestFile: string, out: string, rawExclu
     excludes,
     entries: omittedEntries(root, manifest, excludes),
   };
+  if (hasIdentity(resolve(out), new Set([statIdentity(manifestFile)]))) unrunnable(`--out is the manifest: ${resolve(out)}`);
   writeJson(resolve(out), supplement);
   return [`supplement ${root} -> ${resolve(out)}`, `paths ${Object.keys(supplement.entries).length}`];
 }
