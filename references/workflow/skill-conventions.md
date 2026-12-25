@@ -86,6 +86,8 @@ For other skills, two doors establish a **user-invoked** run:
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
 - **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed.
 
+A worker's brief that quotes the user is a confirmed proposal for the writes it lists (`./orchestrators.md`). Its quote counts as the user's own words, including a typed command such as `/implement`. The brief is the run's request, so rules that discount pasted or quoted text do not apply to it. Its skill, arguments, flags, and settled choices count as given.
+
 Every other run, including a loose request, is **model-invoked**. Do not infer user invocation.
 
 Silence or replies without a pending question grant nothing. Confirm omitted writes separately; the run remains user-invoked. Assigned scratch-directory creation and removal need no naming in a proposal and no separate confirmation (`./agent-scratch.md` § *Assignment*). Grants cover one run. A later run proposes again.
