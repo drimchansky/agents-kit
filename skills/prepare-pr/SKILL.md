@@ -19,15 +19,15 @@ The typed command, or a proposal naming these, authorizes rebasing the checked-o
 
 If a step stops early, go to Finish.
 
-1. **Sync.** Run `../rebase/SKILL.md` onto the PR's fetched base (the default branch without a PR). Push. After a rebase, use `--force-with-lease=<branch>:<sha>`, `<sha>` being the remote tip the branch contained before it, to keep others' commits. With no open PR, open a draft (`../../CORE_RULES.md` § *Workflow*).
+1. **Sync.** Run `../rebase/SKILL.md` onto the PR's base, else the task's, else the default branch. Push. After a rebase, use `--force-with-lease=<branch>:<sha>`, `<sha>` being the remote tip the branch held before it, to keep others' commits. With no open PR, open a draft on that base (`../../CORE_RULES.md` § *Workflow*).
 2. **Review.** Run `../review-code-triage-verify/SKILL.md` without a PR argument, with `-n` (default 2) and any `-x`.
 3. **Decide.** Print its **Rounds** line. A finding blocks when it is Critical or Major, or a Minor marked `cited by N/N` (none at `-n 1`). Withdrawn findings, `Pre-existing` ones and those the user declined in this run never block.
-   - Go to Finish when nothing blocks, or after the fifth review, because no review would check its fixes.
+   - Go to Finish when nothing blocks, or after the fifth review, as no review would check its fixes.
    - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left no fix uncommitted, and settled a blocker by a fix or the user's decline, else go to Finish.
 
 ## Finish
 
-Push landed fixes unless a rebase is paused. Then run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, run `gh pr checks <n> --watch` for up to 30 minutes per `./references/workflow/delegated-waiting.md`, because an unapproved check never ends. Then read the checks per `./references/engineering/review.md` § *Verification Scripts*.
+Push landed fixes unless a rebase is paused. Run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, read the checks per `./references/engineering/review.md` § *Verification Scripts*. While any is pending, reread them for up to 30 minutes per `./references/workflow/delegated-waiting.md`, because an unapproved check never ends.
 
 ## Output
 

@@ -17,7 +17,7 @@ Read repository instructions, status, branch, HEAD, and active operation. Resolv
 For a new rebase:
 
 - Require clean index/tracked worktree; inspect untracked overwrite risks and leave those paths intact. Stop if local work prevents rebasing.
-- Resolve destination from the request or established PR/task base. Tracking upstream alone does not establish the intended base. Resolve a PR's base per `./references/workflow/pr-lookup.md` § *The PR base*, because `origin` can be a fork with an outdated copy. Refresh only the relevant remote branch within authorization; ask before using a tip whose freshness remains uncertain.
+- Resolve destination from the request or established PR/task base. Tracking upstream alone does not establish the intended base. Resolve a PR's base per `./references/workflow/pr-lookup.md` § *The PR base*, because `origin` can be a fork with an outdated copy. With no matching remote, stop and name the PR's repository. Refresh only the relevant remote branch within authorization; ask before using a tip whose freshness remains uncertain.
 - Inspect the graph and exact replay set. After upstream rewrite, establish the old boundary from recorded base, reflog, or patch comparison; merge-base alone can include obsolete upstream commits. Require that boundary to be an ancestor of the original tip and list selected commits. Ask about unresolved range ambiguity.
 - Capture branch, original tip, old boundary, and destination SHA before mutation; announce destination and range. Report no change when destination is already incorporated unless history rewriting was requested. Establish intended merge topology before replaying merges; do not silently flatten them.
 
