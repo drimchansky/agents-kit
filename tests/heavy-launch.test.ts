@@ -184,6 +184,23 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
     }
 
+    test(`${name} starts nothing after two close SIGINTs that the starting helper misses`, bounded, async t => {
+      await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+        const f = home(t);
+        f.env.PATH = nodeShim(f.settings.cwd, missSignals);
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+        await f.until(() => existsSync(f.file("starting")));
+        child.kill("SIGINT");
+        const second = performance.now() + index * 0.025;
+        while (performance.now() < second);
+        child.kill("SIGINT");
+        await f.until(() => existsSync(f.receipt));
+        writeFileSync(f.file("release"), "");
+        const { code, signal } = await closed;
+        assert.deepEqual([code, signal, f.runs(), existsSync(f.receipt)], [130, null, "", false]);
+      }));
+    });
+
     test(`${name} starts no fallback when a group SIGINT it inherited as ignored ends the preflight probe`, bounded, async t => {
       const f = home(t);
       writeFileSync(f.file("probe.cjs"), `require("node:fs").writeFileSync("probing","");${holdUntil("release")}`);
@@ -235,18 +252,20 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.deepEqual([code, signal, errors, f.runs(), f.read("receipt.json").reason], [125, null, "", "", "refused"]);
     });
 
-    test(`${name} starts no fallback after a signal that arrives during the retry decision`, bounded, async t => {
-      const f = home(t);
-      f.refuse();
-      f.env.PATH = nodeShim(f.settings.cwd, `"- "*) : >"$HOME/deciding"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
-      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
-      await f.until(() => existsSync(f.file("deciding")));
-      child.kill("SIGTERM");
-      writeFileSync(f.file("release"), "");
-      const { code, errors } = await closed;
-      assert.deepEqual([code, f.runs()], [125, ""]);
-      assert.doesNotMatch(errors, /queue unavailable/);
-    });
+    for (const [left, refusal] of [["a receipt", ""], ["no receipt", refusedHelper(125) + "\n"]]) {
+      test(`${name} starts no fallback after a signal that arrives during the retry decision on ${left}`, bounded, async t => {
+        const f = home(t);
+        f.refuse();
+        f.env.PATH = nodeShim(f.settings.cwd, refusal + `"- "*) : >"$HOME/deciding"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+        await f.until(() => existsSync(f.file("deciding")));
+        child.kill("SIGTERM");
+        writeFileSync(f.file("release"), "");
+        const { code, errors } = await closed;
+        assert.deepEqual([code, f.runs(), existsSync(f.receipt)], [125, "", !refusal]);
+        assert.doesNotMatch(errors, /queue unavailable/);
+      });
+    }
 
     test(`${name} replaces itself with the fallback, so a signal to its PID reaches the command`, bounded, async t => {
       const f = home(t);

@@ -65,7 +65,7 @@ heavy_launch_deliver() {
 }
 
 heavy_launch_relay() {
-  heavy_launch_interrupted=1
+  trap '' INT TERM HUP
   [ -z "$heavy_launch_received" ] || return
   heavy_launch_received=$1
   heavy_launch_cancelled=$2
@@ -73,15 +73,14 @@ heavy_launch_relay() {
 }
 
 heavy_launch_collect() {
-  heavy_launch_status=127
-  while :; do
-    heavy_launch_interrupted=
-    wait "$heavy_launch_helper" 2>/dev/null
-    heavy_launch_code=$?
-    if [ -z "$heavy_launch_gone" ] || [ "$heavy_launch_code" != 127 ]; then heavy_launch_status=$heavy_launch_code; fi
-    [ -n "$heavy_launch_interrupted" ] || return 0
-    kill -0 "$heavy_launch_helper" 2>/dev/null || heavy_launch_gone=1
-  done
+  wait "$heavy_launch_helper" 2>/dev/null
+  heavy_launch_status=$?
+  [ -n "$heavy_launch_received" ] || return 0
+  heavy_launch_gone=
+  kill -0 "$heavy_launch_helper" 2>/dev/null || heavy_launch_gone=1
+  wait "$heavy_launch_helper" 2>/dev/null
+  heavy_launch_code=$?
+  if [ -z "$heavy_launch_gone" ] || [ "$heavy_launch_code" != 127 ]; then heavy_launch_status=$heavy_launch_code; fi
 }
 
 heavy_launch_refusal() {
@@ -154,7 +153,6 @@ eval "set -- $heavy_launch_logs -- \"\$@\""
 heavy_launch_helper=
 heavy_launch_received=
 heavy_launch_claimed=
-heavy_launch_gone=
 trap 'heavy_launch_relay INT 130 || :' INT
 trap 'heavy_launch_relay TERM 143 || :' TERM
 trap 'heavy_launch_relay HUP 129 || :' HUP
@@ -166,7 +164,7 @@ fi
 heavy_launch_helper=$!
 [ -z "$heavy_launch_received" ] || heavy_launch_deliver || :
 heavy_launch_collect || :
-heavy_launch_helper=
+trap 'heavy_launch_received=1' INT TERM HUP
 
 if [ -n "$heavy_launch_claimed" ]; then
   trap '' INT TERM HUP
