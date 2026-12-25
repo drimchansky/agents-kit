@@ -84,7 +84,7 @@ Only these consumers issue coordinator packets.
 
 ### implement
 
-- **Edit surface:** declared paths, else stated scope. Write work only; the coordinator's chat is the sole record.
+- **Edit surface:** declared paths, else stated scope.
 
 ### fix-findings
 

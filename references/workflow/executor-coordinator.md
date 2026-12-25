@@ -58,7 +58,7 @@ A request to include a complete fix's outside part (`./executor-contract.md` § 
 
 When all three hold, widen without holding dependents for an answer. Relaunch only when the consumer's binding permits it. Check the widened surface and run intake on the new report with the entries carried forward above. A parallel-batch member takes the widened relaunch route in `./parallel-batch.md` § *Coordinator-side parallel batch*, gate 2.
 
-Otherwise take the third outcome above. For `fix-findings`, take a fresh Ask decision under `./fix-findings-recovery.md` § *Approved decisions and changed evidence*. Even a run-picked expansion takes the pending-choice retry route at gate 2 in a parallel batch. An "extend" decision widens the surface for the retry. A "defer" decision for implement-task records the outside part as an Open findings entry under `./task-writes.md`. fix-findings records it the same way when task ownership and consent are established (`fix-findings` § *Task record*), otherwise in its run report. implement lists it under §5's **Follow-ups** in its chat report and writes no task file.
+Otherwise take the third outcome above. For `fix-findings`, take a fresh Ask decision under `./fix-findings-recovery.md` § *Approved decisions and changed evidence*. Even a run-picked expansion takes the pending-choice retry route at gate 2 in a parallel batch. An "extend" decision widens the surface for the retry. A "defer" decision for implement-task records the outside part as an Open findings entry under `./task-writes.md`. fix-findings records it the same way when task ownership and consent are established (`fix-findings` § *Task record*), otherwise in its run report. implement lists it under §5's **Follow-ups**.
 
 **Placement decides whose proof counts.** Shared-tree units, serial or segment on any selected engine, supply executor-owned check proof when all four evidence fields (`./executor-contract.md` § *Evidence report*) exist, each run matches its assigned root, and the surface check passes. Accept that proof without rerunning except in the closed set below. Assigned coordinator checks retain their scheduled times, including during re-proof. Worktree proof predates incorporation and requires integrated re-proof under `./parallel-batch.md` gate 3 and its deferred checks.
 
@@ -103,7 +103,7 @@ One plan step from a task folder.
 
 ### implement
 
-Execute one session-framed item without a saved plan. Write only work products.
+Execute one session-framed item without a saved plan.
 
 - **Unit:** the item and criterion framed by implement §1.
 - **Packet:** item, criterion, edit surface, original user ask with its scope as the area in scope, and session grounding unavailable to the executor. Domain comes from an existing task's CONTEXT Domain header, default engineering. Without a `CONTEXT.md`, infer it from the request.

@@ -31,6 +31,8 @@ function copyInputs(directory: string) {
   for (const input of ["skills", "references/workflow/skill-conventions.md", spec]) {
     cpSync(join(root, input), join(directory, input), { recursive: true });
   }
+  mkdirSync(join(directory, "skills/implement/agents"));
+  writeFileSync(join(directory, "skills/implement/agents/openai.yaml"), "");
 }
 
 function checkout(t: TestContext, mode: string) {
@@ -194,7 +196,7 @@ describe("invocation gate recovery", { concurrency: 5 }, () => {
   for (const mode of ["failing-retry", "cancel-retry"]) {
     test(mode + " reports the second outcome separately and leaves status 137", async t => {
       const home = checkout(t, mode);
-      if (mode === "failing-retry") writeFileSync(home.file("skills/implement/agents/openai.yaml"), "");
+      if (mode === "failing-retry") writeFileSync(home.file("skills/implement/agents/openai.yaml"), "allow_implicit_invocation: false");
       assert.equal((await home.launch()).status, 137, home.errors());
       checkRecovery(home, { status: mode === "cancel-retry" ? 143 : 1 });
     });

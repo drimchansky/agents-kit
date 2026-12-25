@@ -163,11 +163,10 @@ test("the Codex door detector flags block, flow, and quoted closings and ignores
   }
 });
 
-test("only implement requires a manual call on each host", () => {
-  const manualOnly = ["implement"];
+test("no skill closes a host door", () => {
   const skills = skillNames();
-  assert.deepStrictEqual(skills.filter(claudeDoorClosed), manualOnly, "SKILL.md frontmatter");
-  assert.deepStrictEqual(skills.filter(codexDoorClosed), manualOnly, "Codex invocation policy");
+  assert.deepStrictEqual(skills.filter(claudeDoorClosed), [], "SKILL.md frontmatter");
+  assert.deepStrictEqual(skills.filter(codexDoorClosed), [], "Codex invocation policy");
 });
 
 test("the roster names exactly the skills carrying the model-invocation line", () => {

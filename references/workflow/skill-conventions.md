@@ -80,9 +80,7 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 
 ## The invocation gate
 
-`implement` requires the user's explicit skill command. Use `$implement` on Codex or `/implement` on Claude Code and Antigravity. Set `disable-model-invocation: true` in its frontmatter and `policy.allow_implicit_invocation: false` in its Codex policy file.
-
-For other skills, two doors establish a **user-invoked** run:
+Two doors establish a **user-invoked** run:
 
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
 - **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed.
@@ -101,7 +99,7 @@ A confirmed proposal carries the sanctions the first door carries. They are the 
 
 A skill whose run or first write needs that consent is **confirm-gated**. Membership follows one of three grounds: a filing or publishing write with no preview of its own, a sweep beyond the current project that some runs need, or the user's preference. A confirm-gated skill carries, directly after its Core Rules block, this exact line: ``**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).`` Its protocol places the proposal ahead of its first write. Set neither `disable-model-invocation: true` in its frontmatter nor `allow_implicit_invocation: false` in an `agents/openai.yaml`; the first blocks Claude Code's skill tool and the second blocks Codex's implicit invocation, each its host's second door.
 
-Model-invoked runs propose and wait. Confirmation authorizes the named writes. User-invoked runs retain any protocol-required payload preview.
+Confirmation authorizes the named writes. User-invoked runs retain any protocol-required payload preview.
 
 A **counted choice** qualifies when each write option names exact payload and size, with a no-write option. Apply only the numbered-chat or structured-question selection. Target selection alone grants no action.
 
@@ -135,7 +133,7 @@ Other skills produce local work or chat output, or preview their own write, as `
 
 `skills/commit/SKILL.md`, `skills/rebase/SKILL.md`, and `skills/squash-push/SKILL.md` require an explicit request for their Git operations, including natural language. Skill selection alone authorizes none of those writes. An explicit request to implement an engineering task grants checkpoint and final commits under `./task-delivery.md` § *Checkpoint and final commits*; through the second door, only the commit gates a proposal named. When `implement-task` runs `commit` there, that request is the explicit request `commit` requires. A `fix-findings` run grants concern-batch commits only under `skills/fix-findings/SKILL.md` § *Batch commits*. There, the invoked skill's invocation through either door is the explicit request `commit` requires. Through the second door, the proposal must have named the batch commits, or the one commit under `-1`. With separate batch commits, the same grant covers one conditional fix-forward commit, made only under `./fix-findings-recovery.md` § *Once-per-run suite failure* and within the bounds it sets. A typed command authorizes it; through the second door, the proposal must have named it. Those sanctions change nothing on this roster.
 
-An open skill using invocation as consent states the user/model split beside that permission. Apply `./task-writes.md` § *Evidence and consent* for task writes, or `./executor-routing.md` § *The registry and its authorization* for write-mode consumers.
+An open skill using invocation as consent states the user/model split beside that permission. Write-mode consumers apply `./executor-routing.md` § *The registry and its authorization*.
 
 ## Cold citations
 
