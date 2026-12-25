@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 
 const SKILL = readFileSync(new URL("../skills/commit/SKILL.md", import.meta.url), "utf8");
-const SCRIPT = fileURLToPath(new URL("../scripts/commit-scan.ts", import.meta.url));
+const HELPER_PATH = SKILL.match(/Run `node <kit-root>\/(scripts\/[^ `]+)` at the root/)?.[1] ?? "";
+assert.ok(HELPER_PATH, "step 2's helper command is present");
+const SCRIPT = fileURLToPath(new URL(`../${HELPER_PATH}`, import.meta.url));
 const EDGES = readFileSync(new URL("../references/workflow/commit-edges.md", import.meta.url), "utf8");
 const FALLBACK = EDGES.match(/\n## Inline scan\n(?:(?!\n## )[\s\S])*?\n```sh\n([\s\S]*?)\n```\n/)?.[1] ?? "";
 assert.ok(FALLBACK, "the fallback scan fence is present");
@@ -281,35 +283,52 @@ test("the scan uses no regex interval, which some awks lack", () => {
   assert.doesNotMatch(FALLBACK, /\{[0-9]/);
 });
 
-const SECRET_FILE: Files = [["config/.env.local", `${["TOKEN", "="].join("")}fixture-value\n`]];
-const SECRET_RESULT: readonly string[] = ["coverage A\tconfig/.env.local", "credential file config/.env.local", "secret config/.env.local 1"];
+const ENV_FILE: Files = [["config/.env.local", `${["TOKEN", "="].join("")}fixture-value\n`]];
+const ENV_FILE_RESULT: readonly string[] = ["coverage A\tconfig/.env.local", "credential file config/.env.local", "secret config/.env.local 1"];
 
 describe("the caller's bash setup does not change the result", () => {
   const SETUPS: readonly (readonly [string, string])[] = [
     ["a BASH_ENV file that exits", "echo 'exit 0' >../startup; export BASH_ENV=../startup"],
-    ["an exported git function", "git() { :; }; export -f git"],
+    ["an exported function named command", "command() { :; }; export -f command"],
   ];
   for (const [label, setup] of SETUPS) {
     test(label, () => {
-      const result = runScan({ files: SECRET_FILE, command: ["bash", "--norc", "-c", `${setup}; exec "$@"`, "bash", ...HELPER] });
-      assert.deepEqual([result.status, result.lines], [0, SECRET_RESULT]);
+      const result = runScan({ files: ENV_FILE, command: ["bash", "--norc", "-c", `${setup}; exec "$@"`, "bash", ...HELPER] });
+      assert.deepEqual([result.status, result.lines], [0, ENV_FILE_RESULT]);
     });
   }
 
   test("shell functions named like the tools, in the fallback", () => {
     const setup = "git() { :; }; awk() { :; }; tr() { :; }";
-    const result = runScan({ files: SECRET_FILE, command: ["bash", "--norc", "-c", `${setup}\n${FALLBACK}`] });
-    assert.deepEqual([result.status, result.lines], [0, SECRET_RESULT]);
+    const result = runScan({ files: ENV_FILE, command: ["bash", "--norc", "-c", `${setup}\n${FALLBACK}`] });
+    assert.deepEqual([result.status, result.lines], [0, ENV_FILE_RESULT]);
   });
+});
+
+test("a staged name that is not valid UTF-8 keeps its bytes", () => {
+  const { status, stdout } = runScan({
+    files: [],
+    command: [
+      "bash",
+      "--norc",
+      "-c",
+      `blob=$(printf 'a\\n' | git hash-object -w --stdin) &&
+        printf '100644 %s\\tname-\\377.txt\\n' "$blob" | git update-index --index-info &&
+        "$@" | od -An -v -tx1 | tr -d ' \\n'; exit "\${PIPESTATUS[0]}"`,
+      "bash",
+      ...HELPER,
+    ],
+  });
+  assert.deepEqual([status, stdout], [0, Buffer.from("coverage A\tname-\u00ff.txt\n", "latin1").toString("hex")]);
 });
 
 test("diff.relative in a subdirectory hides no staged path", () => {
   const { status, lines } = runScan({
-    files: [...SECRET_FILE, ["sub/a.txt", "a\n"]],
+    files: [...ENV_FILE, ["sub/a.txt", "a\n"]],
     config: [["diff.relative", "true"]],
     command: ["bash", "--norc", "-c", 'cd sub && exec "$@"', "bash", ...HELPER],
   });
-  const [coverage, credentialFile, secret] = SECRET_RESULT;
+  const [coverage, credentialFile, secret] = ENV_FILE_RESULT;
   assert.deepEqual([status, lines], [0, [coverage, credentialFile, "coverage A\tsub/a.txt", secret]]);
 });
 
@@ -319,7 +338,7 @@ test("diff.submodule=diff reports no line from inside a staged submodule", () =>
 });
 
 describe("a scan that cannot complete exits 2 with a reason and no output", () => {
-  const files = SECRET_FILE;
+  const files = ENV_FILE;
   const failure = ({ status, stdout, stderr }: { status: number | null; stdout: string; stderr: string }) => ({
     status,
     stdout,
@@ -333,7 +352,7 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
 
   test("the limited PATH itself completes the scan", () => {
     const result = withTools({}, (path) => runScan({ files, extraEnv: { PATH: path } }));
-    assert.deepEqual([result.status, result.lines], [0, SECRET_RESULT]);
+    assert.deepEqual([result.status, result.lines], [0, ENV_FILE_RESULT]);
   });
 
   test("outside a Git repository", () => {
@@ -380,9 +399,9 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
 
 const debugLines = (count: number): Files => [["many.js", ["console", ".log(x);\n"].join("").repeat(count)]];
 
-test("a reader that closes the pipe before the result ends leaves exit 0", () => {
+test("a reader that closes the pipe before a result over 1 MiB ends leaves exit 0", () => {
   const { status, stdout, stderr } = runScan({
-    files: debugLines(20_000),
+    files: debugLines(60_000),
     command: ["bash", "--norc", "-c", '"$@" | head -c 64; exit "${PIPESTATUS[0]}"', "bash", ...HELPER],
   });
   assert.deepEqual([status, stderr, stdout.length], [0, "", 64]);
