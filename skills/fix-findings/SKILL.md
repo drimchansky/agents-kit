@@ -69,7 +69,7 @@ Use the task already established in this session only when one of these proves o
 - The review started on the task folder.
 - The reviewed document is the task's deliverable or a path named in its plan.
 
-Without proof, fix the work without writing any task file. With proof, read the plan Status and all settled decisions, except `Settled choices`, under `./references/workflow/task-layout.md` § *Reading a resolved folder* steps 4 and 5 before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
+Without proof, fix the work without writing any task file. With proof, read the plan Status and all settled decisions, including `goals.md` but not `Settled choices`, under `./references/workflow/task-layout.md` § *Reading a resolved folder* steps 4 and 5 before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
 
 ## The Gate: Auto vs Ask
 

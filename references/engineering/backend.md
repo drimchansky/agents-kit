@@ -14,7 +14,7 @@ Apply each check the change touches.
 - [ ] No decision uses a read taken before the lock.
 - [ ] No external side effect runs before the lock is held or before the commit.
 - [ ] A timestamp that a decision, lease, or time budget uses is taken after the lock.
-- [ ] For each lock, list every path that takes it and every other writer of its rows, with mode, acquisition order, hold time, and NOWAIT or blocking wait.
+- [ ] For each lock, list every path that takes it and every other writer of its rows, with mode, acquisition order, hold time, and contention behavior.
 - [ ] Reads inside a transaction pass the transaction handle.
 
 ## State Logic
