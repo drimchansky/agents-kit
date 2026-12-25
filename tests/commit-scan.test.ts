@@ -22,12 +22,19 @@ const PATH_COMMAND = SKILL.match(/Read `(git diff --cached [^`]+ -- <path spec> 
 const PATH_SPEC = SKILL.match(/Form `<path spec>` as `([^`]+)`/)?.[1] ?? "";
 const DESCENDANT_SPEC = SKILL.match(/and `<descendant spec>` as `([^`]+)`/)?.[1] ?? "";
 assert.ok(PATH_COMMAND && PATH_SPEC && DESCENDANT_SPEC, "step 1's path command and its specs are present");
+const GITLINK_OMITS = SKILL.match(/step 1's path command minus `([^`]+)` and `([^`]+)`/)?.slice(1) ?? [];
+assert.equal(GITLINK_OMITS.length, 2, "the parts a gitlink read omits are present");
 
 const staged = (path: string) => STAGED_OBJECT.replace("<path>", path);
 const pathRead = (path: string) =>
   PATH_COMMAND.replace("<path spec>", `'${PATH_SPEC.replace("<path>", path)}'`).replace(
     "<descendant spec>",
     `'${DESCENDANT_SPEC.replace("<path>", path)}'`,
+  );
+const gitlinkRead = (path: string) =>
+  GITLINK_OMITS.reduce((command, part) => command.replace(` ${part}`, ""), PATH_COMMAND).replace(
+    "<path spec>",
+    `'${PATH_SPEC.replace("<path>", path)}'`,
   );
 const utf16le = (text: string) => [...text].map((char) => `${char}\u0000`).join("");
 
@@ -225,6 +232,22 @@ function runScan({ base = [], files, config = [], extraEnv = {}, probes = [], co
 }
 
 const scan = (config: readonly (readonly [string, string])[] = []) => runScan({ files: FILES, config });
+
+const scanWithSubmodule = (options: Pick<Parameters<typeof runScan>[0], "config" | "probes">) =>
+  runScan({
+    files: [],
+    ...options,
+    command: [
+      "bash",
+      "--norc",
+      "-c",
+      `git init -q sub && printf '${["TOKEN", "="].join("")}fixture-value\\n' >sub/a.txt && git -C sub add a.txt &&
+        git -C sub -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m one &&
+        git -c advice.addEmbeddedRepo=false add sub && exec "$@"`,
+      "bash",
+      ...HELPER,
+    ],
+  });
 
 const quotedPath = (tool: string) => {
   const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
@@ -661,6 +684,12 @@ describe("step 1's path command", () => {
       [true, false],
     );
   });
+});
+
+test("a staged submodule's commit shows in the read for a path whose object is no blob", () => {
+  const { status, lines, probed } = scanWithSubmodule({ probes: [binaryCheck(staged("sub")), gitlinkRead("sub")] });
+  assert.deepEqual([status, lines, probed[0]], [0, ["coverage A\tsub"], "unknown"]);
+  assert.match(probed[1], /^\+Subproject commit [0-9a-f]+$/m);
 });
 
 test("copy detection hides no secret or debug hit in a copied file", () => {
