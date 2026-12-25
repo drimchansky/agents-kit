@@ -109,7 +109,7 @@ Above 3,000 raw additions plus deletions, apply `./references/workflow/review-sl
 - the line `base tip: <sha>` in every reviewer's packet on a `pr` object, naming the base SHA Setup resolved, or on a range the SHA `a` resolved to (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - in every reviewer's packet, the line `earlier findings: <list | none>` once **Read earlier findings** has built it, and the line `delta: <prev-head>..<head-sha>` under a resolved delta (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - only on a sliced review, the four lines from `./references/workflow/reviewer-contract.md` § *Launch packet*: `slice: <s>/<S> — <name>`, `slice files: <normalized assignment paths, retaining rename endpoints for reads>`, `slice pass: <p>/<N>`, and `change map: <all slice IDs, names, files and counted per-file lines>`. Send the same whole change map to every reviewer.
-- the PR context Setup gathered, every extracted URL and the content of each private source it read, or an explicit `none`
+- the PR context Setup gathered, every extracted URL and each allowed private source's content or read error, or an explicit `none`
 - the line `reproduction: verify route only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/engineering/review.md` § *Verification Scripts*)
 - the line `instruction files: merge-base only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/workflow/reviewer-contract.md` § *Posture*)
 - the line `git commands: PR checkout rule` in every reviewer's packet on the PR form and with supplied `review-pr-loop` context (`./references/workflow/pr-checkout.md` § *PR checkout*)
@@ -159,7 +159,6 @@ Build the change map:
 - On a `paths` object the map is the reviewed files grouped by concern, with the blast-radius search unchanged; the two split findings do not arise.
 
 Read the links the review needs under `./references/engineering/review.md` § *Linked sources*.
-Fetch them concurrently (WebFetch, `gh issue view` / `gh pr view`), or one native probe batching the retrieval per `./references/workflow/agent-fanout.md`, and merge what comes back into the review context. <!-- cold -->
 
 Launch verification scripts per `./references/engineering/review.md` § *Verification Scripts*, always, unless the caller substitutes its own evidence, the PR form's checks stand in for them, or a Setup PR lookup returned a fork PR (`isCrossRepository` true, any state): as soon as the reviewed set is determined, start them over it and review while they run; failures and warnings land as findings before output.
 `./references/workflow/agent-fanout.md` fixes the route a candidate raised there settles by. <!-- cold -->
