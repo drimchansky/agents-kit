@@ -7,7 +7,6 @@ model: inherit
 tools:
   - read_file
   - run_command
-  - search_web
 ---
 
 Before acting, use `read_file` to read and follow `~/.local/share/agents-kit/references/workflow/verifier-contract.md`. Use `read_file` for kit reference files under that shared root.

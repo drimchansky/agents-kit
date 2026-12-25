@@ -10,7 +10,7 @@ Take the grounding shape's skeleton (`./probe-shape-grounding.md`), replace the 
 
 Under a resolved delta (`review-code -i`), the branch item reviews `<prev-head>...<head-sha>` instead of `<base>...HEAD` (`../../skills/review-code/SKILL.md` § *Setup*).
 
-Keep the skeleton's `Scratch directory:` line in the prompt.
+Keep the skeleton's `Scratch directory:` line in the prompt, and add `Open no link and run no web search.`
 
 When the working root is the PR-form review worktree (`./pr-checkout.md` § *PR checkout*), add this line after the `Scratch directory:` line:
 
