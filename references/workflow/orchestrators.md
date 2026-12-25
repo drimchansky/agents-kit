@@ -32,7 +32,7 @@ Use only these labels: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiting you`, 
 4. **Your turn:** each question or action that waits for the user, such as a change to commit, under `⏸️ Awaiting you: <work>`. When there is none, end with `Nothing is waiting for you.`
 
 ```markdown
-✅ Complete: CSV export. The PR is merged and CI is green.
+✅ Complete: CSV export. The PR is ready for review and CI is green.
 
 **Decided for you:** dates use the ISO format, because the importer already expects it.
 
