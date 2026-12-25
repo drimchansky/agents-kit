@@ -1238,11 +1238,7 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   writeFileSync(receipt, JSON.stringify({ id, complete: false }), { flag: "wx", mode: 0o600 });
   const receiptIdentity = lstatSync(receipt);
   const control = new AbortController();
-  const handlers = interrupts.map(signal => {
-    const handler = () => control.abort(signal);
-    process.on(signal, handler);
-    return [signal, handler] as const;
-  });
+  for (const signal of interrupts) process.on(signal, () => control.abort(signal));
   let result: Result;
   let joined = false;
   let cleaned = false;
@@ -1299,7 +1295,6 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
     replaceJson(receipt, { id, complete: true, ...result, cancellation: control.signal.reason ?? null });
     recorded = true;
   } catch (error) { warn(error); }
-  for (const [signal, handler] of handlers) process.removeListener(signal, handler);
   if (control.signal.aborted && result.launch === "not-started") return 128 + constants.signals[control.signal.reason as NodeJS.Signals];
   return result.code === 125 && !recorded ? 1 : status(result);
 }

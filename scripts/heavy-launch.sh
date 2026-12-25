@@ -56,27 +56,20 @@ heavy_launch_queue() {
 }
 
 heavy_launch_deliver() {
-  if [ -f "$heavy_launch_receipt" ]; then
-    IFS= read -r heavy_launch_record 2>/dev/null <"$heavy_launch_receipt"
-    case $heavy_launch_record in
-      *'"complete":true'*) sleep 1 ;;
-    esac
-  elif [ ! -e "$heavy_launch_receipt" ]; then
+  if [ ! -e "$heavy_launch_receipt" ]; then
     set -C
     if { true >"$heavy_launch_receipt"; } 2>/dev/null || [ ! -e "$heavy_launch_receipt" ]; then heavy_launch_claimed=1; fi
     set +C
   fi
-  kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null
-  [ -z "$heavy_launch_claimed" ] || kill -s TERM "$heavy_launch_helper" 2>/dev/null
+  [ -z "$heavy_launch_helper" ] || kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null
 }
 
 heavy_launch_relay() {
   heavy_launch_interrupted=1
-  [ -z "$heavy_launch_helper" ] || kill -0 "$heavy_launch_helper" 2>/dev/null || heavy_launch_gone=1
   [ -z "$heavy_launch_received" ] || return
   heavy_launch_received=$1
   heavy_launch_cancelled=$2
-  [ -z "$heavy_launch_helper" ] || heavy_launch_deliver
+  heavy_launch_deliver
 }
 
 heavy_launch_collect() {
@@ -87,6 +80,7 @@ heavy_launch_collect() {
     heavy_launch_code=$?
     if [ -z "$heavy_launch_gone" ] || [ "$heavy_launch_code" != 127 ]; then heavy_launch_status=$heavy_launch_code; fi
     [ -n "$heavy_launch_interrupted" ] || return 0
+    kill -0 "$heavy_launch_helper" 2>/dev/null || heavy_launch_gone=1
   done
 }
 
@@ -161,23 +155,23 @@ heavy_launch_helper=
 heavy_launch_received=
 heavy_launch_claimed=
 heavy_launch_gone=
-trap 'heavy_launch_relay INT 130' INT
-trap 'heavy_launch_relay TERM 143' TERM
-trap 'heavy_launch_relay HUP 129' HUP
+trap 'heavy_launch_relay INT 130 || :' INT
+trap 'heavy_launch_relay TERM 143 || :' TERM
+trap 'heavy_launch_relay HUP 129 || :' HUP
 if { true 5<&0; } 2>/dev/null; then
   { heavy_launch_queue "$@" <&5 5<&- & } 5<&0
 else
   heavy_launch_queue "$@" &
 fi
 heavy_launch_helper=$!
-[ -z "$heavy_launch_received" ] || heavy_launch_deliver
-heavy_launch_collect
+[ -z "$heavy_launch_received" ] || heavy_launch_deliver || :
+heavy_launch_collect || :
 heavy_launch_helper=
 
 if [ -n "$heavy_launch_claimed" ]; then
   trap '' INT TERM HUP
   rm -f "$heavy_launch_receipt"
-  case $heavy_launch_status in 125 | 143) heavy_launch_status=$heavy_launch_cancelled ;; esac
+  [ "$heavy_launch_status" != 125 ] || heavy_launch_status=$heavy_launch_cancelled
 fi
 [ "$heavy_launch_status" = 125 ] && heavy_launch_reason=$(heavy_launch_refusal) || exit "$heavy_launch_status"
 trap - INT TERM HUP

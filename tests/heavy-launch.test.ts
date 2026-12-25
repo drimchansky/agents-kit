@@ -34,7 +34,7 @@ const recordRun = `*"/heavy-run.ts run") { env; echo ARGS; printf '%s\\n' "$@"; 
 const recordDirect = `*"/direct-run.ts "*) { env; echo ARGS; printf '%s\\n' "$@"; } >"$HOME/direct" ;;`;
 const appendRun = 'require("node:fs").appendFileSync("ran","x");';
 const holdUntil = (gate: string) => `const t=setInterval(()=>{if(require("node:fs").existsSync(${JSON.stringify(gate)})||!${testAlive})clearInterval(t)},10);`;
-const missSignals = `*"/heavy-run.ts run") trap '' INT TERM; : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`;
+const missSignals = `*"/heavy-run.ts run") trap '' INT; : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`;
 const exitOnSignals = ["SIGINT", "SIGTERM", "SIGHUP"].map(signal => `process.on("${signal}",()=>process.exit(${40 + constants.signals[signal]}));`).join("");
 const quiet = (errors: string) => errors.replace(/^\(node:\d+\) ExperimentalWarning: Type Stripping .*\n\(Use .*\n/gm, "");
 
@@ -276,32 +276,30 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
     }
 
-    for (const [change, act, sent] of [
-      ["replaced its receipt with a complete one", 'fs.writeFileSync("forged",process.env.PROOF);fs.renameSync("forged","receipt.json");', "SIGTERM"],
-      ["deleted its receipt", 'fs.rmSync("receipt.json");', "SIGINT"],
-      ["replaced its receipt with a named pipe", 'fs.rmSync("receipt.json");require("node:child_process").execFileSync("mkfifo",["receipt.json"]);', "SIGINT"]
+    for (const [change, act, sent, status] of [
+      ["replaced its receipt with a complete one", 'fs.writeFileSync("forged",process.env.PROOF);fs.renameSync("forged","receipt.json");', "SIGTERM", 55],
+      ["deleted its receipt", 'fs.rmSync("receipt.json");', "SIGINT", 143],
+      ["replaced its receipt with a named pipe", 'fs.rmSync("receipt.json");require("node:child_process").execFileSync("mkfifo",["receipt.json"]);', "SIGINT", 42]
     ] as const) {
       test(`${name} relays ${sent} to a command that has ${change}`, bounded, async t => {
         const f = home(t);
         f.env.PROOF = JSON.stringify(proof);
-        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + 'const fs=require("node:fs");' + act + appendRun + holdUntil("release")]));
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", `process.on("${sent}",()=>process.exit(${status}));const fs=require("node:fs");` + act + appendRun + holdUntil("release")]));
         await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
         child.kill(sent);
         const { code, signal, errors } = await closed;
-        assert.deepEqual([code, signal, f.runs()], [40 + constants.signals[sent], null, "x"], errors);
+        assert.deepEqual([code, signal, f.runs()], [status, null, "x"], errors);
       });
     }
 
-    test(`${name} returns 127 from a helper that ends while the launcher handles a signal`, bounded, async t => {
+    test(`${name} relays a signal and returns the command's 127 when it inherits errexit`, bounded, async t => {
       const f = home(t);
-      f.env.PROOF = JSON.stringify(proof);
-      f.env.PATH = nodeShim(f.settings.cwd, refusedHelper(127, 'printf "%s" "$PROOF" >"$2"; i=0; while [ ! -e "$HOME/handling" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done'));
-      writeFileSync(f.file("node-shim/sleep"), '#!/bin/sh\n[ "$1" != 1 ] || : >"$HOME/handling"\nexec /bin/sleep "$@"\n', { mode: 0o755 });
-      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
-      await f.until(() => existsSync(f.receipt) && readFileSync(f.receipt, "utf8") === f.env.PROOF);
-      child.kill("SIGTERM");
+      f.env.SHELLOPTS = "errexit";
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", 'process.on("SIGINT",()=>process.exit(127));' + appendRun + holdUntil("release")]));
+      await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
+      child.kill("SIGINT");
       const { code, signal, errors } = await closed;
-      assert.deepEqual([code, signal, errors, f.runs()], [127, null, "", ""]);
+      assert.deepEqual([code, signal, errors, f.runs()], [127, null, "", "x"]);
     });
 
     test(`${name} runs a refused command once with the original input, arguments and environment`, bounded, async t => {
