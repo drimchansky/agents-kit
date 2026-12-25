@@ -41,6 +41,6 @@ SIGINT, SIGTERM or SIGHUP cancels the queued invocation, whether it goes to the 
 
 A fallback replaces the launcher process, so later signals reach it as in a direct launch. For a managed fallback, follow [direct cancellation](./direct-run.md#cancellation).
 
-A shell cannot catch a signal it inherited as ignored. A launcher that a script starts with `&` inherits SIGINT this way. SIGINT then cancels the invocation only when sent to the process group. One that arrives while the helper is still starting can be lost, and the command then runs in the queue. Under bash 3.2, a signal to the PID just before the launcher waits is relayed only once the helper ends.
+A shell cannot catch a signal it inherited as ignored. A launcher that a script starts with `&` inherits SIGINT this way. SIGINT then cancels the invocation only when sent to the process group. One that arrives before the helper has created its receipt can be lost, and the command then runs. Under bash 3.2, a signal to the PID just before the launcher waits is relayed only once the helper ends.
 
 SIGKILL sent to the launcher alone, as [direct cancellation](./direct-run.md#cancellation) does after three seconds, loses the status and leaves the queued invocation running.
