@@ -192,7 +192,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
         await f.until(() => existsSync(f.file("starting")));
         const end = performance.now() + 1000;
         do child.kill("SIGINT"); while (!existsSync(f.receipt) && performance.now() < end);
-        await f.until(() => existsSync(f.receipt) || child.exitCode !== null);
+        await f.until(() => existsSync(f.receipt) || child.exitCode !== null || child.signalCode !== null);
         writeFileSync(f.file("release"), "");
         const { code, signal } = await closed;
         assert.deepEqual([code, signal, f.runs(), existsSync(f.receipt)], [130, null, "", false]);
