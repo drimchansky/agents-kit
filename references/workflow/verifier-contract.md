@@ -12,7 +12,7 @@ For security claims, use defensive source and configuration analysis and existin
 
 ## Launch packet
 
-Require a named § *Consumers* caller, an absolute effective root, an assigned absolute scratch directory or `none (<reason>)`, and an explicit execution line from § *Posture*. Require the verification source and read target, numbered claims, and their supplied evidence verbatim, including evidence from earlier messages. For an unauthorized caller or a missing, ambiguous, or inconsistent required field, return a packet gap under § *The return* before investigating.
+Require a named § *Consumers* caller, an absolute effective root, an assigned absolute scratch directory or `none (<reason>)`, and an explicit execution line from § *Posture*. Require the verification source and read target, private sources or `none`, numbered claims, and their supplied evidence verbatim, including evidence from earlier messages. For an unauthorized caller or a missing, ambiguous, or inconsistent required field, return a packet gap under § *The return* before investigating.
 
 Use the packet's source and read instructions:
 
