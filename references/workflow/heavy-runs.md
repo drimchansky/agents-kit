@@ -1,8 +1,8 @@
 # Running heavy commands
 
-Queue every Nx command that targets multiple projects, even when `nx affected` or `nx run-many` selects named spec files. For example, queue `npx nx run-many -t e2e -p checkout-e2e account-e2e --spec='**/guest.cy.ts'`.
+Queue every Nx command that targets multiple projects, even when `nx affected` or `nx run-many` selects named spec files.
 
-Queue e2e runs that cover a whole project or more, such as `npx nx e2e checkout-e2e`. Run named spec files in one project directly, with or without a test-name filter. Examples include `npx nx e2e checkout-e2e --spec=src/e2e/guest.cy.ts` and, outside Nx, `npx playwright test e2e/guest.spec.ts --grep "saved card"` and `node --test tests/cart.test.ts`.
+Queue e2e runs that cover a whole project or more, such as `npx nx e2e checkout-e2e`. Run named spec files in one project directly, with or without a test-name filter. Examples include `npx nx e2e checkout-e2e --spec=src/e2e/guest.cy.ts` and, outside Nx, `npx playwright test e2e/guest.spec.ts --grep "saved card"` and `node --test tests/cart.test.ts`. Run servers and watchers directly, even for several projects, because a queued one keeps its place until you stop it.
 
 For background checks where [managed checks](./delegated-waiting.md#managed-background-checks) apply, follow their launch and collection. Direct means outside the queue. Keep each queued invocation inside a script on the heavy runner. Redirect the runner itself when the phase writes to a log.
 
