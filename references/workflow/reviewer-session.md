@@ -33,8 +33,8 @@ For sliced reviews, apply `./review-slices.md` § *Intake and recovery* before p
 After intake:
 
 - Adopt cited findings; re-derive or drop uncited ones. Before adopting a finding marked `not reproduced (<reason>)`, verify it against the object at any severity (`./agent-fanout.md` § *Merge contract*). Remove the mark on adoption, because the finding is then verified. If the object neither confirms nor refutes it, keep it in Findings with its severity and mark. It counts as unsettled under `../engineering/review.md` § *Approval Bar*, so it cannot disappear unrecorded. Pass Improvements through.
-- Spot-check only Critical/Major anchors against the object. Also spot-check each Critical/Major `Pre-existing` label against the merge-base and the diff (`../engineering/review.md` § *Pre-existing findings*). Remove the label when the merge-base lacks the defect or the diff reaches or worsens it. Remove it too when either check is unclear. Keep the finding's severity; pooled returns that disagree on a label leave the entry unlabeled. Use `git show <head-sha>:<path>` for Divergence paths; other Minor findings settle on citations.
-- Assign final verdicts and mark changed severities.
+- Spot-check only Critical/Major anchors against the object. Also spot-check each Critical/Major `Pre-existing` label against the merge-base and the diff (`../engineering/review.md` § *Pre-existing findings*). Remove the label unless both checks clearly support it. Keep the finding's severity; pooled returns that disagree on a label leave the entry unlabeled. Use `git show <head-sha>:<path>` for Divergence paths; other Minor findings settle on citations.
+- Assign final verdicts and mark changed severities. Lower or drop a cited Critical or Major only when cited evidence refutes its claim or severity.
 - Merge `-x` before finalizing findings (`./probe-cross-check.md`).
 
 Composites running `./verify-pipeline.md` § *The review phase* suppress these post-intake steps because their verify phase assigns each finding's verdict. Intake and the `Pre-existing` label spot-check still run.

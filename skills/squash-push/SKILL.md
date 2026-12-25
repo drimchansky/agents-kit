@@ -20,7 +20,7 @@ Resolve the base from the request or established PR/task context. The branch's t
 
 Resolve one push endpoint and one full destination ref, `refs/heads/BRANCH`, from the request, PR, or push configuration. Inspect push URLs and ref mappings; do not assume the fetch URL or local branch name is the destination. Ask if multiple destinations remain plausible.
 
-Read the destination directly from that endpoint and capture its full tip as `REMOTE_SHA`. Fetch that branch when needed to inspect its history. Require that tip to be an ancestor of the original local tip, or obtain explicit approval to replace identified remote-only commits. A confirmed absent branch uses an empty expected tip; connection or authentication failure does not prove absence.
+Read the destination directly from that endpoint and capture its full tip as `REMOTE_SHA`. Fetch that branch when needed to inspect its history. Require that tip in the branch's current or any pre-rebase history, or obtain explicit approval to replace identified remote-only commits. A confirmed absent branch uses an empty expected tip; connection or authentication failure does not prove absence.
 
 Capture the local branch ref, original tip `OLD_SHA`, original tree, boundary, endpoint, destination ref, and expected remote tip. Inspect `BOUNDARY_SHA..OLD_SHA`, including merges, and the aggregate diff. Zero commits ends without writing. One commit whose only parent is the boundary needs no rewrite; keep it and proceed to verification and push. Otherwise create one single-parent commit, including the final effects of merges.
 
