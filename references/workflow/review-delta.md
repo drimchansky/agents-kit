@@ -70,7 +70,7 @@ Every full or delta review of an open PR carries forward the authenticated login
 - **Send.** Send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line, whether or not its thread is resolved or its anchored lines changed.
 - **Verify.** The reviewer returns each sent finding as fixed, still present, or not a defect. The session checks each `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`, a single reviewer included. Every other sent finding counts as still present, including one a return omits or marks any other way.
 - **Pre-existing.** Drop a finding still present when `../engineering/review.md` § *Pre-existing findings* covers it at the current merge-base, as **Set** drops one already labeled. The defect can reach the base branch through another change, and the PR then no longer owns it. Keep the finding when that check is unclear.
-- **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread. When the review raised the same defect itself, matched as **Supersede** matches copies, keep the earlier finding. Keep the new entry too only if it is more severe and not labeled `Pre-existing`.
+- **Place.** When the review raised the same defect itself, matched as **Supersede** matches copies, keep only the earlier finding, at the higher severity unless the new entry is labeled `Pre-existing`. A finding still present re-enters **Findings** at its current anchor when its thread has `isResolved: true` or its severity rose. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread.
 - **Approval.** Both groups count as standing findings under `../engineering/review.md` § *Approval Bar* until withdrawn.
 
 ## Outside reports
@@ -87,9 +87,9 @@ The same reviews check each serious defect another login reported on the PR, as 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
 - A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Three kinds are whole-object findings:
-  - An `earlier findings:` item in **Findings**: a re-entered finding (§ *Earlier findings* **Place**) or an outside report.
+  - An `earlier findings:` item.
   - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
   - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
 - A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.
 
-Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both. **Still open** entries take no batch and no verdict.
+Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both.
