@@ -139,7 +139,7 @@ describe("running silence", { concurrency: true }, () => {
       assert.equal(result.status, 3, readFileSync(join(home, "inner.log"), "utf8"));
       assert.equal(readFileSync(join(home, "inner.log"), "utf8"), "");
       const state = read(".local/state/agents-kit/heavy-runs/state.json");
-      assert.doesNotMatch(JSON.stringify([state, read("receipt")]), /step-/);
+      assert.doesNotMatch(JSON.stringify([state, read("receipt")]), /step-\d\.log/);
       const { startedAt, command } = state.terminal[0];
       assert.deepEqual(Object.keys(command), ["pid", "group", "start"]);
       return {

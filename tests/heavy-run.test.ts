@@ -1485,7 +1485,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.equal(readFileSync(f.marker, "utf8"), "xx");
   });
 
-  test("a waiter discards windows measured before another reservation and stays queued while a reserved run has no confirmed start", bounded, async t => {
+  test("a waiter discards windows measured before another reservation", bounded, async t => {
     const f = fixture(t);
     const statePath = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const release = join(f.home, "release");
@@ -1533,7 +1533,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.deepEqual(admissions, { 1: "floor", 2: [0, 0], 3: [0, 0], 4: "floor" });
   });
 
-  test("a waiter behind three stored reservations stays queued until only one is left, counting a surviving command group", bounded, async t => {
+  test("a waiter behind three stored reservations stays queued until only one is left, counting a surviving command group, and a later one until that waiter's start is confirmed", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const wall = Date.now();
@@ -1553,7 +1553,8 @@ describe("concurrent", { concurrency: 18 }, () => {
       three: [[1, "running"], [2, "running"], [3, "cleanup"], [4, "waiting"]],
       two: [[2, "running"], [3, "cleanup"], [4, "waiting"]],
       waiter: "admitted",
-      code: 0
+      unstarted: [[4, "starting"], [5, "waiting"]],
+      codes: [0, 0]
     });
   });
 

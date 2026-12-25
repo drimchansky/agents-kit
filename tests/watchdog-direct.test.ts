@@ -310,6 +310,10 @@ describe("direct checks", { concurrency: 3 }, () => {
     });
   }
 
+  test("cancellation waits for the receipt of a queue caller it launched itself", async t => {
+    await cancelQueued(fixture(t), [], 137, [process.execPath, heavy, "run"]);
+  });
+
   test("escalation spares the queue caller but stops a resistant leader and its late cleanup", async t => {
     const home = fixture(t);
     await cancelQueued(home, [process.execPath, script("./fixtures/watchdog/direct.ts"), "mixed"], 137);
@@ -336,10 +340,10 @@ describe("direct checks", { concurrency: 3 }, () => {
     assert.ok(!existsSync(file("survived")));
   });
 
-  async function cancelQueued({ file, options, read }: ReturnType<typeof fixture>, wrapper: string[], status: number) {
+  async function cancelQueued({ file, options, read }: ReturnType<typeof fixture>, wrapper: string[], status: number, queue = ["/bin/sh", script("../scripts/heavy-launch.sh")]) {
     const worker = 'process.on("SIGTERM",()=>{});require("node:fs").writeFileSync("ready","");setTimeout(()=>{},10000)';
     const env = { ...options.env, PATH: dirname(process.execPath) + delimiter + options.env.PATH };
-    const launcher = spawn(process.execPath, [direct, "--", ...wrapper, "/bin/sh", script("../scripts/heavy-launch.sh"),
+    const launcher = spawn(process.execPath, [direct, "--", ...wrapper, ...queue,
       "--label", "nested", "--receipt", file("receipt"), "--", process.execPath, "-e", worker],
       { ...options, env, stdio: ["pipe", "pipe", "pipe", "ipc"], killSignal: "SIGKILL" });
     const exited = once(launcher, "exit");

@@ -15,7 +15,7 @@ const pause = () => delay(10, undefined, { signal: lapse });
 let tick = 0;
 let peak = 0;
 const time = () => ({ wall: base.wall + 5000 * tick, mono: base.mono + 5000 * tick });
-const queue = (label: string, argv: string[]) => {
+const queue = (label: string, argv: string[], permit?: Promise<void>) => {
   queued.add(label);
   return run({ label, receipt: join(homedir(), label + ".json"), argv }, {
     timing: {
@@ -24,7 +24,9 @@ const queue = (label: string, argv: string[]) => {
       wait: () => new Promise<void>(resolve => pending.set(label, resolve))
     },
     barrier: async stage => {
-      if (stage === "ready") queued.delete(label);
+      if (stage !== "ready") return;
+      queued.delete(label);
+      await permit;
     }
   }).finally(() => queued.delete(label));
 };
@@ -84,7 +86,8 @@ if (mode === "simultaneous") {
     retainTerminal(state, run, "finished", time().wall);
     replaceJson(stateFile, state);
   };
-  const code = queue("waiter", hold);
+  let permit = () => {};
+  const code = queue("waiter", hold, new Promise<void>(resolve => permit = resolve));
   const three = await settle();
   end(1);
   for (let steps = 0; steps < 4; steps++) await step();
@@ -93,5 +96,12 @@ if (mode === "simultaneous") {
   await step();
   const waiter = queued.has("waiter") ? "queued" : "admitted";
   while (queued.has("waiter")) await step();
-  process.stdout.write(JSON.stringify({ three, two, waiter, code: await code }));
+  const later = queue("later", hold);
+  await parked();
+  end(3);
+  for (let steps = 0; steps < 4; steps++) await step();
+  const unstarted = phases();
+  permit();
+  while (queued.has("later")) await step();
+  process.stdout.write(JSON.stringify({ three, two, waiter, unstarted, codes: await Promise.all([code, later]) }));
 }
