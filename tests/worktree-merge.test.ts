@@ -4925,6 +4925,36 @@ test("verify refuses a manifest whose bytes changed while its content did not", 
   assert.match((await verify(2)).stderr, /not written for these manifest bytes/);
 });
 
+test("supplement and verify take the manifest's digest from the bytes they parsed", async () => {
+  const { dir, tree, manifest, supplement } = await supplementCase();
+  const saved = readFileSync(manifest);
+  const replacing = withFilesystemHook(dir, `
+const { readFileSync, writeFileSync } = fs;
+fs.readFileSync = (path, ...args) => {
+  const read = readFileSync(path, ...args);
+  if (path === ${JSON.stringify(manifest)}) writeFileSync(path, ${JSON.stringify(`${saved}\n`)});
+  return read;
+};
+`);
+  const out = join(dir, "replaced.json");
+  await run(0, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"], replacing);
+  assert.strictEqual(JSON.parse(readFileSync(out, "utf8")).manifest, createHash("sha256").update(saved).digest("hex"));
+  writeFileSync(manifest, saved);
+  await run(0, ["verify", tree, "--baseline", manifest, "--supplement", supplement], replacing);
+});
+
+test("supplement refuses to write over its manifest", async () => {
+  const { dir, tree, manifest } = await supplementCase();
+  const saved = readFileSync(manifest);
+  const alias = join(dir, "alias.json");
+  symlinkSync(manifest, alias);
+  for (const out of [manifest, alias]) {
+    const refused = await run(2, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"]);
+    assert.strictEqual(refused.stderr, `--out is the manifest: ${out}\n`);
+    assert.deepStrictEqual(readFileSync(manifest), saved);
+  }
+});
+
 test("verify applies the exclusions the supplement recorded, including output that did not exist yet", async () => {
   const { dir, tree, manifest, verify } = await supplementCase("./node_modules/.cache/", "dist");
   write(join(tree, "node_modules", ".cache", "state"), "tool output\n");
@@ -5014,12 +5044,13 @@ fs.${reader} = (path, ...args) => {
 });
 
 test("verify refuses a path whose type or mode changed during the walk", { timeout: 60_000 }, async () => {
-  for (const [reader, read, target, replace] of [
-    ["openSync", "local.env", "local.env", "symlinkSync(aside, target)"],
-    ["readdirSync", "node_modules/dep", "node_modules/dep", "symlinkSync(aside, target)"],
-    ["openSync", "local.env", "local.env", 'execFileSync("mkfifo", [target])'],
-    ["openSync", "local.env", "local.env", 'writeFileSync(target, "SECRET=1\\n", { mode: 0o600 })'],
-    ["lstatSync", "node_modules/dep/index.js", "node_modules/dep", 'writeFileSync(target, "")'],
+  const changed = "its type or mode changed during the walk\n";
+  for (const [reader, read, target, replace, reason] of [
+    ["openSync", "local.env", "local.env", "symlinkSync(aside, target)", "ELOOP: "],
+    ["readdirSync", "node_modules/dep", "node_modules/dep", "symlinkSync(aside, target)", changed],
+    ["openSync", "local.env", "local.env", 'execFileSync("mkfifo", [target])', changed],
+    ["openSync", "local.env", "local.env", 'writeFileSync(target, "SECRET=1\\n", { mode: 0o600 })', changed],
+    ["lstatSync", "node_modules/dep/index.js", "node_modules/dep", 'writeFileSync(target, "")', changed],
   ] as const) {
     const { dir, tree, manifest, supplement } = await supplementCase();
     const full = join(tree, target);
@@ -5039,7 +5070,7 @@ fs.${reader} = (path, ...args) => {
 };
 `);
     const refused = await run(2, ["verify", tree, "--baseline", manifest, "--supplement", supplement], swapped);
-    assert.strictEqual(refused.stderr, `cannot measure ${full}: its type or mode changed during the walk\n`);
+    assert.ok(refused.stderr.startsWith(`cannot measure ${full}: ${reason}`), refused.stderr);
   }
 });
 

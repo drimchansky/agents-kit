@@ -211,9 +211,9 @@ function suffixInTree(dir: string, rootId: string): string | undefined {
   }
 }
 
-function isAncestorLink(path: string, ancestors: ReadonlySet<string>): boolean {
+function hasIdentity(path: string, identities: ReadonlySet<string>): boolean {
   try {
-    return ancestors.has(statIdentity(path));
+    return identities.has(statIdentity(path));
   } catch {
     return false;
   }
@@ -401,16 +401,18 @@ function validOmittedEntry(entry: OmittedEntry): boolean {
   return ["d", "p", "s", "c", "b"].includes(entry.t);
 }
 
-function parseJsonFile(file: string, role: string): unknown {
+function parseJsonFile(file: string, role: string): { readonly value: unknown; readonly digest: string } {
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
+    const bytes = readFileSync(file);
+    return { value: JSON.parse(bytes.toString("utf8")), digest: createHash("sha256").update(bytes).digest("hex") };
   } catch (error) {
     unrunnable(`cannot read ${role} ${file}: ${(error as Error).message}`);
   }
 }
 
-function readManifest(file: string): Manifest {
-  const manifest = parseJsonFile(file, "manifest") as Manifest;
+function readManifest(file: string): { readonly manifest: Manifest; readonly digest: string } {
+  const { value, digest } = parseJsonFile(file, "manifest");
+  const manifest = value as Manifest;
   if (
     manifest?.version !== MANIFEST_VERSION ||
     typeof manifest.root !== "string" ||
@@ -423,17 +425,17 @@ function readManifest(file: string): Manifest {
   ) {
     unrunnable(`not a worktree-merge manifest: ${file} — recapture the baseline with version ${MANIFEST_VERSION}`);
   }
-  return { ...manifest, entries: entryDictionary(Object.entries(manifest.entries)) };
+  return { manifest: { ...manifest, entries: entryDictionary(Object.entries(manifest.entries)) }, digest };
 }
 
-function readManifestOf(root: string, file: string): Manifest {
-  const manifest = readManifest(file);
-  if (manifest.root !== root) unrunnable(`the manifest measured ${manifest.root}, not ${root}`);
-  return manifest;
+function readManifestOf(root: string, file: string): ReturnType<typeof readManifest> {
+  const read = readManifest(file);
+  if (read.manifest.root !== root) unrunnable(`the manifest measured ${read.manifest.root}, not ${root}`);
+  return read;
 }
 
 function readSupplement(file: string): Supplement {
-  const supplement = parseJsonFile(file, "supplement") as Supplement;
+  const supplement = parseJsonFile(file, "supplement").value as Supplement;
   if (
     supplement?.version !== SUPPLEMENT_VERSION ||
     typeof supplement.manifest !== "string" ||
@@ -543,7 +545,7 @@ function cmdCheck(
   prunes: readonly string[],
   out: string | undefined,
 ): string[] {
-  const reference = readManifest(manifestFile);
+  const { manifest: reference } = readManifest(manifestFile);
   const checked = checkWorktree(canonical(worktree), reference, surfaces, prunes);
   if (checked.escapes.length > 0) {
     process.stdout.write(`${checked.lines.join("\n")}\n`);
@@ -564,7 +566,7 @@ function cmdCheck(
 }
 
 function fileDigest(path: string): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     const hash = createHash("sha256");
     const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
@@ -642,11 +644,12 @@ function omittedEntries(root: string, manifest: Manifest, excludes: readonly str
 
 function cmdSupplement(tree: string, manifestFile: string, out: string, rawExcludes: readonly string[]): string[] {
   const root = canonical(tree);
-  const manifest = readManifestOf(root, manifestFile);
+  const { manifest, digest } = readManifestOf(root, manifestFile);
+  if (hasIdentity(resolve(out), new Set([statIdentity(manifestFile)]))) unrunnable(`--out is the manifest: ${resolve(out)}`);
   const excludes = rawExcludes.map((exclude) => normalizePrune(exclude, root, "exclude"));
   const supplement: Supplement = {
     version: SUPPLEMENT_VERSION,
-    manifest: fileDigest(manifestFile),
+    manifest: digest,
     excludes,
     entries: omittedEntries(root, manifest, excludes),
   };
@@ -662,9 +665,9 @@ function leadsOnlyToExclusions(path: string, entries: Record<string, OmittedEntr
 
 function cmdVerify(tree: string, manifestFile: string, supplementFile: string): string[] {
   const root = canonical(tree);
-  const manifest = readManifestOf(root, manifestFile);
+  const { manifest, digest } = readManifestOf(root, manifestFile);
   const supplement = readSupplement(supplementFile);
-  if (supplement.manifest !== fileDigest(manifestFile)) {
+  if (supplement.manifest !== digest) {
     unrunnable(`the supplement was not written for these manifest bytes: ${supplementFile}`);
   }
   const current = omittedEntries(root, manifest, supplement.excludes);
@@ -903,7 +906,7 @@ function expandLink(walk: LinkWalk, path: string): string | undefined {
 }
 
 function isAncestorStep(walk: LinkWalk, path: string): boolean {
-  return walk.rootAncestors.has(statIdentity(walk.parent)) && isAncestorLink(path, walk.rootAncestors);
+  return walk.rootAncestors.has(statIdentity(walk.parent)) && hasIdentity(path, walk.rootAncestors);
 }
 
 function enterDirectory(walk: LinkWalk, path: string, part: string, isFinalParent: boolean): void {
@@ -1450,7 +1453,7 @@ function writeReceipt(
 }
 
 function cmdApply({ worktree, manifestFile, into, surfaces, receiptFile, prunes, sharedPaths }: ApplyOptions): string[] {
-  const manifest = readManifest(manifestFile);
+  const { manifest } = readManifest(manifestFile);
   const { from, shared } = applyTargets(worktree, into, manifest);
   const physicalRoot = realpathSync.native(shared);
   const targets: ApplyTargets = { from, shared, receiptPath: resolve(receiptFile) };
@@ -1626,7 +1629,7 @@ function cmdIndex(tree: string, manifestFile: string, bases: readonly string[]):
   const root = canonical(tree);
   const top = checkoutHolding(root);
   if (top === undefined || canonical(top) !== root) unrunnable(`${root} is not the top level of a Git checkout`);
-  const manifest = readManifestOf(root, manifestFile);
+  const { manifest } = readManifestOf(root, manifestFile);
   if (!manifest.gitignore) unrunnable(`the manifest measured ${root} without its git-ignore filter`);
 
   const format = gitBytes(root, ["rev-parse", "--show-object-format"]).toString("utf8").trim();
