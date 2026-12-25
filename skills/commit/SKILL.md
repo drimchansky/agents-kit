@@ -114,7 +114,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     - **The helper's proof.** `node <kit-root>/scripts/worktree-merge.ts index <tree> --baseline <manifest> --base HEAD` exits 0, `<tree>` being the repository's top level. This compares full live file permissions with the manifest and Git modes with the index. Before the first commit, pass no `--base`. In amend mode, also pass `--base HEAD^1` where HEAD has a parent.
       CLI contract: `./references/scripts/worktree-merge.md`. <!-- cold -->
 
-    On any other outcome, or with the helper unavailable, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `dependents left to CI` or `narrowed by project declaration` line.
+    On any other outcome, with the helper unavailable, or when the branch or its PR's target changed after a boundary left dependents to CI, reuse covers nothing. Record the reuse in step 5 as `reused boundary <manifest>`, with that boundary's commands and scopes, and any `dependents left to CI` or `narrowed by project declaration` line.
 
     A caller's boundary may carry a command `not run in-session`. Honor the caller's empty selections and deferrals while the proof holds. Never count them as passing checks.
 
