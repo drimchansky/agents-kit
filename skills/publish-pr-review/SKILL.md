@@ -47,8 +47,8 @@ Publishes one review from this session's upstream review. Git writes include the
      Coverage: <PR changes | PR changes since <prev-head> | commit range>; base <merge-base>; head <reviewed-head>
      Published: <selected cumulative tiers>; <N> inline, <M> in the body
      [Unsettled: <count> Critical/Major not posted]
-     [Ignored failing checks: <check>[, <check>…]]
-     [Ignored checks pending when CI was read: <check>[, <check>…]]
+     [Ignored failing checks: `<check>`[, `<check>`…]]
+     [Ignored checks pending when CI was read: `<check>`[, `<check>`…]]
      [Target: <JSON string>]
      [Approval: <automatic | user-directed> (risk <tier>)]
      ```
@@ -57,7 +57,7 @@ Publishes one review from this session's upstream review. Git writes include the
 
      Add the `Unsettled:` line only when step 1 skipped an unsettled entry, with `<count>` counting those entries. The line keeps the review out of the coverage chain (`./references/workflow/review-delta.md` § *Coverage chain*).
 
-     For PR-form and loop reviews, retain the `ignored failing checks` array from **Review pass** or the loop's latest **CI snapshot**, respectively. For loop reviews, also retain that snapshot's `ignored pending checks` array. Require each retained array and the run's `review.ignoredChecks` to be arrays of nonempty strings. Stop if any is missing or invalid, or any retained name falls outside the run's list. Add `Ignored failing checks:` and `Ignored checks pending when CI was read:` each only for a nonempty array, joining names in source order with `, `.
+     For PR-form and loop reviews, retain the `ignored failing checks` array from **Review pass** or the loop's latest **CI snapshot**, respectively. For loop reviews, also retain that snapshot's `ignored pending checks` array. Require each retained array and the run's `review.ignoredChecks` to be arrays of nonempty strings. Stop if any is missing or invalid, or any retained name falls outside the run's list. Add `Ignored failing checks:` and `Ignored checks pending when CI was read:` each only for a nonempty array, with names as inline code in source order.
 
      Include `Target:` exactly once only for branch approvals, including own-PR COMMENT. Encode the reviewed `baseRefName` from **Review pass** or the loop's Sync as a JSON string.
 
