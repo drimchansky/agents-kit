@@ -24,7 +24,7 @@
 - Resolve permitted side effects and cleanup from the request and established authorization before acting.
 - Check whether an action completed before retrying it; avoid repeating submissions or transactions.
 - When verifying UI, check console errors and failed network requests where the integration exposes them.
-- Record the page, viewport, and state of each screenshot used as evidence. Save it to a file only when asked.
+- Record the page, viewport, state, and observed result of each evidence screenshot. Save it to a file only when asked.
 
 ## Regressions in the user's session
 
