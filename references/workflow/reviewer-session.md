@@ -49,7 +49,7 @@ Read the adapter's model pin for launch announcements, `Review pass:`, and `Revi
 
 The Claude and Codex adapters inherit the parent session's permissions; the Codex adapter omits sandbox, approval, and network overrides. The Antigravity adapter declares `tools` (`read_file`, `run_command`), since omitting `tools` defaults to `[]` and withholds `run_command`. It omits `commandExecutionPolicy`, whose documented default is `sandbox`, so parent command-approval rules govern execution. Verification writes require permission from the parent; the reviewer's no-edit posture still applies.
 
-Unresolved pins in a `setup.ts` install require user retuning in the installed definition and removal of its sibling `.agents-kit-reviewer` marker (`./executor-routing.md` § *Write-mode engine registry*). A plugin install has no durable retune: each update replaces its cached definition. Report and fall back inline; make no installation edits. Before launching the bare name `reviewer`, search for another definition as in `./verifier-session.md` § *Native launch*, and launch nothing on a match.
+Unresolved pins in a `setup.ts` install require user retuning in the installed definition and removal of its sibling `.agents-kit-reviewer` marker (`./executor-routing.md` § *Write-mode engine registry*). A plugin install has no durable retune: each update replaces its cached definition. Report and fall back inline; make no installation edits. Launch the bare name `reviewer` only when the installed definition cites `reviewer-contract.md` and no other definition matches, searching as in `./verifier-session.md` § *Native launch*.
 
 ## Degrade rule
 
