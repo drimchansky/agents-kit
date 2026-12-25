@@ -166,5 +166,5 @@ Use a bare slug only where `./references/workflow/task-layout.md` § *One task, 
 - Route other stale tasks to `/resume-task <slug>`. For started-in-backlog, activate with `mv` under `./references/workflow/task-backlog.md` if work is underway, otherwise repair lifecycle.
 - Hand-rename duplicate slugs and repoint citations. Hand-rename or relocate nested-task content to restore discovery. Resolve judgment folders manually; remove strays only after confirmation.
 - Have the user land dirty/unpushed work in non-removable husks and rerun maintenance; force neither removal command.
-- For a husk refused for its path, have the user confirm that nothing still uses it. They then remove it with the program that made it or with `git worktree remove <path>`. Rerunning maintenance offers to delete its branch when a task records it.
+- For a husk refused for its path, have the user confirm that nothing still uses it and that it holds no dirty or unpushed work or local-only permission change. They then remove it with the program that made it or `git worktree remove <path>`.
 - For a husk with the missing-PR-head refusal, have the user fetch `refs/pull/<n>/head` and rerun maintenance (`./references/workflow/task-delivery-edges.md` § *Removal*). <!-- cold -->
