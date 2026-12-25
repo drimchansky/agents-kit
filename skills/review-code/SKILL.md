@@ -193,7 +193,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
 - **Divergence:** combine the reviewers' and session's records per `./references/engineering/review.md` § *Verification Scripts*, including any uncertainty. Include Setup's index-versus-head record on a `paths` object. On the PR form it is `None` under `./references/workflow/pr-checkout.md` § *PR checkout*.
 - **Cross-check** (only with `-x`): the `Cross-check:` outcome line per `./references/workflow/probe-cross-check.md`, with its coverage segment above one probe. <!-- cold -->
 - **Improvements** (optional): non-blocking suggestions; on a delegated pass the return's `Improvements`, passed through.
-- **Inaccessible context** (only if any): what `./references/workflow/reviewer-contract.md` § *The return* defines, Setup's own reads included, and which findings, **Still open** ones too, might shift if the user supplies it. First recheck them against any source the session may open. Include any failed read that left outside reports and your earlier findings unchecked.
+- **Inaccessible context** (only if any): what `./references/workflow/reviewer-contract.md` § *The return* defines, Setup's own reads included, and which findings, **Still open** ones too, might shift in a new `/review-code` run that names the source. Include any failed read that left outside reports and your earlier findings unchecked.
 
 End with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
