@@ -61,7 +61,7 @@ The worker cannot see this chat, so its brief gives:
 
 ## Worker
 
-- **Make the writes the brief lists without asking again.** They already have the user's permission under `./skill-conventions.md` § *The invocation gate*. When a skill needs the user's typed command, the quoted command serves. Open a manual-only skill such as `implement` by reading its `SKILL.md`, because the skill tool refuses it.
+- **Make the writes the brief lists.** They already have the user's permission under `./skill-conventions.md` § *The invocation gate*. When a skill needs the user's typed command, the quoted command serves. Open a manual-only skill such as `implement` by reading its `SKILL.md`, because the skill tool refuses it.
 - **Ask your coordinator before any other write**, even one the task seems to need. Do the listed work first where it does not depend on the answer.
 - **Send every question to your coordinator** through the orchestrator, including one a skill puts in a dialog. When the brief quotes only plain words for a confirm-gated skill, send that skill's proposal and wait where its `SKILL.md` does, even if the brief lists its writes. Open no question dialog, because the user is not watching this session. Send the options, trade-offs, and recommendation, plus any output the user needs in order to answer.
 - **Launch the skill's own agents only when the brief allows them.** Then they are part of the task, even where the orchestrator tells workers to start no helpers unasked. Otherwise do their work yourself where the skill permits, and say so in the report.
