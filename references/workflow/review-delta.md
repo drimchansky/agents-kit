@@ -75,11 +75,10 @@ Every full or delta review of an open PR carries forward the authenticated login
 
 ## Outside reports
 
-The same reviews check other logins' open reports as candidate findings.
+As candidate findings, the same reviews check each unresolved thread that another login opened.
 
-- **Set.** Take each unresolved thread whose first comment another login wrote. Leave out review bodies and general PR comments, which have no resolved state.
 - **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one outside the PR's changed files and their blast radius, because the PR does not own it.
-- **Check.** Mark each report `outside report by <login>`, which keeps it from being posted, and send it in the packet's `earlier findings:` line. Drop it as **Verify** drops a finding, where `not reproduced` counts as a missing answer. Otherwise it joins **Findings** at the highest severity returned. Label it where `../engineering/review.md` § *Pre-existing findings* covers it, and mark it `not reproduced (<reason>)` when no check settled it (`./reviewer-session.md` § *The settle*).
+- **Check.** Mark each report `outside report by <login>`, link its thread, and send it in the packet's `earlier findings:` line. Drop it as **Verify** drops a finding, where `not reproduced` counts as a missing answer. Otherwise it joins **Findings** at the highest severity returned. Never merge it with the review's or an `-x` probe's own entry, because only that one is posted. Label it where `../engineering/review.md` § *Pre-existing findings* covers it, and mark it `not reproduced (<reason>)` when no check settled it (`./reviewer-session.md` § *The settle*).
 
 ## Verifier batches
 
