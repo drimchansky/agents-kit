@@ -11,7 +11,7 @@ argument-hint: '[what to implement] [-e [native|codex|claude] [model] [effort] (
 
 Implement framed changes and report in chat. Write only work products, parallel-batch merge evidence under `~/.local/state/agents-kit/implement/`, and the user's settled decisions about the session's task. Run each item inline or delegated under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
 
-When the user settles such a decision, save it as `./references/workflow/task-writes.md` directs outside a skill. <!-- cold -->
+When the user settles such a decision, save only that decision under `./references/workflow/task-writes.md`, because `implement-task` tracks progress. <!-- cold -->
 
 Make no Git mutation except these transient coordinator-managed Git worktrees.
 
