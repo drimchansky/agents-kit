@@ -1,6 +1,6 @@
 ---
 name: implement-task
-description: Use when asked to implement, execute, run, or carry out a task's plan from a task folder, canonically under `.agents/tasks/`. Takes a task folder path, or the current task when one is already in context.
+description: Use when asked to implement, execute, run, or carry out a task or its plan from a task folder, canonically under `.agents/tasks/`. Takes a task folder path, or the current task when one is already in context.
 argument-hint: "[task slug or path; defaults to the session's task] [step by step] [-e [native|codex|claude] [model] [effort] (e.g. -e opus xhigh)]"
 ---
 
