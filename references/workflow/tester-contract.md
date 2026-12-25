@@ -139,7 +139,7 @@ Record accepted tester evidence in the [step's evidence entry](./task-history.md
 
 For engineering `fix-findings` work, assess each settled Auto or picked fix under § *Coordinator selection*, whether the user or the run picked it.
 Resolve test and fixture paths through that skill's existing Auto/Ask and chosen-option boundaries before launching a tester.
-Its established decisions name the other findings, marked and anchored as in the fix packet (`./executor-coordinator.md` § *Bindings*).
+Its established decisions name the findings the run will not fix, with the anchors from the fix packet (`./executor-coordinator.md` § *Bindings*).
 A selected pass authorizes no excluded finding, new fix option, or outside-surface test edit.
 Run the pass after the fix's immediate outcome proof. For a parallel batch, wait for incorporation and worktree cleanup first.
 

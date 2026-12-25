@@ -69,7 +69,7 @@ Use the task already established in this session only when one of these proves o
 - The review started on the task folder.
 - The reviewed document is the task's deliverable or a path named in its plan.
 
-Without proof, fix the work without writing any task file. With proof, identify the folder before proposing the run. Check the plan Status without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
+Without proof, fix the work without writing any task file. With proof, read the plan Status and any inherited `GROUP_CONTEXT.md` before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
 
 ## The Gate: Auto vs Ask
 
@@ -81,12 +81,13 @@ Classify by verdict or bucket, ignoring any `verified inline (…)` mark, includ
 
 **Withdrawn and Inconclusive findings are never edited.** Put them in Untouched with their verdict. Apply a fix without asking only when it meets an Auto tier or the run picks it under **Choice mode** below:
 
-- **Auto, verified:** a verified finding whose fix is a targeted change confined to reviewed files, with no new dependency, public API, or behavior change beyond its criterion. Judge public API by `./references/engineering/rules.md` § *Significant technical impact*. A fix that changes behavior qualifies. Use this option by default.
+- **Auto, verified:** a verified finding whose fix is a targeted change confined to reviewed files, with no new dependency, public API, or behavior change beyond the finding. Judge public API by `./references/engineering/rules.md` § *Significant technical impact*. A fix that changes behavior qualifies. Use this option by default.
 - **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is a targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review.md` § *Risk*. Exclude any `Unverified (out of verify scope)` or earlier `Unverified (out of probe scope)` verdict, with or without its ` — candidate never settled` suffix.
-- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Route a fix that conflicts with a `## Decisions` line or project decision here, without a recommendation. Also route findings here when viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
+- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Route a fix that conflicts with a settled task, group or project decision here, without a recommendation. Also route findings here when viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
 
 A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming*, with the reviewed files as the area in scope.
 
+When fixing a verified finding without asking, extend it and its fix to the problem's other states, callers and copies in the reviewed files that no other finding reports.
 Route a consequential change in a document's claim, decision, or intended audience to Ask, even when its wording looks simple (`../../CORE_RULES.md` § *Ask Before Assuming*).
 Route every test edit, including low-risk edits, to Ask unless its finding is verified.
 Route a fix to Ask if a known prerequisite is already addressed or Withdrawn. A pick still requires the prerequisite check in § *Content baseline and immediate outcomes*.
@@ -122,7 +123,7 @@ Assess selected engineering testing under `./references/workflow/tester-contract
 
 Use `./references/workflow/execution-loop.md` with these bindings:
 
-- **Source:** one finding and its Auto or picked option. Its criterion is that the named problem no longer reproduces, checked against the finding's evidence. Include other states, callers and copies in the reviewed files that no other finding covers. Skip cases the picked option leaves out. Use the supplied root cause and reproduction path when present. Run each applicable unit-outcome tier (`./references/workflow/execution-loop.md` § *Two verification tiers*). Documentation checks include applicable claim checks and a whole-deliverable link sweep (`./references/documentation/verification.md` § *Unit outcome — every unit*).
+- **Source:** one finding and its Auto or picked option. Its criterion is that the named problem no longer reproduces, checked against the finding's evidence. Use the supplied root cause and reproduction path when present. Run each applicable unit-outcome tier (`./references/workflow/execution-loop.md` § *Two verification tiers*). Documentation checks include applicable claim checks and a whole-deliverable link sweep (`./references/documentation/verification.md` § *Unit outcome — every unit*).
 - **Record:** the chat report in § *Output* and any landed commits (§ *Batch commits*). After § *Batch commits*, the coordinator records the outcome for a proven task under § *Task record*. Keep task bookkeeping outside executor packets and fix commits.
 - **Blocked:** restore an immediate failure's pre-fix state and report `fix failed (reverted): <reason>`. A pending impactful choice restores the same way and lists the finding Awaiting decision (§ *Content baseline and immediate outcomes*). Final-outcome failures use `./references/workflow/fix-findings-recovery.md` § *Dependency-safe recovery*. Independent findings may continue after recovery.
 - **Acceptance:** re-read every selected finding against the live tree and place it in exactly one report bucket. For code fixes, apply `./references/engineering/acceptance-gate.md` to affected deployable targets independently of the finding wording. A green local fix remains retained and eligible for its authorized batch commit while live delivery is pending; report local proof and pending delivery separately, without claiming overall completion.
