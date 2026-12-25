@@ -4,7 +4,7 @@
 
 A background command can hang without a completion notice, so watch every one you await: [managed checks](#managed-background-checks) where they apply, else the [manual watch](#manual-watch). Continue independent work, then receive the launch notification or collect the same session through [the host](#per-host-primitives). The exit status and output show how a command ended, so collect both before interpreting results under the launching contract.
 
-At each check-in while work remains, give one line per launch: launched, still running, silent or collected. After readiness, mark servers and other processes you stop yourself `still running and ready`. Shorter quiet is normal, so report a watched command still running until a full silence interval passes. Then give `⚠️ Silent since <time>` and the last output or progress-log line, or `none yet`. Use the measured start of silence, even for delayed notices.
+At each check-in while work remains, give one line per launch: launched, still running, silent or collected. After readiness, mark servers and other processes you stop yourself `still running and ready`. Report a watched command still running until a full silence interval passes, then give `⚠️ Silent since <time>` and the last output or progress-log line, or `none yet`. Use the measured start of silence, even for delayed notices.
 
 On Claude Code, base every check-in and status answer on output age, because a notice can be lost and an old line can read like progress. Read the clock with the modification time of the output file and each progress log. Give the time of the last change, or count from launch while there is no output.
 
@@ -14,11 +14,13 @@ Queue time is never silence. When a command that queues a run, directly or insid
 - Otherwise — count silence from the latest of `startedAt`, `endedAt` and the last output.
 - `status` failed twice — report the phase as unconfirmed with the last output time.
 
+A queued CI run or deploy may never start, so make its wait return after 10 minutes in the queue. Before waiting again, tell the user and offer work that doesn't need the result, such as testing the same commit locally.
+
 Without a listed host surface or watch tool, run commands awaited through exit in the foreground at the scheduled launch point. Honor stricter launch contracts and permission denials. Collect normally any the host backgrounds anyway. Report each missing watch to the launching contract as a gap and mark the command `still running, watch missing`. Keep collecting it, since it may still finish: a gap never authorizes a repeat.
 
 ## What is not a wait
 
-A wait must end however the command does: its exit status reports a crash and its silence watch a possible hang. Before waiting on a command or condition, name those signals and any condition's producer, or don't arm the wait. Collecting a command whose watch went missing stays allowed once that gap is [reported](#how-to-wait). Never block on foreground `sleep`; watch conditions in the background. Reject an `until` loop or `grep` for a path or marker the command never writes. Pair a success marker with the silence watch and collect the exit status even on failure.
+A wait must end however the command does: its exit status reports a crash and its silence watch a possible hang. Before waiting on a command or condition, name those signals and any condition's producer, or don't arm the wait. Never block on foreground `sleep`; watch conditions in the background. Pair a success marker with the silence watch and collect the exit status even on failure.
 
 ## Per-host primitives
 
@@ -83,7 +85,7 @@ Report observation or collection failures, missing or disabled hooks and ambiguo
 
 ### Manual watch
 
-Use for servers and commands managed checks don't cover. Arm before ending a turn to await a background command, and watch output and every progress log through collection or stop. Servers and other processes you stop yourself run until stopped, so never run them in the foreground; watch them from launch until ready. Don't launch them unwatched. If their watch goes missing before readiness, [stop them](#per-host-primitives).
+Use for servers and commands managed checks don't cover. Arm before ending a turn to await a background command, and watch output and every progress log through collection or stop. Servers and other processes you stop yourself run until stopped, so never run them in the foreground; watch them from launch until ready. If their watch goes missing before readiness, [stop them](#per-host-primitives).
 
 Measure silence from launch or the latest output or log change, whichever is later, counting absent logs as unchanged. Notify once per full five-minute interval. State a longer interval at launch only for known longer quiet periods. A deadline alone doesn't extend it when a step can block past it. An unavailable, denied, failed or prematurely ended watch counts as [missing](#how-to-wait): report that gap instead of re-arming.
 
