@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -8,6 +9,7 @@ import {
   fchmodSync,
   fstatSync,
   fsyncSync,
+  ftruncateSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -16,6 +18,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  readSync,
   realpathSync,
   renameSync,
   rmdirSync,
@@ -24,12 +27,15 @@ import {
   symlinkSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
 const ALWAYS_PRUNED = new Set([".git", "node_modules"]);
 const MANIFEST_VERSION = 3;
 const RECEIPT_VERSION = 2;
+const SUPPLEMENT_VERSION = 1;
+const HASH_CHUNK_BYTES = 1 << 16;
 const PERMISSION_MASK = 0o7777;
 const OWNER_EXEC = 0o100;
 const SYMLINK_EXPANSION_LIMIT = 256;
@@ -41,19 +47,27 @@ const USAGE = [
   "       node scripts/worktree-merge.ts remove <worktree> --receipt <file>",
   "       node scripts/worktree-merge.ts discard <worktree>",
   "       node scripts/worktree-merge.ts index <tree> --baseline <manifest> [--base <rev>]...",
+  "       node scripts/worktree-merge.ts supplement <tree> --baseline <manifest> --out <supplement> [--exclude <path>]...",
+  "       node scripts/worktree-merge.ts verify <tree> --baseline <manifest> --supplement <supplement>",
 ].join("\n");
 
 type FileEntry = { readonly t: "f"; readonly h: string; readonly mode: number };
 type LinkEntry = { readonly t: "l"; readonly d: string };
 type Entry = FileEntry | LinkEntry;
 
-function entryDictionary(pairs: Iterable<readonly [string, Entry]>): Record<string, Entry> {
-  const entries: Record<string, Entry> = Object.create(null);
+interface OmittedEntry {
+  readonly t: "f" | "l" | "d" | "p" | "s" | "c" | "b";
+  readonly mode: number;
+  readonly h?: string;
+}
+
+function entryDictionary<T = Entry>(pairs: Iterable<readonly [string, T]>): Record<string, T> {
+  const entries: Record<string, T> = Object.create(null);
   for (const [path, entry] of pairs) entries[path] = entry;
   return entries;
 }
 
-function ownEntry(entries: Record<string, Entry>, path: string): Entry | undefined {
+function ownEntry<T>(entries: Record<string, T>, path: string): T | undefined {
   return Object.hasOwn(entries, path) ? entries[path] : undefined;
 }
 
@@ -63,6 +77,13 @@ interface Manifest {
   readonly gitignore: boolean;
   readonly prunes: readonly string[];
   readonly entries: Record<string, Entry>;
+}
+
+interface Supplement {
+  readonly version: number;
+  readonly manifest: string;
+  readonly excludes: readonly string[];
+  readonly entries: Record<string, OmittedEntry>;
 }
 
 type Op = "added" | "modified" | "deleted";
@@ -232,11 +253,11 @@ function entryAt(path: string): Entry | undefined {
   return stat && entryFor(path, stat);
 }
 
-function normalizePrune(prune: string, root: string): string {
+function normalizePrune(prune: string, root: string, role = "prune"): string {
   const raw = rootRelativePath(prune, root);
-  if (leavesRoot(raw)) unrunnable(`prune outside the root: ${prune}`);
+  if (leavesRoot(raw)) unrunnable(`${role} outside the root: ${prune}`);
   const normalized = raw.split(sep).join("/").replace(/\/+$/, "");
-  if (normalized === "" || normalized === ".") unrunnable(`prune covers the whole tree: ${prune}`);
+  if (normalized === "" || normalized === ".") unrunnable(`${role} covers the whole tree: ${prune}`);
   return normalized;
 }
 
@@ -334,12 +355,20 @@ function sameEntry(a: Entry, b: Entry): boolean {
   return b.t === "f" && a.h === b.h && a.mode === b.mode;
 }
 
-function delta(baseline: Record<string, Entry>, current: Record<string, Entry>): Change[] {
+function sameOmittedEntry(a: OmittedEntry, b: OmittedEntry): boolean {
+  return a.t === b.t && a.mode === b.mode && a.h === b.h;
+}
+
+function delta<T>(
+  baseline: Record<string, T>,
+  current: Record<string, T>,
+  same: (a: T, b: T) => boolean,
+): Change[] {
   const changes: Change[] = [];
   for (const [path, entry] of Object.entries(current)) {
     const before = ownEntry(baseline, path);
     if (before === undefined) changes.push({ path, op: "added" });
-    else if (!sameEntry(entry, before)) changes.push({ path, op: "modified" });
+    else if (!same(entry, before)) changes.push({ path, op: "modified" });
   }
   for (const path of Object.keys(baseline)) {
     if (!Object.hasOwn(current, path)) changes.push({ path, op: "deleted" });
@@ -359,20 +388,33 @@ function inSurface(path: string, surfaces: readonly string[]): boolean {
   return surfaces.some((surface) => surface === "" || path === surface || path.startsWith(`${surface}/`));
 }
 
-function validEntry(entry: Entry): boolean {
-  if (entry?.t === "l") return typeof entry.d === "string";
-  return entry?.t === "f" && typeof entry.h === "string" &&
-    Number.isInteger(entry.mode) && entry.mode >= 0 && entry.mode <= PERMISSION_MASK;
+function validMode(mode: unknown): boolean {
+  return Number.isInteger(mode) && (mode as number) >= 0 && (mode as number) <= PERMISSION_MASK;
 }
 
-function readManifest(file: string): Manifest {
-  let parsed: unknown;
+function validEntry(entry: Entry): boolean {
+  if (entry?.t === "l") return typeof entry.d === "string";
+  return entry?.t === "f" && typeof entry.h === "string" && validMode(entry.mode);
+}
+
+function validOmittedEntry(entry: OmittedEntry): boolean {
+  if (!validMode(entry?.mode)) return false;
+  if (entry.t === "f" || entry.t === "l") return typeof entry.h === "string" && /^[0-9a-f]{64}$/.test(entry.h);
+  return ["d", "p", "s", "c", "b"].includes(entry.t);
+}
+
+function parseJsonFile(file: string, role: string): { readonly value: unknown; readonly digest: string } {
   try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
+    const bytes = readFileSync(file);
+    return { value: JSON.parse(bytes.toString("utf8")), digest: createHash("sha256").update(bytes).digest("hex") };
   } catch (error) {
-    unrunnable(`cannot read manifest ${file}: ${(error as Error).message}`);
+    unrunnable(`cannot read ${role} ${file}: ${(error as Error).message}`);
   }
-  const manifest = parsed as Manifest;
+}
+
+function readManifest(file: string): { readonly manifest: Manifest; readonly digest: string } {
+  const { value, digest } = parseJsonFile(file, "manifest");
+  const manifest = value as Manifest;
   if (
     manifest?.version !== MANIFEST_VERSION ||
     typeof manifest.root !== "string" ||
@@ -385,7 +427,35 @@ function readManifest(file: string): Manifest {
   ) {
     unrunnable(`not a worktree-merge manifest: ${file} — recapture the baseline with version ${MANIFEST_VERSION}`);
   }
-  return { ...manifest, entries: entryDictionary(Object.entries(manifest.entries)) };
+  return { manifest: { ...manifest, entries: entryDictionary(Object.entries(manifest.entries)) }, digest };
+}
+
+function readManifestOf(root: string, file: string): ReturnType<typeof readManifest> {
+  const read = readManifest(file);
+  if (read.manifest.root !== root) unrunnable(`the manifest measured ${read.manifest.root}, not ${root}`);
+  return read;
+}
+
+function isTreePath(path: unknown): boolean {
+  return typeof path === "string" && path !== "" && resolve("/", path) === `/${path}`;
+}
+
+function readSupplement(file: string): Supplement {
+  const supplement = parseJsonFile(file, "supplement").value as Supplement;
+  if (
+    supplement?.version !== SUPPLEMENT_VERSION ||
+    typeof supplement.manifest !== "string" ||
+    !Array.isArray(supplement.excludes) ||
+    !supplement.excludes.every(isTreePath) ||
+    !supplement.entries ||
+    typeof supplement.entries !== "object" ||
+    Array.isArray(supplement.entries) ||
+    !Object.keys(supplement.entries).every(isTreePath) ||
+    !Object.values(supplement.entries).every(validOmittedEntry)
+  ) {
+    unrunnable(`not a worktree-merge supplement: ${file}`);
+  }
+  return { ...supplement, entries: entryDictionary(Object.entries(supplement.entries)) };
 }
 
 function jsonText(value: unknown): string {
@@ -402,8 +472,8 @@ function cmdBaseline(tree: string, out: string, rawPrunes: readonly string[]): s
   const prunes = rawPrunes.map((prune) => normalizePrune(prune, root));
   const { entries, gitignore } = walk(root, prunes);
   const manifest: Manifest = { version: MANIFEST_VERSION, root, gitignore, prunes: [...prunes], entries };
-  writeJson(resolve(out), manifest);
-  return [`baseline ${root} -> ${resolve(out)}`, `paths ${Object.keys(entries).length}`];
+  writeJson(out, manifest);
+  return [`baseline ${root} -> ${out}`, `paths ${Object.keys(entries).length}`];
 }
 
 interface Checked {
@@ -451,7 +521,7 @@ function checkWorktree(
   const baseline = entryDictionary(
     Object.entries(manifest.entries).filter(([path]) => !isPruned(path, allPrunes)),
   );
-  const changes = delta(baseline, current);
+  const changes = delta(baseline, current, sameEntry);
   const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
   const divergent = divergentIgnored(root, manifest, ignoredDropped, normalized);
   const escapes = changes.filter((change) => !inSurface(change.path, normalized));
@@ -482,7 +552,7 @@ function cmdCheck(
   prunes: readonly string[],
   out: string | undefined,
 ): string[] {
-  const reference = readManifest(manifestFile);
+  const { manifest: reference } = readManifest(manifestFile);
   const checked = checkWorktree(canonical(worktree), reference, surfaces, prunes);
   if (checked.escapes.length > 0) {
     process.stdout.write(`${checked.lines.join("\n")}\n`);
@@ -498,8 +568,148 @@ function cmdCheck(
     prunes: [...new Set(checked.prunes)],
     entries,
   };
-  writeJson(resolve(out), manifest);
-  return [...checked.lines, `baseline ${checked.root} -> ${resolve(out)}`, `paths ${Object.keys(entries).length}`];
+  writeJson(out, manifest);
+  return [...checked.lines, `baseline ${checked.root} -> ${out}`, `paths ${Object.keys(entries).length}`];
+}
+
+function fileDigest(path: string): string {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  try {
+    const hash = createHash("sha256");
+    const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
+    for (let size = readSync(fd, chunk); size > 0; size = readSync(fd, chunk)) hash.update(chunk.subarray(0, size));
+    return hash.digest("hex");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function linkDigest(path: string): string {
+  return createHash("sha256").update(readlinkSync(path, { encoding: "buffer" })).digest("hex");
+}
+
+function omittedEntry(path: string, stat: ReturnType<typeof lstatSync>): OmittedEntry {
+  const mode = stat.mode & PERMISSION_MASK;
+  if (stat.isFile()) return { t: "f", h: fileDigest(path), mode };
+  if (stat.isSymbolicLink()) return { t: "l", h: linkDigest(path), mode };
+  if (stat.isDirectory()) return { t: "d", mode };
+  if (stat.isFIFO()) return { t: "p", mode };
+  if (stat.isSocket()) return { t: "s", mode };
+  return { t: stat.isCharacterDevice() ? "c" : "b", mode };
+}
+
+function readOrRefuse<T>(path: string, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    unrunnable(`cannot measure ${path}: ${(error as Error).message}`);
+  }
+}
+
+function readIfPresent<T>(path: string, read: () => T): T | undefined {
+  return readOrRefuse(path, () => {
+    try {
+      return read();
+    } catch (error) {
+      if (lstatOrAbsent(path)) throw error;
+      return undefined;
+    }
+  });
+}
+
+function omittedEntries(root: string, manifest: Manifest, excludes: readonly string[]): Record<string, OmittedEntry> {
+  const entries = entryDictionary<OmittedEntry>([]);
+  const list = (dir: string): Buffer[] => readdirSync(dir, { encoding: "buffer" }).sort();
+  const visit = (dir: string, names: readonly Buffer[], prefix: string): void => {
+    for (const bytes of names) {
+      const name = bytes.toString();
+      const path = prefix + name;
+      const full = join(dir, name);
+      if (!isUtf8(bytes)) unrunnable(`cannot measure ${full}: its name is not valid UTF-8`);
+      if (inSurface(path, excludes)) continue;
+      const found = readIfPresent(full, () => {
+        const stat = lstatSync(full);
+        const inManifest = stat.isFile() && ownEntry(manifest.entries, path)?.t === "f";
+        return {
+          entry: inManifest ? undefined : omittedEntry(full, stat),
+          children: stat.isDirectory() ? list(full) : [],
+          mode: stat.mode,
+        };
+      });
+      if (!found) continue;
+      if (found.entry) entries[path] = found.entry;
+      visit(full, found.children, `${path}/`);
+      const after = readOrRefuse(full, () => lstatOrAbsent(full));
+      if (!after) {
+        for (const lost of Object.keys(entries)) if (inSurface(lost, [path])) delete entries[lost];
+      } else if (after.mode !== found.mode) unrunnable(`cannot measure ${full}: its type or mode changed during the walk`);
+    }
+  };
+  visit(root, readOrRefuse(root, () => list(root)), "");
+  return entries;
+}
+
+function writeSupplement(file: string, manifestFile: string, supplement: Supplement): void {
+  const text = jsonText(supplement);
+  mkdirSync(dirname(file), { recursive: true });
+  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT);
+  try {
+    const { dev, ino } = fstatSync(fd, { bigint: true });
+    if (`${dev}:${ino}` === statIdentity(manifestFile)) unrunnable(`--out is the manifest: ${file}`);
+    ftruncateSync(fd);
+    writeFileSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function cmdSupplement(tree: string, manifestFile: string, out: string, rawExcludes: readonly string[]): string[] {
+  const root = canonical(tree);
+  const { manifest, digest } = readManifestOf(root, manifestFile);
+  const excludes = rawExcludes.map((exclude) => normalizePrune(exclude, root, "exclude"));
+  const supplement: Supplement = {
+    version: SUPPLEMENT_VERSION,
+    manifest: digest,
+    excludes,
+    entries: omittedEntries(root, manifest, excludes),
+  };
+  writeSupplement(out, manifestFile, supplement);
+  return [`supplement ${root} -> ${out}`, `paths ${Object.keys(supplement.entries).length}`];
+}
+
+function leadsOnlyToExclusions(path: string, entries: Record<string, OmittedEntry>, excludes: readonly string[]): boolean {
+  const leads = (dir: string): boolean =>
+    entries[dir].t === "d" && excludes.some((exclude) => exclude.startsWith(`${dir}/`));
+  return leads(path) && Object.keys(entries).every((other) => !other.startsWith(`${path}/`) || leads(other));
+}
+
+function writeWhole(text: string): void {
+  if (!fstatSync(1).isFile()) {
+    process.stdout.write(text);
+    return;
+  }
+  const bytes = Buffer.from(text);
+  for (let written = 0; written < bytes.length;) written += writeSync(1, bytes, written);
+}
+
+function cmdVerify(tree: string, manifestFile: string, supplementFile: string): string[] {
+  const root = canonical(tree);
+  const { manifest, digest } = readManifestOf(root, manifestFile);
+  const supplement = readSupplement(supplementFile);
+  if (supplement.manifest !== digest) {
+    unrunnable(`the supplement was not written for these manifest bytes: ${supplementFile}`);
+  }
+  const current = omittedEntries(root, manifest, supplement.excludes);
+  const changes = delta(supplement.entries, current, sameOmittedEntry).filter(
+    ({ op, path }) =>
+      op !== "added" ||
+      ownEntry(manifest.entries, path) !== undefined ||
+      !leadsOnlyToExclusions(path, current, supplement.excludes),
+  );
+  const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
+  writeWhole(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
+  if (changes.length > 0) decided(`paths the manifest omits changed since ${supplementFile}: ${changes.length}`);
+  return [];
 }
 
 type Listings = Map<string, ReadonlySet<string>>;
@@ -1270,7 +1480,7 @@ function writeReceipt(
 }
 
 function cmdApply({ worktree, manifestFile, into, surfaces, receiptFile, prunes, sharedPaths }: ApplyOptions): string[] {
-  const manifest = readManifest(manifestFile);
+  const { manifest } = readManifest(manifestFile);
   const { from, shared } = applyTargets(worktree, into, manifest);
   const physicalRoot = realpathSync.native(shared);
   const targets: ApplyTargets = { from, shared, receiptPath: resolve(receiptFile) };
@@ -1446,8 +1656,7 @@ function cmdIndex(tree: string, manifestFile: string, bases: readonly string[]):
   const root = canonical(tree);
   const top = checkoutHolding(root);
   if (top === undefined || canonical(top) !== root) unrunnable(`${root} is not the top level of a Git checkout`);
-  const manifest = readManifest(manifestFile);
-  if (manifest.root !== root) unrunnable(`the manifest measured ${manifest.root}, not ${root}`);
+  const { manifest } = readManifestOf(root, manifestFile);
   if (!manifest.gitignore) unrunnable(`the manifest measured ${root} without its git-ignore filter`);
 
   const format = gitBytes(root, ["rev-parse", "--show-object-format"]).toString("utf8").trim();
@@ -1494,7 +1703,7 @@ function cmdIndex(tree: string, manifestFile: string, bases: readonly string[]):
     }
   }
   if (problems.length > 0) decided([...new Set(problems)].join("\n"));
-  return [`index ${root}`, `paths ${index.size} · matches ${resolve(manifestFile)}`];
+  return [`index ${root}`, `paths ${index.size} · matches ${manifestFile}`];
 }
 
 interface Args {
@@ -1503,8 +1712,8 @@ interface Args {
   readonly values: Record<string, string[]>;
 }
 
-const REPEATABLE = new Set(["--surface", "--shared", "--prune", "--base"]);
-const SINGLE = new Set(["--out", "--baseline", "--into", "--receipt"]);
+const REPEATABLE = new Set(["--surface", "--shared", "--prune", "--base", "--exclude"]);
+const SINGLE = new Set(["--out", "--baseline", "--into", "--receipt", "--supplement"]);
 
 const COMMAND_OPTIONS: Record<string, readonly string[]> = {
   baseline: ["--out", "--prune"],
@@ -1513,6 +1722,8 @@ const COMMAND_OPTIONS: Record<string, readonly string[]> = {
   remove: ["--receipt"],
   discard: [],
   index: ["--baseline", "--base"],
+  supplement: ["--baseline", "--out", "--exclude"],
+  verify: ["--baseline", "--supplement"],
 };
 
 function parseArgs(argv: readonly string[]): Args {
@@ -1582,14 +1793,28 @@ function main(argv: readonly string[]): string[] {
       return cmdDiscard(args.positional);
     case "index":
       return cmdIndex(args.positional, one(args, "--baseline"), many(args, "--base", false));
+    case "supplement":
+      return cmdSupplement(args.positional, one(args, "--baseline"), one(args, "--out"), many(args, "--exclude", false));
+    case "verify":
+      return cmdVerify(args.positional, one(args, "--baseline"), one(args, "--supplement"));
 
     default:
       unrunnable(`unknown command ${args.command}\n${USAGE}`);
   }
 }
 
+process.stderr.on("error", () => {});
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EPIPE" || error.code === "ENOTCONN") return;
+  process.stderr.write(`worktree-merge failed: ${error.message}\n`);
+  const command = process.argv[2];
+  const escaped = command === "check" && process.exitCode === 1;
+  process.exitCode = escaped || ["apply", "remove", "discard"].includes(command) ? 1 : 2;
+});
+
 try {
-  process.stdout.write(`${main(process.argv.slice(2)).join("\n")}\n`);
+  const lines = main(process.argv.slice(2));
+  if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
 } catch (error) {
   if (error instanceof Refused) {
     process.stderr.write(`${error.message}\n`);

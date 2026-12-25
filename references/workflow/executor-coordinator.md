@@ -22,7 +22,7 @@ Registered `./executor-routing.md` consumers place each unit inline or delegated
 
 Selected tester returns take `./tester-contract.md` § *Coordinator intake*; the following executor intake retains its successful-check requirements.
 
-**Engineering diagnostics.** Authorize the extra lint and type checks under `./executor-contract.md` § *Launch packet*. Reserve the comparison path in session-owned scratch (`./agent-scratch.md` § *Session-owned scratch*). Copy needed captures before executor cleanup for open checks and later re-proof.
+**Engineering diagnostics.** Authorize the extra lint, type and spec checks under `./executor-contract.md` § *Launch packet*. Reserve the comparison path in session-owned scratch (`./agent-scratch.md` § *Session-owned scratch*). Copy needed captures before executor cleanup for open checks and later re-proof.
 
 If executor scratch is `none` or unwritable on the selected route, launch one engineering unit per segment. Before each launch, capture the unit's entire edit surface from its effective root in session-owned scratch. Use `../engineering/verification.md` § *Two verification tiers* → **Diagnostic procedure**. Supply `none (<reason>)` for executor scratch and the capture's absolute path in the packet.
 
@@ -32,8 +32,8 @@ Prepare one comparison worktree per segment only when `../engineering/verificati
 
 1. For each comparison, mirror the segment-final effective root using only the mirroring rules in `./parallel-batch.md` § *Coordinator-side parallel batch* → **Prepare**. Restore each unit's captured state in reverse unit order through the unit under comparison. Verify each restoration against its capture, including absence, type, permissions and file bytes or link target. Preserve earlier units' edits.
 2. Capture the restored inputs to preparation and the scoped checks under the diagnostic procedure. Include sources, configuration, manifests and lockfiles. Identify regenerable outputs separately before preparation.
-3. If the restored project requires installation, run its documented frozen install. Reuse an installation only with proof that its inputs still match and its outputs remain intact. Before typechecking, build each package whose built declarations a typechecked package reads.
-4. After each preparation step and before each comparison run, recheck those inputs against the capture, including additions and deletions. Allow changes only to identified outputs proven to derive from the restored inputs. Trace the built declarations actually read to a fresh build or a cache hit keyed on all build inputs.
+3. If the restored project requires installation, run its documented frozen install. Reuse an installation only with proof that its inputs still match and its outputs remain intact. Before the scoped checks, build each package whose built output a typechecked package or covering spec reads.
+4. After each preparation step and before each comparison run, recheck those inputs against the capture, including additions and deletions. Allow changes only to identified outputs proven to derive from the restored inputs. Trace the built output actually read to a fresh build or a cache hit keyed on all build inputs.
 5. Repeat only the scoped checks that exited nonzero with diagnostics after fixes. Apply the diagnostic procedure to both runs. Require evidence for both and a passing verdict to close each check.
 
 If preparation fails, inputs drift or proof of restoration or output provenance is incomplete, leave the check `open`. Name the missing capability and follow **Coordinator-owned checks** below. Remove the comparison worktree after the segment's comparisons.
@@ -68,9 +68,9 @@ Otherwise take the third outcome above. For `fix-findings`, take a fresh Ask dec
 
 `node <kit-root>/scripts/worktree-merge.ts baseline <root> --out <session scratch>/unit-<n>.json`
 
-Resolve `<kit-root>` via `./task-store.md` § *Resolving `<kit-root>`*. Set `<session scratch>` to the shared scratch root (`./agent-scratch.md` § *Session-owned scratch*), outside every assigned directory. On return, inspect `Changes` first; an outside entry takes the failure path before invoking the script. Then run `check <root> --baseline <that manifest> --surface <each path> --out <session scratch>/unit-<n>-post.json` against the segment's surface union. Attribute changes per unit from `Changes`. Exit 0 passes; 1 means escape; 2 or unavailable kit root requires re-proof (`../scripts/worktree-merge.md`). Serial re-execution owes the same check against its own pre-unit capture.
+Resolve `<kit-root>` via `./task-store.md` § *Resolving `<kit-root>`*. Set `<session scratch>` to `<scratch>` in `../engineering/boundary-scope.md` § *Reference and delta*. On return, inspect `Changes` first; an outside entry takes the failure path before invoking the script. Then run `check <root> --baseline <that manifest> --surface <each path> --out <session scratch>/unit-<n>-post.json` against the segment's surface union. Attribute changes per unit from `Changes`. Exit 0 passes; 1 means escape; 2 or unavailable kit root requires re-proof (`../scripts/worktree-merge.md`). Serial re-execution owes the same check against its own pre-unit capture.
 
-On success, also record that manifest's supplement under `../engineering/boundary-scope.md` § *Reference and delta* → **Omitted-path proof**, even when it lists nothing. Retain both paths and their `git -C <root> hash-object` ids with shared-tree engineering evidence. Use them for reuse under that section.
+On success, also write the post-unit manifest's supplement with the helper's `supplement` form under `../engineering/boundary-scope.md` § *Reference and delta* → **Omitted-path proof**. Retain both paths and their `git -C <root> hash-object` ids with shared-tree engineering evidence. Use them for reuse under that section.
 
 Record proof ownership by check under the consumer's **Record** binding, distinguishing assigned coordinator checks from re-proofs. For implement-task, that record is the step's evidence entry under `./task-history.md`, not `result.md`. Record changed file:lines only where the consumer's record keeps a change list; implement-task keeps none. Keep pending/open checks explicit; engine and recovery evidence follow `./executor-routing.md` § *External launches and recovery*. Concurrency: `./parallel-batch.md`.
 

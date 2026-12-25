@@ -23,6 +23,6 @@ Keep each item below in the summary. Write `none` for an item with nothing to ke
   - the skills that reported and verified it in this session
 
   Mark anything withdrawn, fixed, or stale since.
-- **Last checked state.** Keep the last checked code state with its results. Give the working root, branch, and changed files, each check's exact command and result, and the edits made after that check.
+- **Last checked state.** Keep the last checked code state with its results. Give the working root, branch, changed files, boundary manifest directory with saved ids, each check's exact command and result, and the edits made after that check.
 
 Name a skill and the `SKILL.md` path the conversation shows for it, instead of copying its instructions.

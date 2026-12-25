@@ -30,6 +30,7 @@ const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = resolve(TESTS_DIR, "..");
 const SCRIPT = join(REPO_DIR, "scripts", "worktree-merge.ts");
 const TEST_ROOT = realpathSync(mkdtempSync(join(tmpdir(), "agents-kit-worktree-merge-")));
+process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --disable-warning=ExperimentalWarning`;
 
 after(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
 
@@ -39,7 +40,7 @@ interface Run {
 }
 
 async function run(expectedStatus: number, args: readonly string[], env?: NodeJS.ProcessEnv, cwd?: string): Promise<Run> {
-  const result = await exec(process.execPath, [SCRIPT, ...args], { cwd, env: env ?? process.env, encoding: "utf8" });
+  const result = await exec(process.execPath, [SCRIPT, ...args], { cwd, env: env ?? process.env, encoding: "utf8", timeout: 60_000 });
   assert.strictEqual(
     result.status,
     expectedStatus,
@@ -1082,6 +1083,9 @@ test("usage errors exit 2", async () => {
   assert.match((await run(2, ["check", worktree, worktree, "--baseline", manifest])).stderr, /exactly one path argument/);
   assert.match((await run(2, ["check", worktree, "--baseline", manifest, "--jazz", "x"])).stderr, /unknown option --jazz/);
   assert.match((await run(2, ["discard", worktree, "--receipt", manifest])).stderr, /discard does not take --receipt/);
+  assert.match((await run(2, ["supplement", worktree, "--out", manifest])).stderr, /supplement requires --baseline/);
+  assert.match((await run(2, ["verify", shared, "--baseline", manifest])).stderr, /verify requires --supplement/);
+  assert.match((await run(2, ["verify", shared, "--exclude", "dist"])).stderr, /verify does not take --exclude/);
   assert.match((await run(2, ["baseline", worktree, "--out"])).stderr, /--out takes a value/);
   assert.match(
     (await run(2, ["check", worktree, "--baseline", manifest, "--surface", ""])).stderr,
@@ -4783,6 +4787,485 @@ test("check --out writes the manifest baseline would write for the tree it measu
   await run(1, ["check", tree, "--baseline", next, "--surface", "src", "--out", refused]);
   assert.ok(!existsSync(refused), "a refused check writes no manifest");
   assert.match((await run(2, ["baseline", tree, "--out", refused, "--surface", "src"])).stderr, /baseline does not take --surface/);
+});
+
+async function supplementCase(...excludes: readonly string[]) {
+  const { dir, path } = newCase();
+  const tree = path("tree");
+  write(join(tree, ".gitignore"), "local.env\ncache\n");
+  write(join(tree, "src", "app.ts"), "export const app = 1;\n");
+  symlinkSync("app.ts", join(tree, "src", "link.ts"));
+  await git(tree, "init", "-q");
+  await git(tree, "add", "-A");
+  await commit(tree, "-qm", "seed");
+  write(join(tree, "local.env"), "SECRET=1\n");
+  symlinkSync("local.env", join(tree, "cache"));
+  write(join(tree, "node_modules", "dep", "index.js"), "x\n");
+  write(join(tree, "out", "report.txt"), "pruned\n");
+  for (const file of ["local.env", "node_modules/dep/index.js", "out/report.txt"]) chmodSync(join(tree, file), 0o644);
+  chmodSync(join(tree, "node_modules/dep"), 0o755);
+  const manifest = await baseline(dir, tree, ["--prune", "out"]);
+  const supplement = path("supplement.json");
+  const written = await run(0, [
+    "supplement", tree, "--baseline", manifest, "--out", supplement,
+    ...[".git", ...excludes].flatMap((exclude) => ["--exclude", exclude]),
+  ]);
+  const verify = (status: number) => run(status, ["verify", tree, "--baseline", manifest, "--supplement", supplement]);
+  return { dir, tree, manifest, supplement, written, verify };
+}
+
+test("supplement records every path and mode the manifest omits, and verify accepts the unchanged tree", async () => {
+  const { tree, manifest, supplement, written, verify } = await supplementCase();
+  const { entries } = JSON.parse(readFileSync(supplement, "utf8"));
+  const mode = (path: string) => lstatSync(join(tree, path)).mode & 0o7777;
+  const hash = (body: string) => createHash("sha256").update(body).digest("hex");
+  assert.deepStrictEqual(entries, {
+    cache: { t: "l", h: hash("local.env"), mode: mode("cache") },
+    "local.env": { t: "f", h: hash("SECRET=1\n"), mode: 0o644 },
+    node_modules: { t: "d", mode: mode("node_modules") },
+    "node_modules/dep": { t: "d", mode: mode("node_modules/dep") },
+    "node_modules/dep/index.js": { t: "f", h: hash("x\n"), mode: 0o644 },
+    out: { t: "d", mode: mode("out") },
+    "out/report.txt": { t: "f", h: hash("pruned\n"), mode: 0o644 },
+    src: { t: "d", mode: mode("src") },
+    "src/link.ts": { t: "l", h: hash("app.ts"), mode: mode("src/link.ts") },
+  });
+  assert.deepStrictEqual(Object.keys(JSON.parse(readFileSync(manifest, "utf8")).entries), [
+    ".gitignore", "src/app.ts", "src/link.ts",
+  ]);
+  assert.strictEqual(written.stdout, `supplement ${tree} -> ${supplement}\npaths 9\n`);
+  const verified = await verify(0);
+  assert.strictEqual(verified.stdout, "delta 0\n");
+  assert.strictEqual(verified.stderr, "");
+});
+
+for (const [change, expected, edit] of [
+  ["a changed ignored file", ["modified local.env"], (tree: string) => writeFileSync(join(tree, "local.env"), "SECRET=2\n")],
+  ["a changed node_modules file", ["modified node_modules/dep/index.js"], (tree: string) =>
+    writeFileSync(join(tree, "node_modules/dep/index.js"), "y\n")],
+  ["a changed --prune path", ["modified out/report.txt"], (tree: string) => writeFileSync(join(tree, "out/report.txt"), "later\n")],
+  ["a permission-only change to an ignored file", ["modified local.env"], (tree: string) => chmodSync(join(tree, "local.env"), 0o600)],
+  ["a permission-only change to a directory", ["modified node_modules/dep"], (tree: string) =>
+    chmodSync(join(tree, "node_modules/dep"), 0o700)],
+  ["a changed ignored symlink target", ["modified cache"], (tree: string) => {
+    unlinkSync(join(tree, "cache"));
+    symlinkSync("src", join(tree, "cache"));
+  }],
+  ["an ignored file replaced by a symlink to the same bytes", ["modified local.env", "added    node_modules/env"], (tree: string) => {
+    renameSync(join(tree, "local.env"), join(tree, "node_modules/env"));
+    symlinkSync("node_modules/env", join(tree, "local.env"));
+  }],
+  ["an appeared pruned path", ["added    node_modules/dep/extra.js"], (tree: string) =>
+    write(join(tree, "node_modules/dep/extra.js"), "z\n")],
+  ["an appeared path holding a newline", ["added    node_modules/a\nb"], (tree: string) =>
+    write(join(tree, "node_modules/a\nb"), "z\n")],
+  ["an appeared empty directory", ["added    out/empty"], (tree: string) => mkdirSync(join(tree, "out/empty"))],
+  ["an appeared path the manifest would measure", ["added    src/new.ts"], (tree: string) => write(join(tree, "src/new.ts"), "n\n")],
+  ["a disappeared ignored file", ["deleted  local.env"], (tree: string) => unlinkSync(join(tree, "local.env"))],
+  ["a set-user-ID bit on an ignored file", ["modified local.env"], (tree: string) => chmodSync(join(tree, "local.env"), 0o4644)],
+  ["a measured file replaced by a directory", ["added    src/app.ts"], (tree: string) => {
+    unlinkSync(join(tree, "src/app.ts"));
+    mkdirSync(join(tree, "src/app.ts"));
+  }],
+  ["a measured symlink replaced by a file", ["modified src/link.ts"], (tree: string) => {
+    unlinkSync(join(tree, "src/link.ts"));
+    writeFileSync(join(tree, "src/link.ts"), "app.ts");
+  }],
+] as const) {
+  test(`verify refuses ${change}`, async () => {
+    const { tree, supplement, verify } = await supplementCase();
+    edit(tree);
+    const refused = await verify(1);
+    assert.strictEqual(refused.stdout, `${[...expected, `delta ${expected.length}`].join("\n")}\n`);
+    assert.strictEqual(refused.stderr, `paths the manifest omits changed since ${supplement}: ${expected.length}\n`);
+  });
+}
+
+test("verify refuses an ignored symlink target that differs only in bytes outside UTF-8", async () => {
+  const { tree, manifest, supplement, verify } = await supplementCase();
+  const link = join(tree, "cache");
+  const retarget = (byte: number) => {
+    unlinkSync(link);
+    symlinkSync(Buffer.from([0x74, byte]), link);
+  };
+  retarget(0xff);
+  await run(0, ["supplement", tree, "--baseline", manifest, "--out", supplement, "--exclude", ".git"]);
+  retarget(0xfe);
+  assert.strictEqual((await verify(1)).stdout, "modified cache\ndelta 1\n");
+});
+
+test("supplement without exclusions covers Git state, a FIFO and a socket", async () => {
+  const { tree, manifest, supplement, verify } = await supplementCase();
+  const nodeModules = join(tree, "node_modules");
+  assert.strictEqual((await exec("mkfifo", [join(nodeModules, "pipe")], { encoding: "utf8" })).status, 0);
+  const listen = 'require("node:net").createServer().listen("socket", () => process.exit(0))';
+  assert.strictEqual((await exec(process.execPath, ["-e", listen], { cwd: nodeModules, encoding: "utf8" })).status, 0);
+  await run(0, ["supplement", tree, "--baseline", manifest, "--out", supplement]);
+  const { excludes, entries } = JSON.parse(readFileSync(supplement, "utf8"));
+  assert.deepStrictEqual(excludes, []);
+  for (const [name, t] of [["pipe", "p"], ["socket", "s"]]) {
+    const mode = lstatSync(join(nodeModules, name)).mode & 0o7777;
+    assert.deepStrictEqual(entries[`node_modules/${name}`], { t, mode });
+  }
+  await verify(0);
+
+  const config = join(tree, ".git", "config");
+  writeFileSync(config, `${readFileSync(config, "utf8")}# later\n`);
+  unlinkSync(join(nodeModules, "pipe"));
+  writeFileSync(join(nodeModules, "pipe"), "");
+  unlinkSync(join(nodeModules, "socket"));
+  assert.strictEqual(
+    (await verify(1)).stdout,
+    "modified .git/config\nmodified node_modules/pipe\ndeleted  node_modules/socket\ndelta 3\n",
+  );
+});
+
+test("verify exits 2 when a file cannot take its whole result, even one that also takes stderr", async () => {
+  const { dir, tree, manifest, supplement, verify } = await supplementCase();
+  const file = join(dir, "result");
+  const limited = async (script: string) => {
+    const result = await exec(
+      "bash",
+      [
+        "--norc", "-c", script, file,
+        process.execPath, SCRIPT, "verify", tree, "--baseline", manifest, "--supplement", supplement,
+      ],
+      { env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" }, encoding: "utf8", timeout: 60_000 },
+    );
+    assert.strictEqual(result.status, 2, result.stderr);
+    return result;
+  };
+  const refused = /^worktree-merge failed: EFBIG: /;
+  assert.match((await limited('ulimit -f 0; "$@" >"$0"')).stderr, refused);
+  assert.strictEqual(readFileSync(file, "utf8"), "");
+
+  for (let index = 0; index < 100; index++) write(join(tree, "node_modules", "dep", `added-${index}.js`), "");
+  const { stdout } = await verify(1);
+  assert.match((await limited('ulimit -f 1; "$@" >"$0"')).stderr, refused);
+  assert.strictEqual(readFileSync(file, "utf8"), stdout.slice(0, 1024));
+  await limited('ulimit -f 1; "$@" >"$0" 2>&1');
+  assert.strictEqual(readFileSync(file, "utf8"), stdout.slice(0, 1024));
+});
+
+test("verify keeps its exit status when its reader closes early", async () => {
+  const { tree, manifest, supplement } = await supplementCase();
+  const unread = async (status: number) => {
+    const result = await exec(
+      "bash",
+      [
+        "--norc", "-c", '"$@" | true; exit "${PIPESTATUS[0]}"', "bash",
+        process.execPath, SCRIPT, "verify", tree, "--baseline", manifest, "--supplement", supplement,
+      ],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+    assert.strictEqual(result.status, status, result.stderr);
+    return result.stderr;
+  };
+  assert.strictEqual(await unread(0), "");
+  writeFileSync(join(tree, "local.env"), "SECRET=2\n");
+  assert.strictEqual(await unread(1), `paths the manifest omits changed since ${supplement}: 1\n`);
+});
+
+test("a result that cannot be written exits 2, or 1 after a surface escape or once the command changed files", async () => {
+  const { dir, tree, manifest, supplement } = await supplementCase();
+  const discarded = join(dir, "discarded");
+  mkdirSync(discarded);
+  write(join(tree, "new.ts"), "");
+  const out = join(dir, "out.json");
+  const cases: readonly (readonly [number, ...string[]])[] = [
+    [2, "baseline", tree, "--out", out],
+    [2, "check", tree, "--baseline", manifest, "--surface", "."],
+    [1, "check", tree, "--baseline", manifest, "--surface", "src"],
+    [2, "supplement", tree, "--baseline", manifest, "--out", out],
+    [2, "verify", tree, "--baseline", manifest, "--supplement", supplement],
+    [1, "discard", discarded],
+  ];
+  for (const [status, ...args] of cases) {
+    const result = await exec(
+      "bash",
+      ["--norc", "-c", '"$@" 1</dev/null', "bash", process.execPath, SCRIPT, ...args],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+    assert.strictEqual(result.status, status, `${args[0]}: ${result.stderr}`);
+    assert.match(result.stderr, /^worktree-merge failed: EBADF: [^\n]*\n$/m, args[0]);
+  }
+});
+
+test("index and verify name a proof file as it was given", async () => {
+  const { tree, manifest, supplement } = await supplementCase();
+  const [givenManifest, givenSupplement] = [manifest, supplement].map((file) => relative(process.cwd(), file));
+  const { stdout } = await run(0, ["index", tree, "--baseline", givenManifest]);
+  assert.ok(stdout.endsWith(` · matches ${givenManifest}\n`), stdout);
+  writeFileSync(join(tree, "local.env"), "SECRET=2\n");
+  const { stderr } = await run(1, ["verify", tree, "--baseline", manifest, "--supplement", givenSupplement]);
+  assert.strictEqual(stderr, `paths the manifest omits changed since ${givenSupplement}: 1\n`);
+});
+
+test("--out follows symlinks before .. in every command that writes one", async () => {
+  const { dir, tree, manifest } = await supplementCase();
+  const child = join(dir, "far", "child");
+  mkdirSync(child, { recursive: true });
+  symlinkSync(child, join(dir, "link"));
+  const unrelated = join(dir, "proof.json");
+  writeFileSync(unrelated, "unrelated\n");
+  const out = `${dir}/link/../proof.json`;
+  const cases: readonly (readonly string[])[] = [
+    ["baseline", tree],
+    ["check", tree, "--baseline", manifest, "--surface", "."],
+    ["supplement", tree, "--baseline", manifest],
+  ];
+  for (const args of cases) {
+    const { stdout } = await run(0, [...args, "--out", out]);
+    assert.ok(stdout.includes(` -> ${out}\n`), stdout);
+    assert.strictEqual(readFileSync(unrelated, "utf8"), "unrelated\n");
+    JSON.parse(readFileSync(join(dir, "far", "proof.json"), "utf8"));
+    unlinkSync(join(dir, "far", "proof.json"));
+  }
+});
+
+test("verify refuses a manifest whose bytes changed while its content did not", async () => {
+  const { manifest, verify } = await supplementCase();
+  writeFileSync(manifest, `${readFileSync(manifest, "utf8")}\n`);
+  assert.match((await verify(2)).stderr, /not written for these manifest bytes/);
+});
+
+test("supplement and verify take the manifest's digest from the bytes they parsed", async () => {
+  const { dir, tree, manifest, supplement } = await supplementCase();
+  const saved = readFileSync(manifest);
+  const replacing = withFilesystemHook(dir, `
+const { readFileSync, writeFileSync } = fs;
+fs.readFileSync = (path, ...args) => {
+  const read = readFileSync(path, ...args);
+  if (path === ${JSON.stringify(manifest)}) writeFileSync(path, ${JSON.stringify(`${saved}\n`)});
+  return read;
+};
+`);
+  const out = join(dir, "replaced.json");
+  await run(0, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"], replacing);
+  assert.strictEqual(JSON.parse(readFileSync(out, "utf8")).manifest, createHash("sha256").update(saved).digest("hex"));
+  writeFileSync(manifest, saved);
+  await run(0, ["verify", tree, "--baseline", manifest, "--supplement", supplement], replacing);
+});
+
+test("supplement refuses to write over its manifest, even through a link that appears right before the write", async () => {
+  const { dir, tree, manifest } = await supplementCase();
+  const saved = readFileSync(manifest);
+  const alias = join(dir, "alias.json");
+  symlinkSync(manifest, alias);
+  const late = join(dir, "late.json");
+  const linking = withFilesystemHook(dir, `
+const { openSync, symlinkSync } = fs;
+fs.openSync = (path, ...args) => {
+  if (path === ${JSON.stringify(late)}) symlinkSync(${JSON.stringify(manifest)}, path);
+  return openSync(path, ...args);
+};
+`);
+  for (const [out, env] of [[manifest], [alias], [late, linking]] as const) {
+    const refused = await run(2, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"], env);
+    assert.strictEqual(refused.stderr, `--out is the manifest: ${out}\n`);
+    assert.deepStrictEqual(readFileSync(manifest), saved);
+  }
+});
+
+test("verify applies the exclusions the supplement recorded, including output that did not exist yet", async () => {
+  const { dir, tree, manifest, verify } = await supplementCase("./node_modules/.cache/", "dist");
+  write(join(tree, "node_modules", ".cache", "state"), "tool output\n");
+  mkdirSync(join(tree, "dist"));
+  write(join(tree, "dist", "app.js"), "built\n");
+  await verify(0);
+
+  write(join(tree, "src", "dist", "app.js"), "nested\n");
+  assert.match((await verify(1)).stdout, /^added {4}src\/dist\/app\.js$/m);
+
+  const args = ["supplement", tree, "--baseline", manifest, "--out", join(dir, "refused.json"), "--exclude"];
+  assert.match((await run(2, [...args, "."])).stderr, /exclude covers the whole tree/);
+  assert.match((await run(2, [...args, "../elsewhere"])).stderr, /exclude outside the root/);
+  assert.ok(!existsSync(join(dir, "refused.json")));
+});
+
+test("verify ignores a new directory only while it holds nothing but the way to an exclusion", async () => {
+  const { tree, verify } = await supplementCase("packages/app/build/reports", "src/app.ts/out");
+  write(join(tree, "packages", "app", "build", "reports", "index.html"), "report\n");
+  assert.match((await verify(0)).stdout, /^delta 0$/m);
+
+  write(join(tree, "packages", "app", "stray.txt"), "stray\n");
+  assert.strictEqual(
+    (await verify(1)).stdout,
+    "added    packages\nadded    packages/app\nadded    packages/app/stray.txt\ndelta 3\n",
+  );
+  unlinkSync(join(tree, "packages", "app", "stray.txt"));
+  await verify(0);
+
+  unlinkSync(join(tree, "src", "app.ts"));
+  write(join(tree, "src", "app.ts", "out", "log"), "output\n");
+  assert.strictEqual((await verify(1)).stdout, "added    src/app.ts\ndelta 1\n");
+});
+
+test("supplement and verify refuse an unreadable ignored path", { skip: process.getuid?.() === 0 && "root ignores file modes" }, async () => {
+  const { dir, tree, manifest, verify } = await supplementCase();
+  for (const target of ["local.env", "node_modules/dep"]) {
+    const { mode } = lstatSync(join(tree, target));
+    chmodSync(join(tree, target), 0o000);
+    try {
+      const out = join(dir, "unreadable.json");
+      const refused = await run(2, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"]);
+      assert.ok(refused.stderr.startsWith(`cannot measure ${join(tree, target)}: `), refused.stderr);
+      assert.ok(!existsSync(out));
+      assert.ok((await verify(2)).stderr.startsWith(`cannot measure ${join(tree, target)}: `));
+    } finally {
+      chmodSync(join(tree, target), mode & 0o7777);
+    }
+  }
+  await verify(0);
+});
+
+test("supplement and verify count a path that disappears during the walk as absent", async () => {
+  for (const [reader, call, target, lost] of [
+    ["lstatSync", 1, "local.env", ["local.env"]],
+    ["openSync", 1, "local.env", ["local.env"]],
+    ["readlinkSync", 1, "cache", ["cache"]],
+    ["readdirSync", 1, "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
+    ["lstatSync", 2, "local.env", ["local.env"]],
+    ["lstatSync", 2, "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
+  ] as const) {
+    const { dir, tree, manifest, supplement } = await supplementCase();
+    const recorded = Object.keys(JSON.parse(readFileSync(supplement, "utf8")).entries);
+    const full = join(tree, target);
+    const aside = join(dir, "aside");
+    const vanishing = withFilesystemHook(dir, `
+const { ${reader}: read, renameSync } = fs;
+let calls = 0;
+fs.${reader} = (path, ...args) => {
+  if (path === ${JSON.stringify(full)} && ++calls === ${call}) renameSync(path, ${JSON.stringify(aside)});
+  return read(path, ...args);
+};
+`);
+    const verified = await run(1, ["verify", tree, "--baseline", manifest, "--supplement", supplement], vanishing);
+    assert.strictEqual(
+      verified.stdout, [...lost.map((path) => `deleted  ${path}`), `delta ${lost.length}`, ""].join("\n"), `${reader} ${call}`,
+    );
+    renameSync(aside, full);
+    const out = join(dir, "vanishing.json");
+    await run(0, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"], vanishing);
+    assert.deepStrictEqual(
+      Object.keys(JSON.parse(readFileSync(out, "utf8")).entries),
+      recorded.filter((path) => !(lost as readonly string[]).includes(path)),
+      `${reader} ${call}`,
+    );
+  }
+});
+
+test("verify refuses a path whose type or mode changed during the walk", async () => {
+  const changed = "its type or mode changed during the walk\n";
+  for (const [reader, read, target, replace, reason] of [
+    ["openSync", "local.env", "local.env", "symlinkSync(aside, target)", "ELOOP: "],
+    ["readdirSync", "node_modules/dep", "node_modules/dep", "symlinkSync(aside, target)", changed],
+    ["openSync", "local.env", "local.env", 'execFileSync("mkfifo", [target])', changed],
+    ["openSync", "local.env", "local.env", 'writeFileSync(target, "SECRET=1\\n", { mode: 0o600 })', changed],
+    ["lstatSync", "node_modules/dep/index.js", "node_modules/dep", 'writeFileSync(target, "")', changed],
+  ] as const) {
+    const { dir, tree, manifest, supplement } = await supplementCase();
+    const full = join(tree, target);
+    const swapped = withFilesystemHook(dir, `
+import { execFileSync } from "node:child_process";
+const { ${reader}: read, renameSync, symlinkSync, writeFileSync } = fs;
+const target = ${JSON.stringify(full)};
+const aside = ${JSON.stringify(join(dir, "aside"))};
+let original = true;
+fs.${reader} = (path, ...args) => {
+  if (original && path === ${JSON.stringify(join(tree, read))}) {
+    original = false;
+    renameSync(target, aside);
+    ${replace};
+  }
+  return read(path, ...args);
+};
+`);
+    const refused = await run(2, ["verify", tree, "--baseline", manifest, "--supplement", supplement], swapped);
+    assert.ok(refused.stderr.startsWith(`cannot measure ${full}: ${reason}`), refused.stderr);
+  }
+});
+
+test("supplement and verify refuse a listed name outside UTF-8, even beside the name it decodes to", async () => {
+  const { dir, tree, manifest } = await supplementCase();
+  const parent = join(tree, "node_modules", "dep");
+  write(join(parent, "\ufffd.js"), "twin\n");
+  const supplement = join(dir, "twin.json");
+  await run(0, ["supplement", tree, "--baseline", manifest, "--out", supplement, "--exclude", ".git"]);
+  const undecoded = withFilesystemHook(dir, `
+const { readdirSync } = fs;
+const invalid = Buffer.from([0xff, 0x2e, 0x6a, 0x73]);
+fs.readdirSync = (path, ...args) =>
+  path === ${JSON.stringify(parent)} ? [...readdirSync(path, ...args), invalid] : readdirSync(path, ...args);
+`);
+  const out = join(dir, "undecoded.json");
+  for (const args of [
+    ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git", "--exclude", "node_modules/dep/\ufffd.js"],
+    ["verify", tree, "--baseline", manifest, "--supplement", supplement],
+  ]) {
+    const refused = await run(2, args, undecoded);
+    assert.strictEqual(refused.stderr, `cannot measure ${join(parent, "\ufffd.js")}: its name is not valid UTF-8\n`);
+  }
+  assert.ok(!existsSync(out));
+});
+
+test("verify refuses a malformed supplement and one written for another manifest or tree", async () => {
+  const { dir, tree, manifest, supplement, verify } = await supplementCase();
+  const saved = readFileSync(supplement, "utf8");
+  for (const breakIt of [
+    (parsed: any) => { parsed.version = 2; },
+    (parsed: any) => { delete parsed.manifest; },
+    ...["", ".", "../outside", "/outside", "dist/"].map((exclude) => (parsed: any) => { parsed.excludes = [exclude]; }),
+    (parsed: any) => { delete parsed.excludes; },
+    (parsed: any) => { parsed.entries = []; },
+    ...["", ".", "../outside", "/outside", "dist/"].map((path) => (parsed: any) => {
+      parsed.entries[path] = parsed.entries["local.env"];
+    }),
+    (parsed: any) => { delete parsed.entries["local.env"].h; },
+    (parsed: any) => { parsed.entries["local.env"].h = ""; },
+    (parsed: any) => { parsed.entries["local.env"].h = [parsed.entries["local.env"].h]; },
+    (parsed: any) => { delete parsed.entries.cache.h; },
+    (parsed: any) => { delete parsed.entries["node_modules/dep"].mode; },
+    (parsed: any) => { parsed.entries["local.env"].t = "x"; },
+  ]) {
+    const parsed = JSON.parse(saved);
+    breakIt(parsed);
+    writeFileSync(supplement, JSON.stringify(parsed));
+    assert.match((await verify(2)).stderr, /not a worktree-merge supplement/, String(breakIt));
+  }
+  writeFileSync(supplement, saved.slice(0, -10));
+  assert.match((await verify(2)).stderr, /cannot read supplement/);
+  writeFileSync(supplement, readFileSync(manifest));
+  assert.match((await verify(2)).stderr, /not a worktree-merge supplement/);
+  writeFileSync(supplement, saved);
+
+  const other = join(dir, "other.json");
+  await run(0, ["baseline", tree, "--out", other]);
+  const verifyArgs = (root: string, file: string) => ["verify", root, "--baseline", file, "--supplement", supplement];
+  assert.match((await run(2, verifyArgs(tree, other))).stderr, /not written for these manifest bytes/);
+
+  const copy = join(dir, "copy");
+  cpSync(tree, copy, { recursive: true, verbatimSymlinks: true });
+  assert.match((await run(2, verifyArgs(copy, manifest))).stderr, /the manifest measured/);
+  assert.match(
+    (await run(2, ["supplement", copy, "--baseline", manifest, "--out", join(dir, "copy.json")])).stderr,
+    /the manifest measured/,
+  );
+  await verify(0);
+});
+
+test("supplement hashes a file spanning several read chunks and keeps collision filenames", async () => {
+  const { tree, manifest, supplement } = await supplementCase();
+  const body = "0123456789abcdef".repeat(20_000);
+  writeFileSync(join(tree, "local.env"), body);
+  write(join(tree, "__proto__"), "own\n");
+  await run(0, ["supplement", tree, "--baseline", manifest, "--out", supplement, "--exclude", ".git"]);
+  const { entries } = JSON.parse(readFileSync(supplement, "utf8"));
+  assert.strictEqual(entries["local.env"].h, createHash("sha256").update(body).digest("hex"));
+  assert.ok(Object.hasOwn(entries, "__proto__"));
+  await run(0, ["verify", tree, "--baseline", manifest, "--supplement", supplement]);
+  writeFileSync(join(tree, "local.env"), `${body.slice(0, -1)}X`);
+  assert.match((await run(1, ["verify", tree, "--baseline", manifest, "--supplement", supplement])).stdout, /^modified local\.env$/m);
 });
 
 test("baseline saves a root __proto__ file as an own entry with its content hash", async () => {
