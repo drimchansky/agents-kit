@@ -43,4 +43,4 @@ Confirm original branch, removed rebase metadata, and destination ancestry. With
 
 Check required signatures on new commits, separating missing signatures from missing local trust. Run applicable non-fixing repository checks over the rebased result and conflict resolutions, leaving the runner's cache on (`./references/engineering/boundary-scope.md` § *Never disable the runner's cache*); report unavailable/failing validation separately from rebase completion.
 
-Report branch, destination, old/new tips, replayed/omitted commits with reasons, checks, and final worktree status. If paused, name the stopped commit, blocker, and next safe action. An active rebase is not success; pending validation stays explicit. A push request covers a force-push leased to a remote tip in the pre-rebase history.
+Report branch, destination, old/new tips, replayed/omitted commits with reasons, checks, and final worktree status. If paused, name the stopped commit, blocker, and next safe action. An active rebase is not success; pending validation stays explicit. A push request covers a force-push leased to a remote tip in any pre-rebase history.
