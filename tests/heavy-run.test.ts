@@ -3095,6 +3095,36 @@ try {
     }
   });
 
+  test("after runner loss the caller TERMs and then KILLs a running leader without a warning while only the check of that leader fails", bounded, async t => {
+    const f = fixture(t);
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    const trigger = join(f.home, "trigger");
+    psShim(f, `if [ -e '${trigger}' ] && [ "$4" = pgid=,lstart= ]; then ${failingListing}; fi`);
+    const leader = join(f.home, "leader");
+    const signals = join(f.home, "signals");
+    const errors = join(f.home, "errors");
+    const output = openSync(errors, "w");
+    const handle = controlled(f, helper, ["run", "--label", "listed leader", "--receipt", f.receipt, "--", process.execPath, "-e", timedRecording, leader, signals], f.options.env, output);
+    closeSync(output);
+    let group = 0;
+    try {
+      await until(() => existsSync(leader) && !!read(stateFile).active[0]?.startedAt);
+      const { runner, command } = read(stateFile).active[0];
+      group = command.group;
+      writeFileSync(trigger, "");
+      process.kill(runner.pid, "SIGKILL");
+      assert.deepEqual(await handle.done, { code: 1, signal: null });
+      assert.deepEqual(await groupSurvivors(group), []);
+      assert.deepEqual(receivedSignals(signals).map(([signal]) => signal), ["SIGTERM"]);
+      assert.deepEqual(receiptFields(read(f.receipt)), [true, "unknown", null, null, null]);
+      assert.doesNotMatch(readFileSync(errors, "utf8"), /injected failure/);
+    } finally {
+      handle.child.kill("SIGKILL");
+      await handle.done;
+      if (group) killIfAlive(-group);
+    }
+  });
+
   test("a final write after the runner confirms an empty group needs no process listing, so a failing caller listing leaves the run finished rather than cleared", bounded, async t => {
     const f = fixture(t);
     psShim(f, `if [ "$1" = -ax ] && "$real" -o args= -p "$PPID" | grep -q -- ' run --label '; then echo 'injected failure' >&2; exit 1; fi`);
@@ -3931,12 +3961,13 @@ process.exitCode = await run({ label: "stalled final write", receipt, argv: [pro
     }
   });
 
-  test("runner loss during its post-spawn identity check still delivers started over IPC so takeover empties the group and records commandPid and startedAt", bounded, async t => {
+  test("runner loss during its post-spawn identity check still delivers started over IPC so takeover empties the group and records commandPid and startedAt although every check of the caller then fails", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const killed = join(f.home, "killed");
     const spawned = join(f.home, "spawned");
-    psShim(f, `if [ "$4" = pgid=,lstart= ] && "$real" -o args= -p "$PPID" | grep -q -- --runner; then echo "$PPID" > '${killed}'; "$real" -ax -o pid=,ppid=,pgid= | awk -v r="$PPID" '$2 == r && $1 == $3 { print $1 }' > '${spawned}'; kill -KILL "$PPID"; exit 1; fi`);
+    psShim(f, `if [ -e '${killed}' ]; then case "$1 $4" in -ax*|'-p pgid=,lstart=') ${failingListing};; esac; fi
+    if [ "$4" = pgid=,lstart= ] && "$real" -o args= -p "$PPID" | grep -q -- --runner; then echo "$PPID" > '${killed}'; "$real" -ax -o pid=,ppid=,pgid= | awk -v r="$PPID" '$2 == r && $1 == $3 { print $1 }' > '${spawned}'; kill -KILL "$PPID"; exit 1; fi`);
     const handle = controlled(f, helper, ["run", "--label", "snapshot loss", "--receipt", f.receipt, "--", "/bin/sh", "-c", idleShell]);
     let group = 0;
     try {

@@ -739,7 +739,7 @@ function processSnapshot(): Listed[] {
 type Leads = (start?: string) => boolean;
 
 function recordedLeader(pid: number, command: Identity | null): Leads {
-  return (start = identity(pid).start) => command === null || start === command.start;
+  return start => command === null || (start ?? identity(pid).start) === command.start;
 }
 
 function groupOccupied(group: number, leads: Leads): boolean {
@@ -756,12 +756,16 @@ function commandGroup(pid: number | undefined, leads: Leads) {
   let refusing = false;
   let over = pid === undefined;
   const failed = (error: unknown) => { if (failures++ === 0) warn(error); };
+  const remaining = () => {
+    try {
+      over ||= !groupOccupied(pid!, leads);
+      failures = 0;
+    } catch (error) { failed(error); }
+    return !over;
+  };
   const deliver = (signal: NodeJS.Signals) => {
     try { over ||= alive(pid!) && !leads(); }
-    catch (error) {
-      failed(error);
-      return false;
-    }
+    catch { if (remaining() && failures) return false; }
     if (over) return true;
     let refused = false;
     try { process.kill(-pid!, signal); }
@@ -771,13 +775,6 @@ function commandGroup(pid: number | undefined, leads: Leads) {
     }
     refusing = refused;
     return true;
-  };
-  const remaining = () => {
-    try {
-      over ||= !groupOccupied(pid!, leads);
-      failures = 0;
-    } catch (error) { failed(error); }
-    return !over;
   };
   const pause = () => backoff(failures);
   const escalate = async () => {
