@@ -34,7 +34,9 @@ A chain is one full link followed by zero or more delta links. The link before a
 
 ## Resolving the previous head
 
-Walk the authenticated login's links on the PR newest first by `submittedAt`. Skip each link whose head is the current head. Take the first link whose head is a strict ancestor of the current head, whose `base` is the current merge-base, and whose chain is intact. Its head is `<prev-head>`, and the run is a delta from it. A rerun at an unchanged head repeats the delta the last review read.
+Use a `<prev-head>` that `prepare-pr` supplies, because its reviews are not posted. Only a failed read then makes the run full.
+
+Otherwise, walk the authenticated login's links on the PR newest first by `submittedAt`. Skip each link whose head is the current head. Take the first link whose head is a strict ancestor of the current head, whose `base` is the current merge-base, and whose chain is intact. Its head is `<prev-head>`, and the run is a delta from it. A rerun at an unchanged head repeats the delta the last review read.
 
 The resolution reads the PR's `reviews`, the authenticated login on the PR's host, and the current head and merge-base. Run its Git checks at the effective root.
 
