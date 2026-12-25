@@ -18,6 +18,6 @@ Each thread is `{id,isResolved,isOutdated,path,line,acknowledgmentCandidate,comm
 
 `paginationComplete` is false when any thread or comment page remains unfetched, including a walk producing no page. Per-thread `commentsComplete` identifies truncated comments. `threadsTotal` is GitHub's whole-PR count; compare against `threads.length` to report missing threads.
 
-Deduplicate threads by id, including their comment continuations. Bound both pagination walks at 20 pages; reaching the bound reports incomplete pagination. Missing isResolved/isOutdated flags read as unresolved/not outdated and cannot mark findings addressed.
+Deduplicate threads by id, including their comment continuations. Bound both pagination walks at 20 pages. Missing isResolved/isOutdated flags read as unresolved/not outdated and cannot mark findings addressed.
 
 **Exit status.** 0 means a complete or partial report was written. 1 means nothing to report: unavailable `gh`, nonexistent PR, or failed first fetch. 2 means bad usage or unexpected failure. Capture `gh` stderr and report its reason once through the script's prefixed message. Warnings use stderr.
