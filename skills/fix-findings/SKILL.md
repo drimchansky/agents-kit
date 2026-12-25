@@ -162,7 +162,7 @@ A failure implicates only this concern batch's change sets. A deferred finding t
 
 When a concern batch retains fixes, run one integrated boundary after its final outcome sweep. Run no up-front, per-finding, or per-parallel-batch health recipe.
 
-Run only the checks affected by the batch's recorded change sets, including project checks mapped to documentation paths. Apply `./references/engineering/verification.md` § *Two verification tiers* and `./references/engineering/boundary-scope.md` § *Reference and delta* to project checks. Keep the concern-batch baseline for recovery. For documentation also sweep the integrated deliverables under `./references/documentation/verification.md` § *Integrated health — declared boundaries*.
+Apply `./references/engineering/verification.md` § *Two verification tiers* and `./references/engineering/boundary-scope.md` § *Reference and delta* to project checks, including those mapped to documentation paths. Keep the concern-batch baseline for recovery. For documentation also sweep the integrated deliverables under `./references/documentation/verification.md` § *Integrated health — declared boundaries*.
 
 Before selecting tests and builds, compare the integrated tree independently with the concern-batch baseline under § *Content baseline and immediate outcomes*. Supply every changed work-product path, including permission-only changes omitted by the manifest, or flag an incomplete comparison (`./references/engineering/boundary-scope.md` § *Per check class*).
 

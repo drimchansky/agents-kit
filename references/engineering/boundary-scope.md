@@ -13,7 +13,7 @@ When a consumer requires an independent comparison, union its paths with the cha
 
 Apply § *Widening* to each selection. Include both sides of renames and deleted paths when determining affected packages and checks. Run an affected build at its configured scope if no narrower target exists.
 
-**Dependents left to CI.** This rule narrows every class above. A local run checks the packages that contain changed paths. It leaves their direct and transitive dependents to CI for each command the project's CI config runs on a checkout of this change before it lands, at a scope covering those dependents. No trigger filter may skip the change. A local dependent run holds a shared machine at every boundary. The CI step must not mask the command's exit status (§ *CI-green start* → **Coverage for both uses**). Once the task reaches `in-review → done`, the change has landed or CI has finished on this tree, credit dependents only under § *CI-green start* → **Zero delta**, or run them locally. Map each changed path to its package root and run those packages' targets by name, such as `nx run-many -t <target> -p <projects>` or `turbo --filter=<package>` without the `...` prefix. A file-level selector (`vitest related`, `jest --findRelatedTests`) keeps its own selection inside those packages. Record `dependents left to CI: <check name>` beside the command's result (`./verification.md` § *What a boundary records*). The boundary stays green, and each later one selects those dependents again until they pass.
+**Dependents left to CI.** This rule narrows every class above. A local run checks the packages that contain changed paths. It leaves their direct and transitive dependents to CI for each command the project's CI config runs on a checkout of this change before it lands, at a scope covering those dependents. No trigger filter may skip the change. A local dependent run holds a shared machine at every boundary. The CI step must not mask the command's exit status (§ *CI-green start* → **Coverage for both uses**). Once the task reaches `in-review → done` or that CI check has no run left to finish before landing, credit dependents only under § *CI-green start* → **Zero delta**, or run them locally. Map each changed path to its package root and run those packages' targets by name, such as `nx run-many -t <target> -p <projects>` or `turbo --filter=<package>` without the `...` prefix. A file-level selector (`vitest related`, `jest --findRelatedTests`) keeps its own selection inside those packages. Record `dependents left to CI: <check name>` beside the command's result (`./verification.md` § *What a boundary records*). The boundary stays green, and each later one selects those dependents again until they pass.
 
 Keep the dependents in the local run when no such CI check carries the command or when § *CI-green start* → **Input eligibility** makes it ineligible.
 
@@ -46,7 +46,7 @@ After the commands finish and again before each reuse, verify the saved ids. Req
 
 Discard red, changed, stale or incomplete evidence. Never recapture after checks to qualify their results. Only a green boundary with unchanged proof supplies the next reference (`./verification.md` § *What a boundary records*). Before computing a later delta, verify the saved ids and run `verify` on the reference's supplement. On exit 1, add the path column of the change lines in its `.changes` file under **Supplement paths** below. With missing or invalid proof, including a `verify` exit 2, take § *CI scope* without that reference.
 
-**Supplement paths.** For a selection and **Unchecked paths**, take from `verify`'s list only work product and check inputs, never what a command wrote from the tree's sources or lockfile.
+**Supplement paths.** For a selection and **Unchecked paths**, take from `verify`'s list only work-product files and check inputs, never what a command wrote from the tree's sources or lockfile.
 
 ```
 node <kit-root>/scripts/worktree-merge.ts check <tree> --baseline <reference> --surface . --out <scratch>/health/<n>.json --prune <output-dir>...
@@ -57,7 +57,7 @@ node <kit-root>/scripts/worktree-merge.ts baseline <tree> --out <scratch>/health
 
 Select from paths changed since this run's last green boundary. For each command without a usable green reference, use § *CI scope*. Apply § *Per check class* to either path set. Keep writing the manifest even when no command has targets.
 
-For `fix-findings`, always select from the recorded change sets of the concern batch or coalesced group. Use those paths even without a manifest, in place of § *CI scope*.
+For `fix-findings`, select from the recorded change sets of the concern batch or coalesced group, plus the dependents still left to CI, even without a manifest, in place of § *CI scope*.
 
 **Selection list.** Before launch, save the union of paths this boundary's commands select from beside its manifest, as `<scratch>/health/<n>.paths`. Write each path relative to `<tree>`, NUL-terminated. Include any independent comparison's paths. Save its `git -C <tree> hash-object` id with the manifest's. `commit` reuse covers only paths on this list (`skills/commit/SKILL.md`, verification gate).
 
