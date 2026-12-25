@@ -190,6 +190,8 @@ Three further signal cases come from an independent test pass. A launcher starte
 
 Two cases cover a group signal that ends the helper's child before the helper handles its own copy. In the launcher suite, a `ps` shim stands in for the listing of a helper queued behind a blocker, and the launcher inherited SIGINT as ignored. The same shim then hangs while SIGTERM goes only to the launcher's PID, and the listing's limit must let that run end 143. In `tests/heavy-run.test.ts`, the runner is KILLed before permission, and the caller gets SIGINT at the runner's last event. That second case fails if the helper waits only one event-loop turn or only after a thrown failure. Both must end 130 with a recorded cancellation.
 
+Two cases slow `ps` down for the helper. In the first, the check of the runner's identity hangs, and a SIGTERM must still end the run with 143. In the second, every listing takes six seconds once the command's start is recorded, and cleanup must still finish.
+
 The refused-usage case checks status 125, a message without the command's arguments, and no receipt, queue state or command. The subagent case runs the guide's fenced command. The other two fenced commands run in `tests/watchdog-direct.test.ts`, where a shim either refuses the launch or gives the helper a stepped clock.
 
 **Queue evidence only.** From the candidate checkout, run `HOME="$(mktemp -d)" node tests/fixtures/heavy-run/host-wait.ts` once per host. Use a persistent Codex command session or a Claude Code background task. The fresh home isolates watchdog notices from the host collector. Verify at least 15 minutes between waiter arrival and start, one marker and exit 3. Retain the task ID, output, final state and receipt before removing the temporary home.

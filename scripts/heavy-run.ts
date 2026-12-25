@@ -276,11 +276,12 @@ export function withLock<T>(dir: string, work: () => T): T {
 }
 
 const execFileAsync = promisify(execFile);
+const PS_LIMIT_MS = 5 * INSPECT_MS;
 
 async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
   if (!Number.isFinite(atMs) || signal?.aborted) return false;
   const checked = Date.now();
-  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal }).catch(() => null);
+  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal, timeout: PS_LIMIT_MS, killSignal: "SIGKILL" }).catch(() => null);
   return startedAfter(listed?.stdout ?? "", checked, atMs);
 }
 
@@ -678,8 +679,8 @@ function entry(state: State, id: string): Run {
 
 const psEnvironment = () => ({ ...process.env, LC_ALL: "C", TZ: "UTC0" });
 
-export function identity(pid: number, ps = "ps", timeout?: number): Identity {
-  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), timeout }).trim();
+export function identity(pid: number, ps = "ps", timeout = PS_LIMIT_MS): Identity {
+  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), timeout, killSignal: "SIGKILL" }).trim();
   const match = /^(\d+)\s+(.+)$/.exec(fields);
   if (!match) invalid("cannot identify process " + pid);
   return { pid, group: Number(match[1]), start: match[2] };
@@ -717,9 +718,9 @@ export const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 type Listed = Identity & { parent: number };
 
-function processSnapshot(): Listed[] {
+function processSnapshot(timeout = PS_LIMIT_MS): Listed[] {
   const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,ppid=,lstart="], {
-    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout: 5 * INSPECT_MS, killSignal: "SIGKILL"
+    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout, killSignal: "SIGKILL"
   });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);
@@ -774,7 +775,7 @@ function commandGroup(pid: number | undefined, readCommand: () => Identity | nul
   const remaining = () => {
     if (pid === undefined || reused) return false;
     try {
-      const processes = processSnapshot();
+      const processes = processSnapshot(PS_LIMIT_MS * Math.min(failures + 1, 6));
       failures = 0;
       if (groupReused(processes, pid, readCommand())) {
         reused = true;

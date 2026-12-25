@@ -2924,6 +2924,32 @@ try {
     assert.deepEqual(await blocker.done, { code: 0, signal: null });
   });
 
+  test("cleanup finishes when every process listing takes longer than five seconds", bounded, async t => {
+    const f = fixture(t);
+    const slow = join(f.home, "slow");
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${slow}' ]; then sleep 6; fi`);
+    const command = `const t=setInterval(()=>{if(!${commandRecorded}(process.argv[2]))return;clearInterval(t);require("node:fs").writeFileSync(process.argv[1],"")},10)` + lapse;
+    const result = await f.run(process.execPath, "-e", command, slow, stateFile);
+    const { active, terminal } = read(stateFile);
+    assert.deepEqual([result.status, read(f.receipt).code, active, terminal.length], [0, 0, [], 1], result.stderr.toString());
+  });
+
+  test("a run ends on cancellation when the check of its runner's identity hangs", bounded, async t => {
+    const f = fixture(t);
+    const checking = join(f.home, "checking");
+    psShim(f, `if [ "$4" = pgid=,lstart= ]; then : > '${checking}'; exec sleep 300; fi`);
+    const handle = controlled(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker]);
+    try {
+      await until(() => existsSync(checking));
+      handle.child.kill("SIGTERM");
+      assert.deepEqual(await handle.done, { code: 143, signal: null });
+      assert.deepEqual([receiptFields(read(f.receipt)), existsSync(f.marker)], [[true, "not-started", null, null, "SIGTERM"], false]);
+    } finally {
+      handle.child.kill("SIGKILL");
+    }
+  });
+
   test("canceling the wrapper leaves a descendant in its own session running", bounded, async t => {
     const f = fixture(t);
     const ready = join(f.home, "detached");
