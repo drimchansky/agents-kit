@@ -261,7 +261,8 @@ function codexArgs(request: Request & { engine: "codex" }): string[] {
     "--sandbox", request.policy.sandbox, "--model", request.model.name,
     "-c", `approval_policy=${JSON.stringify(request.policy.approval)}`,
     "-c", `model_reasoning_effort=${JSON.stringify(request.model.effort)}`,
-    "-c", `sandbox_workspace_write.network_access=${request.policy.networkAccess}`, "-"];
+    "-c", `sandbox_workspace_write.network_access=${request.policy.networkAccess}`,
+    "--no-subagents", "--disable", "multi_agent_v2", "-c", "skills.include_instructions=false", "-"];
 }
 
 function codexBootstrap(contractRoot: string, role: Role): string {
@@ -286,7 +287,7 @@ function claudeRole(request: Request & { engine: "claude" }) {
   const prompt = parts[2].replace(/^Install root: .+$/m, () => `Install root (literal JSON path): ${JSON.stringify(request.contractRoot)}.`);
   const name = `agents-kit-${selectedRole}-${randomBytes(6).toString("hex")}`;
   return { source, name, definition: { [name]: { description, prompt, model: request.model.name, effort: request.model.effort,
-    permissionMode: request.policy.permissionMode, ...(selectedRole === "tester" ? { disallowedTools: ["Skill", "Agent"] } : {}) } } };
+    permissionMode: request.policy.permissionMode, disallowedTools: ["Agent", "Workflow"] } } };
 }
 
 function contractRoots(contractRoot: string): string[] {
@@ -295,7 +296,7 @@ function contractRoots(contractRoot: string): string[] {
 
 function claudeArgs(request: Request & { engine: "claude" }, role: { name: string; definition: object }): string[] {
   const reads = contractRoots(request.contractRoot).flatMap((path) => [`Read(/${path}/references/**)`, `Read(/${path}/CORE_RULES.md)`]);
-  return ["-p", "--output-format", "stream-json", "--verbose", "--input-format", "text", "--agent", role.name,
+  return ["-p", "--output-format", "stream-json", "--verbose", "--input-format", "text", "--disable-slash-commands", "--agent", role.name,
     "--agents", JSON.stringify(role.definition), "--model", request.model.name, "--effort", request.model.effort,
     "--settings", JSON.stringify({ env: { CLAUDE_CODE_EFFORT_LEVEL: request.model.effort }, fallbackModel: [] }),
     "--permission-mode", request.policy.permissionMode, "--permission-prompts", request.policy.permissionPrompts,
@@ -304,10 +305,10 @@ function claudeArgs(request: Request & { engine: "claude" }, role: { name: strin
 
 const PROBES: Record<Request["engine"], { args: string[]; flags: string[] }[]> = {
   codex: [
-    { args: ["exec", "--help"], flags: ["--json", "--color", "--cd", "--sandbox", "--model", "--config"] },
+    { args: ["exec", "--help"], flags: ["--json", "--color", "--cd", "--sandbox", "--model", "--config", "--no-subagents", "--disable"] },
   ],
   claude: [{ args: ["--help"], flags: ["--print", "--output-format", "--verbose", "--input-format",
-    "--agent", "--agents", "--model", "--effort", "--settings", "--permission-mode", "--permission-prompts", "--allowedTools"] }],
+    "--disable-slash-commands", "--agent", "--agents", "--model", "--effort", "--settings", "--permission-mode", "--permission-prompts", "--allowedTools"] }],
 };
 
 class Events {

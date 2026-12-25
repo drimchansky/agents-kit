@@ -64,7 +64,7 @@ node scripts/dup-check.ts [--allow FILE] <kit-root>
 
 Contract: `references/scripts/executor-run.md`.
 
-**Role selection.** The optional request role is the closed executor/tester set. The selected contract, Codex bootstrap, Claude source definition, randomized role name, and receipt must agree. Omission preserves existing executor requests. Tester Claude definitions additionally deny Skill and Agent; the executor route retains its existing frontmatter behavior.
+**Role selection.** The optional request role is the closed executor/tester set. The selected contract, Codex bootstrap, Claude source definition, randomized role name, and receipt must agree. Omission preserves existing executor requests.
 
 **Why transport is a helper.** Literal stdin, fixed cwd, fresh output, complete logs, and process cancellation prevent shell recipes from losing evidence. Unit interpretation stays with the executor contract and coordinator.
 
@@ -76,7 +76,9 @@ Contract: `references/scripts/executor-run.md`.
 
 **Why approval uses exec configuration.** A root-level approval flag does not propagate into `codex exec`. The helper sets `approval_policy` through `exec -c`, which also overrides a conflicting saved default.
 
-**Why Claude adapter edits run `tests/executor-run.test.ts`.** The Claude route builds its session-local agent from that adapter's text at run time. It requires top-of-file frontmatter fences, an exact name line matching the selected role, and a `description:` value on the same line. The body also needs a line starting `Install root: ` followed by text. Breaking any of these refuses every Claude launch with status 2, before any CLI probe. The helper replaces the first `Install root:` line whole with one naming the request's `contractRoot`. Other text on that line never reaches the launched prompt. A block-scalar description such as `description: >-` still passes and ships `>-` as the agent description. The launched role takes only the adapter's description and body; its model, effort, and permission mode come from the request. Apart from the tester-specific deny list above, other adapter frontmatter keys never reach the external route. The adapter's `disallowedTools` line therefore leaves `Skill` and `Agent` available to an external Claude executor.
+**Why Claude adapter edits run `tests/executor-run.test.ts`.** The Claude route builds its session-local agent from that adapter's text at run time. It requires top-of-file frontmatter fences, an exact name line matching the selected role, and a `description:` value on the same line. The body also needs a line starting `Install root: ` followed by text. Breaking any of these refuses every Claude launch with status 2, before any CLI probe. The helper replaces the first `Install root:` line whole with one naming the request's `contractRoot`. Other text on that line never reaches the launched prompt. A block-scalar description such as `description: >-` still passes and ships `>-` as the agent description. The launched role takes only the adapter's description and body; its model, effort, and permission mode come from the request. Other adapter frontmatter keys, `disallowedTools` included, never reach the external route.
+
+**Why the skill and agent block is not the native deny list.** Claude Code removes `Workflow` from every subagent, but the launched role is the main session and would keep it. Denying `Skill` alone still lets a packet that opens with `/<skill>` load that skill. On Codex, a saved `multi_agent_v2 = true` overrides `--no-subagents`.
 
 **Why the Claude role takes a per-run name.** A managed agent outranks a `--agents` definition with the same name. With a fixed `executor` name, an organization's agent would run in place of the kit role while the receipt still named the kit adapter.
 
