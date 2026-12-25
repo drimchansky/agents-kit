@@ -28,11 +28,11 @@ A read of the branches or commits an externally stored task records needs a repo
 
 **Resolving `<default-branch>`.** Read `git symbolic-ref --short refs/remotes/origin/HEAD` and strip `origin/`. If unset, use `git remote show origin`'s HEAD branch. Without a remote, use the main checkout's current branch; ask if ambiguous. Removal uses this same resolution.
 
-**When the orchestrator already made the workspace.** With no recorded branch pointer, a worker whose brief says its checkout was made for this task uses that checkout and creates no worktree (`./orchestrators.md`). Take `<base>` from the brief, or `<default-branch>` when it names none. Require all of these:
+**When the orchestrator already made the workspace.** With no recorded branch pointer, a worker whose brief says its checkout was made for this task uses that checkout and creates no worktree (`./orchestrators.md`). Take `<base>` from the brief without any `origin/` prefix, or `<default-branch>` when it names none. Require all of these:
 
 - The checkout is a linked worktree on a branch other than `<default-branch>` and `<base>`.
 - `git status --porcelain --untracked-files=all` exits 0 and prints nothing.
-- `git rev-list --count <base>..HEAD` prints `0`.
+- `git rev-list --count <base>..HEAD` or `git rev-list --count origin/<base>..HEAD` prints `0`. Either is enough, because a local base can lag behind `origin`.
 
 When one fails, ask the coordinator which checkout to use and create nothing, because the files or commits there may be someone else's. Otherwise announce the branch and path and record the pointer as below. When the brief names no base, record the branch alone.
 

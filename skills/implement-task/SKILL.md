@@ -222,7 +222,7 @@ Proceed with open verification legs only if they hold no checkpoint under `./ref
 - The plan's `**Status:**` to `done`
 - A closing `**Completed:** YYYY-MM-DD` line in the result file, written only at `done`
 - The shared loop's *Before presenting* step (`./references/workflow/execution-acceptance.md` § *Before presenting*)
-- The task worktree and branch removed **after** that step and last of the four, per `./references/workflow/task-delivery-edges.md` § *Removal*: merged PR and clean tree, else refused with the reason, never forced. Refusal is recorded and never blocks the finalize. <!-- cold -->
+- The task worktree and branch removed **after** that step and last of the four, per `./references/workflow/task-delivery-edges.md` § *Removal*: the path the kit creates, merged PR, and clean tree, else refused with the reason, never forced. Refusal is recorded and never blocks the finalize. <!-- cold -->
 
 Write finalization health in Acceptance's `**Health:**` field: the full record when the boundary ran on its own, or the §5 summary line when a step or checkpoint owns it. In **both** branches, rewrite `## Current state` last, after the removal, so `**Pointers:**` records whether the branch survived; at `in-review` its `**Next:**` names the awaited verification.
 
