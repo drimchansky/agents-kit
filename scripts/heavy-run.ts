@@ -685,16 +685,20 @@ export function identity(pid: number, ps = "ps", timeout?: number): Identity {
   return { pid, group: Number(match[1]), start: match[2] };
 }
 
-function callerWithAncestors(): { caller: Run["caller"]; lineage: Identity[] } | null {
+function callerWithAncestors(): Run["caller"] | null {
   const output = listingSync();
   const live = output === null ? null : processes(output);
   const caller = live?.get(process.pid);
   if (!live || !caller) return null;
-  const lineage: Identity[] = [];
-  for (let row = live.get(caller.parent); row && !lineage.includes(row); row = live.get(row.parent)) lineage.push(row);
-  const outside = lineage.findIndex(row => row.group !== caller.group);
-  const ancestors = lineage.slice(0, outside < 0 ? undefined : outside).map(row => row.pid);
-  return { caller: { pid: process.pid, group: caller.group, start: caller.start, ancestors }, lineage };
+  const ancestors = new Set<number>();
+  let parent = caller.parent;
+  while (parent && !ancestors.has(parent)) {
+    const row = live.get(parent);
+    if (row?.group !== caller.group) break;
+    ancestors.add(parent);
+    parent = row.parent;
+  }
+  return { pid: process.pid, group: caller.group, start: caller.start, ancestors: [...ancestors] };
 }
 
 function failure(reason: unknown, { uncertain = false }: { uncertain?: boolean } = {}): Result {
@@ -711,18 +715,20 @@ function warn(error: unknown) { process.stderr.write(String(error) + "\n"); }
 
 export const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-function processSnapshot(): Identity[] {
-  const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,lstart="], {
+type Listed = Identity & { parent: number };
+
+function processSnapshot(): Listed[] {
+  const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,ppid=,lstart="], {
     encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES
   });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);
-  const processes: Identity[] = [];
+  const processes: Listed[] = [];
   for (const row of snapshot.stdout.trim().split("\n")) {
-    const fields = /^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(row.trim());
+    const fields = /^(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.+)$/.exec(row.trim());
     if (!fields) invalid("unreadable process snapshot");
     if (Number(fields[1]) !== snapshot.pid && !fields[3].startsWith("Z")) {
-      processes.push({ pid: Number(fields[1]), group: Number(fields[2]), start: fields[4] });
+      processes.push({ pid: Number(fields[1]), group: Number(fields[2]), parent: Number(fields[4]), start: fields[5] });
     }
   }
   if (!processes.some(row => row.pid === process.pid)) invalid("process snapshot does not contain caller");
@@ -804,7 +810,7 @@ async function finishCleanup(group: number, command: Identity | null = null) {
   await target.escalate();
 }
 
-export function reconcile(state: State, observe = processSnapshot, at = Date.now()): Run[] {
+export function reconcile(state: State, observe: () => Identity[] = processSnapshot, at = Date.now()): Run[] {
   if (!state.active.length) return [];
   const processes = observe();
   const byPid = new Map(processes.map(row => [row.pid, row]));
@@ -1134,7 +1140,17 @@ async function reclaimAbandonedLock(stop: AbortSignal) {
   }
 }
 
-async function admit({ id, label, caller, lineage }: { id: string; label: string; caller: Identity; lineage: Identity[] }, clock: Clock, signal: AbortSignal, joining: () => void) {
+function outerRun(active: Run[], listed: Listed[]) {
+  const live = new Map(listed.map(row => [row.pid, row]));
+  const self = live.get(process.pid);
+  const above = new Set<Listed>();
+  for (const origin of self ? [self.parent, self.group] : []) {
+    for (let row = live.get(origin); row && !above.has(row); row = live.get(row.parent)) above.add(row);
+  }
+  return active.find(({ runner }) => runner && [...above].some(row => row.pid === runner.pid && row.start === runner.start));
+}
+
+async function admit({ id, label, caller }: { id: string; label: string; caller: Identity }, clock: Clock, signal: AbortSignal, joining: () => void) {
   let previous: Sample | null = null;
   let windows: Window[] = [];
   let generation: string | null = null;
@@ -1152,8 +1168,9 @@ async function admit({ id, label, caller, lineage }: { id: string; label: string
     let inspection: unknown;
     const decide = () => mutateAsync(state => {
       let cleared: Run[];
+      let listed: Listed[] = [];
       try {
-        cleared = reconcile(state);
+        cleared = reconcile(state, () => listed = processSnapshot());
       } catch (error) {
         if (!arrived) throw error;
         inspection = error;
@@ -1161,7 +1178,7 @@ async function admit({ id, label, caller, lineage }: { id: string; label: string
       }
       const current = clock.now();
       if (!arrived) {
-        const outer = state.active.find(({ runner }) => runner && lineage.some(({ pid, start }) => pid === runner.pid && start === runner.start));
+        const outer = outerRun(state.active, listed);
         if (outer) invalid(`started inside queued run "${outer.label}" (${outer.id}), which keeps its place until its command exits`);
         joining();
         state.active.push({ id, label, cwd: process.cwd(), arrivedAt: current.wall, caller, runner: null,
@@ -1231,12 +1248,8 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   let finish: Time | null = null;
   try {
     mkdirSync(dir(), { mode: 0o700, recursive: true });
-    let origin = callerWithAncestors();
-    if (!origin) {
-      warn("heavy-run nested check skipped: process listing failed or took over one second");
-      origin = { caller: identity(process.pid), lineage: [] };
-    }
-    await admit({ id, label, ...origin }, timing, control.signal, () => { joined = true; });
+    const caller = callerWithAncestors() ?? identity(process.pid);
+    await admit({ id, label, caller }, timing, control.signal, () => { joined = true; });
     control.signal.throwIfAborted();
     ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions, logs }));
   } catch (error) { result = failure(error); }

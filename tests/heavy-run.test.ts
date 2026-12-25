@@ -1670,12 +1670,26 @@ describe("concurrent", { concurrency: 18 }, () => {
     }
   });
 
-  for (const [place, detached] of [["its process group", false], ["a session of its own", true]] as const) {
-    test("a run started inside a queued command, in " + place + ", is refused before it joins the queue", bounded, async t => {
+  const spawned = (detached: boolean) => [process.execPath, "-e", `require('node:child_process').spawn(process.argv[1],process.argv.slice(2),{stdio:'inherit',detached:${detached}}).once('exit',code=>{process.exitCode=code})`];
+  const orphaned = ["/bin/sh", "-c", '( ("$@"; echo $? >status) & ); until [ -s status ]; do sleep 0.1; done; exit "$(cat status)"', "sh"];
+  const unlisted = "--import=data:text/javascript," + encodeURIComponent(`
+    import children from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const { spawnSync } = children;
+    children.spawnSync = (file, ...rest) => file === "/bin/ps" ? { status: 1, stdout: "" } : spawnSync(file, ...rest);
+    syncBuiltinESMExports();
+  `);
+  for (const { way, nest, nodeOptions } of [
+    { way: "in its process group", nest: spawned(false) },
+    { way: "in a session of its own", nest: spawned(true) },
+    { way: "from a subshell that has exited", nest: orphaned },
+    { way: "while its caller listing fails", nest: spawned(false), nodeOptions: unlisted }
+  ]) {
+    test("a run started inside a queued command is refused before it joins the queue: " + way, bounded, async t => {
       const f = fixture(t);
+      if (nodeOptions) f.options.env.NODE_OPTIONS = nodeOptions;
       const receipt = join(f.home, "inner.json");
-      const nest = `require('node:child_process').spawn(process.execPath,process.argv.slice(1),{stdio:'inherit',detached:${detached}}).once('exit',code=>{process.exitCode=code})`;
-      const result = await f.run(process.execPath, "-e", nest, helper, "run", "--label", "inner", "--receipt", receipt, "--", process.execPath, "-e", append, f.marker);
+      const result = await f.run(...nest, process.execPath, helper, "run", "--label", "inner", "--receipt", receipt, "--", process.execPath, "-e", append, f.marker);
       const { active, terminal } = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
       assert.deepEqual([active, terminal.map(run => [run.label, run.result.code])], [[], [["unit", 125]]]);
       const { id, ...proof } = read(receipt);
@@ -1687,18 +1701,14 @@ describe("concurrent", { concurrency: 18 }, () => {
     });
   }
 
-  test("a run whose process listing fails says it skipped the nested check, then runs its command", bounded, async t => {
+  test("a run that cannot list processes beside an active run is refused with that reason before it joins the queue", bounded, async t => {
     const f = fixture(t);
-    f.options.env.NODE_OPTIONS = "--import=data:text/javascript," + encodeURIComponent(`
-      import children from "node:child_process";
-      import { syncBuiltinESMExports } from "node:module";
-      const { spawnSync } = children;
-      children.spawnSync = (file, ...rest) => file === "/bin/ps" ? { status: 1, stdout: "" } : spawnSync(file, ...rest);
-      syncBuiltinESMExports();
-    `);
-    const result = await f.run(process.execPath, "-e", append, f.marker);
-    assert.deepEqual([result.status, result.stderr.toString()], [0, "heavy-run nested check skipped: process listing failed or took over one second\n"]);
-    assert.equal(readFileSync(f.marker, "utf8"), "x");
+    const receipt = join(f.home, "inner.json");
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${join(f.home, "failing")}' ]; then ${failingListing}; fi`);
+    const result = await f.run("/bin/sh", "-c", ': >failing; "$@"; code=$?; rm failing; exit $code', "sh", process.execPath, helper, "run", "--label", "inner", "--receipt", receipt, "--", process.execPath, "-e", append, f.marker);
+    const { active, terminal } = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
+    assert.deepEqual([result.status, active, terminal.map(run => run.label), existsSync(f.marker)], [125, [], ["unit"], false], result.stderr.toString());
+    assert.deepEqual([read(receipt).launch, read(receipt).reason], ["not-started", "Error: cannot inspect process groups: injected failure\n"]);
   });
 
   test("a run whose ancestor reuses the PID of a stored runner joins the queue", bounded, async t => {
@@ -2877,7 +2887,7 @@ try {
   test("escalation KILLs the command's own group as a unit and spares a listed process that has left it", bounded, async t => {
     const f = fixture(t);
     const row = join(f.home, "row");
-    const { trigger, calls } = fakePs(f, `"$real" "$@" && echo "$(cat '${row}') S Thu Jan  1 00:00:00 1970"; exit`);
+    const { trigger, calls } = fakePs(f, `"$real" "$@" && echo "$(cat '${row}') S 1 Thu Jan  1 00:00:00 1970"; exit`);
     const member = join(f.home, "member");
     const detached = join(f.home, "detached");
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
@@ -3222,7 +3232,7 @@ try {
   test("a final write that must list an unconfirmed group moves the run to terminal when a reused process group has a different leader start identity", bounded, async t => {
     await unlistedGroup(t, f => {
       const trigger = join(f.home, "trigger");
-      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ]; then p=$(cat '${trigger}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S Thu Jan  1 00:00:00 1970"; echo "999999 $p S Thu Jan  1 00:00:00 1970"; exit; fi`);
+      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ]; then p=$(cat '${trigger}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; echo "999999 $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
       return trigger;
     });
   });
@@ -4252,7 +4262,7 @@ describe("serial", { concurrency: false }, () => {
     const release = join(f.home, "release");
     const armed = join(f.home, "armed");
     const takeoverPs = join(f.home, "takeover-ps");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${armed}' ] && [ -d '${lock}' ] && ! "$real" -o args= -p "$PPID" | grep -q -- --runner; then : > '${takeoverPs}'; p=$(cat '${leaderFile}'); "$real" "$@"; echo "999999 $p S Thu Jan  1 00:00:00 1970"; exit; fi`);
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${armed}' ] && [ -d '${lock}' ] && ! "$real" -o args= -p "$PPID" | grep -q -- --runner; then : > '${takeoverPs}'; p=$(cat '${leaderFile}'); "$real" "$@"; echo "999999 $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
     const command = `
       const fs = require("node:fs");
       fs.writeFileSync(process.argv[1], String(process.pid));
@@ -4401,7 +4411,7 @@ describe("serial", { concurrency: false }, () => {
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const reused = join(f.home, "reused");
     const failed = join(f.home, "failed");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then if [ ! -e '${failed}' ]; then : > '${failed}'; echo 'injected failure' >&2; exit 1; fi; p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S Thu Jan  1 00:00:00 1970"; exit; fi`);
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then if [ ! -e '${failed}' ]; then : > '${failed}'; echo 'injected failure' >&2; exit 1; fi; p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
     const member = join(f.home, "member");
     const signals = join(f.home, "signals");
     const release = join(f.home, "release");
@@ -4455,7 +4465,7 @@ describe("serial", { concurrency: false }, () => {
     const stateFile = join(store, "state.json");
     const lock = join(store, "lock");
     const reused = join(f.home, "reused");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S Thu Jan  1 00:00:00 1970"; exit; fi`);
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
     const leader = join(f.home, "leader");
     const signals = join(f.home, "signals");
     const handle = controlled(f, heldStartFixture, [f.receipt, process.execPath, "-e", timedRecording, leader, signals]);

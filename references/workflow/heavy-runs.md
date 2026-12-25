@@ -94,7 +94,7 @@ Keep the receipt through collection of the exit status and any required evidence
 
 Run `node "$kit_root/scripts/heavy-run.ts" status` in a second terminal. Add `--since` with a timezone-qualified ISO timestamp to filter terminal records. Match the invocation by its label, cwd and ID. Check the history coverage and the reason for an unavailable measurement.
 
-The first reservation can start immediately. A second reservation needs two consecutive five-second CPU windows under 80% that began at or after the last confirmed start. At most two runs hold a reservation at once. Both places are taken when two `active` records have a `reservedAt`. Later runs then wait until one of those commands ends or is cancelled. A reserved command that waits for a queued run never ends by itself, so [launch such commands directly](#running-heavy-commands). See the [CLI and status fields](../scripts/heavy-run.md).
+The first reservation can start immediately. A second reservation needs two consecutive five-second CPU windows under 80% that began at or after the last confirmed start. Both places are taken when two `active` records have a `reservedAt`. Later runs then wait until one of those commands ends or is cancelled. A reserved command that waits for a queued run never ends by itself, so [launch such commands directly](#running-heavy-commands). See the [CLI and status fields](../scripts/heavy-run.md).
 
 ## Upgrade from a helper that requires `spacingMs`
 
