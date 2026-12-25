@@ -719,7 +719,7 @@ type Listed = Identity & { parent: number };
 
 function processSnapshot(): Listed[] {
   const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,ppid=,lstart="], {
-    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES
+    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout: 5 * INSPECT_MS, killSignal: "SIGKILL"
   });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);

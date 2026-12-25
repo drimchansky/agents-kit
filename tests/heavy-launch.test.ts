@@ -25,6 +25,7 @@ const recordRun = `*"/heavy-run.ts run") { env; echo ARGS; printf '%s\\n' "$@"; 
 const recordDirect = `*"/direct-run.ts "*) { env; echo ARGS; printf '%s\\n' "$@"; } >"$HOME/direct" ;;`;
 const appendRun = 'require("node:fs").appendFileSync("ran","x");';
 const holdUntil = (gate: string) => `const t=setInterval(()=>{if(require("node:fs").existsSync(${JSON.stringify(gate)})||!${testAlive})clearInterval(t)},10);`;
+const missSignals = `*"/heavy-run.ts run") trap '' TERM; : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`;
 const exitOnSignals = ["SIGINT", "SIGTERM", "SIGHUP"].map(signal => `process.on("${signal}",()=>process.exit(${40 + constants.signals[signal]}));`).join("");
 
 function home(t: TestContext) {
@@ -72,8 +73,14 @@ function home(t: TestContext) {
     return { names: environment.split("\n").map(line => line.split("=")[0]), argv: argv.trimEnd().split("\n") };
   };
   const refuse = () => writeFileSync(file(".local"), "");
+  const stallListing = async () => {
+    begin(process.execPath, [helper, "run", "--label", "blocker", "--receipt", file("blocker.json"), "--", process.execPath, "-e", holdUntil("release")]);
+    await until(() => active().some(run => run.command !== null));
+    env.PATH = nodeShim(options.cwd, "");
+    writeFileSync(file("node-shim/ps"), '#!/bin/sh\n: >"$HOME/listing"\nexec sleep 60\n', { mode: 0o755 });
+  };
   const runs = () => existsSync(file("ran")) ? readFileSync(file("ran"), "utf8") : "";
-  return { file, read, env, settings, receipt, args, launch, begin, until, active, recorded, refuse, runs };
+  return { file, read, env, settings, receipt, args, launch, begin, until, active, recorded, refuse, stallListing, runs };
 }
 
 function kitCopy(directory: string, without: string[]) {
@@ -145,17 +152,18 @@ describe("queue launcher", { concurrency: 8 }, () => {
         });
       }
 
-      test(`${shell} does not lose a SIGINT to the launcher's ${target} while the helper is still starting`, bounded, async t => {
+      test(`${shell} starts nothing after two SIGINTs to the launcher's ${target} that the starting helper misses`, bounded, async t => {
         const f = home(t);
-        f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
-        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", "setTimeout(()=>{},5000)"]));
+        f.env.PATH = nodeShim(f.settings.cwd, missSignals);
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
         await f.until(() => existsSync(f.file("starting")));
-        process.kill(target === "PID" ? child.pid! : -child.pid!, "SIGINT");
-        await delay(300);
-        process.kill(target === "PID" ? child.pid! : -child.pid!, "SIGINT");
+        for (let sent = 0; sent < 2; sent++) {
+          process.kill(target === "PID" ? child.pid! : -child.pid!, "SIGINT");
+          await f.until(() => existsSync(f.receipt));
+        }
         writeFileSync(f.file("release"), "");
         const { code, signal } = await closed;
-        assert.deepEqual([code, signal], [130, null]);
+        assert.deepEqual([code, signal, f.runs(), existsSync(f.receipt)], [130, null, "", false]);
       });
     }
 
@@ -174,10 +182,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
 
     test(`${shell} starts no fallback when a group SIGINT it inherited as ignored ends the helper's process listing`, bounded, async t => {
       const f = home(t);
-      f.begin(process.execPath, [helper, "run", "--label", "blocker", "--receipt", f.file("blocker.json"), "--", process.execPath, "-e", holdUntil("release")]);
-      await f.until(() => f.active().some(run => run.command !== null));
-      f.env.PATH = nodeShim(f.settings.cwd, "");
-      writeFileSync(f.file("node-shim/ps"), '#!/bin/sh\n: >"$HOME/listing"\nexec sleep 60\n', { mode: 0o755 });
+      await f.stallListing();
       const { child, closed } = f.begin("/bin/sh", ["-c", "trap '' INT; exec \"$@\"", "sh", shell, ...f.args([], [process.execPath, "-e", appendRun])]);
       await f.until(() => existsSync(f.file("listing")));
       process.kill(-child.pid!, "SIGINT");
@@ -205,7 +210,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
     test(`${shell} starts no fallback after a signal even when the helper then reports an uncancelled refusal`, bounded, async t => {
       const f = home(t);
       f.env.PROOF = JSON.stringify(proof);
-      f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") trap 'printf "%s" "$PROOF" >"$HOME/receipt.json"; exit 125' TERM; : >"$HOME/waiting"; i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
+      f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") trap 'printf "%s" "$PROOF" >"$HOME/receipt.json"; exit 125' TERM; echo "{}" >"$HOME/receipt.json"; : >"$HOME/waiting"; i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
       const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
       await f.until(() => existsSync(f.file("waiting")));
       child.kill("SIGTERM");
@@ -330,6 +335,31 @@ describe("queue launcher", { concurrency: 8 }, () => {
     }));
     assert.deepEqual(outcomes.filter(([, status]) => status !== 125), [["proof", 0, "proof\n", unavailable("refused")]]);
     for (const [name, status, stdout, stderr] of outcomes.slice(1)) assert.deepEqual([name, status, stdout, stderr], [name, 125, "", ""]);
+  });
+
+  test("a SIGINT the starting helper misses starts nothing when the receipt's directory is gone", bounded, async t => {
+    const f = home(t);
+    f.env.PATH = nodeShim(f.settings.cwd, missSignals);
+    mkdirSync(f.file("receipts"));
+    const { child, closed } = f.begin("/bin/sh", [launcher, "--label", "unit", "--receipt", f.file("receipts/receipt.json"), "--", process.execPath, "-e", appendRun]);
+    await f.until(() => existsSync(f.file("starting")));
+    rmSync(f.file("receipts"), { recursive: true });
+    child.kill("SIGINT");
+    writeFileSync(f.file("release"), "");
+    const { code, signal, errors } = await closed;
+    assert.deepEqual([code, signal, f.runs()], [130, null, ""], errors);
+    assert.doesNotMatch(errors, /queue unavailable/);
+  });
+
+  test("a SIGTERM to the launcher's PID cancels a run whose process listing hangs", bounded, async t => {
+    const f = home(t);
+    await f.stallListing();
+    const { child, closed } = f.begin("/bin/sh", f.args([], [process.execPath, "-e", appendRun]));
+    await f.until(() => existsSync(f.file("listing")));
+    child.kill("SIGTERM");
+    const { code, signal, errors } = await closed;
+    assert.deepEqual([code, signal, f.runs()], [143, null, ""], errors);
+    assert.doesNotMatch(errors, /queue unavailable/);
   });
 
   test("a receipt path that already exists or has no directory starts nothing", bounded, async t => {

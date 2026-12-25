@@ -56,10 +56,12 @@ heavy_launch_queue() {
 }
 
 heavy_launch_deliver() {
-  until [ -s "$heavy_launch_receipt" ]; do
-    kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null || return
-    sleep 0.1
-  done
+  set -C
+  if { true >"$heavy_launch_receipt"; } 2>/dev/null || [ ! -e "$heavy_launch_receipt" ]; then
+    heavy_launch_claimed=1
+    heavy_launch_received=TERM
+  fi
+  set +C
   IFS= read -r heavy_launch_record 2>/dev/null <"$heavy_launch_receipt"
   case $heavy_launch_record in
     *'"complete":true'*) sleep 1 ;;
@@ -71,6 +73,7 @@ heavy_launch_relay() {
   heavy_launch_interrupted=1
   [ -z "$heavy_launch_received" ] || return
   heavy_launch_received=$1
+  heavy_launch_cancelled=$2
   [ -z "$heavy_launch_helper" ] || heavy_launch_deliver
 }
 
@@ -156,9 +159,10 @@ eval "set -- $heavy_launch_logs -- \"\$@\""
 
 heavy_launch_helper=
 heavy_launch_received=
-trap 'heavy_launch_relay INT' INT
-trap 'heavy_launch_relay TERM' TERM
-trap 'heavy_launch_relay HUP' HUP
+heavy_launch_claimed=
+trap 'heavy_launch_relay INT 130' INT
+trap 'heavy_launch_relay TERM 143' TERM
+trap 'heavy_launch_relay HUP 129' HUP
 if { true 5<&0; } 2>/dev/null; then
   { heavy_launch_queue "$@" <&5 5<&- & } 5<&0
 else
@@ -167,7 +171,12 @@ fi
 heavy_launch_helper=$!
 [ -z "$heavy_launch_received" ] || heavy_launch_deliver
 heavy_launch_collect
+heavy_launch_helper=
 
+if [ -n "$heavy_launch_claimed" ]; then
+  rm -f "$heavy_launch_receipt"
+  case $heavy_launch_status in 125 | 143) heavy_launch_status=$heavy_launch_cancelled ;; esac
+fi
 [ "$heavy_launch_status" = 125 ] && heavy_launch_reason=$(heavy_launch_refusal) || exit "$heavy_launch_status"
 trap - INT TERM HUP
 [ -z "$heavy_launch_received" ] || exit "$heavy_launch_status"
