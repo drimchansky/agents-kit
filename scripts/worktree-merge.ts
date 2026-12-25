@@ -708,7 +708,7 @@ function cmdVerify(tree: string, manifestFile: string, supplementFile: string): 
   );
   const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
   writeWhole(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
-  if (changes.length > 0) decided(`paths the manifest omits changed since ${resolve(supplementFile)}: ${changes.length}`);
+  if (changes.length > 0) decided(`paths the manifest omits changed since ${supplementFile}: ${changes.length}`);
   return [];
 }
 
@@ -1703,7 +1703,7 @@ function cmdIndex(tree: string, manifestFile: string, bases: readonly string[]):
     }
   }
   if (problems.length > 0) decided([...new Set(problems)].join("\n"));
-  return [`index ${root}`, `paths ${index.size} · matches ${resolve(manifestFile)}`];
+  return [`index ${root}`, `paths ${index.size} · matches ${manifestFile}`];
 }
 
 interface Args {
@@ -1807,7 +1807,9 @@ process.stderr.on("error", () => {});
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code === "EPIPE" || error.code === "ENOTCONN") return;
   process.stderr.write(`worktree-merge failed: ${error.message}\n`);
-  process.exitCode = ["apply", "remove", "discard"].includes(process.argv[2]) ? 1 : 2;
+  const command = process.argv[2];
+  const escaped = command === "check" && process.exitCode === 1;
+  process.exitCode = escaped || ["apply", "remove", "discard"].includes(command) ? 1 : 2;
 });
 
 try {

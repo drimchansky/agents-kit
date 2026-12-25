@@ -17,7 +17,7 @@ node <kit-root>/scripts/worktree-merge.ts supplement <tree> --baseline <manifest
 node <kit-root>/scripts/worktree-merge.ts verify <tree> --baseline <manifest> --supplement <supplement>
 ```
 
-**Contract.** stdout gives delta/outcome with raw paths, so one holding a newline spans lines. Exit 0 succeeds. Exit 1 reports refusal on stderr and stops: surface escape, conflict, unverified incorporation, missing verified receipt, attempted repository-content removal, an index that does not hold the manifest's bytes, or a changed path the manifest omits. Exit 2 refuses before writes: bad usage, unreadable tree, invalid manifest or supplement, or incompatible measurement, such as a manifest of another root; or, except in `apply`, `remove` and `discard`, which exit 1, cannot write the result.
+**Contract.** stdout gives delta/outcome with raw paths, so one holding a newline spans lines. Exit 0 succeeds. Exit 1 reports refusal on stderr and stops: surface escape, conflict, unverified incorporation, missing verified receipt, attempted repository-content removal, an index that does not hold the manifest's bytes, or a changed path the manifest omits. Exit 2 refuses before writes: bad usage, unreadable tree, invalid manifest or supplement, or incompatible measurement, such as a manifest of another root; or cannot write any of the result, except in `apply`, `remove`, `discard` and an escaping `check`, which exit 1.
 
 After apply copies, a failed measurement instead exits 1 and reports the landed/did-not-land split as uncomputable. An unreadable root fails; unreadable subdirectories are deferred until check-ignore determines whether they are ignored. Unignored unreadability refuses the run.
 
@@ -34,6 +34,7 @@ Use `discard` for failed, hung, or escaping worktrees that earned none.
 
 Resolve `<tree>`, `<worktree>`, and `--into` in filesystem order, following symlinks before applying `..`.
 Exit 2 if any component cannot be resolved.
+Open and print `--out` as given.
 Manifests and receipts record each tree argument's spelling after resolving symlinks, preserving case.
 `apply` exits 2 unless the resolved `--into` matches the baseline's `root` exactly, including case.
 

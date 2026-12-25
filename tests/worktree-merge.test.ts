@@ -4966,14 +4966,16 @@ test("verify keeps its exit status when its reader closes early", async () => {
   assert.strictEqual(await unread(1), `paths the manifest omits changed since ${supplement}: 1\n`);
 });
 
-test("a result that cannot be written exits 2, or 1 once the command changed files", async () => {
+test("a result that cannot be written exits 2, or 1 after a surface escape or once the command changed files", async () => {
   const { dir, tree, manifest, supplement } = await supplementCase();
   const discarded = join(dir, "discarded");
   mkdirSync(discarded);
+  write(join(tree, "new.ts"), "");
   const out = join(dir, "out.json");
   const cases: readonly (readonly [number, ...string[]])[] = [
     [2, "baseline", tree, "--out", out],
     [2, "check", tree, "--baseline", manifest, "--surface", "."],
+    [1, "check", tree, "--baseline", manifest, "--surface", "src"],
     [2, "supplement", tree, "--baseline", manifest, "--out", out],
     [2, "verify", tree, "--baseline", manifest, "--supplement", supplement],
     [1, "discard", discarded],
@@ -4985,8 +4987,18 @@ test("a result that cannot be written exits 2, or 1 once the command changed fil
       { encoding: "utf8", timeout: 60_000 },
     );
     assert.strictEqual(result.status, status, `${args[0]}: ${result.stderr}`);
-    assert.match(result.stderr, /^worktree-merge failed: EBADF: [^\n]*\n$/, args[0]);
+    assert.match(result.stderr, /^worktree-merge failed: EBADF: [^\n]*\n$/m, args[0]);
   }
+});
+
+test("index and verify name a proof file as it was given", async () => {
+  const { tree, manifest, supplement } = await supplementCase();
+  const [givenManifest, givenSupplement] = [manifest, supplement].map((file) => relative(process.cwd(), file));
+  const { stdout } = await run(0, ["index", tree, "--baseline", givenManifest]);
+  assert.ok(stdout.endsWith(` · matches ${givenManifest}\n`), stdout);
+  writeFileSync(join(tree, "local.env"), "SECRET=2\n");
+  const { stderr } = await run(1, ["verify", tree, "--baseline", manifest, "--supplement", givenSupplement]);
+  assert.strictEqual(stderr, `paths the manifest omits changed since ${givenSupplement}: 1\n`);
 });
 
 test("--out follows symlinks before .. in every command that writes one", async () => {
