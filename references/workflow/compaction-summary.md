@@ -1,6 +1,6 @@
 # Compaction Summary
 
-Write the summary so the session can resume its work without the dropped conversation. Use exact names, paths, IDs, and commands. Quote the user's decisions and requirements word for word. Mark each quoted request that was pasted or already carried out, so a later run does not treat it as the user's open request. For each decision the session made on the user's behalf, keep the finding or question, chosen option, main rejected alternative, and any later choice that replaced it.
+Write the summary so the session can resume its work without the dropped conversation. Use exact names, paths, IDs, and commands. Quote the user's decisions and requirements word for word. Mark which quotes were pasted and which parts are done, so a later run knows who wrote them and what is open. For each decision the session made on the user's behalf, keep the finding or question, chosen option, main rejected alternative, and any later choice that replaced it.
 
 Keep each item below in the summary. Write `none` for an item with nothing to keep.
 
@@ -11,8 +11,8 @@ Keep each item below in the summary. Write `none` for an item with nothing to ke
 - **Task folder.** Keep the task folder. Give its absolute path and the task files the session read or changed.
 - **Running work.** Keep the running sub-agents and background commands, with what each is for. Give each one's ID or output file, and what the session does with its result.
 - **Open questions.** Keep the open questions with their options. Preserve each question's recommendation or the reason none is supportable, whether the user was asked yet, and the work that waits on its answer.
-- **Unsettled findings.** Keep each finding that still awaits a verdict, a decision, or a fix. This covers findings this session holds or has reported from a review, triage, or verify step, and findings a running `fix-findings` took from any source, pasted text included. Copy its whole entry word for word under its concern batch, with any `Pre-existing` label and chosen fix option, because the verify and fix skills take findings verbatim.
-  Once per source, name the skill that produced it and copy what identifies the reviewed object: the **Reviewed**, **Evidence**, **Review pass** and **Divergence** lines, the base tip SHA, a paths review's pathspecs, a PR's head branch, and a comment source's URL and head SHA. From the latest code review, copy every Output section that a follow-up skill reads, under its own name, even when no finding is left open. These include **Improvements**, **Cross-check**, and **Still open**, whose entries take no concern batch. Without all this, the verify, fix, and publish skills stop, ask for a new review, or post an incomplete one.
+- **Unsettled findings.** Copy word for word each finding that still awaits a verdict, a decision, or a fix, pasted ones included, under its batch or section name. Add its fix options, recommendation, any choice made, and the skills that reported and verified it. Once per source, copy what identifies the reviewed code: the **Reviewed**, **Evidence**, **Review pass** and **Divergence** lines, the base tip SHA, and any pathspecs, PR head branch, or comment URL with its head SHA.
+  Copy the rest of the latest code review's Output too, even when it left nothing open or a docs review ran later, because follow-up skills stop or post an incomplete review without it.
 - **Last checked state.** Keep the last checked code state with its results. Give the working root, branch, and changed files, each check's exact command and result, and the edits made after that check.
 
 Name a skill and the `SKILL.md` path the conversation shows for it. Do not copy skill text into the summary.
