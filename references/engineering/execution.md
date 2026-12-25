@@ -22,7 +22,7 @@ The consumer's binding (`../workflow/execution-bindings.md`) chooses health boun
 
 ## Prove-It pattern (bug-fix steps)
 
-When a step fixes a bug, write a failing test that reproduces it first, watch it fail, then implement the fix and watch the test pass. The reproduction test becomes a permanent regression guard; a test written after the fix tests the implementation rather than the bug.
+When a step fixes a bug, write a failing test that reproduces it first, watch it fail, then implement the fix and watch the test pass. The reproduction test joins the step's verify criterion as a permanent regression guard; a test written after the fix tests the implementation rather than the bug.
 
 ## Splitting a step that's too big
 

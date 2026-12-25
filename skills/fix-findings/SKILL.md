@@ -45,7 +45,7 @@ Resolve findings in this order (`../triage-findings/SKILL.md` § *Sources*):
 
 Keep the source's concern batches and their order (`../triage-findings/SKILL.md` § *Batch*, or a verify composite's **Batches**). An unbatched source is one concern batch.
 
-Accept code and documentation findings. Classify each chosen fix by the work products it changes, not its finding anchor; a mixed fix uses both domains. Source-comment wording needs documentation checks for the claim and engineering checks for the changed code file. Keep external-page fixes Untouched under the working-tree write limit. Do not generate findings during this run or assign new severities or verdicts. Preserve each finding's wording, severity, `Pre-existing` label, anchor, root cause, and fix options as supplied.
+Accept code and documentation findings. Classify each chosen fix by the work products it changes, not its finding anchor; a mixed fix uses both domains. Source-comment wording needs documentation checks for the claim and engineering checks for the changed code file. Keep external-page fixes Untouched under the working-tree write limit. Do not generate findings during this run or assign new severities or verdicts. Preserve each finding's wording, severity, `Pre-existing` label, anchor, and root cause as supplied.
 
 From `/review-docs`, take actionable Stale, Missing context, Misleading, Gaps, and Quality entries (`../review-docs/SKILL.md` § *Findings Output*). Its Accurate and Confirmed sections require no fix; Questions need an answer before an edit. These entries have no Confirmed fix verdict unless a separate verify source supplies one.
 
@@ -69,7 +69,7 @@ Use the task already established in this session only when one of these proves o
 - The review started on the task folder.
 - The reviewed document is the task's deliverable or a path named in its plan.
 
-Without proof, fix the work without writing any task file. With proof, read the plan Status and all settled decisions, except `Settled choices`, under `./references/workflow/task-layout.md` § *Reading a resolved folder* before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
+Without proof, fix the work without writing any task file. With proof, read the plan Status and all settled decisions, except `Settled choices`, under `./references/workflow/task-layout.md` § *Reading a resolved folder* steps 4 and 5 before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
 
 ## The Gate: Auto vs Ask
 
