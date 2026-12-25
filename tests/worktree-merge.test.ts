@@ -39,7 +39,7 @@ interface Run {
 }
 
 async function run(expectedStatus: number, args: readonly string[], env?: NodeJS.ProcessEnv, cwd?: string): Promise<Run> {
-  const result = await exec(process.execPath, [SCRIPT, ...args], { cwd, env: env ?? process.env, encoding: "utf8" });
+  const result = await exec(process.execPath, [SCRIPT, ...args], { cwd, env: env ?? process.env, encoding: "utf8", timeout: 60_000 });
   assert.strictEqual(
     result.status,
     expectedStatus,
@@ -5061,7 +5061,7 @@ fs.${reader} = (path, ...args) => {
   }
 });
 
-test("verify refuses a path whose type or mode changed during the walk", { timeout: 60_000 }, async () => {
+test("verify refuses a path whose type or mode changed during the walk", async () => {
   const changed = "its type or mode changed during the walk\n";
   for (const [reader, read, target, replace, reason] of [
     ["openSync", "local.env", "local.env", "symlinkSync(aside, target)", "ELOOP: "],
