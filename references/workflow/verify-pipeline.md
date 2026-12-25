@@ -56,6 +56,7 @@ Settle usable returns under `./agent-fanout.md` § *Merge contract*, within the 
 - A **Not an issue** otherwise withdraws a finding from PR comments or a saved or pasted list. For the session's own review, re-check it at the reviewed head before withdrawing. On the descendant/current-tree route, re-check a cited current location there. For a claim citing base-tip changes, include the whole object's `git diff <merge-base> <base-tip>` and assess the reviewed head with those changes applied. If the evidence contradicts the return, explain what the verifier missed and assign **Confirmed** with the root cause and options, or **Inconclusive** with what is missing. A PR-check finding's root cause may be its check evidence under `./verifier-contract.md` § *Method*.
 - Prepare a newly reported candidate under `../engineering/review.md` § *Finding wording*. Verify it against the same object before adopting it in its concern zone.
 - For an ordinary fallback, mark each resulting verdict `verified inline (verifier failed: <reason>)`. For an explicit request or a user-called-off batch, mark it `verified inline (user requested)` or `verified inline (verifier called off)`. Never apply an inline mark to refused verification or an unrepairable packet gap.
+- Remove the `not reproduced (<reason>)` mark from each finding settled as **Confirmed**, because the verdict answers it. Keep the mark on every other entry.
 
 ## Output: Batches and the Verified line
 

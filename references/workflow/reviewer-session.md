@@ -26,14 +26,14 @@ A blocked fleet member is unavailable. Other usable returns for the same slice, 
 The host owns final verdicts (`./agent-fanout.md`). Classify explicit safety signals first under § *Safety blocks*. Before settlement or post-return launches, check in order:
 
 1. **Identity:** match the Setup-recorded identity, including any delta base and any slice and pass echoes required by the packet. Report a mismatch and stop without settlement or further launches, except under the unsliced fleet's survivor rule below.
-2. **Completeness:** require every return heading; an explicit None counts as present. Identity, Verification scripts, Change map, and Summary require the content `./reviewer-contract.md` § *The return* states. Treat a malformed return as an ordinary reviewer failure.
+2. **Completeness:** require every return heading; an explicit None counts as present. Read a missing `Earlier findings` heading as None when the packet carried no `earlier findings:` list or carried `earlier findings: none`, because only a listed finding gives that heading content. Identity, Verification scripts, Change map, and Summary require the content `./reviewer-contract.md` § *The return* states. Treat a malformed return as an ordinary reviewer failure.
 
 For sliced reviews, apply `./review-slices.md` § *Intake and recovery* before pooling. Each slice needs its own usable return or inline recovery. For unsliced fleets, check whether any return stands for the whole object. Apply `./reviewer-fleet.md` § *Intake and verification* for unsliced survivors, drops, and replacement of reviewer 1's verification. Pool the covered review's findings by location under `./agent-fanout.md` § *Merge contract*.
 
 After intake:
 
-- Adopt cited findings; re-derive or drop uncited ones. Pass Improvements through.
-- Spot-check only Critical/Major anchors against the object. Also spot-check each Critical/Major `Pre-existing` label against the merge-base and the diff (`../engineering/review.md` § *Pre-existing findings*). Remove the label when the merge-base lacks the defect or the diff reaches or worsens it. Remove it too when either check is unclear. Keep the finding's severity; pooled returns that disagree on a label leave the entry unlabeled. Use `git show <head-sha>:<path>` for Divergence paths; Minor findings settle on citations.
+- Adopt cited findings; re-derive or drop uncited ones. Before adopting a finding marked `not reproduced (<reason>)`, verify it against the object at any severity (`./agent-fanout.md` § *Merge contract*). Remove the mark on adoption, because the finding is then verified. If the object neither confirms nor refutes it, keep it in Findings with its severity and mark. It counts as unsettled under `../engineering/review.md` § *Approval Bar*, so it cannot disappear unrecorded. Pass Improvements through.
+- Spot-check only Critical/Major anchors against the object. Also spot-check each Critical/Major `Pre-existing` label against the merge-base and the diff (`../engineering/review.md` § *Pre-existing findings*). Remove the label when the merge-base lacks the defect or the diff reaches or worsens it. Remove it too when either check is unclear. Keep the finding's severity; pooled returns that disagree on a label leave the entry unlabeled. Use `git show <head-sha>:<path>` for Divergence paths; other Minor findings settle on citations.
 - Assign final verdicts and mark changed severities.
 - Merge `-x` before finalizing findings (`./probe-cross-check.md`).
 
