@@ -14,15 +14,15 @@ The command keeps its working directory, argument boundaries, standard streams a
 
 - Default — a direct fallback runs the original command in that environment.
 - `--managed-fallback` — after a refused launch, the fallback runs under the [direct launcher](./direct-run.md) with every `--log`. It records run IDs in `<receipt>.run-ids`, so the receipt's directory must be private. When that launcher or a module it loads is missing, the launcher says so on stderr and runs the original command.
-- `--subagent` — the helper and the queued command run without `CLAUDE_CODE_SESSION_ID`. A fallback runs the original command with it.
+- `--subagent` — the helper and the queued command run without `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` and `CODEX_THREAD_ID`. A fallback runs the original command with them.
 
 ## Direct fallback
 
-Before any fallback the launcher writes one line to stderr, `heavy-run queue unavailable: <reason>`. It then runs the command and returns that run's status, unless a managed fallback [cannot record its run ID](#exit-status). A reason that spans several lines is joined into one. The reasons are:
+Before any fallback the launcher writes `heavy-run queue unavailable: <reason>` to stderr. It then runs the command and returns that run's status, unless a managed fallback [cannot record its run ID](#exit-status). The reasons are:
 
 - `helper missing at <absolute path>` — the queue helper or a module it loads does not exist.
 - `node cannot strip TypeScript types` — the Node probe failed or printed neither `strip` nor `transform`.
-- The receipt's `reason` — the helper returned 125 and its receipt is complete and uncancelled with `launch` set to `not-started`. A launch from inside a queued command ends here, because the helper [refuses nested runs](./heavy-run.md).
+- The receipt's `reason`, joined into one line — the helper returned 125 and its receipt is complete and uncancelled with `launch` set to `not-started`. A launch from inside a queued command ends here, because the helper [refuses nested runs](./heavy-run.md).
 
 These are the only cases that run the command outside the queue. The first two use the original command in every mode, because the direct launcher needs the same tooling.
 

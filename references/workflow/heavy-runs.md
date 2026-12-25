@@ -65,7 +65,7 @@ Follow [shell collection](./delegated-waiting.md#shell-commands) through exit. A
 sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt" --subagent -- "$@"
 ```
 
-`--subagent` keeps the runner from sending notices to the main session, which cannot match them. The queued command also runs without `CLAUDE_CODE_SESSION_ID`. Watch the launch under the [manual watch](./delegated-waiting.md#manual-watch).
+`--subagent` keeps the runner from sending notices to a session that cannot match them. Watch the launch under the [manual watch](./delegated-waiting.md#manual-watch).
 
 ## Decide whether to retry
 

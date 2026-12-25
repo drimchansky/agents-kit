@@ -510,10 +510,11 @@ describe("queue launcher", { concurrency: 8 }, () => {
     const guide = readFileSync(join(root, "references/workflow/heavy-runs.md"), "utf8");
     const [program, ...others] = [...guide.matchAll(/^\x60{3}sh\n([\s\S]*?)^\x60{3}$/gm)].map(match => match[1]).filter(block => block.includes("--subagent"));
     assert.deepEqual(others, []);
-    Object.assign(f.env, { PATH: nodeShim(f.settings.cwd, recordRun), CLAUDE_CODE_SESSION_ID: "session", kit_root: root, run_label: "unit", receipt: f.receipt });
-    const result = await exec("/bin/sh", ["-c", program, "sh", "/bin/sh", "-c", 'printf "%s" "${CLAUDE_CODE_SESSION_ID-absent}"'], f.settings);
-    assert.deepEqual([result.status, result.stdout, result.stderr], [0, "absent", ""]);
-    assert.equal(f.recorded("helper").names.includes("CLAUDE_CODE_SESSION_ID"), false);
+    const session = { CLAUDE_CODE_SESSION_ID: "session", CODEX_SESSION_ID: "session", CODEX_THREAD_ID: "thread" };
+    Object.assign(f.env, { PATH: nodeShim(f.settings.cwd, recordRun), ...session, kit_root: root, run_label: "unit", receipt: f.receipt });
+    const result = await exec("/bin/sh", ["-c", program, "sh", "/bin/sh", "-c", 'printf "%s" "${CLAUDE_CODE_SESSION_ID-absent} ${CODEX_SESSION_ID-absent} ${CODEX_THREAD_ID-absent}"'], f.settings);
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, "absent absent absent", ""]);
+    assert.deepEqual(f.recorded("helper").names.filter((name: string) => name in session), []);
   });
 
   test("a launcher reached through a linked scripts directory by a relative path finds its modules and keeps the working directory", bounded, async t => {

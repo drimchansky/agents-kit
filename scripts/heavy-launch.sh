@@ -51,7 +51,7 @@ COVERAGE
 
 heavy_launch_queue() {
   set -- node "$heavy_launch_root/scripts/heavy-run.ts" run --worker-node-env --label "$heavy_launch_label" --receipt "$heavy_launch_receipt" "$@"
-  [ "$heavy_launch_mode" != --subagent ] || set -- -u CLAUDE_CODE_SESSION_ID "$@"
+  [ "$heavy_launch_mode" != --subagent ] || set -- -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID -u CODEX_THREAD_ID "$@"
   heavy_launch_isolated "$@"
 }
 
