@@ -3596,6 +3596,22 @@ process.exitCode = await run({ label: "registered disconnect", receipt, argv: [p
     assert.deepEqual(state.terminal.map(run => [run.label, run.result.launch]), [["registered disconnect", "not-started"]]);
   });
 
+  test("a runner whose queue entry vanishes after registration starts nothing, and the run returns 1 unknown without leaving signal handlers", bounded, async t => {
+    const f = fixture(t);
+    const wrapperScript = join(f.home, "vanished-entry.mjs");
+    writeFileSync(wrapperScript, `import { rmSync } from "node:fs";
+import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
+const [state, receipt, ...argv] = process.argv.slice(2);
+process.exitCode = await run({ label: "vanished entry", receipt, argv }, { barrier: async stage => {
+  if (stage === "registered") rmSync(state);
+} });
+console.log(["SIGINT", "SIGTERM", "SIGHUP"].map(signal => process.listenerCount(signal)).join());
+`);
+    const result = await start(f, wrapperScript, [join(f.home, ".local/state/agents-kit/heavy-runs/state.json"), f.receipt, process.execPath, "-e", append, f.marker]);
+    assert.deepEqual([result.code, result.stdout, existsSync(f.marker)], [1, "0,0,0\n", false], result.stderr);
+    assert.deepEqual(receiptFields(read(f.receipt)), [true, "unknown", null, null, null]);
+  });
+
   test("external SIGTERM while registration waits on a held state lock aborts registration, collects the inert runner, returns 143 with runner null, and leaves no orphaned write after lock release", bounded, async t => {
     const f = fixture(t);
     const store = join(f.home, ".local/state/agents-kit/heavy-runs");

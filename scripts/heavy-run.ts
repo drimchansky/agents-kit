@@ -969,6 +969,7 @@ async function runner(id: string) {
   if (!process.send || !process.connected) invalid("runner requires private IPC");
   process.once("message", (message: { id: string; type: string; argv: string[]; nodeOptions?: WorkerNodeEnv; logs?: string[] }) => {
     if (message.id !== id || message.type !== "start") invalid("invalid runner permission");
+    entry(readState(), id);
     const supervision = spawnCommand(id, message.argv, message.nodeOptions);
     for (const signal of interrupts) process.on(signal, () => {});
     process.on("message", control => handleControl(supervision, control));
@@ -1223,7 +1224,8 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   writeFileSync(receipt, JSON.stringify({ id, complete: false }), { flag: "wx", mode: 0o600 });
   const receiptIdentity = lstatSync(receipt);
   const control = new AbortController();
-  for (const signal of interrupts) process.on(signal, () => control.abort(signal));
+  const cancel = (signal: NodeJS.Signals) => control.abort(signal);
+  for (const signal of interrupts) process.on(signal, cancel);
   let result: Result;
   let joined = false;
   let cleaned = false;
@@ -1280,6 +1282,7 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
     replaceJson(receipt, { id, complete: true, ...result, cancellation: control.signal.reason ?? null });
     recorded = true;
   } catch (error) { warn(error); }
+  for (const signal of interrupts) process.off(signal, cancel);
   if (control.signal.aborted && result.launch === "not-started") return 128 + constants.signals[control.signal.reason as NodeJS.Signals];
   return result.code === 125 && !recorded ? 1 : status(result);
 }
@@ -1368,6 +1371,7 @@ async function main(args: string[]): Promise<void> {
   const logs = readLogs(rest);
   const [separator, ...argv] = rest;
   if (command !== "run" || labelFlag !== "--label" || receiptFlag !== "--receipt" || separator !== "--") invalid("expected run [--worker-node-env] --label <text> --receipt <absolute-path> [--log <absolute-path>]... -- <command> [args...]");
+  for (const signal of interrupts) process.on(signal, () => {});
   process.exitCode = await run({ label, receipt, argv, nodeOptions, logs });
 }
 
