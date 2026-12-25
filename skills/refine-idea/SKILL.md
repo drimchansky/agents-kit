@@ -62,9 +62,9 @@ When closing refinement, end the chat with the required Handoff block under `./r
 
 - **Done:** the recommended direction and the weightiest "Not Doing" entry, each pointing at its `CONTEXT.md` section.
 - **Know:** the task's handoff token and the `CONTEXT.md` path.
-- **Next:** the one paste-ready command, `/plan-task`, printed bare because it resolves the session's task. Know carries the slug or folder path.
+- **Next:** the one paste-ready command, `/plan-task <token>`.
 
-Keep `/plan-task` verbatim. Make "Not Doing" trade-offs explicit.
+Make "Not Doing" trade-offs explicit.
 
 ## CONTEXT.md Structure
 
