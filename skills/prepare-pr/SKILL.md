@@ -1,0 +1,38 @@
+---
+name: prepare-pr
+description: Use when asked to get your own PR ready to merge or review. Repeats rebase, push, verified review and fixes until nothing blocks, up to five times. Then rewrites the description and reports readiness. Opens a missing PR as a draft. Never merges.
+argument-hint: '[-n N (passes, default 2)] [-x [N] (cross-vendor reviews)] [--ask | -a (as in fix-findings)]'
+---
+
+## Core Rules
+
+1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
+2. Apply `./references/engineering/rules.md` on top.
+
+**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).
+
+## Setup
+
+The typed command, or a proposal naming these, authorizes rebasing the checked-out branch, pushing it (by force after a rebase), opening its draft PR, searching task folders for its task, replacing the PR's title and description, and each `fix-findings` run with its agents, testers, temporary worktrees, commits, any fix-forward, private choice history, its cleanup and task notes. Stop on the default branch, another author's PR or uncommitted changes.
+
+## Loop
+
+If a step stops early, go to Finish.
+
+1. **Sync.** Run `../rebase/SKILL.md` onto the PR's base, else the task's, else the default branch. Push. After a rebase, use `--force-with-lease=<branch>:<sha>`, `<sha>` being the remote tip the branch held before it, to keep others' commits. With no open PR, open a draft on that base (`../../CORE_RULES.md` § *Workflow*).
+2. **Review.** Run `../review-code-triage-verify/SKILL.md` without a PR argument, with `-n` (default 2) and any `-x`.
+3. **Decide.** Print its **Rounds** line. A finding blocks when it is Critical or Major, or a Minor marked `cited by N/N` (none at `-n 1`). Withdrawn findings, `Pre-existing` ones and those the user declined in this run never block.
+   - Go to Finish when nothing blocks, or after the fifth review, as no review would check its fixes.
+   - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left no fix uncommitted, and settled a blocker by a fix or the user's decline, else Finish.
+
+## Finish
+
+Push landed fixes unless a rebase is paused. Run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, read the checks per `./references/engineering/review.md` § *Verification Scripts*. While any is pending, reread them for up to 30 minutes per `./references/workflow/delegated-waiting.md`, as an unapproved check never ends.
+
+## Output
+
+- **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Not ready` if `BLOCKED`, else `Ready to merge`. Name skipped checks. Say if none ran.
+- **Rounds:** a line per review: head, counts by severity, blockers.
+- **Open:** remaining and declined findings, choices the run picked, and uncommitted or unpushed work.
+
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from the last review's and each fix run's. For a ready draft, **Next** gives `gh pr ready <n>`.
