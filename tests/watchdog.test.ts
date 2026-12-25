@@ -133,7 +133,7 @@ describe("running silence", { concurrency: true }, () => {
       const result = await exec("/bin/sh", ["-c", '"$@" > "$LOG" 2>&1', "quiet", process.execPath, "scripts/heavy-run.ts", "run",
         "--label", "private label", "--receipt", join(home, "receipt"), ...logs, "--", process.execPath, "-e", waiting, join(home, "observed")], {
         cwd: fileURLToPath(new URL("../", import.meta.url)),
-        env: { ...process.env, HOME: home, LOG: join(home, "inner.log"), NODE_OPTIONS: "--import=" + clock },
+        env: { ...process.env, HOME: home, LOG: join(home, "inner.log"), NODE_OPTIONS: "--disable-warning=ExperimentalWarning --import=" + clock },
         encoding: "utf8", timeout: 20_000
       });
       assert.equal(result.status, 3, readFileSync(join(home, "inner.log"), "utf8"));

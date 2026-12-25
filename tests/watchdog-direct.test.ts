@@ -338,9 +338,10 @@ describe("direct checks", { concurrency: 3 }, () => {
 
   async function cancelQueued({ file, options, read }: ReturnType<typeof fixture>, wrapper: string[], status: number) {
     const worker = 'process.on("SIGTERM",()=>{});require("node:fs").writeFileSync("ready","");setTimeout(()=>{},10000)';
-    const launcher = spawn(process.execPath, [direct, "--", ...wrapper, process.execPath, heavy,
-      "run", "--label", "nested", "--receipt", file("receipt"), "--", process.execPath, "-e", worker],
-      { ...options, stdio: ["pipe", "pipe", "pipe", "ipc"], killSignal: "SIGKILL" });
+    const env = { ...options.env, PATH: dirname(process.execPath) + delimiter + options.env.PATH };
+    const launcher = spawn(process.execPath, [direct, "--", ...wrapper, "/bin/sh", script("../scripts/heavy-launch.sh"),
+      "--label", "nested", "--receipt", file("receipt"), "--", process.execPath, "-e", worker],
+      { ...options, env, stdio: ["pipe", "pipe", "pipe", "ipc"], killSignal: "SIGKILL" });
     const exited = once(launcher, "exit");
     const closed = once(launcher, "close");
     await wait(file("ready"));

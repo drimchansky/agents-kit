@@ -2,7 +2,7 @@ import "./fixtures/compile-cache.ts";
 import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
 import { deadPid, exec, runWorker, spawnLiveChild } from "./fixtures/process.ts";
 import { releaseStateLock } from "./fixtures/heavy-run/lock.ts";
-import { emptyState, formatStatus, identity, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
+import { emptyState, formatStatus, measure, qualifies, reconcile, replaceJson, retainTerminal, statusFilter, validateState, withLock, withLockAsync } from "../scripts/heavy-run.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -117,6 +117,12 @@ async function live(pid: number) {
   if (result.status === 1 && !result.stdout.trim()) return false;
   assert.equal(result.status, 0, result.stderr);
   return !result.stdout.trim().startsWith("Z");
+}
+async function identify(pid: number) {
+  const { stdout, stderr } = await exec("ps", ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC0" } });
+  const fields = /^(\d+)\s+(.+)$/.exec(stdout.trim());
+  assert.ok(fields, stderr);
+  return { pid, group: Number(fields[1]), start: fields[2] };
 }
 async function groupSurvivors(group: number) {
   const result = await exec("ps", ["-ax", "-o", "pid=,pgid=,stat="], { encoding: "utf8" });
@@ -1536,7 +1542,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     t.after(() => survivor.kill("SIGKILL"));
     for (const ordinal of [1, 2, 3]) {
       const reserved = { ...retainedRun(ordinal, wall), transitions: [{ kind: "started", seq: ordinal, at: wall }] };
-      state.active.push(ordinal === 3 ? { ...reserved, runner: reserved.caller, commandPid: survivor.pid, command: identity(survivor.pid!) }
+      state.active.push(ordinal === 3 ? { ...reserved, runner: reserved.caller, commandPid: survivor.pid, command: await identify(survivor.pid!) }
         : { ...reserved, finishedAt: null, durationMs: null, result: null });
     }
     mkdirSync(dirname(stateFile), { recursive: true });
@@ -1678,7 +1684,7 @@ describe("concurrent", { concurrency: 18 }, () => {
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const wall = Date.now();
     const holder = { ...retainedRun(1, wall), transitions: [{ kind: "started", seq: 1, at: wall }], finishedAt: null, durationMs: null, result: null,
-      caller: identity(process.pid), runner: { pid: process.pid, group: process.pid, start: "Thu Jan  1 00:00:00 1970" } };
+      caller: await identify(process.pid), runner: { pid: process.pid, group: process.pid, start: "Thu Jan  1 00:00:00 1970" } };
     mkdirSync(dirname(stateFile), { recursive: true });
     writeFileSync(stateFile, JSON.stringify({ ...emptyState(), nextOrdinal: 2, highestSeq: 1, lastStart: { wall, mono: 2000 }, lastReservation: { id: holder.id, at: wall }, active: [holder] }));
     const waiter = controlled(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker]);

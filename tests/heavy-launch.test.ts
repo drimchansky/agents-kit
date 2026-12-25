@@ -2,10 +2,10 @@ import "./fixtures/compile-cache.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { constants } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import { describe, test, type TestContext } from "node:test";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { constants, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
@@ -15,7 +15,16 @@ import { fixture } from "./fixtures/watchdog/direct.ts";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const launcher = join(root, "scripts/heavy-launch.sh");
 const helper = join(root, "scripts/heavy-run.ts");
-const shells = ["/bin/sh", ...existsSync("/bin/dash") ? ["/bin/dash"] : []];
+const links = mkdtempSync(join(tmpdir(), "agents-kit-shells-"));
+after(() => rmSync(links, { recursive: true }));
+const shells = [["/bin/sh", "/bin/sh"]];
+if (existsSync("/bin/dash")) {
+  if (realpathSync("/bin/sh") !== realpathSync("/bin/dash")) shells.push(["/bin/dash", "/bin/dash"]);
+  else {
+    symlinkSync("/bin/bash", join(links, "sh"));
+    shells.push(["bash as sh", join(links, "sh")]);
+  }
+}
 const queueModules = ["scripts/heavy-run.ts", "scripts/watchdog.ts", "scripts/watchdog-events.ts", "scripts/silence-watch.ts", "references/hooks/watchdog.mts"];
 const directModules = ["scripts/direct-run.ts", "scripts/watchdog-recovery.ts"];
 const bounded = { timeout: 60_000 };
@@ -29,14 +38,14 @@ const missSignals = `*"/heavy-run.ts run") trap '' TERM; : >"$HOME/starting"; i=
 const exitOnSignals = ["SIGINT", "SIGTERM", "SIGHUP"].map(signal => `process.on("${signal}",()=>process.exit(${40 + constants.signals[signal]}));`).join("");
 
 function home(t: TestContext) {
-  const running: { child: ReturnType<typeof spawn>; closed: Promise<unknown> }[] = [];
+  const running = new Map<ReturnType<typeof spawn>, Promise<unknown>>();
   const stop = (child: ReturnType<typeof spawn>, signal: NodeJS.Signals) => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (!running.has(child)) return;
     try { process.kill(-child.pid!, signal); } catch {}
   };
   t.after(async () => {
     writeFileSync(file("release"), "");
-    for (const { child, closed } of running) {
+    for (const [child, closed] of running) {
       stop(child, "SIGTERM");
       await Promise.race([closed, delay(10_000, undefined, { ref: false })]);
       stop(child, "SIGKILL");
@@ -46,7 +55,7 @@ function home(t: TestContext) {
     }
   });
   const { file, read, options } = fixture(t);
-  const env: NodeJS.ProcessEnv = { ...options.env, PATH: dirname(process.execPath) + delimiter + process.env.PATH };
+  const env: NodeJS.ProcessEnv = { ...options.env, PATH: nodeShim(options.cwd, "") };
   const settings = { cwd: options.cwd, env, encoding: "utf8", signal: t.signal } as const;
   const receipt = file("receipt.json");
   const args = (flags: string[], command: string[], path = launcher) => [path, "--label", "unit", "--receipt", receipt, ...flags, "--", ...command];
@@ -58,7 +67,8 @@ function home(t: TestContext) {
     child.stdout.on("data", chunk => output += chunk);
     child.stderr.on("data", chunk => errors += chunk);
     const closed = once(child, "close").then(([code, signal]) => ({ code, signal, output, errors }));
-    running.push({ child, closed });
+    running.set(child, closed);
+    child.once("close", () => running.delete(child));
     return { child, closed };
   };
   const until = async (predicate: () => boolean) => {
@@ -94,8 +104,8 @@ function kitCopy(directory: string, without: string[]) {
 }
 
 describe("queue launcher", { concurrency: 8 }, () => {
-  for (const shell of shells) {
-    test(`${shell} runs a queued command with its streams, status, arguments, directory and environment intact`, bounded, async t => {
+  for (const [name, shell] of shells) {
+    test(`${name} runs a queued command with its streams, status, arguments, directory and environment intact`, bounded, async t => {
       const f = home(t);
       Object.assign(f.env, { PATH: nodeShim(f.settings.cwd, recordRun), label: "own label", receipt: "own receipt", status: "own status" });
       const command = [process.execPath, "-e",
@@ -111,7 +121,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
     });
 
     for (const value of [undefined, "", "--no-warnings\n\n"]) {
-      test(`${shell} gives NODE_OPTIONS and NODE_V8_COVERAGE only to the queued command: ${JSON.stringify(value)}`, bounded, async t => {
+      test(`${name} gives NODE_OPTIONS and NODE_V8_COVERAGE only to the queued command: ${JSON.stringify(value)}`, bounded, async t => {
         const f = home(t);
         const coverage = value && f.file("coverage");
         Object.assign(f.env, { PATH: nodeShim(f.settings.cwd, recordRun), NODE_OPTIONS: value, NODE_V8_COVERAGE: coverage });
@@ -124,7 +134,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
 
     for (const target of ["PID", "group"]) {
       const signals = { waiting: target === "PID" ? "SIGINT" : "SIGTERM", running: target === "PID" ? "SIGTERM" : "SIGINT" } as const;
-      test(`${shell} cancels a waiting invocation on ${signals.waiting} to the launcher's ${target}`, bounded, async t => {
+      test(`${name} cancels a waiting invocation on ${signals.waiting} to the launcher's ${target}`, bounded, async t => {
         const f = home(t);
         f.begin(process.execPath, [helper, "run", "--label", "blocker", "--receipt", f.file("blocker.json"), "--", process.execPath, "-e", holdUntil("release")]);
         await f.until(() => f.active().some(run => run.command !== null));
@@ -140,7 +150,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
 
       for (const sent of [signals.running, "SIGHUP"] as const) {
-        test(`${shell} cancels a running invocation on ${sent} to the launcher's ${target} and returns the command's status`, bounded, async t => {
+        test(`${name} cancels a running invocation on ${sent} to the launcher's ${target} and returns the command's status`, bounded, async t => {
           const f = home(t);
           const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + appendRun + holdUntil("release")]));
           await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
@@ -152,7 +162,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
         });
       }
 
-      test(`${shell} starts nothing after two SIGINTs to the launcher's ${target} that the starting helper misses`, bounded, async t => {
+      test(`${name} starts nothing after two SIGINTs to the launcher's ${target} that the starting helper misses`, bounded, async t => {
         const f = home(t);
         f.env.PATH = nodeShim(f.settings.cwd, missSignals);
         const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
@@ -167,7 +177,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
     }
 
-    test(`${shell} starts no fallback when a group SIGINT it inherited as ignored ends the preflight probe`, bounded, async t => {
+    test(`${name} starts no fallback when a group SIGINT it inherited as ignored ends the preflight probe`, bounded, async t => {
       const f = home(t);
       writeFileSync(f.file("probe.cjs"), `require("node:fs").writeFileSync("probing","");${holdUntil("release")}`);
       f.env.PATH = nodeShim(f.settings.cwd, '"-p "*) set -- probe.cjs ;;');
@@ -180,7 +190,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.ok(signal === "SIGINT" || code === 130, `${code} ${signal}`);
     });
 
-    test(`${shell} starts no fallback when a group SIGINT it inherited as ignored ends the helper's process listing`, bounded, async t => {
+    test(`${name} starts no fallback when a group SIGINT it inherited as ignored ends the helper's process listing`, bounded, async t => {
       const f = home(t);
       await f.stallListing();
       const { child, closed } = f.begin("/bin/sh", ["-c", "trap '' INT; exec \"$@\"", "sh", shell, ...f.args([], [process.execPath, "-e", appendRun])]);
@@ -194,7 +204,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.deepEqual([complete, launch, cancellation], [true, "not-started", "SIGINT"]);
     });
 
-    test(`${shell} waits for the command's cleanup when a second signal arrives`, bounded, async t => {
+    test(`${name} waits for the command's cleanup when a second signal arrives`, bounded, async t => {
       const f = home(t);
       const cleanup = 'process.once("SIGTERM",()=>{require("node:fs").writeFileSync("cleaning","");setTimeout(()=>{require("node:fs").writeFileSync("cleaned","");process.exit(9)},500)});';
       const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", cleanup + appendRun + holdUntil("release")]));
@@ -207,7 +217,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.equal(f.read("receipt.json").cancellation, "SIGTERM");
     });
 
-    test(`${shell} starts no fallback after a signal even when the helper then reports an uncancelled refusal`, bounded, async t => {
+    test(`${name} starts no fallback after a signal even when the helper then reports an uncancelled refusal`, bounded, async t => {
       const f = home(t);
       f.env.PROOF = JSON.stringify(proof);
       f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") trap 'printf "%s" "$PROOF" >"$HOME/receipt.json"; exit 125' TERM; echo "{}" >"$HOME/receipt.json"; : >"$HOME/waiting"; i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
@@ -218,7 +228,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.deepEqual([code, signal, errors, f.runs(), f.read("receipt.json").reason], [125, null, "", "", "refused"]);
     });
 
-    test(`${shell} starts no fallback after a signal that arrives during the retry decision`, bounded, async t => {
+    test(`${name} starts no fallback after a signal that arrives during the retry decision`, bounded, async t => {
       const f = home(t);
       f.refuse();
       f.env.PATH = nodeShim(f.settings.cwd, `"- "*) : >"$HOME/deciding"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
@@ -231,7 +241,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.doesNotMatch(errors, /queue unavailable/);
     });
 
-    test(`${shell} replaces itself with the fallback, so a signal to its PID reaches the command`, bounded, async t => {
+    test(`${name} replaces itself with the fallback, so a signal to its PID reaches the command`, bounded, async t => {
       const f = home(t);
       f.refuse();
       const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + 'process.stdout.write(String(process.pid));' + appendRun + holdUntil("release")]));
@@ -242,7 +252,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.ok(errors.endsWith(unavailable(f.read("receipt.json").reason)), errors);
     });
 
-    test(`${shell} returns the status of a killed helper without a fallback or a shell diagnostic`, bounded, async t => {
+    test(`${name} returns the status of a killed helper without a fallback or a shell diagnostic`, bounded, async t => {
       const f = home(t);
       f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") kill -KILL $$ ;;`);
       const result = await f.launch(shell, [], [process.execPath, "-e", appendRun]);
@@ -250,7 +260,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
     });
 
     for (const [change, act] of [["deletes", 'rm "$1"'], ["replaces", 'printf "%s" "$PROOF" >forged; mv forged "$1"']]) {
-      test(`${shell} returns 1 without a fallback when the command ${change} its receipt and exits 125`, bounded, async t => {
+      test(`${name} returns 1 without a fallback when the command ${change} its receipt and exits 125`, bounded, async t => {
         const f = home(t);
         f.env.PROOF = JSON.stringify(proof);
         const result = await f.launch(shell, [], ["/bin/sh", "-c", `printf x >>ran; ${act}; exit 125`, "sh", f.receipt]);
@@ -264,7 +274,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       ["deleted its receipt", 'fs.rmSync("receipt.json");', "SIGINT"],
       ["replaced its receipt with a named pipe", 'fs.rmSync("receipt.json");require("node:child_process").execFileSync("mkfifo",["receipt.json"]);', "SIGINT"]
     ] as const) {
-      test(`${shell} relays ${sent} to a command that has ${change}`, bounded, async t => {
+      test(`${name} relays ${sent} to a command that has ${change}`, bounded, async t => {
         const f = home(t);
         f.env.PROOF = JSON.stringify(proof);
         const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + 'const fs=require("node:fs");' + act + appendRun + holdUntil("release")]));
@@ -275,7 +285,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
     }
 
-    test(`${shell} returns 127 from a helper that ends while the launcher handles a signal`, bounded, async t => {
+    test(`${name} returns 127 from a helper that ends while the launcher handles a signal`, bounded, async t => {
       const f = home(t);
       f.env.PROOF = JSON.stringify(proof);
       f.env.PATH = nodeShim(f.settings.cwd, refusedHelper(127, 'printf "%s" "$PROOF" >"$2"; i=0; while [ ! -e "$HOME/handling" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done'));
@@ -287,7 +297,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.deepEqual([code, signal, errors, f.runs()], [127, null, "", ""]);
     });
 
-    test(`${shell} runs a refused command once with the original input, arguments and environment`, bounded, async t => {
+    test(`${name} runs a refused command once with the original input, arguments and environment`, bounded, async t => {
       const f = home(t);
       f.refuse();
       Object.assign(f.env, { NODE_OPTIONS: "--no-warnings", CLAUDE_CODE_SESSION_ID: "session" });
@@ -298,7 +308,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.equal(result.stderr, reason + "\n" + unavailable(reason));
     });
 
-    test(`${shell} runs a launch made inside a queued command directly once and queues only the outer command`, bounded, async t => {
+    test(`${name} runs a launch made inside a queued command directly once and queues only the outer command`, bounded, async t => {
       const f = home(t);
       const inner = [shell, launcher, "--label", "inner", "--receipt", f.file("inner.json"), "--", process.execPath, "-e", appendRun + "process.exitCode=4"];
       const result = await f.launch(shell, [], inner);
@@ -309,7 +319,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.deepEqual([result.status, result.stdout, result.stderr, f.runs()], [4, "", reason + "\n" + unavailable(reason), "x"]);
     });
 
-    test(`${shell} refuses malformed invocations with status 125 before anything starts`, bounded, async t => {
+    test(`${name} refuses malformed invocations with status 125 before anything starts`, bounded, async t => {
       const f = home(t);
       const label = ["--label", "unit"];
       const receipt = ["--receipt", f.receipt];
@@ -491,8 +501,8 @@ describe("queue launcher", { concurrency: 8 }, () => {
     assert.equal(f.read("receipt.json").launch, "started");
   });
 
-  for (const shell of shells) {
-    test(`${shell} queues a command whose caller closed standard input`, bounded, async t => {
+  for (const [name, shell] of shells) {
+    test(`${name} queues a command whose caller closed standard input`, bounded, async t => {
       const f = home(t);
       const result = await exec("/bin/sh", ["-c", 'exec "$@" <&-', "sh", shell, ...f.args([], ["/bin/cat"])], f.settings);
       assert.deepEqual([result.status, result.stdout, result.stderr, f.read("receipt.json").launch], [0, "", "", "started"]);
