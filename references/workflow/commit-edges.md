@@ -12,16 +12,16 @@ The fence is a sanctioned copy per `references/maintenance/repository.md` § *Co
 (
   set -o pipefail || exit 1
   export LC_ALL=C
-  git -c core.quotePath=false diff --cached --name-status --no-renames --ignore-submodules=none |
-    awk -F '\t' '
+  command git -c core.quotePath=false -c diff.relative=false diff --cached --name-status --no-renames --ignore-submodules=none |
+    command awk -F '\t' '
       { print "coverage", $0 }
       $1 != "D" && tolower($2) ~ /(^"?|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials?(\..*)?|secrets?(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^\/]+\.(pem|key|p12|pfx|pk8|ppk|der|jks|keystore|bks|kdbx))"?$/ &&
           tolower($2) !~ /(^"?|\/)\.env(\.[^\/]*)?\.(example|sample|template)"?$/ {
         print "credential file", $2
       }' || exit 1
-  git -c core.quotePath=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
-    tr '\000' '\001' |
-    awk '
+  command git -c core.quotePath=false -c diff.relative=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
+    command tr '\000' '\001' |
+    command awk '
       function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
       BEGIN {
         tok = "-----begin [a-z0-9 -]*private key( block)?-----|github_pat_|glpat-|xox[baprs]-"

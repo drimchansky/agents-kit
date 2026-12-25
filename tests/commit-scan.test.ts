@@ -269,6 +269,22 @@ describe("the caller's bash setup does not change the result", () => {
       assert.deepEqual([result.status, result.lines], [0, SECRET_RESULT]);
     });
   }
+
+  test("shell functions named like the tools, in the fallback", () => {
+    const setup = "git() { :; }; awk() { :; }; tr() { :; }";
+    const result = runScan({ files: SECRET_FILE, command: ["bash", "--norc", "-c", `${setup}\n${FALLBACK}`] });
+    assert.deepEqual([result.status, result.lines], [0, SECRET_RESULT]);
+  });
+});
+
+test("diff.relative in a subdirectory hides no staged path", () => {
+  const { status, lines } = runScan({
+    files: [...SECRET_FILE, ["sub/a.txt", "a\n"]],
+    config: [["diff.relative", "true"]],
+    command: ["bash", "--norc", "-c", 'cd sub && exec "$@"', "bash", ...HELPER],
+  });
+  const [coverage, credentialFile, secret] = SECRET_RESULT;
+  assert.deepEqual([status, lines], [0, [coverage, credentialFile, "coverage A\tsub/a.txt", secret]]);
 });
 
 describe("a scan that cannot complete exits 2 with a reason and no output", () => {
