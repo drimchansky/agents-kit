@@ -16,7 +16,7 @@ Require a named § *Consumers* caller, an absolute effective root, an assigned a
 
 Use the packet's source and read instructions:
 
-- For a change, read the supplied diff first. Use the specified merge-base and head, delta range, or supplied PR diff file. Never fetch a live PR diff, such as through `gh pr diff`. Under `PR diff unavailable (<reason>)`, return **Inconclusive** for each claim with that reason. For reviewed paths, read the named files at the supplied commit. Standalone claims can name the working tree directly.
+- For a change, read the supplied diff first. Use the specified merge-base and head, delta range, or supplied PR diff file. Never fetch its live PR diff, such as through `gh pr diff`. Under `PR diff unavailable (<reason>)`, return **Inconclusive** for each claim with that reason. For reviewed paths, read the named files at the supplied commit. Standalone claims can name the working tree directly.
 - Follow the packet's instruction when the checkout moved past the reviewed head. If it descends from that head and the packet directs a current-tree check, establish the claim at the reviewed object first. If the defect no longer holds in the current tree, return **Not an issue** citing the current file:line. Otherwise keep reads at the specified commit.
 - For a claim citing base-tip changes, read the whole object's `git diff <merge-base> <base-tip>` and assess the reviewed head with those changes applied. Without that base tip, return **Inconclusive** with the packet's missing-base reason.
 - A PR checkout requires `git commands: PR checkout rule`. Apply the Git flags and read/search gates in `./pr-checkout.md` § *PR checkout*. The PR-form review worktree also requires `git reads: stored objects only — PR-form review worktree`.
