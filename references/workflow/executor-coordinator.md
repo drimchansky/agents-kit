@@ -103,7 +103,7 @@ One plan step from a task folder.
 
 ### implement
 
-Execute one session-framed item without a saved plan. Write only work products.
+Execute one session-framed item without a saved plan.
 
 - **Unit:** the item and criterion framed by implement §1.
 - **Packet:** item, criterion, edit surface, original user ask with its scope as the area in scope, and session grounding unavailable to the executor. Domain comes from an existing task's CONTEXT Domain header, default engineering. Without a `CONTEXT.md`, infer it from the request.

@@ -133,7 +133,7 @@ Other skills produce local work or chat output, or preview their own write, as `
 
 `skills/commit/SKILL.md`, `skills/rebase/SKILL.md`, and `skills/squash-push/SKILL.md` require an explicit request for their Git operations, including natural language. Skill selection alone authorizes none of those writes. An explicit request to implement an engineering task grants checkpoint and final commits under `./task-delivery.md` § *Checkpoint and final commits*; through the second door, only the commit gates a proposal named. When `implement-task` runs `commit` there, that request is the explicit request `commit` requires. A `fix-findings` run grants concern-batch commits only under `skills/fix-findings/SKILL.md` § *Batch commits*. There, the invoked skill's invocation through either door is the explicit request `commit` requires. Through the second door, the proposal must have named the batch commits, or the one commit under `-1`. With separate batch commits, the same grant covers one conditional fix-forward commit, made only under `./fix-findings-recovery.md` § *Once-per-run suite failure* and within the bounds it sets. A typed command authorizes it; through the second door, the proposal must have named it. Those sanctions change nothing on this roster.
 
-An open skill using invocation as consent states the user/model split beside that permission. Apply `./task-writes.md` § *Evidence and consent* for task writes, or `./executor-routing.md` § *The registry and its authorization* for write-mode consumers.
+An open skill using invocation as consent states the user/model split beside that permission. Write-mode consumers apply `./executor-routing.md` § *The registry and its authorization*.
 
 ## Cold citations
 

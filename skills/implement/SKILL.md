@@ -9,7 +9,9 @@ argument-hint: '[what to implement] [-e [native|codex|claude] [model] [effort] (
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Load the domain pack: take the task's `**Domain:**` (default `engineering`; infer from the request when there's no `CONTEXT.md`) and apply `./references/<domain>/rules.md` on top of the core, plus the pack file each phase calls for (`execution.md`, `verification.md`, …). If the domain has no pack, run the neutral methodology and say so.
 
-Implement framed changes and report in chat. Write only work products, parallel-batch merge evidence under `~/.local/state/agents-kit/implement/`, and the user's settled decisions about the session's task, as `./references/workflow/task-writes.md` directs outside a skill. Run each item inline or delegated under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
+Implement framed changes and report in chat. Write only work products, parallel-batch merge evidence under `~/.local/state/agents-kit/implement/`, and the user's settled decisions about the session's task. Run each item inline or delegated under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
+
+When the user settles such a decision, save it as `./references/workflow/task-writes.md` directs outside a skill. <!-- cold -->
 
 Make no Git mutation except these transient coordinator-managed Git worktrees.
 
