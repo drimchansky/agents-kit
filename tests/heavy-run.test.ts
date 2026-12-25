@@ -1178,7 +1178,7 @@ describe("concurrent", { concurrency: 18 }, () => {
       const status = spawn(process.execPath, [helper, "status"], { cwd: f.home, env: f.options.env, stdio: ["ignore", "ignore", "pipe"] });
       let statusStderr = "";
       status.stderr.on("data", chunk => { statusStderr += chunk; });
-      const statusExit = once(status, "exit");
+      const statusExit = once(status, "close");
       chmodSync(store, 0o500);
       try {
         await waiting(2000);
@@ -1660,15 +1660,17 @@ describe("concurrent", { concurrency: 18 }, () => {
     children.spawnSync = (file, ...rest) => file === "/bin/ps" ? { status: 1, stdout: "" } : spawnSync(file, ...rest);
     syncBuiltinESMExports();
   `);
-  for (const { way, nest, nodeOptions } of [
+  for (const { way, nest, nodeOptions, stalled } of [
     { way: "in its process group", nest: spawned(false) },
     { way: "in a session of its own", nest: spawned(true) },
-    { way: "from a subshell that has exited", nest: orphaned },
+    { way: "from a subshell that has exited in a session of its own", nest: [...spawned(true), ...orphaned] },
+    { way: "before that command is recorded", nest: ["/bin/sh", "-c", '"$@"; code=$?; : >refused; exit $code', "sh"], stalled: true },
     { way: "while its caller listing fails", nest: spawned(false), nodeOptions: unlisted }
   ]) {
     test("a run started inside a queued command is refused before it joins the queue: " + way, bounded, async t => {
       const f = fixture(t);
       if (nodeOptions) f.options.env.NODE_OPTIONS = nodeOptions;
+      if (stalled) psShim(f, `if [ "$4" = pgid=,lstart= ] && "$real" -o args= -p "$PPID" | grep -q -- --runner; then ${holdShell(join(f.home, "refused"))}; fi`);
       const receipt = join(f.home, "inner.json");
       const result = await f.run(...nest, process.execPath, helper, "run", "--label", "inner", "--receipt", receipt, "--", process.execPath, "-e", append, f.marker);
       const { active, terminal } = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
@@ -1709,7 +1711,6 @@ describe("concurrent", { concurrency: 18 }, () => {
       assert.deepEqual(proof, { complete: true, launch: "not-started", code: null, signal: null, reason, cancellation: null });
     } finally {
       outer.child.kill("SIGKILL");
-      killIfAlive(run?.runner?.pid);
       if (run?.commandPid) killIfAlive(-run.commandPid);
     }
   });
@@ -4359,7 +4360,7 @@ describe("serial", { concurrency: false }, () => {
     const armed = join(f.home, "armed");
     const takeoverPs = join(f.home, "takeover-ps");
     reusePid(f, armed);
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${armed}' ] && [ -d '${lock}' ] && ! "$real" -o args= -p "$PPID" | grep -q -- --runner; then : > '${takeoverPs}'; p=$(cat '${leaderFile}'); "$real" "$@"; echo "999999 $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${armed}' ] && ! "$real" -o args= -p "$PPID" | grep -q -- --runner; then : > '${takeoverPs}'; fi`);
     const command = `
       const fs = require("node:fs");
       fs.writeFileSync(process.argv[1], String(process.pid));
@@ -4388,11 +4389,10 @@ describe("serial", { concurrency: false }, () => {
       process.kill(runner.pid, "SIGKILL");
       await until(() => attempts(handle.child.pid!).length > 0);
       assert.ok(performance.now() - killedAt < 2500);
-      assert.equal(existsSync(takeoverPs), false);
-      rmSync(armed, { force: true });
       releaseStateLock(lock);
       held = false;
       assert.deepEqual(await handle.done, { code: 19, signal: null });
+      assert.equal(existsSync(takeoverPs), false);
       assert.deepEqual(receiptFields(read(f.receipt)), [true, "started", 19, null, null]);
       const state = read(stateFile);
       assert.deepEqual([state.active.length, state.terminal[0]?.result.code, state.terminal[0]?.clearedAt], [0, 19, null]);
