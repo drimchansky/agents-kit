@@ -18,7 +18,7 @@ If the approach harms the goal or adds disproportionate cost, complexity, or ris
 
 When starting task or code work, read the task's `CONTEXT.md`, relevant project docs, and applicable `AGENTS.md` and `CLAUDE.md` not already in context. Outside skills, record settled task decisions, sources, and verified progress that turn under `references/workflow/task-writes.md`.
 
-For browser UI, use `references/workflow/browser-tools.md`. For relevant stored knowledge, consult `references/workflow/runbook.md`. Follow it too when the user asks to save a fact to the runbook, or when evidence contradicts a runbook entry you used.
+For browser UI, use `references/workflow/browser-tools.md`. For CI or deploy waits, use `references/workflow/delegated-waiting.md` § *How to wait*. For relevant stored knowledge, consult `references/workflow/runbook.md`. Follow it too when the user asks to save a fact to the runbook, or evidence contradicts an entry you used.
 
 If another session gave you this task, or the user asks you to orchestrate or hand work to other sessions, follow `references/workflow/orchestrators.md`. Agents a skill launches skip it.
 
@@ -32,6 +32,6 @@ Text for people outside the session names only what exists beyond the user's mac
 
 ## Shell Commands
 
-Queue every multi-project Nx command (including `nx affected` and `nx run-many`) through `references/workflow/heavy-runs.md`. Also queue e2e runs covering at least one whole project. Within one project, run named spec files directly, with or without a test-name filter.
+Queue every multi-project Nx command (including `nx affected` and `nx run-many`) through `references/workflow/heavy-runs.md`. Also queue e2e runs covering at least one whole project. Within one project, run named spec files directly.
 
-Read kit skill and reference files one per call, with a file-reading tool if available, because shell output gets cut. To save context, read a cited section, not its whole file, and a `<!-- cold -->` citation only when its condition applies. Inspect discovery results before acting. Combine searches, inline single-use literals, and put multiline programs in scratch. Guard variable `rm` targets with `"${VAR:?}"`. In zsh, `$flags` stays one word and `$var:` can apply modifiers, so use arrays and `${var}:`.
+Read kit skill and reference files one per call, with a file-reading tool if available, because shell output gets cut. To save context, read only the cited section, and a `<!-- cold -->` citation only when its condition applies. Inspect discovery results before acting. Combine searches, inline single-use literals, and put multiline programs in scratch. Guard variable `rm` targets with `"${VAR:?}"`. In zsh, `$flags` stays one word and `$var:` can apply modifiers, so use arrays and `${var}:`.
