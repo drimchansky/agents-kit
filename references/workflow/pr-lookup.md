@@ -73,7 +73,7 @@ Only these cases establish a non-fork head for verifier execution:
 Resolve a PR's declared base this way wherever a consumer compares against it:
 
 1. Select the PR remote: the checkout's remote whose URL normalizes to the PR's `<host>/<owner>/<repo>` as above.
-2. Run `git fetch --porcelain --refmap= --no-tags <pr-remote> refs/heads/<baseRefName>` under `./pr-checkout.md` § *Hook-free checkout*. Its third output field is the base SHA, which another session's fetch cannot replace. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review's fallback below.
+2. Run `git fetch --porcelain --refmap= --no-tags <pr-remote> refs/heads/<baseRefName>` under `./pr-checkout.md` § *Hook-free checkout*. Its third output field is the base SHA. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review's fallback below.
 3. Compute the merge-base with `git merge-base <base-sha> <head-sha>`.
 
 A missing matching remote or a failed fetch takes the consumer's outcome:

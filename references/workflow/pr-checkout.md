@@ -23,14 +23,12 @@ Carry the flags in a shell array and expand it as `"${flags[@]:?}"`, because zsh
 
 ```bash
 flags=(-c core.hooksPath=/dev/null -c core.fsmonitor=false)
-git "${flags[@]:?}" fetch --refmap= --no-tags <pr-remote> <ref> && git "${flags[@]:?}" rev-parse 'FETCH_HEAD^{commit}'
+git "${flags[@]:?}" fetch --porcelain --refmap= --no-tags <pr-remote> <ref>
 ```
 
 Define `flags` in every command that uses it, because separate shell calls share no variables.
 Keep the `:?`, because bash otherwise drops an unset array silently and Git runs with hooks enabled.
 Add each further flag as its own array elements.
-Join a `FETCH_HEAD` read to its fetch with `&&`, because a fetch that never started, or another session's fetch in the same checkout, can leave a different commit there.
-Joining narrows the second case without closing it.
 Write a revision before a colon as `${sha}:<path>`, because zsh can read the text after a bare `$sha:` as a modifier.
 
 ## PR checkout
