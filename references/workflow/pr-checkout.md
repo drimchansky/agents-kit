@@ -29,7 +29,7 @@ git "${flags[@]:?}" fetch --porcelain --refmap= --no-tags <pr-remote> <ref>
 Define `flags` in every command that uses it, because separate shell calls share no variables.
 Keep the `:?`, because bash otherwise drops an unset array silently and Git runs with hooks enabled.
 Add each further flag as its own array elements.
-Write a revision before a colon as `${sha}:<path>`, because zsh can read the text after a bare `$sha:` as a modifier.
+Write `${sha}:<path>`, because zsh can apply modifiers to `$sha:`.
 `git fetch --porcelain` needs Git 2.41 or newer, so name that version when Git rejects the option.
 
 ## PR checkout

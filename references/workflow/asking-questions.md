@@ -2,7 +2,7 @@
 
 Research the facts and viable options. Settle what the evidence answers. Finish independent authorized work before asking.
 
-Ask the smallest question that settles the user’s preference. Describe each viable option’s consequences neutrally. Give an example where outcomes differ when possible. Explain why you recommend one option or why there is no supportable recommendation. Use free text when the interface would preselect an answer. With only one viable option, explain the constraint, ask only about a remaining consequential choice, and invent no alternatives.
+Ask the smallest question that settles the user’s preference. Describe each viable option’s consequences neutrally. Give an example where outcomes differ when possible. Check the claim behind a recommendation, then explain why you recommend one option or why none is supportable. Use free text when the interface would preselect an answer. With only one viable option, explain the constraint, ask only about a remaining consequential choice, and invent no alternatives.
 
 Use the host’s question tool, except as a worker or coordinator under `./orchestrators.md`: a worker sends its questions to its coordinator, which asks in chat. Give each question its own screen, answerable alone with its options, outcomes, and recommendation. Group independent questions up to the tool’s limit, continuing in another dialog as needed. Wait for an answer before asking a dependent question. When the tool is unavailable or fewer than two options are viable, ask in chat and wait.
 

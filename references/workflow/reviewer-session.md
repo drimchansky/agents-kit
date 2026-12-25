@@ -4,7 +4,7 @@ This file is for the session that launches and settles delegated reviewers. Its 
 
 ## The launch
 
-Launch the named native `reviewer` adapter using § *Adapter defaults* and a packet built from host Setup. On Codex, pass `fork_turns: "none"` so the reviewer starts without parent history.
+Launch a new native `reviewer` adapter for each pass, because an earlier one carries its old context and verdicts. Use § *Adapter defaults* and a packet built from host Setup. On Codex, pass `fork_turns: "none"` so the reviewer starts without parent history.
 On an unsliced review, each primary reviewer independently reviews the complete object. `-n N` requests N complete passes.
 On a sliced review, launch N independent passes per slice, in pass order and then slice order within each pass.
 Include the whole object's identity and change map in each slice packet under `./reviewer-contract.md` § *Launch packet*.
