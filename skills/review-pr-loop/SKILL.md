@@ -31,9 +31,9 @@ Every wait runs `<kit-root>/scripts/pr-watch.ts` (`./references/scripts/pr-watch
 
 ## Setup
 
-- **Several PRs.** When this session is asked to loop on several PRs, review none of them here, because one loop tracks one head. Read each one's `number,title,url` with `gh pr view`.
+- **Several PRs.** When a request lists several PRs, or adds one to a running loop, start no loop for them here, because one loop tracks one head. Read each one with the `gh pr view` call below.
   - Where an orchestrator can start sessions, coordinate one worker per PR under `./references/workflow/orchestrators.md`. A typed command starts them at once. Otherwise first propose all these runs in one question, naming for each what the proposal below names, and its reviewers. Each brief asks for its own PR only.
-  - Elsewhere, print one ready command per PR in this host's form, such as `/review-pr-loop <PR URL>`, and ask nothing.
+  - Elsewhere, print one ready command per PR in this host's form, such as `/review-pr-loop <PR URL> <the user's other instructions, word for word>`, and ask nothing.
 - Resolve the PR once. With a number or URL, read that PR; with no argument, read the checked-out branch's. Use `gh pr view <target> --json number,title,url,state,headRefOid,headRefName,baseRefName,isCrossRepository`. Require `OPEN`, naming any other state and stopping.
 - Read the run's tier once per `./references/engineering/review.md` § *Published tier*.
 - Read the run's ignored checks: resolve `review.ignoredChecks` per `./references/engineering/review.md` § *Stored defaults*, then apply each later change (§ *Check release*). While the approval condition requires a check by name, leave that check out, because the user asked for its result. Every checks read applies the current list. Write check names in chat as inline code, because they can contain commas.
