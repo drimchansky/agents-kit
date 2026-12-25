@@ -11,18 +11,18 @@ Keep each item below in the summary. Write `none` for an item with nothing to ke
 - **Task folder.** Keep the task folder. Give its absolute path and the task files the session read or changed.
 - **Running work.** Keep the running sub-agents and background commands, with what each is for. Give each one's ID or output file, and what the session does with its result.
 - **Open questions.** Keep the open questions with their options. Preserve each question's recommendation or the reason none is supportable, whether the user was asked yet, and the work that waits on its answer.
-- **Unsettled findings.** For each finding awaiting a verdict, decision, or fix, pasted ones included, copy word for word:
+- **Reviews and findings.** Name each triage and review, oldest first, so skills find the latest. From each source, clean reviews included, copy whatever a skill or final report can still use, printed or not, including:
+  - the **Reviewed**, **Evidence**, **Review pass** and **Divergence** lines
+  - the base tip SHA, fork status, and any pathspecs with their file list
+  - any PR's URL, head branch, and head SHA as read
+
+  For each finding awaiting a verdict, decision, or fix, pasted ones included, copy word for word:
   - its whole entry, under its batch or section name
   - its latest verdict, fix options, recommendation, and any choice made
   - all evidence, or where it is kept
   - the skills that reported and verified it in this session
 
-  Once per source, copy what identifies the reviewed code:
-  - the **Reviewed**, **Evidence**, **Review pass** and **Divergence** lines
-  - the base tip SHA, fork status, and any pathspecs with their file list
-  - any PR's URL, head branch, and head SHA as read
-
-  Name each triage and review, oldest first, so skills find the latest. Copy whatever else a skill can still use, even for a final report, printed or not. Mark anything withdrawn, fixed, or stale since.
+  Mark anything withdrawn, fixed, or stale since.
 - **Last checked state.** Keep the last checked code state with its results. Give the working root, branch, and changed files, each check's exact command and result, and the edits made after that check.
 
 Name a skill and the `SKILL.md` path the conversation shows for it, instead of copying its instructions.
