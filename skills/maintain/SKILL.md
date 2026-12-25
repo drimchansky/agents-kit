@@ -96,9 +96,9 @@ When explaining where a task's working changes reside, consult `./references/wor
 **Worktree husks:** candidates come from two sources:
 
 1. Every linked worktree in that same listing, wherever located. Its first entry identifies the main checkout; do not reconstruct moved worktree paths.
-2. Existing branches recorded in kit tasks' result Current-state `**Pointers:**` lines that no listed worktree carries. Traverse the kit's groups and lifecycle containers as in Phase 1. Unrecorded branch-only entries are not candidates.
+2. Existing branches that no listed worktree carries, recorded as `` branch `<branch>` ``, without `(removed …)`, in kit tasks' result Current-state `**Pointers:**`. Traverse the kit's groups and lifecycle containers as in Phase 1.
 
-With no candidates, report `none` and load no delivery or terminal-state contracts. With candidates, apply `./references/workflow/task-delivery.md` § *Branch and worktree creation* and § *Repo delivery declarations*. Resolve each branch to the kit task folders, including archived ones, that record it in `**Pointers:**`, else through the reverse mapping in § *Repo delivery declarations*. Report ambiguous matches first, naming all folders, and leave the entry untouched. Report no-match entries as outside this sweep and leave them alone. Branch-only candidates originate in their recorded task folders.
+With no candidates, report `none` and load no delivery or terminal-state contracts. With candidates, apply `./references/workflow/task-delivery.md` § *Branch and worktree creation* and § *Repo delivery declarations*. Resolve each branch to the kit task folders, including archived ones, that record it in that form, else through the reverse mapping in § *Repo delivery declarations*. Report ambiguous matches first, naming all folders, and leave the entry untouched. Report no-match entries as outside this sweep and leave them alone.
 
 Read terminal states from `./references/workflow/status-transitions.md` at run time.
 
