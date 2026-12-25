@@ -190,8 +190,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
         f.env.PATH = nodeShim(f.settings.cwd, missSignals);
         const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
         await f.until(() => existsSync(f.file("starting")));
-        const end = performance.now() + 1000;
-        do child.kill("SIGINT"); while (!existsSync(f.receipt) && performance.now() < end);
+        for (let sent = 0; sent < 200 && !existsSync(f.receipt); sent++) child.kill("SIGINT");
         await f.until(() => existsSync(f.receipt) || child.exitCode !== null || child.signalCode !== null);
         writeFileSync(f.file("release"), "");
         const { code, signal } = await closed;
