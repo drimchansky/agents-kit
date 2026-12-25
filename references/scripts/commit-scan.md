@@ -19,11 +19,9 @@ stdout holds the lines below, and never the content of an added line:
 
 Git quotes a path that holds a double quote, a backslash or a control character such as a tab or newline. The scan prints that quoted form. Other paths, including those with spaces or non-ASCII characters, appear unquoted.
 
-With nothing staged, a completed scan prints nothing.
-
 ## Exit status
 
-- 0: the scan completed, with or without matches.
-- 2: the scan did not complete, or its result could not be written. Causes are an argument, a failed Git read, a missing `bash`, `git`, `awk` or `tr`, a failed scan program, or a failed or short write to stdout. stderr gives the reason on a `[commit-scan]` line. stdout stays empty, except that a short write leaves part of the result there. A reader that closes its pipe early is not a failure.
+- 0: the scan completed, with or without matches. A reader that closes its pipe early, or a stdout closed before the start, loses lines without changing the status.
+- 2: the scan did not complete, or its result could not be written. Causes are an argument, a failed Git read, a missing `bash`, `git`, `awk` or `tr`, a failed scan program, or a failed or short write to stdout. stderr gives the reason on a `[commit-scan]` line. stdout stays empty, except that a short write leaves part of the result there.
 
 There is no exit 1 from the scan itself. Node exits with its own status when it cannot load the script.

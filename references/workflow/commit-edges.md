@@ -4,7 +4,7 @@ Read the applicable section when its `commit` trigger fires. `commit §N` refers
 
 ## Inline scan
 
-When commit §2's helper is unavailable, run this whole block unchanged at the root. A retyped pattern can miss a credential without any error. It prints the lines that `../scripts/commit-scan.md` § *Output* lists.
+Run this whole block unchanged at the root, because a retyped pattern can miss a credential without any error.
 
 The fence is a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
 
@@ -19,7 +19,7 @@ The fence is a sanctioned copy per `references/maintenance/repository.md` § *Co
           tolower($2) !~ /(^"?|\/)\.env(\.[^\/]*)?\.(example|sample|template)"?$/ {
         print "credential file", $2
       }' || exit 1
-  command git -c core.quotePath=false -c diff.relative=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
+  command git -c core.quotePath=false -c diff.relative=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --submodule=short -U0 |
     command tr '\000' '\001' |
     command awk '
       function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }

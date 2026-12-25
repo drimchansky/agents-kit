@@ -313,6 +313,11 @@ test("diff.relative in a subdirectory hides no staged path", () => {
   assert.deepEqual([status, lines], [0, [coverage, credentialFile, "coverage A\tsub/a.txt", secret]]);
 });
 
+test("diff.submodule=diff reports no line from inside a staged submodule", () => {
+  const { status, lines } = scanWithSubmodule({ config: [["diff.submodule", "diff"]] });
+  assert.deepEqual([status, lines], [0, ["coverage A\tsub"]]);
+});
+
 describe("a scan that cannot complete exits 2 with a reason and no output", () => {
   const files = SECRET_FILE;
   const failure = ({ status, stdout, stderr }: { status: number | null; stdout: string; stderr: string }) => ({

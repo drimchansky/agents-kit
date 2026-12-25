@@ -14,7 +14,7 @@ const SCAN_PROGRAM = String.raw`(
           tolower($2) !~ /(^"?|\/)\.env(\.[^\/]*)?\.(example|sample|template)"?$/ {
         print "credential file", $2
       }' || exit 1
-  command git -c core.quotePath=false -c diff.relative=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 |
+  command git -c core.quotePath=false -c diff.relative=false diff --cached --no-renames --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --submodule=short -U0 |
     command tr '\000' '\001' |
     command awk '
       function rep(c, n,   r) { r = ""; while (n-- > 0) r = r c; return r }
