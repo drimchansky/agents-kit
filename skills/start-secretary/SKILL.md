@@ -191,7 +191,7 @@ When a wake or its job has a report, send it without a question; your next messa
 When revisions await a decision, ask under `./references/workflow/asking-questions.md`. <!-- cold -->
 
 - Ask one question per revision. Name its `<proposal>@<revision>`, its target, and a one-sentence summary of the change.
-- Offer `Accept`, `Reject`, and `Defer`. Recommend one from the recorded evidence and the body you read, and give the reason. Recommend `Defer` when a source the proposal expects to read was unavailable, and `Accept` when the revision keeps the target's current text, saying that accepting clears the proposal and changes no text.
+- Offer `Accept`, `Reject`, and `Defer`. Recommend one from the recorded evidence and the body you read, and give the reason. Recommend `Defer` when a source the proposal expects to read was unavailable.
 - An answer decides only the revision its question named. A free-text answer that picks none of the three records nothing; respond to it and ask again.
 - Record every answer that one question dialog or chat reply returns under § *Decisions* steps 1–3 before launching its first apply.
 
