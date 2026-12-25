@@ -109,7 +109,7 @@ Above 3,000 raw additions plus deletions, apply `./references/workflow/review-sl
 - the PR context Setup gathered and every extracted URL, or an explicit `none`
 - the line `reproduction: verify route only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/engineering/review.md` § *Verification Scripts*)
 - the line `instruction files: merge-base only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/workflow/reviewer-contract.md` § *Posture*)
-- the line `git commands: PR checkout rule` in every reviewer's packet on the PR form and with supplied `review-pr-loop` context (`./references/workflow/pr-checkout.md` § *PR checkout*). Follow it with `git flags: <flags>`, the flags that rule resolved in that checkout, so no reviewer rebuilds them.
+- the line `git commands: PR checkout rule` in every reviewer's packet on the PR form and with supplied `review-pr-loop` context (`./references/workflow/pr-checkout.md` § *PR checkout*)
 - the line `git reads: stored objects only — PR-form review worktree` in every reviewer's packet on the PR form only (`./references/workflow/pr-checkout.md` § *PR checkout*)
 - the absolute paths of `references/engineering/review.md`, the checklist directory beside it, `references/engineering/rules.md`, and `CORE_RULES.md` under the install root (`./references/workflow/reviewer-session.md` § *Adapter defaults*)
 - the user's own context and constraints, verbatim, or `none`

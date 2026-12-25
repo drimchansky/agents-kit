@@ -41,8 +41,6 @@ It also covers a `git worktree remove` of either checkout run without `--force`.
 In the checkout where the command runs, list configured hooks and read the listing as in § *Hook-free checkout*.
 Pass `-c core.fsmonitor=false -c core.hooksPath=/dev/null` and `-c hook.<name>.enabled=false` for every listed name to each such command.
 Carry them in a shell array, as § *Hook-free checkout* shows.
-A delegated reviewer or verifier takes them from its packet's `git flags:` line instead of listing hooks again, so every agent in one checkout passes the same flags.
-When the packet lacks that line, it lists the hooks as above, because an older session may have built the packet.
 Every `git diff`, `git log`, `git show`, and `git blame` run there also passes `--no-ext-diff --no-textconv`.
 Its read gate lets a file tool read a path only when `git ls-tree <head-sha> -- <path>` lists it with mode `100644` or `100755`.
 Read the file at the path that listing prints.

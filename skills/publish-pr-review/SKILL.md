@@ -89,7 +89,7 @@ Publishes one review from this session's upstream review. Git writes include the
 
    Only in the loop, a valid refresh whose only drift is in check results permits two returns without posting the selected payload.
    - If a non-ignored check reports `fail` or `cancel` with state other than `ACTION_REQUIRED`, return `CI failed` with the full refreshed snapshot, including pending checks.
-   - If only `pending` checks block clearance, return `CI pending` with the full refreshed snapshot.
+   - If only `pending` checks block clearance, return `CI pending`.
 
    Otherwise require any refreshed CI to be valid, nonempty and known, with only `pass` or `skipping` after ignores. Stop on a failed read or any other drift, including a changed verdict or payload. Never substitute another payload. Use the named head-moved outcome above. Other drift requires a fresh review then `/publish-pr-review`, using the PR URL for a PR-form rerun.
 
