@@ -69,7 +69,7 @@ The coordinator supplies exact restoration bytes. Reports name applied paths and
 
 Some checkouts never pass `index`, so their commits run the full gate. A populated submodule makes the git-ignore filter exit 2, so no manifest is written. A tracked path under `node_modules` is pruned by name. An untracked nested repository's files are measured but never in the index.
 
-**`supplement` records what a manifest omits** (`../engineering/boundary-scope.md` § *Reference and delta* → **Omitted-path proof**). `<tree>` must be the manifest's `root`. It walks the whole tree without following links and records every path under the root except the regular files the manifest measured. That covers ignored paths, `.git`, `node_modules`, `--prune` paths, directories, and special files such as sockets. The root directory is not an entry, so `verify` does not compare its own mode. Each entry holds:
+**`supplement` records what a manifest omits** (`../engineering/boundary-scope.md` § *Reference and delta* → **Omitted-path proof**). `<tree>` must be the manifest's `root`. It walks the whole tree without following links, so content behind a link out of the tree goes unproved. It records every path under the root except the regular files the manifest measured. That covers ignored paths, `.git`, `node_modules`, `--prune` paths, directories, and special files such as sockets. The root directory is not an entry, so `verify` does not compare its own mode. Each entry holds:
 
 - `t`, the entry type: `f` file, `l` symlink, `d` directory, `p` FIFO, `s` socket, `c` character device, `b` block device.
 - `mode`, the `lstat` permissions masked with `0o7777`.

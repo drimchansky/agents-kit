@@ -37,23 +37,23 @@ A runner's cache hit is a result: the check ran on these exact bytes, replayed a
 
 Immediately before launching a boundary's commands, write the manifest wherever a kit root resolves. Save its `git -C <tree> hash-object <manifest>` id before launch. A green boundary's manifest is the next boundary's reference. A unit manifest proves individual results only.
 
-**Omitted-path proof.** The manifest omits ignored and pruned paths, and some permissions, that a check can read. Write its supplement with the helper after the manifest and before launch, even when it lists nothing. Without it, neither `commit` nor a later boundary can reuse this boundary's results. CLI contract: `../scripts/worktree-merge.md`.
+**Omitted-path proof.** The manifest omits ignored and pruned paths, and some permissions, that a check can read. Write its supplement with the helper after the manifest and before launch. Without it, neither `commit` nor a later boundary can reuse this boundary's results. CLI contract: `../scripts/worktree-merge.md`.
 
 ```
 node <kit-root>/scripts/worktree-merge.ts supplement <tree> --baseline <scratch>/health/<n>.json --out <scratch>/health/<n>.omitted.json --exclude .git --exclude <output-dir>...
 node <kit-root>/scripts/worktree-merge.ts verify <tree> --baseline <scratch>/health/<n>.json --supplement <scratch>/health/<n>.omitted.json >| <scratch>/health/<n>.changes
 ```
 
-Exclude only Git's own state, known tool output and the two cases below, because an excluded path goes unproved. Name every output and cache directory the commands write, including each `--prune` directory, directories that do not exist yet, and caches under ignored paths or `node_modules`. `verify` takes no exclusions, so an output left unnamed fails the proof after the run. Save the supplement's `git -C <tree> hash-object` id with the manifest's before launch.
+Exclude only Git's own state, known tool output and the two cases below, because an excluded path goes unproved. Name every output and cache directory the commands and deferred suites write, including each `--prune` directory, directories that do not exist yet, and caches under ignored paths or `node_modules`. `verify` takes no exclusions, so an unnamed output fails the proof. Save the supplement's `git -C <tree> hash-object` id with the manifest's before launch.
 
 - **Task folder.** Exclude the resolved task folder inside `<tree>` when no launched check reads it. The run writes its own records there after the checks.
 - **Unreadable path.** Exclude a git-ignored path the session's user cannot read when it is neither work product nor an input to a launched check. Anything a service or container behind a check reads from it is an input. Record the path and this reason with the supplement's id.
 
 After the commands finish and again before each reuse, verify the saved ids. Require `check <tree> --baseline <this manifest> --surface .` to exit 0 with `delta 0` and `verify` to exit 0. For commit reuse, `index` replaces `check` (`skills/commit/SKILL.md`, verification gate). A permission-only difference counts as a tree change.
 
-Discard red, changed, stale or incomplete evidence. Never recapture after checks to qualify their results. Only a green boundary with unchanged proof supplies the next reference (`./verification.md` § *What a boundary records*). Before computing a later delta, verify the saved ids and run `verify` on the reference's supplement. On exit 1, add the path column of the change lines in its `.changes` file under **Supplement paths** below, dropping the `delta N` trailer. With missing or invalid proof, including a `verify` exit 2, take § *CI scope* without that reference.
+Discard red, changed, stale or incomplete evidence. Never recapture after checks to qualify their results. Only a green boundary with unchanged proof supplies the next reference (`./verification.md` § *What a boundary records*). Before computing a later delta, verify the saved ids and run `verify` on the reference's supplement. On exit 1, add the path column of the change lines in its `.changes` file under **Supplement paths** below. With missing or invalid proof, including a `verify` exit 2, take § *CI scope* without that reference.
 
-**Supplement paths.** The proof counts every path `verify` lists, but a selection and **Unchecked paths** do not. For those two, drop what a command wrote from sources in the tree, such as a build, a tool cache or an install its tracked lockfile pins. The change behind it is selected itself. Also drop a git-ignored path that is neither work product nor an input to a check, and an added or deleted directory whose contents are listed.
+**Supplement paths.** The proof counts every path `verify` lists, but a selection and **Unchecked paths** do not. For those two, drop what a command wrote from sources in the tree, such as a build, a tool cache or an install its tracked lockfile pins. Keep a build or install that replaced an older one when its sources did not change, because earlier checks read the older one. Also drop a git-ignored path that is neither work product nor an input to a check, and an added or deleted directory whose contents are listed.
 
 ```
 node <kit-root>/scripts/worktree-merge.ts check <tree> --baseline <reference> --surface . --out <scratch>/health/<n>.json --prune <output-dir>...
@@ -89,7 +89,7 @@ A dirty checkout, different tree or missing proof allows no reuse from that sour
 
 Without a kit root, record `reference skipped: no kit root`. No manifest is available. A diff against HEAD alone cannot replace the missing reference.
 
-**A helper exit 2 does not stop the boundary.** `<reason>` is the helper's first stderr line. A delta `check` exiting 2 yields no delta and no manifest: write the manifest with `baseline` and record `reference skipped: helper failed: <reason>`. When `supplement` exits 2 before launch on a path **Unreadable path** covers, exclude it and rerun, because that exit is often the first sign of such a path. On any other exit 2 from `baseline`, `supplement`, or the post-run `check` or `verify`, record `none: helper failed: <reason>` as the manifest written on green. The next boundary then uses its fallback path source and records `previous boundary wrote no manifest`.
+**A helper exit 2 does not stop the boundary.** `<reason>` is the helper's first stderr line. A delta `check` exiting 2 yields no delta and no manifest: write the manifest with `baseline` and record `reference skipped: helper failed: <reason>`. When `supplement` exits 2 before launch on a path **Unreadable path** covers, exclude it and rerun. On any other exit 2 from `baseline`, `supplement`, or the post-run `check` or `verify`, record `none: helper failed: <reason>` as the manifest written on green. The next boundary then uses its fallback path source and records `previous boundary wrote no manifest`.
 
 The manifest, selection list and any supplement live in session scratch. Only a later `commit` gate in the same session reads them across runs; nothing persists them across sessions. Presentation's scratch cleanup keeps the last green boundary's manifest, selection list and any supplement, removing earlier ones.
 
