@@ -496,11 +496,6 @@ function divergentIgnored(
   });
 }
 
-function printedPath(path: string): string {
-  const quoted = JSON.stringify(path);
-  return quoted === `"${path}"` ? path : quoted;
-}
-
 function checkWorktree(
   root: string,
   manifest: Manifest,
@@ -521,7 +516,7 @@ function checkWorktree(
   const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
   const divergent = divergentIgnored(root, manifest, ignoredDropped, normalized);
   const escapes = changes.filter((change) => !inSurface(change.path, normalized));
-  const lines = changes.map((change) => `${change.op.padEnd(8)} ${printedPath(change.path)}${inSurface(change.path, normalized) ? "" : "  ESCAPE"}`);
+  const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}${inSurface(change.path, normalized) ? "" : "  ESCAPE"}`);
   return {
     root,
     current,
@@ -532,7 +527,7 @@ function checkWorktree(
     gitignore: manifest.gitignore,
     lines: [
       ...lines,
-      ...divergent.map((path) => `ignored  ${printedPath(path)}  NOT MEASURED`),
+      ...divergent.map((path) => `ignored  ${path}  NOT MEASURED`),
       `delta ${changes.length} · escapes ${escapes.length}` +
         (divergent.length > 0 ? ` · ignored-divergent ${divergent.length}` : ""),
     ],
@@ -679,7 +674,7 @@ function cmdVerify(tree: string, manifestFile: string, supplementFile: string): 
       !leadsOnlyToExclusions(path, current, supplement.excludes),
   );
   if (changes.length > 0) {
-    const lines = changes.map((change) => `${change.op.padEnd(8)} ${printedPath(change.path)}`);
+    const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
     process.stdout.write(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
     decided(`paths the manifest omits changed since ${resolve(supplementFile)}: ${changes.length}`);
   }
@@ -1310,7 +1305,7 @@ function splitVerified(from: string, shared: string, checked: Checked): { landed
 
 function reportLanded(lines: readonly string[], landed: readonly Change[]): void {
   process.stdout.write(`${lines.join("\n")}\n`);
-  if (landed.length > 0) process.stdout.write(`${landed.map((change) => `landed   ${printedPath(change.path)}`).join("\n")}\n`);
+  if (landed.length > 0) process.stdout.write(`${landed.map((change) => `landed   ${change.path}`).join("\n")}\n`);
 }
 
 function isInTree(path: string, treeIds: readonly string[]): boolean {
@@ -1439,7 +1434,7 @@ function writeReceipt(
     verified: true,
     applied: checked.changes,
   };
-  const lines = [...checked.lines, ...outcome.handed.map((change) => `shared   ${printedPath(change.path)}`)];
+  const lines = [...checked.lines, ...outcome.handed.map((change) => `shared   ${change.path}`)];
   try {
     writeExclusively(receiptPath, () => jsonText(receipt));
   } catch (error) {

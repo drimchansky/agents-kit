@@ -41,7 +41,7 @@ Immediately before launching a boundary's commands, write the manifest wherever 
 
 ```
 node <kit-root>/scripts/worktree-merge.ts supplement <tree> --baseline <scratch>/health/<n>.json --out <scratch>/health/<n>.omitted.json --exclude .git --exclude <output-dir>...
-node <kit-root>/scripts/worktree-merge.ts verify <tree> --baseline <scratch>/health/<n>.json --supplement <scratch>/health/<n>.omitted.json
+node <kit-root>/scripts/worktree-merge.ts verify <tree> --baseline <scratch>/health/<n>.json --supplement <scratch>/health/<n>.omitted.json >| <scratch>/health/<n>.changes
 ```
 
 Exclude only Git's own state, known tool output and the two cases below, because an excluded path goes unproved. Name every output and cache directory the commands write, including each `--prune` directory, directories that do not exist yet, and caches under ignored paths or `node_modules`. `verify` takes no exclusions, so an output left unnamed fails the proof after the run. Save the supplement's `git -C <tree> hash-object` id with the manifest's before launch.
@@ -51,7 +51,7 @@ Exclude only Git's own state, known tool output and the two cases below, because
 
 After the commands finish and again before each reuse, verify the saved ids. Require `check <tree> --baseline <this manifest> --surface .` to exit 0 with `delta 0` and `verify` to exit 0. For commit reuse, `index` replaces `check` (`skills/commit/SKILL.md`, verification gate). A permission-only difference counts as a tree change.
 
-Discard red, changed, stale or incomplete evidence. Never recapture after checks to qualify their results. Only a green boundary with unchanged proof supplies the next reference (`./verification.md` § *What a boundary records*). Before computing a later delta, verify the saved ids and run `verify` on the reference's supplement. On exit 1, add the path column of its change lines under **Supplement paths** below, dropping the `delta N` trailer. With missing or invalid proof, including a `verify` exit 2, take § *CI scope* without that reference.
+Discard red, changed, stale or incomplete evidence. Never recapture after checks to qualify their results. Only a green boundary with unchanged proof supplies the next reference (`./verification.md` § *What a boundary records*). Before computing a later delta, verify the saved ids and run `verify` on the reference's supplement. On exit 1, add the path column of the change lines in its `.changes` file under **Supplement paths** below, dropping the `delta N` trailer. With missing or invalid proof, including a `verify` exit 2, take § *CI scope* without that reference.
 
 **Supplement paths.** The proof counts every path `verify` lists, but a selection and **Unchecked paths** do not. For those two, drop what a command wrote from sources in the tree, such as a build, a tool cache or an install its tracked lockfile pins. The change behind it is selected itself. Also drop a git-ignored path that is neither work product nor an input to a check, and an added or deleted directory whose contents are listed.
 

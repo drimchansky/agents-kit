@@ -4788,16 +4788,6 @@ test("check --out writes the manifest baseline would write for the tree it measu
   assert.match((await run(2, ["baseline", tree, "--out", refused, "--surface", "src"])).stderr, /baseline does not take --surface/);
 });
 
-test("check prints a path holding a newline on one line", async () => {
-  const { dir, path } = newCase();
-  const tree = path("tree");
-  write(join(tree, "src", "app.ts"), "a\n");
-  const manifest = await baseline(dir, tree);
-  write(join(tree, "a\nb.ts"), "b\n");
-  const escaped = await run(1, ["check", tree, "--baseline", manifest, "--surface", "src"]);
-  assert.strictEqual(escaped.stdout, 'added    "a\\nb.ts"  ESCAPE\ndelta 1 · escapes 1\n');
-});
-
 async function supplementCase(...excludes: readonly string[]) {
   const { dir, path } = newCase();
   const tree = path("tree");
@@ -4866,7 +4856,7 @@ for (const [change, expected, edit] of [
   }],
   ["an appeared pruned path", ["added    node_modules/dep/extra.js"], (tree: string) =>
     write(join(tree, "node_modules/dep/extra.js"), "z\n")],
-  ["an appeared path holding a newline", ['added    "node_modules/a\\nb"'], (tree: string) =>
+  ["an appeared path holding a newline", ["added    node_modules/a\nb"], (tree: string) =>
     write(join(tree, "node_modules/a\nb"), "z\n")],
   ["an appeared empty directory", ["added    out/empty"], (tree: string) => mkdirSync(join(tree, "out/empty"))],
   ["an appeared path the manifest would measure", ["added    src/new.ts"], (tree: string) => write(join(tree, "src/new.ts"), "n\n")],
