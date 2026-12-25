@@ -99,7 +99,7 @@ A confirmed proposal carries the sanctions the first door carries. They are the 
 
 A skill whose run or first write needs that consent is **confirm-gated**. Membership follows one of three grounds: a filing or publishing write with no preview of its own, a sweep beyond the current project that some runs need, or the user's preference. A confirm-gated skill carries, directly after its Core Rules block, this exact line: ``**Model invocation:** requires a confirmed proposal (`./references/workflow/skill-conventions.md` § *The invocation gate*).`` Its protocol places the proposal ahead of its first write. Set neither `disable-model-invocation: true` in its frontmatter nor `allow_implicit_invocation: false` in an `agents/openai.yaml`; the first blocks Claude Code's skill tool and the second blocks Codex's implicit invocation, each its host's second door.
 
-Model-invoked runs propose and wait. Confirmation authorizes the named writes. User-invoked runs retain any protocol-required payload preview.
+Confirmation authorizes the named writes. User-invoked runs retain any protocol-required payload preview.
 
 A **counted choice** qualifies when each write option names exact payload and size, with a no-write option. Apply only the numbered-chat or structured-question selection. Target selection alone grants no action.
 

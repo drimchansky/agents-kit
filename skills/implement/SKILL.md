@@ -48,7 +48,7 @@ State each requested item and its verify criterion before implementation. The fr
 - Keep the fix within the agreed area under `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Ask about ambiguity affecting scope; otherwise state the interpretation. Show the frame before work beyond one obvious change.
 
-For engineering items, apply `./references/workflow/tester-contract.md` § *Coordinator selection*. Include selected tester delegation and its test/fixture edits in the frame.
+For engineering items, apply `./references/workflow/tester-contract.md` § *Coordinator selection* when `./references/workflow/executor-routing.md` § *The registry and its authorization* authorizes testers. Include selected tester delegation and its test/fixture edits in the frame.
 
 ### 2. Ground Truth
 
