@@ -158,10 +158,8 @@ Build the change map:
 - If the diff bundles refactoring with feature work or bug fixes, flag "separate the refactor", except refactors required to enable the feature.
 - On a `paths` object the map is the reviewed files grouped by concern, with the blast-radius search unchanged; the two split findings do not arise.
 
-Read the links the review needs under `./references/engineering/review.md` § *Linked sources*:
-
-- Fetch them concurrently (WebFetch, `gh issue view` / `gh pr view`), or one native probe batching the retrieval per `./references/workflow/agent-fanout.md`, and merge what comes back into the review context. <!-- cold -->
-- Record links under **Inaccessible context** as `./references/workflow/reviewer-contract.md` § *The return* defines that field. Do not fabricate what is behind them.
+Read the links the review needs under `./references/engineering/review.md` § *Linked sources*.
+Fetch them concurrently (WebFetch, `gh issue view` / `gh pr view`), or one native probe batching the retrieval per `./references/workflow/agent-fanout.md`, and merge what comes back into the review context. <!-- cold -->
 
 Launch verification scripts per `./references/engineering/review.md` § *Verification Scripts*, always, unless the caller substitutes its own evidence, the PR form's checks stand in for them, or a Setup PR lookup returned a fork PR (`isCrossRepository` true, any state): as soon as the reviewed set is determined, start them over it and review while they run; failures and warnings land as findings before output.
 `./references/workflow/agent-fanout.md` fixes the route a candidate raised there settles by. <!-- cold -->
@@ -196,7 +194,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
 - **Divergence:** combine the reviewers' and session's records per `./references/engineering/review.md` § *Verification Scripts*, including any uncertainty. Include Setup's index-versus-head record on a `paths` object. On the PR form it is `None` under `./references/workflow/pr-checkout.md` § *PR checkout*.
 - **Cross-check** (only with `-x`): the `Cross-check:` outcome line per `./references/workflow/probe-cross-check.md`, with its coverage segment above one probe. <!-- cold -->
 - **Improvements** (optional): non-blocking suggestions; on a delegated pass the return's `Improvements`, passed through.
-- **Inaccessible context** (only if any): links that could not be fetched, with URL and reason, and which findings might shift with that context. Include any failed read that left outside reports and your earlier findings unchecked.
+- **Inaccessible context** (only if any): as `./references/workflow/reviewer-contract.md` § *The return* defines it, and which findings might shift with that context. Include any failed read that left outside reports and your earlier findings unchecked.
 
 End with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
