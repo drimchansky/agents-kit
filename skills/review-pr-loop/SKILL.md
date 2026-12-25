@@ -116,7 +116,7 @@ Announce pass `i` as one progress line: `🔵 In progress: review pass <i>/10 on
 
    If every batch entry is suppressed, repeat **CI snapshot**'s selected PR read before proceeding. A head mismatch takes **Head moved**; another failure stops. Report found and suppressed counts by selected tier. A code/CI-clear pass goes to **Publish** with all three supplied tiers empty; otherwise go to **Continue**. If entries remain, supply each retained entry in its original tier to **Publish**. Retain the original review's **Reviewed** provenance.
 
-6. **Publish.** Execute `../publish-pr-review/SKILL.md` immediately with Sync's base branch, the supplied tiers, original **Reviewed** and **Evidence**, and `review-pr-loop using review-code` as workflow. Pass **Decide**'s result, the approval condition and its later changes as Setup retains them, and the run's full `review.ignoredChecks`, releases included. Also pass the latest **CI snapshot**'s ignored failing and ignored pending check names as two separate arrays (`[]` for none). Supply a COMMENT override unless code and CI are clear. Keep the publisher's preconditions, final recheck, and own-PR substitution.
+6. **Publish.** Execute `../publish-pr-review/SKILL.md` immediately with Sync's base branch, the supplied tiers, original **Reviewed** and **Evidence**, and `review-pr-loop using review-code` as workflow. Pass **Decide**'s result, the approval condition and its later changes as Setup retains them, and the run's current `review.ignoredChecks`. Also pass that list's ignored failing and ignored pending check names in the latest **CI snapshot** as two separate arrays (`[]` for none). Supply a COMMENT override unless code and CI are clear. Keep the publisher's preconditions, final recheck, and own-PR substitution.
 
    Set publication scope to the run's tier until a run-tier review has been submitted, then `Critical/Major only`, even with empty tiers. Pin only an option the publisher permits.
 
@@ -234,9 +234,9 @@ During the watch that **Continue** started, the user may waive a stricter term o
 
 **Release.** Accept a release at any point in the run. Take each name exactly as the user wrote it, because reads match exact names and a check can register late. When a name releases no check in the latest read, including one given at the start, say why at once and give the exact check names that hold approval. Apply the release where the run stands:
 
-- During step 7's poll or watch: stop it without ending the loop, and clean up its files as its section says. Then repeat steps 3–6 as `cleared: <sha>` does after **Continue**. Count the pass as not yet polled, because another check may still be running.
-- During the watch **Already reviewed** started: stop it the same way, then start it again with the current list, so a new push still settles first.
-- At any other time: the next checks read, poll or watch applies it.
+- During step 7's poll or watch: stop it without ending the loop, clean up its files, and go on as § *The watch* does after a waiver.
+- During the watch **Already reviewed** started: stop it the same way, then repeat **Already reviewed**, whose guards restart the watch if the head moved.
+- At any other time: the next checks read, poll, watch or approval applies it.
 
 ## Ending
 
