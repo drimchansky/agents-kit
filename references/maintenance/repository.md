@@ -164,7 +164,7 @@ These owners keep no derivable citation list; find their consumers by reverse se
 - `references/workflow/decomposition.md`: no citer sentence. A split of responsibilities is separate from membership.
 - `references/workflow/agent-fanout.md`: review citers. `review-sessions` reaches it through `references/workflow/probe-shape-session-review.md`. The semantic write-mode registry is in `references/workflow/executor-routing.md`, beside `references/workflow/executor-coordinator.md` § *Bindings* and `references/workflow/executor-contract.md` § *Consumers*.
 - `references/workflow/verify-pipeline.md`: composite callers cite its path.
-- `references/workflow/task-store.md` § *Resolving `<kit-root>`*: helper callers cite the section at invocation; each chooses its unavailable-helper behavior.
+- `references/workflow/task-store.md` § *Resolving `<kit-root>`*: helper callers cite the section or name `kitRoot` at invocation; each chooses its unavailable-helper behavior.
 - `references/engineering/rules.md`: loaders cite the overlay. `commit` cites its Git discipline but does not load the overlay. Preserve that semantic exception in `references/workflow/domain-packs.md` § *Which skills resolve a domain vs. load a fixed pack*. Citation alone cannot establish membership.
 - `references/documentation/rules.md`: loaders cite it; no semantic exception accompanies the list.
 - `references/engineering/review.md` § *Findings output shape*: search finds review skills and `references/workflow/reviewer-contract.md` § *The return*, plus composites through review-code.
