@@ -33,11 +33,11 @@ A tester follows `./tester-contract.md` § *Test edits and checks* for work-prod
 
 ## Cleanup
 
-After intake of an agent's return, copy anything still needed out of its assigned directory. Then remove that directory by its exact path. Also remove, by exact path, each Chrome DevTools MCP original the return reports as left behind. If that is denied, give the user its path.
+After intake of an agent's return, copy anything still needed out of its assigned directory. Then remove that directory by its exact path.
 
 The agent's return is its record. Never copy, move, or link a launched agent's host transcript or task output file. On Claude Code, this includes `tasks/<agent-id>.output`, which links into `~/.claude/projects/`.
 
-A launch can also end with no return: a failed, dropped, or cancelled run, an executor run with no receipt, or a dead probe. Remove its directory only once the agent is confirmed stopped and needed diagnostics are copied out.
+A launch can also end with no return: a failed, dropped, or cancelled run, an executor run with no receipt, or a dead probe. Remove its directory only once the agent is confirmed stopped and needed diagnostics are copied out, and tell the user if it may have left Chrome DevTools MCP files in the server's temporary directory.
 
 ## Session-owned scratch
 
