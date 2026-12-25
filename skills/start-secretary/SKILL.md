@@ -73,7 +73,7 @@ Every run applies step 5 below. Initialize enabled, available heavy runs with on
 2. When `ready` is false, rebuild the records before any job; the secretary never recovers them. Report its `reason`, then run `recover` until its `complete` is true, reporting each call as `Secretary: recovering — <processedSeq> of <lastSeq> events`. When `recover` exits 1 or 2, or a call leaves `processedSeq` where the last call left it, mark runbook maintenance unavailable under § *Report* with cause `recovery incomplete: <reason>` and launch no runbook job. Record its retry deadline under § *Scheduling* and continue other duties. Then run `status` again.
 3. Read each remaining page with `status --cursor <next>` until `next` is null.
 
-4. List every pending proposal as `<proposal>@<revision>` with its target, decision, `apply` state, and `bodyBytes`. Name `lastReview`, and any `activeAttempt` a new job would replace. Mark each accepted revision whose `apply` is null or `held`; re-sending `accept <proposal>@<revision>` retries its apply. Beside each revision a secretary reply marked obsolete, give the reason and recommend `reject <proposal>@<revision>` instead. For each accepted revision, read its decision with `event --seq <decisionSeq>` and show its `source`.
+4. List every pending proposal as `<proposal>@<revision>` with its target, decision, `apply` state, and `bodyBytes`. Name `lastReview`, and any `activeAttempt` a new job would replace. Mark each accepted revision whose `apply` is null or `held`; re-sending `accept <proposal>@<revision>` retries its apply. For each accepted revision, read its decision with `event --seq <decisionSeq>` and show its `source`.
 5. Reuse the owner label an earlier run in this conversation minted. Otherwise mint one as `session-<YYYYMMDDTHHMMSSZ>-<six random lowercase letters or digits>` from the host clock. Every job and wake of this run carries it.
 6. A pending proposal whose `apply.state` is `intent` is an accepted write an earlier run left interrupted. Settle each one under § *Decisions* steps 4–6 before anything else; its recorded acceptance covers that settlement. Skip this while `review.blockedBy` names another owner; a later wake or on-demand follow-up after the lease ends settles them.
 7. Act on the status `review` under § *Due state*. Successful startup keeps an on-demand invocation open under § *On-demand follow-up*.
@@ -191,7 +191,7 @@ When a wake or its job has a report, send it without a question; your next messa
 When revisions await a decision, ask under `./references/workflow/asking-questions.md`. <!-- cold -->
 
 - Ask one question per revision. Name its `<proposal>@<revision>`, its target, and a one-sentence summary of the change.
-- Offer `Accept`, `Reject`, and `Defer`. Recommend one from the recorded evidence and the body you read, and give the reason. Recommend `Defer` when a source the proposal expects to read was unavailable, and `Reject` when the secretary marked the proposal obsolete.
+- Offer `Accept`, `Reject`, and `Defer`. Recommend one from the recorded evidence and the body you read, and give the reason. Recommend `Defer` when a source the proposal expects to read was unavailable, and `Reject` when the revision keeps the target's current text.
 - An answer decides only the revision its question named. A free-text answer that picks none of the three records nothing; respond to it and ask again.
 - Record every answer that one question dialog or chat reply returns under § *Decisions* steps 1–3 before launching its first apply.
 

@@ -42,7 +42,7 @@ A fact learned in the session cites a durable source you read, such as a file, U
 
 A session record has no source to open. A review treats its claim as a dated observation, never as unavailable evidence, so one saved fact does not leave every review partial.
 
-A cited local file can disappear for good. Turn its citation into a source-gone record only once a review has established the absence under `../secretary/runbook-maintenance.md` § *Review*, or the user confirms the file is gone. Until then, report the source as missing. The record keeps the citation's title, link and dates, because the file can no longer supply them:
+A cited local file can disappear for good. Turn its citation into a source-gone record only once the user confirms the file is gone. Until then, report the source as missing. The record keeps the citation's title, link and dates, because the file can no longer supply them:
 
 ```markdown
 Source: [Example access guide](../sources/access.md), published 2026-01-10; no longer available as of 2026-02-01. Last verified: unknown.
