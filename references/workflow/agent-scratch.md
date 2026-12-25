@@ -18,7 +18,7 @@ Creating an assigned directory and removing it under § *Cleanup* count as launc
 
 ## Agent rules
 
-- Write and remove scratch files only inside the assigned directory. Exception: save browser files as `./browser-tools.md` § *Act and verify* says.
+- Write and remove scratch files only inside the assigned directory. Exception: save Chrome DevTools MCP files as `./browser-tools.md` § *Act and verify* says.
 - When the scratch directory is `none (<reason>)`, create no scratch files.
 - Delete by exact path, never by glob at the shared scratch root.
 - Create links with `ln -sn`, so an existing link at the destination fails instead of being followed into its target.
@@ -33,7 +33,7 @@ A tester follows `./tester-contract.md` § *Test edits and checks* for work-prod
 
 ## Cleanup
 
-After intake of an agent's return, copy anything still needed out of its assigned directory. Then remove that directory by its exact path.
+After intake of an agent's return, copy anything still needed out of its assigned directory. Then remove that directory by its exact path. Also remove, by exact path, each Chrome DevTools MCP original the return reports as left behind. If that is denied, give the user its path.
 
 The agent's return is its record. Never copy, move, or link a launched agent's host transcript or task output file. On Claude Code, this includes `tasks/<agent-id>.output`, which links into `~/.claude/projects/`.
 

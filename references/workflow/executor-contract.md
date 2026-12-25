@@ -31,7 +31,7 @@ Report missing/ambiguous items or unregistered packets (§ *Consumers*) without 
 
 Placement is independent of engine. Serial units use the shared tree; eligible parallel units use coordinator-managed worktrees (`./parallel-batch.md`).
 
-- Work within the effective root except for scratch files. Only the coordinator creates, switches or substitutes worktrees. Outside that root, keep any file you create yourself in the assigned scratch directory, except as `./agent-scratch.md` § *Agent rules* allows for browser files.
+- Work within the effective root except for scratch files. Only the coordinator creates, switches or substitutes worktrees. Outside that root, keep any file you create yourself in the assigned scratch directory, except as `./agent-scratch.md` § *Agent rules* allows for Chrome DevTools MCP files.
 - Edit only the packet's surface. Apart from the complete-fix need below, report a needed outside edit as an attempted scope escape. Writes in the assigned scratch directory are not scope escapes. Neither is output that required checks and their tools write outside the root, such as temp directories and runner or package caches.
 - Change work products only; records, statuses, and completion verdicts remain with the coordinator.
 - Apply the effective root's instruction hierarchy and packet guidance before editing. Make the cleanup `../../CORE_RULES.md` § *Ask Before Assuming* requires inside the packet's surface. Exclude other cleanup and unlisted units; execute segment units in packet order.
