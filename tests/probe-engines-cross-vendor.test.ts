@@ -98,7 +98,7 @@ cat > "$FIXTURE/input"
       encoding: "utf8", env: { PATH: `${dir}${delimiter}${process.env.PATH}`, FIXTURE: dir, WORKING_ROOT: dir },
     });
     assert.deepEqual([result.status, result.stderr], [0, ""]);
-    assert.equal(readFileSync(join(dir, "input"), "utf8"), "fixture prompt\n");
+    assert.equal(readFileSync(join(dir, "input"), "utf8"), engine === "codex" ? `Read ${dir}/probe-prompt.md in full and follow it.\n` : "fixture prompt\n");
     const args = readFileSync(join(dir, "args"), "utf8").trimEnd().split("\n");
     return { args, valuesOf: (flag: string) => args.filter((_, index) => args[index - 1] === flag) };
   } finally {

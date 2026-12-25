@@ -11,7 +11,7 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
     -c 'approval_policy="never"' -c 'notify=[]' <search mode> \
     --disable apps --disable plugins --disable hooks <server overrides> \
     --no-subagents --disable multi_agent_v2 -c skills.include_instructions=false \
-    -C "$WORKING_ROOT" -o <scratch>/probe.md - < <scratch>/probe-prompt.md
+    -C "$WORKING_ROOT" -o <scratch>/probe.md - <<< "Read <scratch>/probe-prompt.md in full and follow it."
   ```
 
   Keep user and trusted-project command rules in force. `approval_policy="never"` requests no approval prompts. Managed policy takes precedence over launch settings.
@@ -58,4 +58,4 @@ The engines the opt-in `-x` cross-check runs on. The contract binding every engi
 
   Its output lands only at exit, so state a 30-minute silence interval at launch.
 
-Write the filled prompt (findings verbatim) to `<scratch>/probe-prompt.md` with the file tool and pass it on stdin, never as an argument, so findings stay data. `<scratch>` is the probe's assigned scratch directory (`./agent-scratch.md` § *Assignment*), an absolute path. Launch no probe whose scratch directory is `none (<reason>)`. Launch each probe early as its own background command under `./delegated-waiting.md` § *Shell commands*, with its own `<scratch>`, pid file on a Claude Code host, and silence watch (`./delegated-waiting.md` § *Manual watch*). Collect each at the merge point through its completion and exit status.
+Write the filled prompt (findings verbatim) to `<scratch>/probe-prompt.md` with the file tool, never into the command, so findings stay data. `<scratch>` is the probe's assigned scratch directory (`./agent-scratch.md` § *Assignment*), an absolute path. Launch no probe whose scratch directory is `none (<reason>)`. Launch each probe early as its own background command under `./delegated-waiting.md` § *Shell commands*, with its own `<scratch>`, pid file on a Claude Code host, and silence watch (`./delegated-waiting.md` § *Manual watch*). Collect each at the merge point through its completion and exit status.
