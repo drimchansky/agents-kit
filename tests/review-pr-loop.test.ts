@@ -266,6 +266,23 @@ test("watch reports cleared once the named check passes and only an ignored chec
   assert.equal(result.calls, 6);
 });
 
+test("watch lets an ignored named check keep failing and still waits for the other named check", { skip: JQ_MISSING }, async () => {
+  const build = { name: "build", state: "FAILURE", bucket: "fail" };
+  const result = await runWatch(
+    [
+      "OPEN reviewed",
+      checksJson(build, { name: "lint", state: "FAILURE", bucket: "fail" }),
+      "OPEN reviewed",
+      checksJson(build, { name: "lint", state: "SUCCESS", bucket: "pass" }),
+    ],
+    { ciChecks: '["build","lint"]', ignoredChecks: '["build"]' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "cleared: reviewed");
+  assert.equal(result.clock, 120);
+  assert.equal(result.calls, 4);
+});
+
 test("check poll exits early when the head moves", async () => {
   const result = await runProgram("Check poll", ["reviewed", "1", "pushed"]);
   assert.equal(result.status, 0, result.stderr);
