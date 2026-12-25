@@ -137,12 +137,10 @@ An open skill using invocation as consent states the user/model split beside tha
 
 ## Cold citations
 
-In SKILL.md, skip citations marked same-line `<!-- cold -->` on typical invocations. Unmarked citations load when the skill runs. Its own SKILL.md and Core Rules block stay hot regardless of markers.
+A same-line `<!-- cold -->` in SKILL.md defers that citation under `../../CORE_RULES.md` § *Shell Commands*. Unmarked citations load when the skill runs. Its own SKILL.md and Core Rules block stay hot regardless of markers.
 
 State each cold citation's trigger beside it: flag, file presence, or conditional branch. The marker supplies no condition.
 
 One marker covers its line. Separate differing triggers. A SKILL.md marks every citation of a file cold, or none. When any citation of the file is reached on most runs or states no trigger, leave all its citations unmarked. Mark them all cold only when every citation's trigger is conditional.
 
 Conditions reached on most runs stay hot, including routine health boundaries. Extract conditional guidance before marking it cold.
-
-The marker has no runtime interpreter; judge it against the loading path.
