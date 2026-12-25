@@ -51,7 +51,9 @@ Exclude only Git's own state, known tool output and the two cases below, because
 
 After the commands finish and again before each reuse, verify the saved ids. Require `check <tree> --baseline <this manifest> --surface .` to exit 0 with `delta 0` and `verify` to exit 0. For commit reuse, `index` replaces `check` (`skills/commit/SKILL.md`, verification gate). A permission-only difference counts as a tree change.
 
-Discard red, changed, stale or incomplete evidence. Never recapture after checks to qualify their results. Only a green boundary with unchanged proof supplies the next reference (`./verification.md` § *What a boundary records*). Before computing a later delta, verify the saved ids and run `verify` on the reference's supplement. On exit 1, add the path column of its change lines, dropping the `delta N` trailer. With missing or invalid proof, including a `verify` exit 2, take § *CI scope* without that reference.
+Discard red, changed, stale or incomplete evidence. Never recapture after checks to qualify their results. Only a green boundary with unchanged proof supplies the next reference (`./verification.md` § *What a boundary records*). Before computing a later delta, verify the saved ids and run `verify` on the reference's supplement. On exit 1, add the path column of its change lines under **Supplement paths** below, dropping the `delta N` trailer. With missing or invalid proof, including a `verify` exit 2, take § *CI scope* without that reference.
+
+**Supplement paths.** The proof counts every path `verify` lists, but a selection and **Unchecked paths** do not. For those two, drop an install that matches its tracked lockfile and a content-keyed tool cache, as § *CI-green start* → **Input eligibility** does. Keep a hand-patched package, because no lockfile pins it. Also drop a directory whose changed contents are listed.
 
 ```
 node <kit-root>/scripts/worktree-merge.ts check <tree> --baseline <reference> --surface . --out <scratch>/health/<n>.json --prune <output-dir>...
@@ -142,7 +144,7 @@ Without a usable in-session green reference, select the branch's changes against
 - `git -C <tree> diff -z --no-renames --name-only <merge-base> HEAD` for branch changes.
 - `git -C <tree> diff -z --no-renames --name-only --cached HEAD` and `git -C <tree> diff -z --no-renames --name-only` for staged and unstaged changes.
 - `git -C <tree> ls-files -z --others --exclude-standard --full-name` for untracked files.
-- The delta of `node <kit-root>/scripts/worktree-merge.ts check <tree> --baseline <scratch>/health/start.json --surface .`, read as § *Reference and delta* directs, plus each path whose entry in the start supplement changed, for this run's changes. It lists permission-only changes, of which Git records only the owner's execute bit, and content changes to ignored work products.
+- The delta of `node <kit-root>/scripts/worktree-merge.ts check <tree> --baseline <scratch>/health/start.json --surface .`, read as § *Reference and delta* directs, plus the start supplement's changes under that section's **Supplement paths**, for this run's changes. It lists permission-only changes, of which Git records only the owner's execute bit, and changes to ignored paths.
 - Each path the task result's **Unchecked paths** line lists (`../workflow/task-result.md` § *Record keys*), for such changes an earlier run left unchecked. When it reads `too many to list`, cover all potentially affected targets.
 - `git -C <tree> log -z --format= --name-only --no-renames --diff-merges=combined <merge-base>..HEAD` to retain paths restored within the branch, including across merges.
 
