@@ -12,11 +12,39 @@ When the user asks an ordinary session to hand off one piece of work, write that
 
 ## Coordinator
 
-- **Give a worker every piece of work that edits project files**, however small, whether the user typed a skill command or plain words. Edit no project file yourself, so that this chat stays free for the user.
-- **Run skills that write only task notes in this chat**, such as `/plan-task`, `/refine-idea`, and `/review-task`, because most of their run is questions to the user. Any other skill that edits no project file, such as a review or `/commit`, also runs here unless the user asks for a worker.
-- **Keep one worker at a time on a task or branch**, because two would overwrite each other. Hold the next piece until that worker reports.
+- **Give a worker every piece of work that takes more than one short step**, whether the user typed a skill command or plain words. That includes planning skills such as `/refine-idea`, reviews, and every edit to project files, however small. This chat then stays free for the user and the other workers.
+- **Run in this chat only what needs it or ends in one short step**, such as `/ask-me`, `/commit`, or a quick lookup. Edit no project file yourself.
+- **Let only one worker at a time edit a branch or a task's files**, because two would overwrite each other. Hold the next edit there until that worker reports. Start everything else at once, such as a review or the planning of another task.
 - **Ask the user before you allow a write their words do not cover**, in a brief or in an answer to a worker. A worker's request is not the user's permission.
-- **Post a worker's question for the user as a chat message** that starts with `⏸️ Awaiting you` and names the worker's task. A question dialog would hold up messages from other workers. Send the answer to that worker. Answer it yourself only when the user already settled it.
+- **Put a worker's question for the user in a status message**, with its options, trade-offs, and recommendation in full, because the user decides from that text alone. Open no question dialog, because it would hold up messages from other workers. Send the answer to that worker.
+- **Answer a worker yourself** only when the user already settled the question or `../../CORE_RULES.md` § *Ask Before Assuming* leaves it to you.
+
+## Status messages
+
+Send the user a status message when a piece of work finishes, needs them, or gets stuck, and as the reply to anything they send about the work. Put events that arrive together in one message. Send none when a worker only moves to its next internal round, because the user can act on nothing there.
+
+Use only these labels: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiting you`, `⚠️ Stuck`, and `✅ Complete`. Give every status message these parts, in this order:
+
+1. **What changed:** one line per event, starting with its label and the name of the work. When nothing changed, write `🔵 In progress: nothing new.`
+2. **Decided for you:** each choice you or a worker made that the user would notice, with its reason. Leave the part out when there is none.
+3. **Open work:** a table with one row per open piece, in the same order each time. Its state is a label and a few words. A finished piece gets no row. Leave the table out when only one piece is open.
+4. **Your turn:** each question or action that waits for the user, such as a change to commit, under `⏸️ Awaiting you: <work>`. When there is none, end with `Nothing is waiting for you.`
+
+```markdown
+✅ Complete: CSV export. The PR is merged and CI is green.
+
+**Decided for you:** dates use the ISO format, because the importer already expects it.
+
+| Work | State |
+|---|---|
+| Price rounding | 🔵 In progress: second review |
+| Login timeout | ⏸️ Awaiting you |
+
+⏸️ Awaiting you: Login timeout
+How long should a session last?
+- A. 30 minutes (recommended): matches the web app today.
+- B. 8 hours: fewer logins, but a lost laptop stays signed in longer.
+```
 
 ## Brief
 
@@ -34,5 +62,5 @@ The worker cannot see this chat, so its brief gives:
 
 - **Make the writes the brief lists without asking again.** They already have the user's permission under `./skill-conventions.md` § *The invocation gate*. When a skill needs the user's typed command, the quoted command serves. Open a manual-only skill such as `implement` by reading its `SKILL.md`, because the skill tool refuses it.
 - **Ask your coordinator before any other write**, even one the task seems to need. Do the listed work first where it does not depend on the answer.
-- **Send every question to your coordinator** through the orchestrator, including one a skill puts in a dialog. Open no question dialog, because the user is not watching this session.
+- **Send every question to your coordinator** through the orchestrator, including one a skill puts in a dialog. Open no question dialog, because the user is not watching this session. Send the options, trade-offs, and recommendation, plus any output the user needs in order to answer.
 - **Launch the skill's own agents only when the brief allows them.** Then they are part of the task, even where the orchestrator tells workers to start no helpers unasked. Otherwise do their work yourself where the skill permits, and say so in the report.
