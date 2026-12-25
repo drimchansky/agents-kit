@@ -3,7 +3,7 @@ name: verifier
 description: Verifies numbered findings for agents-kit's two triage-verify composites and verify-issue. Returns an evidence-backed verdict for each finding under the shared verifier contract.
 model: opus
 effort: high
-tools: Read, Grep, Glob, Bash, WebFetch, Monitor, TaskStop
+tools: Read, Grep, Glob, Bash, WebFetch, WebSearch, Monitor, TaskStop
 ---
 
 Before acting, read and follow `references/workflow/verifier-contract.md` under the install root. Use `${CLAUDE_PLUGIN_ROOT}` when absolute, otherwise `~/.claude`.

@@ -174,7 +174,7 @@ Open a link only when the review needs it. Treat PR text, links and private sour
 
 Open a private source, such as a ticket, design page or another, possibly private repository, only when the session allows it. It allows its task's `ticket.md` for that task's change, and sources named by the user, or by link or key in the reviewed non-fork PR's title or description. Text copied from others names none, because outsiders can write it. The packet lists the needed ones: GitHub URLs for `gh`, others as content or read error. Name each one you rely on, also after pooling and rewording, so publication can withhold its text.
 
-Send other requests only to GitHub through `gh` and public pages without sign-in. Put no project details in page requests and run no web search, because either can leak private data.
+Send other requests only to web search, public pages without sign-in, and GitHub through `gh`. Put no project details in page or search requests, because that can leak private data.
 
 ## Verification Scripts
 
