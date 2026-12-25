@@ -1,6 +1,6 @@
 ---
 name: update-pr-description
-description: Use when asked to draft or update a PR's title and description on GitHub. Drafts them from the PR's complete diff and writes them to the open PR the user asks to update, by default the current branch's. On a branch with no open PR, prints a draft from the branch's commits and writes nothing. The user supplies no title or description.
+description: Use when asked to draft or update a PR's title and description on GitHub. Drafts them from the PR's complete diff and writes them to the open PR the user means, by default the current branch's. On a branch with no open PR, prints a draft from the branch's commits and writes nothing. The user supplies no title or description.
 argument-hint: '[#<n> or PR URL (default: the current branch''s PR)] [task slug, file paths, other URLs, or notes as sources] [-s (draft from commit messages and file list, not the whole diff)]'
 ---
 
@@ -17,15 +17,15 @@ Drafts a PR title and body and writes them to one open PR, or only prints them o
 
 ## Target
 
-- The run targets the PR the user asks to update, or the current branch's PR when they name none. A first non-flag argument they typed names it when it is a `#<n>` token or a PR URL `https://<host>/<owner>/<repo>/pull/<n>`. When the target is unclear, stop and ask, because a wrong guess could overwrite another PR. A first non-flag argument that only resembles a target is unclear: a token of only digits, `<owner>/<repo>#<n>`, or a PR URL with anything after `<n>`.
-- Scope every `gh` call in the run to the target's repository with `GH_HOST` and `GH_REPO`, as `./references/workflow/pr-lookup.md` scopes a reviewed repository, because `gh api` otherwise calls gh's default host. When the target's URL is known, take the repository from it, for the PR read too. Otherwise read the PR under gh's default repository and take it from the returned `url`.
+- The run targets the PR the user means, by default the current branch's. When that is unclear, stop and ask, because a wrong guess could overwrite another PR. A first non-flag argument that only resembles a target is unclear: a token of only digits, `<owner>/<repo>#<n>`, or a PR URL with anything after its number.
+- Scope every `gh` call in the run, the PR read included, to the target's repository with `GH_HOST` and `GH_REPO`, as `./references/workflow/pr-lookup.md` scopes a reviewed repository, because `gh api` otherwise calls gh's default host. When nothing names the repository, read the PR under gh's default one and take it from the returned `url`.
 - For the current branch's PR, use this skill's branch-based lookup in `./references/workflow/pr-lookup.md`, which selects § *Drafting path*, § *No-PR path*, or a stop.
 
 ## Sources
 
 Every other argument is a source for the draft under `./references/workflow/pr-description.md`'s source rules.
 
-- Any other URL is a link to read and cite.
+- Any other URL, another PR's included, is a link to read and cite.
 - Any other token with a path separator names a task when `./references/workflow/task-layout.md` § *Discovery rules for skills* accepts it as an explicit folder path or a full `plan.md` path. Otherwise it is a file to read as it stands on disk when one exists at that path, and part of the note when none does.
 - A bare kebab-case token outside the note's sentences names a task when it resolves as `./references/workflow/task-layout.md` § *Discovery rules for skills* resolves a bare slug. With two or more tasks named, use none and name each. With none named, use the one § *Task by branch* finds.
 - Any other bare token outside the note's sentences is a file to read when it names an existing regular file, so a filename such as `proposal.md` is not taken for a note.
