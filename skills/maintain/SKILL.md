@@ -14,7 +14,7 @@ Run three phases in order: kit task-format sweep, health sweep, and active-task 
 
 Report first. Preview and confirm every mutation separately, or hand it off: format fixes, installation, worktree removals, and folder removals. Detection authorizes reporting, never automatic document edits or deletion.
 
-The only Git writes are confirmed removal of spent task worktrees and their branches, or recorded branches whose worktrees are gone. The removal predicate may first run `git fetch origin <default-branch>`, updating only that remote-tracking ref. Never add, commit, push, checkout, stash, or revert in any repository. Report dirty paths for the user to handle.
+The only Git writes are confirmed removal of spent task worktrees and their branches, or recorded branches whose worktrees are gone. The removal predicate may first run `git fetch origin <default-branch>`. Never add, commit, push, checkout, stash, or revert in any repository. Report dirty paths for the user to handle.
 
 Every phase runs inline under its cited contracts. Print one progress line per phase and retain every confirmation gate. Consolidate findings in **Output**, closed by one Handoff block. Apply only the phase-specific overrides below.
 
