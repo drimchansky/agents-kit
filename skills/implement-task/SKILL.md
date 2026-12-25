@@ -22,7 +22,7 @@ Each step runs inline or through a delegated write-mode executor (`./references/
 Outside the task folder and work product, allow only these writes.
 
 - On the creation path, record a proposed branch convention in the repository's `AGENTS.md` or `CLAUDE.md` **only on the user's explicit confirmation**. Report the edit under `./references/workflow/task-delivery-edges.md` § *Proposing an observed branch convention*. <!-- cold -->
-- For checkpoint and final commits, only the coordinator may write and remove per-attempt commit evidence under `~/.local/state/agents-kit/implement-task/`. Follow `./references/workflow/task-delivery.md` § *Checkpoint and final commits* → **Before each attempt** to write it and **Settle the gate** to remove it.
+- For checkpoint and final commits, only the coordinator may write and remove per-attempt commit evidence under `~/.local/state/agents-kit/implement-task/`. Follow `./references/workflow/task-delivery.md` § *Checkpoint and final commits*.
 - For parallel batches, only the coordinator may write and remove persistent private recovery evidence, including engineering diagnostic captures, under `~/.local/state/agents-kit/implement-task/`. Retain it through retries and recovery under `./references/workflow/implement-task-edges.md` § *Automatic parallel batch*. <!-- cold -->
 
 Per-file authorship is `./references/workflow/task-authorship.md` § *Files*; the plan changes only by checkbox and result-link updates, `**Status:**`, and §6 revisions.
