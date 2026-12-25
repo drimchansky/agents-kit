@@ -596,20 +596,39 @@ function readOrRefuse<T>(path: string, read: () => T): T {
   }
 }
 
+function readIfPresent<T>(path: string, read: () => T): T | undefined {
+  return readOrRefuse(path, () => {
+    try {
+      return read();
+    } catch (error) {
+      const vanished = error instanceof Error && "code" in error && error.code === "ENOENT" && !path.includes("\ufffd");
+      if (vanished) return undefined;
+      throw error;
+    }
+  });
+}
+
 function omittedEntries(root: string, manifest: Manifest, excludes: readonly string[]): Record<string, OmittedEntry> {
   const entries = entryDictionary<OmittedEntry>([]);
-  const visit = (dir: string, prefix: string): void => {
-    for (const name of readOrRefuse(dir, () => readdirSync(dir).sort())) {
+  const visit = (dir: string, names: readonly string[], prefix: string): void => {
+    for (const name of names) {
       const path = prefix + name;
       if (inSurface(path, excludes)) continue;
       const full = join(dir, name);
-      const stat = readOrRefuse(full, () => lstatSync(full));
-      const inManifest = stat.isFile() && ownEntry(manifest.entries, path)?.t === "f";
-      if (!inManifest) entries[path] = readOrRefuse(full, () => omittedEntry(full, stat));
-      if (stat.isDirectory()) visit(full, `${path}/`);
+      const found = readIfPresent(full, () => {
+        const stat = lstatSync(full);
+        const inManifest = stat.isFile() && ownEntry(manifest.entries, path)?.t === "f";
+        return {
+          entry: inManifest ? undefined : omittedEntry(full, stat),
+          children: stat.isDirectory() ? readdirSync(full).sort() : [],
+        };
+      });
+      if (!found) continue;
+      if (found.entry) entries[path] = found.entry;
+      visit(full, found.children, `${path}/`);
     }
   };
-  visit(root, "");
+  visit(root, readOrRefuse(root, () => readdirSync(root).sort()), "");
   return entries;
 }
 

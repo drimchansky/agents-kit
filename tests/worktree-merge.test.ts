@@ -4974,6 +4974,62 @@ test("supplement and verify refuse an unreadable ignored path", { skip: process.
   await verify(0);
 });
 
+test("supplement and verify count a path that disappears during the walk as absent", async () => {
+  for (const [reader, target, lost] of [
+    ["lstatSync", "local.env", ["local.env"]],
+    ["openSync", "local.env", ["local.env"]],
+    ["readlinkSync", "cache", ["cache"]],
+    ["readdirSync", "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
+  ] as const) {
+    const { dir, tree, manifest, supplement } = await supplementCase();
+    const recorded = Object.keys(JSON.parse(readFileSync(supplement, "utf8")).entries);
+    const full = join(tree, target);
+    const aside = join(dir, "aside");
+    const vanishing = withFilesystemHook(dir, `
+const { ${reader}: read, renameSync } = fs;
+let present = true;
+fs.${reader} = (path, ...args) => {
+  if (present && path === ${JSON.stringify(full)}) {
+    present = false;
+    renameSync(path, ${JSON.stringify(aside)});
+  }
+  return read(path, ...args);
+};
+`);
+    const verified = await run(1, ["verify", tree, "--baseline", manifest, "--supplement", supplement], vanishing);
+    assert.strictEqual(
+      verified.stdout, [...lost.map((path) => `deleted  ${path}`), `delta ${lost.length}`, ""].join("\n"), reader,
+    );
+    renameSync(aside, full);
+    const out = join(dir, "vanishing.json");
+    await run(0, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"], vanishing);
+    assert.deepStrictEqual(
+      Object.keys(JSON.parse(readFileSync(out, "utf8")).entries),
+      recorded.filter((path) => !(lost as readonly string[]).includes(path)),
+      reader,
+    );
+  }
+});
+
+test("supplement and verify refuse a listed name that Node could not decode", async () => {
+  const { dir, tree, manifest, supplement } = await supplementCase();
+  const parent = join(tree, "node_modules", "dep");
+  const undecoded = withFilesystemHook(dir, `
+const { readdirSync } = fs;
+fs.readdirSync = (path, ...args) =>
+  path === ${JSON.stringify(parent)} ? [...readdirSync(path, ...args), "\\ufffd.js"] : readdirSync(path, ...args);
+`);
+  const out = join(dir, "undecoded.json");
+  for (const args of [
+    ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"],
+    ["verify", tree, "--baseline", manifest, "--supplement", supplement],
+  ]) {
+    const refused = await run(2, args, undecoded);
+    assert.ok(refused.stderr.startsWith(`cannot measure ${join(parent, "\ufffd.js")}: `), refused.stderr);
+  }
+  assert.ok(!existsSync(out));
+});
+
 test("verify refuses a malformed supplement and one written for another manifest or tree", async () => {
   const { dir, tree, manifest, supplement, verify } = await supplementCase();
   const saved = readFileSync(supplement, "utf8");

@@ -437,9 +437,9 @@ Resolve tree arguments with `realpathSync.native` first. Lexical normalization c
 
 **Why the supplement hashes a link's target bytes.** Node decodes a link target as UTF-8 and turns every invalid byte into U+FFFD. Targets that differ only in such bytes would then compare equal.
 
-**Why the root directory is not an entry.** Entries are root-relative, and `--exclude` cannot name the root. Its own mode is the one permission `verify` leaves unproved.
+**Why the root directory is not an entry.** Entries are root-relative, and `--exclude` cannot name the root. So `verify` does not compare its mode.
 
-**Why an unreadable ignored path refuses here.** `baseline` tolerates one because it drops ignored paths anyway. The supplement exists to measure them, so skipping one would leave an unproved input behind a passing result.
+**Why an unreadable ignored path refuses here.** `baseline` tolerates one because it drops ignored paths anyway. The supplement exists to measure them, so skipping one would leave an unproved input behind a passing result. A path that disappears during the walk is absent, not unreadable. A name outside UTF-8 also reads as missing, because Node lists it with U+FFFD in place of the invalid bytes. The walk refuses such a name, since the file is still there.
 
 **Why the supplement hashes files in chunks.** Ignored and pruned files include database dumps and binaries past the 2 GiB limit of `readFileSync`. That limit would refuse every supplement of such a tree.
 

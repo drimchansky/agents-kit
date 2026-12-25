@@ -89,7 +89,7 @@ A dirty checkout, different tree or missing proof allows no reuse from that sour
 
 Without a kit root, record `reference skipped: no kit root`. No manifest is available. A diff against HEAD alone cannot replace the missing reference.
 
-**A helper exit 2 does not stop the boundary.** `<reason>` is the helper's first stderr line. A delta `check` exiting 2 yields no delta and no manifest: write the manifest with `baseline` and record `reference skipped: helper failed: <reason>`. If `baseline`, `supplement`, or the post-run `check` or `verify` exits 2, record `none: helper failed: <reason>` as the manifest written on green. The next boundary then uses its fallback path source and records `previous boundary wrote no manifest`.
+**A helper exit 2 does not stop the boundary.** `<reason>` is the helper's first stderr line. A delta `check` exiting 2 yields no delta and no manifest: write the manifest with `baseline` and record `reference skipped: helper failed: <reason>`. When `supplement` exits 2 before launch on a path **Unreadable path** covers, exclude it and rerun, because that exit is often the first sign of such a path. On any other exit 2 from `baseline`, `supplement`, or the post-run `check` or `verify`, record `none: helper failed: <reason>` as the manifest written on green. The next boundary then uses its fallback path source and records `previous boundary wrote no manifest`.
 
 The manifest, selection list and any supplement live in session scratch. Only a later `commit` gate in the same session reads them across runs; nothing persists them across sessions. Presentation's scratch cleanup keeps the last green boundary's manifest, selection list and any supplement, removing earlier ones.
 
