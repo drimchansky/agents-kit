@@ -73,7 +73,7 @@ Only these cases establish a non-fork head for verifier execution:
 Resolve a PR's declared base this way wherever a consumer compares against it:
 
 1. Select the PR remote: the checkout's remote whose URL normalizes to the PR's `<host>/<owner>/<repo>` as above.
-2. Run `git fetch --refmap= --no-tags <pr-remote> refs/heads/<baseRefName>` under `./pr-checkout.md` § *Hook-free checkout*. Then immediately take `git rev-parse FETCH_HEAD^{commit}` as the base SHA. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review's fallback below. With the empty `--refmap=`, the fetch updates neither ref.
+2. Run `git fetch --refmap= --no-tags <pr-remote> refs/heads/<baseRefName> && git rev-parse 'FETCH_HEAD^{commit}'` under `./pr-checkout.md` § *Hook-free checkout*. Take the printed SHA as the base SHA once `git ls-remote <pr-remote> refs/heads/<baseRefName>` names the same one, because another session's fetch can replace `FETCH_HEAD`. On a mismatch, repeat both commands once, because the branch can move between them. A second mismatch counts as a failed fetch, with both SHAs as its error, and so does a failed `git ls-remote`. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review's fallback below. With the empty `--refmap=`, the fetch updates neither ref.
 3. Compute the merge-base with `git merge-base <base-sha> <head-sha>`.
 
 A missing matching remote or a failed fetch takes the consumer's outcome:
