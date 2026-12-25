@@ -120,7 +120,7 @@ Skills that gate their own write another way stay off the roster:
 - `publish-pr-review` offers counted severity tiers, including comment counts and posting nothing. Its selection gates the PR write, except under `review-pr-loop`, whose own gate carries publishing consent. Apply `../engineering/review.md` § *Approval Bar* to both routes.
 - `create-notion-page` drafts and creates a parentless page in the user's Private section, visible only to them and cheap to delete. It shares nothing and changes no permissions.
 - `commit`, `rebase`, and `squash-push` use the explicit-request authorization below.
-- `update-pr-description` uses the same authorization for its PR write. Its task-folder search runs only on the typed command or a proposal that named it.
+- `update-pr-description` uses the same authorization for its PR write.
 - `prepare-daily-status` drafts in chat; an explicit send, update, or Slack-review request authorizes its matching Slack write. Selecting the skill does not authorize delivery.
 - `prepare-release-announcement` prepares chat copy and requires a user request for Slack delivery or revision. Its drafting capability remains discoverable.
 - `prepare-epic` drafts to a confirmed file. An explicit push request authorizes creating the tracker epic; selecting the skill does not authorize that write.
