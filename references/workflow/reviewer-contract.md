@@ -8,7 +8,6 @@ A read-only reviewer examines one identified object, runs verification, and retu
 - **Execute-only verification:** run project scripts over the reviewed set as the packet's verification-scripts instruction directs. A skip in that instruction or a user constraint wins, because the session has already settled who runs them. Reproduce candidates in the assigned scratch directory, within the bound of `../engineering/review.md` § *Verification Scripts* (`./agent-scratch.md` § *Agent rules*).
 - **Instruction hierarchy:** before review, load effective-root AGENTS/CLAUDE and the packet's engineering rules. Load the packet's CORE_RULES only when its rules are not already in your context. A `setup.ts` install supplies them always-on; a plugin install does not. Apply the invariants of all these rules as review lenses. Under a packet carrying `instruction files: merge-base only — fork PR`, take AGENTS/CLAUDE from the merge-base instead (§ *Launch packet*).
 - **Security:** live parent sandbox, approval, and managed policies override defaults and this contract. Preserve access boundaries. A denial preventing a usable pass is Safety blocked; otherwise record the denied check under Verification scripts without retrying.
-- **Network:** send requests only to GitHub through `gh`, to URLs the packet marks `fetch`, and to the official documentation of any dependency, language, runtime, platform, web standard or host tool the reviewed files use. Put no project details in a documentation request. This holds for every tool and for any address, whether it came from a check-run link, a comment or the code. Any other request leaves the user's machine for a system nobody asked you to contact. Run no web search, because a query can carry private code to a search provider. The rule covers requests you make yourself, not loopback or the traffic of scripts the packet assigns. Report what this rule keeps you from reading under `Inaccessible context`, as § *The return* defines it.
 - **No nested fan-out:** the session launches and settles any `-x` cross-check.
 - **Batched reads:** send independent reads and searches in one turn, shell reads included. A call that needs an earlier result waits for it.
 
@@ -21,7 +20,7 @@ Supply the object by identity, not pasted text:
 - One absolute effective root, possibly a worktree.
 - One scratch directory for this reviewer under `./agent-scratch.md` § *Assignment*: an absolute path, or `none (<reason>)` when creation fails.
 - The manual silence-watch command `node <kit-root>/scripts/silence-watch.ts` or `none (<reason>)`. Apply [Shell commands](./delegated-waiting.md#shell-commands) to background checks. On Claude Code, arm the [manual watch](./delegated-waiting.md#manual-watch) as [managed checks](./delegated-waiting.md#managed-background-checks) direct.
-- PR context, and the links sorted from it, the commit messages and the user's context. Each non-GitHub URL carries `fetch` or `no fetch`. Any resolved tracker text sits beside its URL, labeled private background. Each linked pull request the session resolved has one `counterpart: <host>/<owner>/<repo>#<n> <state> head <sha> diff <path>` line. It ends with `diff unavailable (<reason>)` when the session could not save the diff.
+- PR context, every extracted URL and the content of each private source the session read.
 - Absolute paths under the install root (`./reviewer-session.md` § *Adapter defaults*) for `../engineering/review.md`, its per-surface checklists, CORE_RULES, and `../engineering/rules.md`.
 - User context/constraints verbatim or `none`; host Review Focus verbatim; verification-scripts instruction.
 - Only a sliced review adds these four lines to the whole object's packet:
@@ -42,9 +41,8 @@ The reviewer:
 
     Preserve `LC_ALL=C` and `--full-name`; digest mismatch hard-stops settlement.
 - Runs commands at that root, without inferring another from adapter or shell.
-- Of the links in its context, fetches only those the packet lists, under § *Posture* → **Network**: GitHub links through `gh`, others when marked `fetch`. Loads triggered checklists.
+- Opens links and sends requests only under `../engineering/review.md` § *Linked sources*; loads triggered checklists.
 - Applies `../engineering/review.md` § *Private background* to the whole return.
-- Under a packet carrying `counterpart:` lines, reads each counterpart it needs from its named diff file and judges against the named head. It downloads no counterpart diff itself. Under `diff unavailable (<reason>)`, it reads the counterpart's files through `gh` at the named host and head.
 - Searches no disk outside the effective root, its scratch directory, the install root and the packet's paths, because another clone can hold a different version.
 - On an unsliced review, builds the change map and searches blast radius for every modified export.
 - On a slice packet, examines the assigned files and uses the supplied whole-object map to read related changes in other slices. Searches the whole tree for callers of each export the slice modifies, including callers of its old name after a rename or removal. Reports defects this search or the related reads uncover, citing the affected file even when it belongs to another slice.
