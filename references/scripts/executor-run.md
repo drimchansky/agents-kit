@@ -79,11 +79,13 @@ The helper reads the selected `agents/executor.md` or `agents/tester.md` beside 
 It retargets that role's install-root paragraph to `contractRoot`, then supplies the requested model, effort, and permission mode.
 `contractRoot` needs the shared references, not the other host's native agent format.
 A missing or incompatible source role refuses launch and names the source path.
-The per-run name prevents same-named managed, project, or user definitions from replacing the selected role. Tester definitions also deny `Skill` and `Agent`; no other adapter frontmatter is forwarded. User agent definitions remain untouched.
+The per-run name prevents same-named managed, project, or user definitions from replacing the selected role. Only the adapter's description is forwarded from its frontmatter. User agent definitions remain untouched.
 
 Codex stdin contains the generated bootstrap followed by the packet bytes. Claude stdin contains only the packet bytes.
 The Codex bootstrap names the selected role and supplied contract, preserves live restrictions, and requests the evidence report as the final reply.
 Claude receives the selected retargeted role through `--agents` and selects it by its per-run name with `--agent` under `-p`. Its final-reply rule comes from the contract.
+Neither role is offered skills or agents. Claude runs with `--disable-slash-commands` and denies `Agent`, `Workflow`, and `RemoteTrigger`.
+Codex runs with `--no-subagents`, `--disable multi_agent_v2`, and `skills.include_instructions=false`. It still loads a skill that the packet names as `$<skill>`.
 Normal configuration discovery stays enabled, including repository instructions and saved authentication.
 The helper removes `CODEX_THREAD_ID` and `CODEX_SESSION_ID` from Claude's environment and `CLAUDE_CODE_SESSION_ID` from Codex's, so watchdog notices from the executor's launches never route by the parent host's session.
 The helper removes `CLAUDE_CODE_EFFORT_LEVEL` from Claude's environment and sets it to the requested effort through `--settings`.

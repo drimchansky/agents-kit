@@ -160,7 +160,7 @@ const publish = (name, text) => {
 };
 fs.appendFileSync(dir + "/calls.jsonl", JSON.stringify(args) + "\\n");
 if (args.includes("--help")) {
-  console.log(["--no-daemon", "--ask-for-approval", "--json", "--color", "--cd", "--sandbox", "--model", "--config", "--output-last-message", "--print", "--output-format", "--verbose", "--input-format", "--agent", "--agents", "--effort", "--settings", "--permission-mode", "--permission-prompts", "--allowedTools"].filter(x => x !== scenario.missingFlag)
+  console.log(["--no-daemon", "--ask-for-approval", "--json", "--color", "--cd", "--sandbox", "--model", "--config", "--no-subagents", "--disable", "--output-last-message", "--print", "--output-format", "--verbose", "--input-format", "--disable-slash-commands", "--agent", "--agents", "--effort", "--settings", "--permission-mode", "--permission-prompts", "--allowedTools"].filter(x => x !== scenario.missingFlag)
     .map(x => scenario.colorHelp ? "\\x1b[1m" + x + "\\x1b[0m" : x).join(" "));
   if (scenario.unlink && args[0] === "exec") fs.unlinkSync(process.argv[1]);
   if (scenario.recordConflict) fs.mkdirSync(${JSON.stringify(f.request.outputDir)} + "/child.json", { recursive: true });
@@ -302,7 +302,8 @@ test("Codex receives the requested policy, model and effort as exec argv without
   const observed = JSON.parse(readFileSync(join(f.dir, "observed.json"), "utf8"));
   assert.deepEqual(observed.args, ["exec", "--json", "--color", "never", "-C", f.root, "--sandbox", "workspace-write",
     "--model", "fixture-model", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="high"',
-    "-c", "sandbox_workspace_write.network_access=false", "-"]);
+    "-c", "sandbox_workspace_write.network_access=false",
+    "--no-subagents", "--disable", "multi_agent_v2", "-c", "skills.include_instructions=false", "-"]);
   assert.equal(observed.cwd, f.root);
   assert.deepEqual(receipt.policy, f.request.policy);
   assert.deepEqual(receipt.model, f.request.model);
@@ -365,7 +366,7 @@ test("missing CLI and launch failure after preflight cannot reach a real vendor"
 });
 
 test("unsupported required flags are diagnosed before the packet is delivered", async () => {
-  for (const flag of ["--json", "--color", "--config"]) {
+  for (const flag of ["--json", "--color", "--config", "--no-subagents", "--disable"]) {
     const f = fixture();
     fake(f, { missingFlag: flag });
     const { status, receipt } = await run(f);
@@ -642,6 +643,8 @@ test("Claude receives a local executor definition referencing an independent con
   assert.equal(definition.model, f.request.model.name);
   assert.equal(definition.effort, f.request.model.effort);
   assert.equal(definition.permissionMode, "acceptEdits");
+  assert.deepEqual(definition.disallowedTools, ["Agent", "Workflow", "RemoteTrigger"]);
+  assert(args.includes("--disable-slash-commands"));
   assert(definition.prompt.includes(JSON.stringify(f.request.contractRoot)));
   assert(definition.prompt.includes("references/workflow/executor-contract.md"));
   assert.equal(definition.prompt.includes("CLAUDE_PLUGIN_ROOT"), false);
@@ -735,7 +738,7 @@ test("Claude refuses missing role definitions, unresolved settings and unsupport
   const settings = await run(unresolved);
   assert.equal(settings.status, 2);
   assert.match(settings.receipt.diagnostics[0], /resolved model/);
-  for (const flag of ["--agent", "--settings", "--permission-prompts"]) {
+  for (const flag of ["--agent", "--settings", "--permission-prompts", "--disable-slash-commands"]) {
     const unsupported = fixture("claude");
     fake(unsupported, { missingFlag: flag });
     const result = await run(unsupported);
@@ -939,6 +942,7 @@ for (const engine of ["codex", "claude"] as const) {
       assert.equal(receipt.roleSource, null);
       assert(observed.args.includes('approval_policy="never"'));
       assert(observed.args.includes("sandbox_workspace_write.network_access=false"));
+      assert(observed.args.includes("--no-subagents"));
     } else {
       assert.equal(observed.input, readFileSync(f.request.packet, "utf8"));
       const name = observed.args[observed.args.indexOf("--agent") + 1];
@@ -949,7 +953,8 @@ for (const engine of ["codex", "claude"] as const) {
       assert.equal(definition.model, f.request.model.name);
       assert.equal(definition.effort, f.request.model.effort);
       assert.equal(definition.permissionMode, "acceptEdits");
-      assert.deepEqual(definition.disallowedTools, ["Skill", "Agent"]);
+      assert.deepEqual(definition.disallowedTools, ["Agent", "Workflow", "RemoteTrigger"]);
+      assert(observed.args.includes("--disable-slash-commands"));
       assert.equal(receipt.roleSource, join(REPO, "agents/tester.md"));
     }
   });
