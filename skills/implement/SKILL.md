@@ -91,6 +91,8 @@ In order: exercise the whole end-to-end outcome, run the integrated-health bound
 
 Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before presenting* and domain checks on the full changed surface. Health must cover final unchanged bytes. For code, check shared/export consumers and cite framework grounding; stop or record ungrounded patterns under the domain's rules.
 
+For one obvious change, report only **Shipped**, **Verified**, and anything failed or pending, then the Handoff.
+
 - **Shipped:** `file:line` (or the domain's equivalent) per change, with what changed.
 - **Verified:** per item and required check, proof owner, coordinator assignment/re-run case where applicable, command/test/observed behavior, status, and evidence. Retain pending/open checks under `./references/workflow/executor-coordinator.md` § *Write-mode routing*.
 - **Asserted:** whole-ask outcome and how exercised, separate from Health.
