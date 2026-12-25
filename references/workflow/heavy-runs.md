@@ -71,9 +71,9 @@ sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt"
 
 ## Decide whether to retry
 
-The launcher makes this decision, so never rerun the command yourself. If the receipt's `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback) once. Include that exact line beside the run in your reply. The collected status then belongs to the direct run if the command started. Any other receipt leaves the outcome unknown.
+The launcher makes this decision, so never rerun the command yourself. If the receipt's `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback) once. Include that exact line beside the run in your reply. The collected status then belongs to the direct run if the command started. Without it, `not-started` means nothing ran, and anything else leaves the outcome unknown.
 
-If stderr shows a [refused invocation](../scripts/heavy-launch.md#exit-status) instead, correct it and launch it with a fresh private receipt directory.
+If stderr shows a [refused invocation](../scripts/heavy-launch.md#exit-status), correct and relaunch it.
 
 If `<receipt>.run-ids` exists, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to that file, and apply [direct cancellation](../scripts/direct-run.md#cancellation).
 
