@@ -85,7 +85,7 @@ Publishes one review from this session's upstream review. Git writes include the
 
    Before every submission, repeat the Preconditions for the same host, repository and PR number. Do this immediately after any refresh, even a failed one. Require the same login, OPEN state, exact reviewed head and matching base under the branch or range rule. For branch approvals, require the live `baseRefName` to match the payload's target exactly.
 
-   On refresh, derive ignored failing check names from the reported buckets and states. In the loop, put these and the ignored pending names in step 3's two lines and change nothing else, because ignored checks never affect the verdict. Outside the loop, compare exact name sets against step 3, including the empty set, and stop on any difference before rendering. Recheck step 3 with any refreshed CI, preserving the retained name order.
+   On refresh, derive ignored failing check names from the reported buckets and states. In the loop, rewrite only step 3's two lines in the scratch JSON with these and the ignored pending names, because ignored checks never affect the verdict. Outside the loop, compare exact name sets against step 3, including the empty set, and stop on any difference before rendering. Recheck step 3 with any refreshed CI, preserving the retained name order.
 
    Only in the loop, a valid refresh whose only drift is in check results permits two returns without posting the selected payload.
    - If a non-ignored check reports `fail` or `cancel` with state other than `ACTION_REQUIRED`, return `CI failed` with the full refreshed snapshot, including pending checks.
