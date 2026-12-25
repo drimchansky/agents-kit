@@ -14,7 +14,7 @@ Queue time is never silence. When a command that queues a run, directly or insid
 - Otherwise — count silence from the latest of `startedAt`, `endedAt` and the last output.
 - `status` failed twice — report the phase as unconfirmed with the last output time.
 
-A queued CI run or deploy may never start, so make each wait return if it is still queued after 10 minutes. Before waiting again, tell the user and offer work that doesn't need the result, such as testing the same commit locally.
+A queued CI run or deploy may never start, so run each wait in the background, returning if still queued after 10 minutes. Before waiting again, tell the user and offer work that doesn't need the result, such as testing the same commit locally.
 
 Without a listed host surface or watch tool, run commands awaited through exit in the foreground at the scheduled launch point. Honor stricter launch contracts and permission denials. Collect normally any the host backgrounds anyway. Report each missing watch to the launching contract as a gap and mark the command `still running, watch missing`. Keep collecting it, since it may still finish: a gap never authorizes a repeat.
 
@@ -85,7 +85,7 @@ Report observation or collection failures, missing or disabled hooks and ambiguo
 
 ### Manual watch
 
-Use for servers and commands managed checks don't cover. Arm before ending a turn to await a background command, and watch output and every progress log through collection or stop. Servers and other processes you stop yourself run until stopped, so never run them in the foreground; watch them from launch until ready. If their watch goes missing before readiness, [stop them](#per-host-primitives).
+Use for servers and commands managed checks don't cover. Arm before ending a turn to await a background command, and watch output and every progress log through collection or stop. Servers and other processes you stop yourself run until stopped, so never run them in the foreground, or unwatched before ready. If their watch goes missing before readiness, [stop them](#per-host-primitives).
 
 Measure silence from launch or the latest output or log change, whichever is later, counting absent logs as unchanged. Notify once per full five-minute interval. State a longer interval at launch only for known longer quiet periods. A deadline alone doesn't extend it when a step can block past it. An unavailable, denied, failed or prematurely ended watch counts as [missing](#how-to-wait): report that gap instead of re-arming.
 

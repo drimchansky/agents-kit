@@ -137,7 +137,7 @@ An open skill using invocation as consent states the user/model split beside tha
 
 ## Cold citations
 
-A same-line `<!-- cold -->` in SKILL.md defers that citation under `../../CORE_RULES.md` § *Shell Commands*. Unmarked citations load when the skill runs. Its own SKILL.md and Core Rules block stay hot regardless of markers.
+A same-line `<!-- cold -->` in SKILL.md defers that citation under `../../CORE_RULES.md` § *Shell Commands*. Unmarked citations load when the skill runs. A numbered Core Rules block carries no mark.
 
 State each cold citation's trigger beside it: flag, file presence, or conditional branch. The marker supplies no condition.
 
