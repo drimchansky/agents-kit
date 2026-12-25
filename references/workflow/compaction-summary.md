@@ -1,6 +1,6 @@
 # Compaction Summary
 
-Write the summary so the session can resume its work without the dropped conversation. Use exact names, paths, IDs, and commands. Quote the user's decisions and requirements word for word. Mark which quotes were pasted and which parts are done, so a later run knows who wrote them and what is open. For each decision the session made on the user's behalf, keep the finding or question, chosen option, main rejected alternative, and any later choice that replaced it.
+Write the summary so the session can resume its work without the dropped conversation. Use exact names, paths, IDs, and commands. Quote the user's decisions and requirements word for word. Mark pasted text and finished parts, so a later run knows who wrote it and what is open. For each decision the session made on the user's behalf, keep the finding or question, chosen option, main rejected alternative, and any later choice that replaced it.
 
 Keep each item below in the summary. Write `none` for an item with nothing to keep.
 
@@ -15,14 +15,14 @@ Keep each item below in the summary. Write `none` for an item with nothing to ke
   - its whole entry, under its batch or section name
   - its latest verdict, fix options, recommendation, and any choice made
   - all evidence, or where it is kept
-  - the skills that reported and verified it
+  - the skills that reported and verified it in this session
 
   Once per source, copy what identifies the reviewed code:
   - the **Reviewed**, **Evidence**, **Review pass** and **Divergence** lines
   - the base tip SHA, fork status, and any pathspecs with their file list
   - any PR's URL, head branch, and head SHA as read
 
-  Always name the latest review or triage, because follow-up skills start there. Copy the rest of it and of the latest code review, printed or not. Mark anything withdrawn, fixed, or stale since.
+  Always name the latest triage and review of each kind, oldest first, because follow-up skills start there. Copy the rest of those a skill can still use, printed or not. Mark anything withdrawn, fixed, or stale since.
 - **Last checked state.** Keep the last checked code state with its results. Give the working root, branch, and changed files, each check's exact command and result, and the edits made after that check.
 
 Name a skill and the `SKILL.md` path the conversation shows for it, instead of copying its instructions.
