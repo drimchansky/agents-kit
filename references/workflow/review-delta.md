@@ -40,7 +40,7 @@ The resolution reads the PR's `reviews`, the authenticated login on the PR's hos
 
 ## Full-review reasons
 
-The run is a full review when a read fails, the walk takes no link, or another login reported a defect outside the delta. Check the reasons below in order and name the first that applies:
+The run is a full review when a read fails or the walk takes no link. Check the reasons below in order and name the first that applies:
 
 - `no open PR`: the object has no open PR context. This covers no PR for the branch, a non-OPEN PR, missing `gh`, and a repository with no GitHub remote.
 - `read failed (PR: <error>)`: the PR read failed with another `gh` error, such as auth or network.
@@ -56,23 +56,9 @@ Otherwise, check the newest link not at the current head and its chain in this o
 - `<earlier> is not an ancestor of <later>`: a link head is not an ancestor of the next head or of the current head.
 - `chain does not reach a full review`: following the chain back finds no full link.
 
-After the walk takes a link, the threads read under § *Earlier findings* can still make the run full:
-
-- `read failed (review threads: <reason>)`: that read failed.
-- `finding outside the delta (<file:line | review by <login>>)`: § *Outside reports* **Reach** makes the run full. Name the first such report, because **Summary** lists them all.
+After the walk takes a link, a failed threads read under § *Earlier findings* still makes the run full, as `read failed (review threads: <reason>)`.
 
 On the PR form and under `review-pr-loop` context, a missing, non-OPEN, or unreadable PR and a failed base fetch stop the review instead (`../../skills/review-code/SKILL.md` § *Setup*).
-
-## Outside reports
-
-Another login can report a serious defect that earlier reviews missed. It counts until a review by the authenticated login has checked it and given its outcome. So every full or delta review of an open PR checks each one. When the login read or § *Earlier findings* **Read** fails, say in **Summary** that they went unchecked.
-
-- **Set.** Take each unresolved thread whose first comment another login wrote, and each defect their review bodies report. Drop a report its reporter withdrew, in the thread or by a later review that approves or supersedes it. A reply from anyone else withdraws nothing. Leave out general PR comments. They carry no anchor, commit or resolved state, so a handled one looks the same as an open one.
-- **Checked.** Drop a report submitted before the login's newest link at the current head or an ancestor of it, because that review checked it. Under `review-pr-loop`, also drop each report that an earlier pass of the run checked and did not keep as a finding. Date a thread by the `submittedAt` of the review its first comment's `reviewId` names, because `createdAt` is when a pending comment was drafted. Use `createdAt` only without that review. A link shows only when its review was posted, so a report submitted while that review ran, or missed by its failed reads, is dropped unseen.
-- **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one labeled `(Pre-existing)`, or outside the PR's changed files and their blast radius, because the PR does not own it.
-- **Repeat.** Match a report against the login's earlier findings as **Supersede** matches copies. Send only the finding when they match, and never make the run full for it.
-- **Reach.** A report makes a requested delta full when its code is unchanged by the delta's diff, `<prev-head>...<head-sha>`, and by every commit since the report, because the delta would not read that code. A thread's `isOutdated` shows a later change. For a review body, run `git diff <oid>...<head-sha> -- <path>` from that review's `commit.oid`. Count the code as unchanged when that commit is missing or the code cannot be located.
-- **Check.** Send each report that counts in the packet's `earlier findings:` line, marked `outside report by <login>`. Settle it by **Verify** and **Pre-existing**, without **Verify**'s default of still present, because no earlier review settled its claim. It joins **Findings**, never **Still open**, only when a return marks it still present with evidence at the head or the session confirms it there. Leave it out when an entry there already makes its claim. Give every outcome in **Summary**, even pre-existing or unsettled.
 
 ## Earlier findings
 
@@ -87,13 +73,21 @@ A delta review carries forward the authenticated login's earlier Critical/Major 
 - **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread. When the review raised the same defect itself, matched as **Supersede** matches copies, keep only the earlier finding. If the new entry's severity is higher and it is not labeled `Pre-existing`, keep only that entry. Final verdicts come later, so restore the earlier finding if that entry is then withdrawn or ends below its severity.
 - **Approval.** Both groups count as standing findings under `../engineering/review.md` § *Approval Bar* until withdrawn.
 
+## Outside reports
+
+Every full or delta review of an open PR also checks each serious defect another login reported on it, as a candidate finding.
+
+- **Set.** Take each unresolved thread whose first comment another login wrote, and each defect their review bodies report. Drop a report its reporter withdrew, in the thread or by a later review that approves or supersedes it. A reply from anyone else withdraws nothing. Leave out general PR comments. They carry no anchor, commit or resolved state, so a handled one looks the same as an open one.
+- **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one labeled `(Pre-existing)`, or outside the PR's changed files and their blast radius, because the PR does not own it.
+- **Repeat.** When a report matches one of the login's earlier findings, as **Supersede** matches copies, send only that finding.
+- **Check.** Send each other report in the packet's `earlier findings:` line, marked `outside report by <login>`. Drop it only as **Verify** and **Pre-existing** drop a finding. Otherwise it joins **Findings**, unless an entry there already makes its claim. Mark it `not reproduced (<reason>)` unless a return shows the defect at the head with evidence, because no earlier review settled it (`./reviewer-session.md` § *The settle*).
+
 ## Verifier batches
 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
-- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Four kinds are whole-object findings:
-  - A re-entered finding: an earlier finding that § *Earlier findings* **Place** returns to **Findings**, one still present whose thread is resolved.
-  - An outside report that § *Outside reports* **Check** adds to **Findings**.
+- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Three kinds are whole-object findings:
+  - An `earlier findings:` item in **Findings**: a re-entered finding (§ *Earlier findings* **Place**) or an outside report.
   - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
   - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
 - A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.

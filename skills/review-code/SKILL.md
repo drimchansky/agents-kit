@@ -179,7 +179,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
 
 ## Output
 
-- **Summary:** what changed, intent, and the assessment after settlement. Give each outside report's outcome, or say that they went unchecked (`./references/workflow/review-delta.md` § *Outside reports*). Apply `./references/engineering/review.md` § *Approval Bar* even if a reviewer recommended approval. Report only the code assessment while verification or the caller's CI is pending. For `paths`, use § *Reviewing a path set* instead.
+- **Summary:** what changed, intent, and the assessment after settlement. Give each outside report's outcome (`./references/workflow/review-delta.md` § *Outside reports*). After a failed login or thread read, say that they went unchecked. Apply `./references/engineering/review.md` § *Approval Bar* even if a reviewer recommended approval. Report only the code assessment while verification or the caller's CI is pending. For `paths`, use § *Reviewing a path set* instead.
 - **Evidence:** the field from **Assess risk**.
 - **Findings:** in the shape `./references/engineering/review.md` § *Findings output shape* defines, Minors included and never capped, each rendered as a finding entry with its canonical severity marker. With `-n N` above 1 each entry carries its `cited by k/N` marker.
 - **Still open** (only with any): each earlier finding `./references/workflow/review-delta.md` § *Earlier findings* lists under **Still open**, as a finding entry with its original anchor and a link to its thread or review. These entries stay out of **Findings**, so no publication posts them again.
