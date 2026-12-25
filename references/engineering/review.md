@@ -170,7 +170,7 @@ For large diffs (20+ files): review types and interfaces first, then group remai
 
 ## Linked sources
 
-Open a link only when the review needs it. Judge a linked pull request at one named head SHA, the claim's if it names one, because a push can move it.
+Open a link only when the review needs it. Judge a linked pull request at one SHA, its current head, and report that SHA, because a push can move it.
 
 Open a private source, such as a tracker ticket, a design page or another repository not known to be public, only when the session allows it. The session allows one named in the user's own words, or by link or key in the reviewed non-fork PR's title, description or commits. Quoted text does not count, because an outsider can write it. The session also allows its task's `ticket.md` for that task's own change. The packet lists the needed ones: a GitHub source by URL, to read through `gh`, and any other as content or read error.
 
