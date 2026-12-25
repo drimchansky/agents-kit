@@ -23,7 +23,7 @@ The `Coverage:` line of a published review (`../../skills/publish-pr-review/SKIL
 
 ## Coverage chain
 
-A link is a review on the PR by the authenticated login, with non-null `submittedAt`, whose `Coverage:` line takes the full or the delta form. A range review is never a link, and neither is a review without a `Coverage:` line. A review whose metadata block (`../../skills/publish-pr-review/SKILL.md` step 3) carries an `Unsettled:` line is never a link either. A dismissed review (`state` `DISMISSED`) counts as a link.
+A link is a review on the PR by the authenticated login, with non-null `submittedAt`, whose `Coverage:` line takes the full or the delta form. A range review is never a link, and neither is a review without a `Coverage:` line. A review whose metadata block (`../../skills/publish-pr-review/SKILL.md` step 3) carries an older version's `Unsettled:` line is never a link either. A dismissed review (`state` `DISMISSED`) counts as a link.
 
 A chain is one full link followed by zero or more delta links. The link before a delta link is a link whose head is that delta's `<prev-head>`. A link's chain is intact when every condition below holds:
 
@@ -40,7 +40,7 @@ The resolution reads the PR's `reviews`, the authenticated login on the PR's hos
 
 ## Full-review reasons
 
-The run is a full review when a read fails or the walk takes no link. Check the reasons below in order, make no read after the first that applies, and name it:
+The run is a full review when a read fails or the walk takes no link. Check the reasons below in order and name the first that applies:
 
 - `no open PR`: the object has no open PR context. This covers no PR for the branch, a non-OPEN PR, missing `gh`, and a repository with no GitHub remote.
 - `read failed (PR: <error>)`: the PR read failed with another `gh` error, such as auth or network.
@@ -62,25 +62,32 @@ On the PR form and under `review-pr-loop` context, a missing, non-OPEN, or unrea
 
 ## Earlier findings
 
-A delta review carries forward the authenticated login's earlier Critical/Major findings on the PR, whichever review posted them.
+Every full or delta review of an open PR carries forward the authenticated login's earlier Critical/Major findings on it, whichever review posted them.
 
 - **Read.** Fetch review threads with `node <kit-root>/scripts/pr-comments.ts <PR-URL>`, reading its JSON per `../scripts/pr-comments.md`. Take review bodies from the PR's `reviews`. Missing tools, a failed read, `paginationComplete: false`, or incomplete thread comments count as a failed threads read.
-- **Set.** Take each thread whose first comment the login wrote and each entry in a body of the login's reviews. Keep those that open with the GitHub marker for Critical or Major (`../engineering/review.md` § *Finding markers*). Drop entries labeled `(Pre-existing)` after the marker. Drop CI entries, whose locator is a check name rather than a `file:line` or tracked path.
+- **Set.** Take each thread the login's submitted reviews opened and each entry in their bodies. Keep those that open with the GitHub marker for Critical or Major (`../engineering/review.md` § *Finding markers*). Drop entries labeled `(Pre-existing)` after the marker. Drop CI entries, whose locator is a check name rather than a `file:line` or tracked path.
 - **Supersede.** When a later review of the login's posted the same finding again, the earlier copy is superseded. Match copies as `../../skills/review-pr-loop/SKILL.md` § *The pass* step 5 **Dedupe** matches entries. Send only the latest copy, so the run lists each finding once.
-- **Send.** On every delta pass, send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line. Send each one whether or not its thread is resolved or its anchored lines changed.
-- **Verify.** The reviewer returns each sent finding as fixed, still present, or not a defect. The session checks each `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`, a single reviewer included. Every other sent finding counts as still present, including one a return omits or marks any other way.
+- **Send.** Send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line, whether or not its thread is resolved or its anchored lines changed.
+- **Verify.** The session checks each returned `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`. Your own check replaces each missing answer. Every other sent finding counts as still present.
 - **Pre-existing.** Drop a finding still present when `../engineering/review.md` § *Pre-existing findings* covers it at the current merge-base, as **Set** drops one already labeled. The defect can reach the base branch through another change, and the PR then no longer owns it. Keep the finding when that check is unclear.
-- **Place.** A finding still present whose thread has `isResolved: true` re-enters **Findings** at its current anchor. When no return gave it a current anchor, it keeps its original anchor. List any other finding still present under the review's **Still open** and never post it again. That covers an unresolved thread and a body entry, which has no thread.
+- **Place.** A finding kept so far takes its current anchor, or keeps its original one when no return gave it any. When the review or an `-x` probe raised it too, keep only this earlier finding and state any higher rating in **Summary**. It re-enters **Findings** when its thread has `isResolved: true`. Mark any other **Still open**, with a link to its thread or PR.
 - **Approval.** Both groups count as standing findings under `../engineering/review.md` § *Approval Bar* until withdrawn.
+
+## Outside reports
+
+As candidate findings, the same reviews check each unresolved thread that another login opened.
+
+- **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one outside the PR's changed files and their blast radius, because the PR does not own it.
+- **Check.** Mark each report `outside report by <login>`, link its thread, and send it in the packet's `earlier findings:` line. Drop it as **Verify** drops a finding, where `not reproduced` counts as a missing answer. Otherwise it joins **Findings** at the highest severity returned. Never merge it with the review's or an `-x` probe's own entry, because only that one is posted. Label it where `../engineering/review.md` § *Pre-existing findings* covers it, and mark it `not reproduced (<reason>)` when no check settled it (`./reviewer-session.md` § *The settle*).
 
 ## Verifier batches
 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
 - A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Three kinds are whole-object findings:
-  - A re-entered finding: an earlier finding that § *Earlier findings* **Place** returns to **Findings**, one still present whose thread is resolved.
+  - An `earlier findings:` item.
   - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
   - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
 - A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.
 
-Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both. **Still open** entries take no batch and no verdict.
+Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both.
