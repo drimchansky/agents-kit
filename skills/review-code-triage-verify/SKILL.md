@@ -59,7 +59,7 @@ Launch verifiers under `./references/workflow/verify-pipeline.md` § *Verify sco
 
 Lists, not tables.
 
-- **Summary:** restate the review assessment after verification, even with no findings. Restate each outside report's outcome, updated by its verdict. Apply `./references/engineering/review.md` § *Approval Bar* to **Review pass**, **Divergence** and every finding not **Withdrawn**. Keep the health verdict for `paths`.
+- **Summary:** restate phase 1's **Summary**, updated by the verdicts, even with no findings. Apply `./references/engineering/review.md` § *Approval Bar* to **Review pass**, **Divergence** and every finding not **Withdrawn**. Keep the health verdict for `paths`.
 - **Evidence:** forward the review field unchanged.
 - **Batches** and **Verified:** per `./references/workflow/verify-pipeline.md` § *Output: Batches and the Verified line*; `Batches` takes the whole reviewed object as its no-anchor locator. Keep any `cited by k/N`, **Still open** or outside-report mark, with the entry's link, so `/publish-pr-review` recognizes it. Batches is the only render of the findings: no separate Findings list follows it.
 - **Cross-check** (only with `-x`), **Improvements**, **Inaccessible context** (only if any), **Delta refused** (only when `-i` was refused): forwarded from the review phase as `review-code` specs them. Improvements pass through unverified.
