@@ -98,7 +98,7 @@ When explaining where a task's working changes reside, consult `./references/wor
 1. Every linked worktree in that same listing, wherever located. Its first entry identifies the main checkout; do not reconstruct moved worktree paths.
 2. Existing branches recorded in kit tasks' result Current-state `**Pointers:**` lines that no listed worktree carries. Traverse the kit's groups and lifecycle containers as in Phase 1. Unrecorded branch-only entries are not candidates.
 
-With no candidates, report `none` and load no delivery or terminal-state contracts. With candidates, apply `./references/workflow/task-delivery.md` § *Branch and worktree creation* and § *Repo delivery declarations*. Resolve each branch token to kit task folders, including archived ones, through the reverse mapping in § *Repo delivery declarations*, whichever placeholder the pattern uses. Report ambiguous matches first, naming all folders, and leave the entry untouched. Report no-match entries as outside this sweep and leave them alone. Branch-only candidates originate in their recorded task folders.
+With no candidates, report `none` and load no delivery or terminal-state contracts. With candidates, apply `./references/workflow/task-delivery.md` § *Branch and worktree creation* and § *Repo delivery declarations*. Resolve each branch to the kit task folders, including archived ones, that record it in `**Pointers:**`, else through the reverse mapping in § *Repo delivery declarations*. Report ambiguous matches first, naming all folders, and leave the entry untouched. Report no-match entries as outside this sweep and leave them alone. Branch-only candidates originate in their recorded task folders.
 
 Read terminal states from `./references/workflow/status-transitions.md` at run time.
 
@@ -112,7 +112,7 @@ Warn that setup reformats both hook files. Name every entry merged per file from
 
 Label every drift whose health-check detail names a user action as the user's fix in the preview. A rerun cannot clear it. Run only on confirmation and only as a whole installation; there is no per-path mode. Declining leaves all three homes unchanged. Retain drift findings in Output either way.
 
-**Gate — remove the worktree husks.** Preview each eligible path, branch, and merge proof; label branch-only entries as having no worktree. Confirm **per item**, never as a batch. Exclude terminal-but-unmerged entries. On confirmation, use the resolved path, checks, order, and unforced commands in `./references/workflow/task-delivery-edges.md` § *Removal*. Branch-only candidates run `git branch -d` alone. Report refusals without forcing cleanup. If worktree removal succeeded before branch deletion failed, report partial cleanup and the surviving branch. Declining removes nothing. With no removable candidate, skip this gate and its contract load. <!-- cold -->
+**Gate — remove the worktree husks.** Preview each eligible path, branch, merge proof, and `**Pointers:**` edit; label branch-only entries as having no worktree. Confirm **per item**, never as a batch. Exclude terminal-but-unmerged entries. On confirmation, use the resolved path, checks, order, and unforced commands in `./references/workflow/task-delivery-edges.md` § *Removal*. Branch-only candidates run `git branch -d` alone. Report refusals without forcing cleanup. If worktree removal succeeded before branch deletion failed, report partial cleanup and the surviving branch. Declining removes nothing. With no removable candidate, skip this gate and its contract load. <!-- cold -->
 
 ## Phase 3 — List the active tasks
 
@@ -166,5 +166,5 @@ Use a bare slug only where `./references/workflow/task-layout.md` § *One task, 
 - Route other stale tasks to `/resume-task <slug>`. For started-in-backlog, activate with `mv` under `./references/workflow/task-backlog.md` if work is underway, otherwise repair lifecycle.
 - Hand-rename duplicate slugs and repoint citations. Hand-rename or relocate nested-task content to restore discovery. Resolve judgment folders manually; remove strays only after confirmation.
 - Have the user land dirty/unpushed work in non-removable husks and rerun maintenance; force neither removal command.
-- For a husk refused for its path, have the user confirm that nothing still uses it and that it holds no dirty or unpushed work or local-only permission change. They then remove it with the program that made it or `git worktree remove <path>`.
+- For a husk refused for its path that passes the **merged** and **clean** predicates, have the user confirm that nothing still needs it or its git-ignored files, which are deleted with it. They then remove it with the program that made it or `git worktree remove <path>`.
 - For a husk with the missing-PR-head refusal, have the user fetch `refs/pull/<n>/head` and rerun maintenance (`./references/workflow/task-delivery-edges.md` § *Removal*). <!-- cold -->
