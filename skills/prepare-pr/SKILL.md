@@ -23,16 +23,16 @@ If a step stops early, go to Finish.
 2. **Review.** Run `../review-code-triage-verify/SKILL.md` without a PR argument, with `-n` (default 2) and any `-x`.
 3. **Decide.** Print its **Rounds** line. A finding blocks when it is Critical or Major, or a Minor marked `cited by N/N` (none at `-n 1`). Withdrawn findings, `Pre-existing` ones and those the user declined in this run never block.
    - Go to Finish when nothing blocks, or after the fifth review, as no review would check its fixes.
-   - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left no fix uncommitted, and settled a blocker by a fix or the user's decline, else go to Finish.
+   - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left no fix uncommitted, and settled a blocker by a fix or the user's decline, else Finish.
 
 ## Finish
 
-Push landed fixes unless a rebase is paused. Run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, read the checks per `./references/engineering/review.md` § *Verification Scripts*. While any is pending, reread them for up to 30 minutes per `./references/workflow/delegated-waiting.md`, because an unapproved check never ends.
+Push landed fixes unless a rebase is paused. Run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, read the checks per `./references/engineering/review.md` § *Verification Scripts*. While any is pending, reread them for up to 30 minutes per `./references/workflow/delegated-waiting.md`, as an unapproved check never ends.
 
 ## Output
 
-- **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Not ready` if `BLOCKED`, else `Ready to merge`. Say if no check ran.
-- **Rounds:** one line per review: head, counts by severity, blockers.
+- **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Not ready` if `BLOCKED`, else `Ready to merge`. Name skipped checks. Say if none ran.
+- **Rounds:** a line per review: head, counts by severity, blockers.
 - **Open:** remaining and declined findings, choices the run picked, and uncommitted or unpushed work.
 
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from the last review's and each fix run's. For a ready draft, **Next** gives `gh pr ready <n>`.
