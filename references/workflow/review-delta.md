@@ -70,16 +70,16 @@ Every full or delta review of an open PR carries forward the authenticated login
 - **Send.** Send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line, whether or not its thread is resolved or its anchored lines changed.
 - **Verify.** The session checks each returned `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return that covers it, or your own check when none does, marks it fixed or with a passing `not a defect`. Every other sent finding counts as still present.
 - **Pre-existing.** Drop a finding still present when `../engineering/review.md` § *Pre-existing findings* covers it at the current merge-base, as **Set** drops one already labeled. The defect can reach the base branch through another change, and the PR then no longer owns it. Keep the finding when that check is unclear.
-- **Place.** When the review raised the same defect itself, matched as **Supersede** matches copies, keep only the earlier finding. If the review's entry is more severe and not labeled `Pre-existing`, keep only that entry. A finding still present takes its current anchor, or keeps its original one when no return gave it any. It re-enters **Findings** when its thread has `isResolved: true`. Mark any other **Still open**, with a link to its thread or review.
+- **Place.** When the review raised the same defect itself, matched as **Supersede** matches copies, keep only the earlier finding. If the review's entry is more severe, keep both. A finding still present takes its current anchor, or keeps its original one when no return gave it any. It re-enters **Findings** when its thread has `isResolved: true`. Mark any other **Still open**, with a link to its thread or review.
 - **Approval.** Both groups count as standing findings under `../engineering/review.md` § *Approval Bar* until withdrawn.
 
 ## Outside reports
 
-The same reviews check each serious defect that another login's open thread reports, as a candidate finding.
+The same reviews check other logins' open reports as candidate findings.
 
 - **Set.** Take each unresolved thread whose first comment another login wrote. Leave out review bodies and general PR comments, because a handled one looks the same as an open one.
 - **Severity.** Keep a defect that would be Critical or Major if true. Take its severity from a recognized marker (`../engineering/review.md` § *Finding markers*), otherwise judge the claim's text (that file's § *Calibrate Severity*). Drop one outside the PR's changed files and their blast radius, because the PR does not own it.
-- **Check.** Mark each report `outside report by <login>`, which keeps it from being posted, and send it in the packet's `earlier findings:` line. Drop it as **Verify** drops a finding. Otherwise it joins **Findings** at the highest severity returned, marked `not reproduced (<reason>)` when no check settled it (`./reviewer-session.md` § *The settle*).
+- **Check.** Mark each report `outside report by <login>`, which keeps it from being posted, and send it in the packet's `earlier findings:` line. Drop it as **Verify** drops a finding, where a `not reproduced` return covers nothing. Otherwise it joins **Findings** at the highest severity returned. Label it where `../engineering/review.md` § *Pre-existing findings* covers it, and mark it `not reproduced (<reason>)` when no check settled it (`./reviewer-session.md` § *The settle*).
 
 ## Verifier batches
 
