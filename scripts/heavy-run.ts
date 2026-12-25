@@ -1288,14 +1288,17 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
     }
   } catch (error) { warn(error); }
   if (result.reason) warn(result.reason);
+  let recorded = false;
   try {
     const current = lstatSync(receipt);
     if (current.dev !== receiptIdentity.dev || current.ino !== receiptIdentity.ino || JSON.parse(readFileSync(receipt, "utf8")).id !== id) invalid("receipt ownership changed");
     replaceJson(receipt, { id, complete: true, ...result, cancellation: control.signal.reason ?? null });
+    recorded = true;
   } catch (error) { warn(error); }
   for (const [signal, handler] of handlers) process.removeListener(signal, handler);
   if (control.signal.aborted && result.launch === "not-started") return 128 + constants.signals[control.signal.reason as NodeJS.Signals];
-  return status(result);
+  const code = status(result);
+  return code === 125 && !recorded ? 1 : code;
 }
 
 type Filter = { by: "since"; time: number } | { by: "after"; seq: number } | null;

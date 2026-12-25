@@ -28,10 +28,10 @@ These are the only cases that run the command outside the queue. The first two u
 
 ## Exit status
 
-- A usage error starts nothing, writes the expected form to stderr and returns 125.
+- A usage error, such as a command that starts with `-`, starts nothing, writes the expected form to stderr and returns 125.
 - An existing receipt path starts nothing, writes `heavy-launch: receipt already exists at <path>` to stderr and returns 125. The launcher checks the path only after the queue's tooling passes, because a direct run without that tooling uses no receipt.
 - After a fallback, the status is the fallback's own. Status 2 with `direct-run: command launch failed run ID file unavailable` on stderr means the command never ran. The managed fallback could not create `run-ids`, because the directory is not private or already holds one.
-- Otherwise the status is the [helper's](./heavy-run.md), including 125 without a fallback line.
+- Otherwise the status is the [helper's](./heavy-run.md). Without a fallback line, status 125 means the command never ran if this launch left no receipt.
 
 Launcher diagnostics other than the fallback line start with `heavy-launch: `. They never contain the command's arguments.
 

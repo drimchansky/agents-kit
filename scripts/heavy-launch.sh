@@ -30,11 +30,9 @@ heavy_launch_present() {
 heavy_launch_strips_types() {
   heavy_launch_probe=$(env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript 2>/dev/null </dev/null)
   heavy_launch_code=$?
-  case $heavy_launch_code in
-    129 | 130 | 143) exit "$heavy_launch_code" ;;
-  esac
-  case $heavy_launch_probe in
-    strip | transform) return 0 ;;
+  case $heavy_launch_code:$heavy_launch_probe in
+    129:* | 130:* | 143:*) exit "$heavy_launch_code" ;;
+    0:strip | 0:transform) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -58,20 +56,15 @@ heavy_launch_queue() {
 }
 
 heavy_launch_deliver() {
-  while :; do
-    heavy_launch_record=
-    [ ! -f "$heavy_launch_receipt" ] || IFS= read -r heavy_launch_record 2>/dev/null <"$heavy_launch_receipt"
-    case $heavy_launch_record in
-      *'"complete":true'*) return ;;
-    esac
+  until [ -s "$heavy_launch_receipt" ]; do
     kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null || return
-    [ -z "$heavy_launch_record" ] || return
     sleep 0.1
-    heavy_launch_state=$(ps -o stat= -p "$heavy_launch_helper" 2>/dev/null)
-    case $?:$heavy_launch_state in
-      1: | *Z*) return ;;
-    esac
   done
+  IFS= read -r heavy_launch_record 2>/dev/null <"$heavy_launch_receipt"
+  case $heavy_launch_record in
+    *'"complete":true'*) sleep 1 ;;
+  esac
+  kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null
 }
 
 heavy_launch_relay() {
@@ -137,7 +130,8 @@ while [ "$1" != -- ]; do
   shift 2
 done
 shift
-[ -n "$heavy_launch_label" ] && [ -n "$heavy_launch_receipt" ] && [ -n "$1" ] || heavy_launch_refuse
+[ -n "$heavy_launch_label" ] && [ -n "$heavy_launch_receipt" ] || heavy_launch_refuse
+case $1 in '' | -*) heavy_launch_refuse ;; esac
 
 case $0 in
   */*) heavy_launch_root=${0%/*} ;;

@@ -19,6 +19,7 @@ const shells = ["/bin/sh", ...existsSync("/bin/dash") ? ["/bin/dash"] : []];
 const queueModules = ["scripts/heavy-run.ts", "scripts/watchdog.ts", "scripts/watchdog-events.ts", "scripts/silence-watch.ts", "references/hooks/watchdog.mts"];
 const directModules = ["scripts/direct-run.ts", "scripts/watchdog-recovery.ts"];
 const bounded = { timeout: 60_000 };
+const proof = { id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, launch: "not-started", reason: "refused", code: null, signal: null, cancellation: null };
 const unavailable = (reason: string) => `heavy-run queue unavailable: ${reason}\n`;
 const recordRun = `*"/heavy-run.ts run") { env; echo ARGS; printf '%s\\n' "$@"; } >"$HOME/helper" ;;`;
 const recordDirect = `*"/direct-run.ts "*) { env; echo ARGS; printf '%s\\n' "$@"; } >"$HOME/direct" ;;`;
@@ -144,25 +145,12 @@ describe("queue launcher", { concurrency: 8 }, () => {
         await f.until(() => existsSync(f.file("starting")));
         process.kill(target === "PID" ? child.pid! : -child.pid!, "SIGINT");
         await delay(300);
+        process.kill(target === "PID" ? child.pid! : -child.pid!, "SIGINT");
         writeFileSync(f.file("release"), "");
         const { code, signal } = await closed;
         assert.deepEqual([code, signal], [130, null]);
       });
     }
-
-    test(`${shell} keeps relaying a SIGINT when a second one ends its own check of a starting helper`, bounded, async t => {
-      const f = home(t);
-      f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
-      writeFileSync(f.file("node-shim/ps"), '#!/bin/sh\nif [ ! -e "$HOME/checking" ]; then : >"$HOME/checking"; exec sleep 60; fi\nexec /bin/ps "$@"\n', { mode: 0o755 });
-      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", "setTimeout(()=>{},5000)"]));
-      await f.until(() => existsSync(f.file("starting")));
-      process.kill(-child.pid!, "SIGINT");
-      await f.until(() => existsSync(f.file("checking")));
-      process.kill(-child.pid!, "SIGINT");
-      writeFileSync(f.file("release"), "");
-      const { code, signal } = await closed;
-      assert.deepEqual([code, signal], [130, null]);
-    });
 
     test(`${shell} starts no fallback when a group SIGINT it inherited as ignored ends the preflight probe`, bounded, async t => {
       const f = home(t);
@@ -209,7 +197,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
 
     test(`${shell} starts no fallback after a signal even when the helper then reports an uncancelled refusal`, bounded, async t => {
       const f = home(t);
-      f.env.PROOF = JSON.stringify({ id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, launch: "not-started", reason: "refused", code: null, signal: null, cancellation: null });
+      f.env.PROOF = JSON.stringify(proof);
       f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") trap 'printf "%s" "$PROOF" >"$HOME/receipt.json"; exit 125' TERM; : >"$HOME/waiting"; i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
       const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
       await f.until(() => existsSync(f.file("waiting")));
@@ -249,6 +237,27 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.deepEqual([result.status, result.stderr, f.runs()], [137, "", ""]);
     });
 
+    for (const [change, act] of [["deletes", 'rm "$1"'], ["replaces", 'printf "%s" "$PROOF" >forged; mv forged "$1"']]) {
+      test(`${shell} returns 1 without a fallback when the command ${change} its receipt and exits 125`, bounded, async t => {
+        const f = home(t);
+        f.env.PROOF = JSON.stringify(proof);
+        const result = await f.launch(shell, [], ["/bin/sh", "-c", `printf x >>ran; ${act}; exit 125`, "sh", f.receipt]);
+        assert.deepEqual([result.status, f.runs()], [1, "x"], result.stderr);
+        assert.doesNotMatch(result.stderr, /queue unavailable/);
+      });
+    }
+
+    test(`${shell} relays a signal to a command that has replaced its receipt with a complete one`, bounded, async t => {
+      const f = home(t);
+      f.env.PROOF = JSON.stringify(proof);
+      const forge = 'const fs=require("node:fs");fs.writeFileSync("forged",process.env.PROOF);fs.renameSync("forged","receipt.json");';
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + forge + appendRun + holdUntil("release")]));
+      await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
+      child.kill("SIGTERM");
+      const { code, signal, errors } = await closed;
+      assert.deepEqual([code, signal, f.runs()], [40 + constants.signals.SIGTERM, null, "x"], errors);
+    });
+
     test(`${shell} runs a refused command once with the original input, arguments and environment`, bounded, async t => {
       const f = home(t);
       f.refuse();
@@ -282,7 +291,8 @@ describe("queue launcher", { concurrency: 8 }, () => {
         [...label, ...receipt, "--log", ...command], [...label, ...label, ...receipt, ...command], [...label, ...receipt, ...receipt, ...command],
         [...label, ...receipt, "--managed-fallback", "--subagent", ...command], [...label, ...receipt, "--other", ...command],
         [...label, ...receipt, "--subagent", "--subagent", ...command],
-        [...label, ...receipt], [...label, ...receipt, "--"], [...label, ...receipt, "--", ""], [...label, ...receipt, ...command.slice(1)]
+        [...label, ...receipt], [...label, ...receipt, "--"], [...label, ...receipt, "--", ""], [...label, ...receipt, ...command.slice(1)],
+        [...label, ...receipt, "--", "-c", ...command.slice(1)]
       ];
       for (const result of await Promise.all(malformed.map(argv => exec(shell, [launcher, ...argv], f.settings)))) {
         assert.deepEqual([result.status, result.stdout], [125, ""]);
@@ -297,7 +307,6 @@ describe("queue launcher", { concurrency: 8 }, () => {
     const f = home(t);
     f.env.PATH = nodeShim(f.settings.cwd, refusedHelper(125, '[ "${2##*/}" = absent ] || mv "$HOME/stored/${2##*/}" "$2"'));
     mkdirSync(f.file("stored"));
-    const proof = { id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, launch: "not-started", reason: "refused", code: null, signal: null, cancellation: null };
     const receipts: Record<string, unknown> = {
       proof, incomplete: { ...proof, complete: false }, started: { ...proof, launch: "started" }, unknown: { ...proof, launch: "unknown" },
       code: { ...proof, code: 125 }, signal: { ...proof, signal: "SIGTERM" }, cancelled: { ...proof, cancellation: "SIGINT" }, uncancelled: { ...proof, cancellation: undefined },
@@ -316,16 +325,18 @@ describe("queue launcher", { concurrency: 8 }, () => {
     for (const [name, status, stdout, stderr] of outcomes.slice(1)) assert.deepEqual([name, status, stdout, stderr], [name, 125, "", ""]);
   });
 
-  test("a receipt path that already exists starts nothing, whatever it holds", bounded, async t => {
+  test("a receipt path that already exists or has no directory starts nothing", bounded, async t => {
     const f = home(t);
-    const earlier = { id: "01234567-89ab-cdef-0123-456789abcdef", complete: true, code: null, signal: null, cancellation: null };
-    writeFileSync(f.file("refused"), JSON.stringify({ ...earlier, launch: "not-started", reason: "refused" }));
-    writeFileSync(f.file("succeeded"), JSON.stringify({ ...earlier, launch: "started", code: 0, reason: null }));
+    writeFileSync(f.file("refused"), JSON.stringify(proof));
+    writeFileSync(f.file("succeeded"), JSON.stringify({ ...proof, launch: "started", code: 0, reason: null }));
     symlinkSync(f.file("missing"), f.file("dangling"));
     for (const name of ["refused", "succeeded", "dangling"]) {
       const result = await exec("/bin/sh", [launcher, "--label", "unit", "--receipt", f.file(name), "--", process.execPath, "-e", appendRun], f.settings);
       assert.deepEqual([result.status, result.stdout, result.stderr], [125, "", `heavy-launch: receipt already exists at ${f.file(name)}\n`]);
     }
+    const missing = await exec("/bin/sh", [launcher, "--label", "unit", "--receipt", f.file("missing/receipt.json"), "--", process.execPath, "-e", appendRun], f.settings);
+    assert.deepEqual([missing.status, missing.stdout], [125, ""]);
+    assert.doesNotMatch(missing.stderr, /queue unavailable/);
     assert.deepEqual([f.runs(), existsSync(f.file("missing")), existsSync(f.file(".local"))], ["", false, false]);
   });
 
@@ -353,7 +364,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
 
   for (const [reason, branch] of Object.entries({
     "reports no type stripping": '"-p "*) echo false; exit ;;',
-    "fails its probe": '"-p "*) echo "bad option" >&2; exit 9 ;;',
+    "fails its probe": '"-p "*) echo strip; echo "bad option" >&2; exit 9 ;;',
     "is missing": undefined
   })) {
     test(`a node that ${reason} runs the command directly once in the original environment`, bounded, async t => {
