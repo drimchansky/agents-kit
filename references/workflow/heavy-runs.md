@@ -75,7 +75,7 @@ The launcher makes this decision, so never rerun the command yourself. If the re
 
 If stderr shows a [refused invocation](../scripts/heavy-launch.md#exit-status) instead, correct it and launch it with a fresh private receipt directory.
 
-With `--managed-fallback`, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to `<receipt>.run-ids`, and apply [direct cancellation](../scripts/direct-run.md#cancellation).
+If `<receipt>.run-ids` exists, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to that file, and apply [direct cancellation](../scripts/direct-run.md#cancellation).
 
 Keep the receipt through collection of the exit status and any required evidence. Then remove the invocation's temporary files.
 

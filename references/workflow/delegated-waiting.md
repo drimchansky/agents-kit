@@ -79,7 +79,7 @@ env -u NODE_OPTIONS -u NODE_V8_COVERAGE node "$HOME/.codex/references/hooks/code
 
 Empty collector output proves neither progress nor completion. Ignore superseded notices and those for finished commands. Report run, phase, last observed progress, interval and [activity](../scripts/heavy-run.md). For a notice that output is not observable, report `⚠️ Output not observable` instead of silence. On Codex, add the silence the manual check measured.
 
-If direct tooling is missing before launch, [report the gap and run once in the foreground](#how-to-wait). Report observation or collection failures, missing or disabled hooks and ambiguous routing as gaps and keep collecting. A launcher printing `watchdog observation unavailable` has stopped observing that command, so arm the [manual watch](#manual-watch) for it through collection, judging silence alone. Only the launcher, which verifies ownership, inactivity and unchanged inputs, may perform [invocation-gate recovery](../scripts/direct-run.md#invocation-gate-recovery).
+Report observation or collection failures, missing or disabled hooks and ambiguous routing as gaps and keep collecting. A launcher printing `watchdog observation unavailable` has stopped observing that command, so arm the [manual watch](#manual-watch) for it through collection, judging silence alone. Only the launcher, which verifies ownership, inactivity and unchanged inputs, may perform [invocation-gate recovery](../scripts/direct-run.md#invocation-gate-recovery).
 
 ### Manual watch
 
