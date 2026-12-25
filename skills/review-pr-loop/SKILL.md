@@ -232,7 +232,7 @@ During the watch that **Continue** started, the user may waive a stricter term o
 
 **No check named.** When the user asks whether you can approve, or says something like "don't wait for CI", answer with everything that keeps you from approving, giving checks in the holding line. Release nothing and leave the poll or watch running, because the user has not yet chosen which result to do without.
 
-**Release.** Accept a release at any point in the run. Take each name exactly as the user wrote it, because reads match exact names and a check can register late. When a name releases no check in the latest read, including one given at the start, say why at once and give the exact check names that hold approval. Apply the release where the run stands:
+**Release.** Accept a release at any point in the run. Take each name exactly as the user wrote it, because reads match exact names and a check can register late. When a name releases no check in the next read, including one given at the start, say why at once and give the exact check names that hold approval. Apply the release where the run stands:
 
 - During step 7's poll or watch: stop it without ending the loop, clean up its files, and go on as § *The watch* does after a waiver.
 - During the watch **Already reviewed** started: stop it the same way, then repeat **Already reviewed**, whose guards restart the watch if the head moved.
