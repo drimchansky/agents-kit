@@ -40,10 +40,10 @@ Name the ticket section or selected-root-relative group path in the decision's S
 
 When a content edit changes what `ticket.md` asks for and the task has a tracker ticket not known to carry the new wording, do both:
 
-- Append `— _tracker copy may differ since YYYY-MM-DD_` to the line holding the ticket's link or key in `ticket.md` References, else in context References, keeping an earlier date. When neither section holds it, add it first to context References, or to `ticket.md` References when the task has no `CONTEXT.md`.
-- In the reply, say the tracker may still show the old wording and give the new wording as text to paste there, because outside reviewers judge the work against the tracker.
+- End `ticket.md` References with `- _tracker copy may differ since YYYY-MM-DD_`, keeping an earlier one.
+- In the reply, say the tracker may still show the old wording, because outside reviewers judge the work against it. Give the new wording as text to paste there, or the ticket's whole current ask when an earlier annotation stands.
 
-Remove the annotation once the user reports the tracker updated or a run reads the new wording there.
+Remove the annotation once the user reports the tracker updated or a run reads the ticket's current wording there.
 
 ## Reference changes
 
