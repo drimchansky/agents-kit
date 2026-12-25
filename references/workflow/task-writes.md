@@ -36,11 +36,11 @@ Record each judged decision with its basis and alternatives. Include the prior a
 
 Require evidence that the request or shared constraint changed. Preserve the ask when the work falls short. Route newly uncovered criteria and changes that require redesign to plan-task.
 
-Name the ticket section or selected-root-relative group path in the decision's Source. For content edits, record the prior and new wording. A broken ticket link takes the annotation rule below. When correcting a group Decisions line, end it with the date the rule was set. Keep the evidence in the task history and leave history and task-record citations off the line under the [group file contract](./task-store.md#shared-group-context-optional).
+Name the ticket section or selected-root-relative group path in the decision's Source. For content edits, record the prior and new wording. A broken ticket link takes the annotation under [Reference changes](#reference-changes). When correcting a group Decisions line, end it with the date the rule was set. Keep the evidence in the task history and leave history and task-record citations off the line under the [group file contract](./task-store.md#shared-group-context-optional).
 
-When the task has a tracker ticket, a content edit that changes what `ticket.md` asks for can leave the tracker with the old wording. Unless the tracker is known to carry the new wording, do both:
+When a content edit changes what `ticket.md` asks for and the task has a tracker ticket not known to carry the new wording, do both:
 
-- Append `— _tracker copy may differ since YYYY-MM-DD_` to the line holding the ticket's link or key, keeping an earlier date. Use its line in `ticket.md` References, else in context References. When neither section holds it, add it first to context References, or to `ticket.md` References when the task has no `CONTEXT.md`. Leave the result's Pointers unannotated, because the Current state refresh rewrites them.
+- Append `— _tracker copy may differ since YYYY-MM-DD_` to the line holding the ticket's link or key in `ticket.md` References, else in context References, keeping an earlier date. When neither section holds it, add it first to context References, or to `ticket.md` References when the task has no `CONTEXT.md`.
 - In the reply, say the tracker may still show the old wording and give the new wording as text to paste there, because outside reviewers judge the work against the tracker.
 
 Remove the annotation once the user reports the tracker updated or a run reads the new wording there.
