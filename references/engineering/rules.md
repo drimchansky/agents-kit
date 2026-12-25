@@ -6,7 +6,7 @@ Apply on top of the core rules for engineering tasks and engineering-only skills
 
 - Don't introduce new dependencies without justification
 - Don't remove or rename public APIs without checking all consumers
-- Mutate Git only on explicit request, including staging and commits. An approved push alone doesn't cover a merge, rebase or force-push. Task lifecycle and implementation-commit sanctions: `../workflow/task-delivery.md`; fix batch commits: `skills/fix-findings/SKILL.md` § *Batch commits*.
+- Mutate Git only on explicit request, including staging and commits. Task lifecycle and implementation-commit sanctions: `../workflow/task-delivery.md`; fix batch commits: `skills/fix-findings/SKILL.md` § *Batch commits*.
 
 ## Significant technical impact
 
