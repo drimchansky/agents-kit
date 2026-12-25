@@ -138,6 +138,7 @@ Record accepted tester evidence in the [step's evidence entry](./task-history.md
 ## Finding-fix binding
 
 For engineering `fix-findings` work, assess each settled Auto or picked fix under § *Coordinator selection*, whether the user or the run picked it.
+Count a finding in logic that an earlier fix round changed as a concrete risk there, because that round's own list of cases missed it.
 Resolve test and fixture paths through that skill's existing Auto/Ask and chosen-option boundaries before launching a tester.
 Its established decisions name the findings the run will not fix, with the anchors from the fix packet (`./executor-coordinator.md` § *Bindings*).
 A selected pass authorizes no excluded finding, new fix option, or outside-surface test edit.

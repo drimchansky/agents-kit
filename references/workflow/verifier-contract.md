@@ -33,6 +33,7 @@ Trace the reported inputs through the target code. Inspect recent Git history an
 - For type errors, compare declared types with runtime behavior. Where execution is permitted and the project exposes it, run the typecheck (such as `tsc --noEmit`).
 - For runtime errors, locate the error and its triggering conditions.
 - For behavioral issues, establish intent from comments, commits, or feature flags.
+- For lock and deadlock claims, list every path that takes the lock and every other writer of the locked rows under `../engineering/backend.md` § *Concurrency*. Rule out a deadlock on a path only after checking that path against the others, because one lock per path can still form a cycle.
 
 Investigate each supplied finding separately. Preserve its number. Cite the command and observed output for any conclusion that relies on a run.
 
