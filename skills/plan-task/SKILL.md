@@ -191,24 +191,24 @@ After writing both files, close the chat with the Handoff block (`./references/w
 - **Done:** `goals.md` and `plan.md` written, each pointing at its file, plus any scaffolded context, answered context questions and their history entries, or loader repairs.
 - **Know:** the task's handoff token, unresolved loader diagnostics, live-verification targets left pending, and a missing `./ticket.md` citation.
 - **Awaiting you:** goals marked `_(unresolved: …)_` and `## Open Questions` entries that gate a step, pointing at their files.
-- **Next:** `/review-task` for a Large or Complex plan, or one with integration points, shared changes, or new patterns; `/implement-task` otherwise. Both resolve the session's task, so the command prints bare and Know carries the handoff token (`./references/workflow/user-facing-messages.md` § *Blocks*).
+- **Next:** `/review-task <token>` for a Large or Complex plan, or one with integration points, shared changes, or new patterns; `/implement-task <token>` otherwise.
 
 A run that Step 5 holds writes no `plan.md` (`./references/workflow/task-approaches.md` § *Other readers and writers*). It may write `goals.md` once Step 7 selects the one-task boundary (Step 3). Close it with the same Handoff block, changing three entries:
 
 - **Done:** `goals.md` only when this run wrote it, plus any scaffolded context, answered context questions and their history entries, or loader repairs.
 - **Awaiting you:** also the deciding questions in the current decision of `approaches.md`, the open approach-wait entry in `CONTEXT.md`, or the evidence contradicting its selection, pointing at its file.
-- **Next:** `/choose-approach`, which also resolves the session's task and prints bare.
+- **Next:** `/choose-approach <token>`.
 
 When reusing an existing plan, use the written-plan Handoff, changing three entries. For a reused `to-do` plan, check whether a review covers the current plan and its grounding. For a reused `blocked` plan, first read the result's `## Blocked` section. For a reused `in-review` plan, first read its `## In review` section.
 
 - **Done:** Name the reused plan and its `**Status:**`, and link to its file. State that the run wrote no new goals or plan. Name any files the loader repaired. Include any context scaffolding, answered context questions and their history entries from this run.
 - **Awaiting you:** For a reused `to-do` plan, check the covering review for unresolved findings or missing prerequisites on the first step this run would launch. Name each such blocker here. For a reused `blocked` plan, also name what the `## Blocked` section needs or awaits and its required unblock evidence. For a reused `in-review` plan, also name the goals, checks, and verifiers the `## In review` section awaits. Point at that section in `result.md` and repeat none of its choice details.
-- **Next:** For a reused `to-do` plan without a covering review, apply the written-plan **Next** rule above. If the covering review leaves a blocker in **Awaiting you**, name what clears it before `/implement-task`. For a reused `blocked` plan, print `/implement-task` to resume once the blocker clears. For a reused `in-review` plan, print `/implement-task` to re-gate the plan once something its `## In review` section awaits becomes available. Otherwise print `/implement-task` to start or resume by status.
+- **Next:** For a reused `to-do` plan without a covering review, apply the written-plan **Next** rule above. If the covering review leaves a blocker in **Awaiting you**, name what clears it before `/implement-task <token>`. For a reused `blocked` plan, print that command to resume once the blocker clears. For a reused `in-review` plan, print it to re-gate the plan once something its `## In review` section awaits becomes available. Otherwise print it to start or resume by status.
 
 When a `done` plan routes to `/resume-task`, use the written-plan Handoff, changing two entries:
 
 - **Done:** Name the `done` plan and link to its file. State that the run wrote nothing, and name the missing `result.md` or point at the reported evidence against its recorded completion.
-- **Next:** `/resume-task` for the `done → executing` repair. It also resolves the session's task and prints bare. For an archived folder, list moving it out of Archive by hand first, as a plain step before that command.
+- **Next:** `/resume-task <token>` for the `done → executing` repair. For an archived folder, list moving it out of Archive by hand first, as a plain step before that command.
 
 For a `done` plan whose result awaits conversion or has uncertain format, omit **Next**. Omit **Next** the same way for an engineering task with a resolved Git repository and no live branch that stops on a stale checkout or unresolved delivered commit, which applies only when `result.md` holds `Acceptance` and the user has not reported a regression. In **Done**, link to the `done` plan, name its status, and state that the run wrote nothing. For a stale-checkout or unresolved-commit stop, **Done** also states that the regression check did not run. In **Awaiting you**, name the hand repair or the evidence needed to identify the format. For a stale-checkout or unresolved-commit stop, instead name updating the checkout or running from a checkout containing `<sha>`, or the missing commit record.
 
@@ -216,16 +216,16 @@ When the legacy-file check stops the run, use the written-plan Handoff, changing
 
 - **Done:** Name the `done` plan and link to its file, or name the task folder when it has no `plan.md`. State that the run wrote nothing, and report each legacy path.
 - **Awaiting you:** For a stop without a route, name the hand resolution the check requires, pointing at each legacy path.
-- **Next:** For the rename route, `/plan-task` once each entry is renamed to its target. It also resolves the session's task and prints bare. Before that command, list `/maintain` when the check assigns it the renaming. Otherwise list renaming by hand as a plain step. For a stop without a route, omit **Next**.
+- **Next:** For the rename route, `/plan-task <token>` once each entry is renamed to its target. Before that command, list `/maintain` when the check assigns it the renaming. Otherwise list renaming by hand as a plain step. For a stop without a route, omit **Next**.
 
 When Step 2's recorded-done check stops the run, use the written-plan Handoff, changing three entries:
 
 - **Done:** Name each done record and link to its file. State that the run wrote nothing.
 - **Awaiting you:** For a reported regression, name withdrawing each done record by hand, pointing at its file.
-- **Next:** For a reported regression, `/plan-task` on that folder once each record is withdrawn. It also resolves the session's task and prints bare. Otherwise, `/plan-task <new-slug>` for a new task folder.
+- **Next:** For a reported regression, `/plan-task <token>` once each record is withdrawn. Otherwise, `/plan-task <new-slug>` for a new task folder.
 
 A route question is the question for a `skipped` plan, new scope on a `done` plan, or a live plan that fails reuse. A run that starts a new task folder from it proceeds from Step 2 in that folder. When a run ends at a route question, it writes nothing. Use the written-plan Handoff, changing three entries:
 
 - **Done:** Name the plan and its `**Status:**`, and link to its file. State that the run wrote nothing.
 - **Awaiting you:** The route question, when the user has not answered it.
-- **Next:** Each route the question offered. For a `skipped` plan, `/implement-task` once revival is confirmed, or `/plan-task <new-slug>` for a new task folder. For new scope on a `done` plan, `/plan-task <new-slug>`. For a live plan that fails reuse, `/plan-task` with a request to revise the plan in place, or `/plan-task <new-slug>`. `/implement-task` and `/plan-task` without a slug resolve the session's task and print bare.
+- **Next:** Each route the question offered. For a `skipped` plan, `/implement-task <token>` once revival is confirmed, or `/plan-task <new-slug>` for a new task folder. For new scope on a `done` plan, `/plan-task <new-slug>`. For a live plan that fails reuse, `/plan-task <token>` with a request to revise the plan in place, or `/plan-task <new-slug>`.
