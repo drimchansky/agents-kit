@@ -32,9 +32,9 @@ A read of the branches or commits an externally stored task records needs a repo
 
 - The checkout is a linked worktree on a branch other than `<default-branch>` and `<base>`.
 - `git status --porcelain --untracked-files=all` exits 0 and prints nothing.
-- `git rev-list --count <base>..HEAD` or `git rev-list --count origin/<base>..HEAD` prints `0`. Either is enough, because a local base can lag behind `origin`.
+- `git rev-list --count <ref>..HEAD` prints `0` for `refs/remotes/origin/<base>`, or for `<base>` unless the brief wrote it with `origin/`. A local base can lag behind `origin` or hold unpublished commits.
 
-When one fails, ask the coordinator which checkout to use and create nothing, because the files or commits there may be someone else's. Otherwise announce the branch and path and record the pointer as below. When the brief names no base, record the branch alone.
+When one fails, ask the coordinator which checkout to use and create nothing, because the files or commits there may be someone else's. Otherwise announce the branch and path and record the pointer as below.
 
 With no recorded branch pointer, check whether the intended branch already exists. Reuse an existing branch without asking when all three of these hold:
 
@@ -52,7 +52,7 @@ Before failed recovery falls back onto `<default-branch>`, apply the continue-or
 git worktree add -b <branch> <main-checkout-path>.worktrees/<slug> <base>
 ```
 
-Announce branch, path, and base as creation happens. Add `` branch `<branch>` (base `<base>`) `` to result Current-state Pointers without replacing its existing identifiers (`./one-home.md`). Write `<base>` as the name of the branch it starts from, without a remote prefix such as `origin/`. Add `` branch `<branch>` `` alone when the branch existed before this run or its base is not a branch. Derive the worktree path; record no separate path pointer.
+Announce branch, path, and base as creation happens. Add `` branch `<branch>` (base `<base>`) `` to result Current-state Pointers without replacing its existing identifiers (`./one-home.md`). Write `<base>` as the name of the branch it starts from, without a remote prefix such as `origin/`. Add `` branch `<branch>` `` alone when its base is not a branch, or when the branch existed before this run and neither the brief nor a recorded pointer names its base. Derive the worktree path; record no separate path pointer.
 
 **The sanction.** The skill's `SKILL.md` authorization provisions must name task branch/worktree lifecycle among its sanctioned writes. The user's invocation grants that lifecycle permission under `../engineering/rules.md` § *Code & Git discipline*: by command, or by a confirmed proposal that named the task branch and worktree (`./skill-conventions.md` § *The invocation gate*). A confirmed proposal that left them unnamed grants none. Ask for creation before proceeding. A standalone model-invoked run grants none and asks nothing: announce the skip and create, recreate, or remove nothing; continue on the current checkout.
 
