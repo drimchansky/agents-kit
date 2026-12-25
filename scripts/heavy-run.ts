@@ -276,7 +276,7 @@ export function withLock<T>(dir: string, work: () => T): T {
 }
 
 const execFileAsync = promisify(execFile);
-const PS_LIMIT_MS = 5 * INSPECT_MS;
+const PS_LIMIT_MS = 5000;
 
 async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
   if (!Number.isFinite(atMs) || signal?.aborted) return false;
@@ -1285,7 +1285,7 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   let recorded = false;
   try {
     const current = lstatSync(receipt);
-    if (current.dev !== receiptIdentity.dev || current.ino !== receiptIdentity.ino || JSON.parse(readFileSync(receipt, "utf8")).id !== id) invalid("receipt ownership changed");
+    if (!current.isFile() || current.dev !== receiptIdentity.dev || current.ino !== receiptIdentity.ino || JSON.parse(readFileSync(receipt, "utf8")).id !== id) invalid("receipt ownership changed");
     replaceJson(receipt, { id, complete: true, ...result, cancellation: control.signal.reason ?? null });
     recorded = true;
   } catch (error) { warn(error); }
