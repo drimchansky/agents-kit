@@ -32,7 +32,7 @@ A read of the branches or commits an externally stored task records needs a repo
 
 - The checkout is a linked worktree on a branch other than `<default-branch>` and `<base>`.
 - `git status --porcelain --untracked-files=all` exits 0 and prints nothing.
-- `git rev-list --count refs/remotes/origin/<base>..HEAD` prints `0`, or with `refs/heads/<base>` when `origin` has no such branch.
+- `git rev-list --count refs/remotes/origin/<base>..HEAD` prints `0`, or with the base as given, prefix included, when `origin` has no such branch.
 
 When one fails, ask the coordinator which checkout to use and create nothing, because the files or commits there may be someone else's. Otherwise announce the branch and path and record the pointer as below.
 
