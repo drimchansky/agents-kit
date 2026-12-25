@@ -18,7 +18,7 @@ Contract: `references/scripts/commit-scan.md`.
 
 **Why output waits for the program to succeed.** The coverage lines are ready before the patch read runs. Streaming them would leave a partial list that reads like a scan with no matches when that read fails. The buffer has no size limit, because Node's default would fail a large scan. Output stays bytes, because a path need not be valid UTF-8.
 
-**Why a write to a file loops.** Node ignores a short write when stdout is a regular file. A full disk would then cut the list short behind an exit 0. The helper therefore repeats the write until every byte lands or the write fails. Other outputs keep `process.stdout.write`, because a direct write to a full pipe can fail with `EAGAIN`. `worktree-merge.ts verify` writes its result the same way. That helper also ignores a failed write to stderr, which would replace its exit status with 1.
+**Why a write to a file loops.** Node ignores a short write when stdout is a regular file. A full disk would then cut the list short behind an exit 0. The helper therefore repeats the write until every byte lands or the write fails. Other outputs keep `process.stdout.write`, because a direct write to a full pipe can fail with `EAGAIN`.
 
 ## `scripts/corpus.ts`
 
@@ -442,6 +442,8 @@ Resolve tree arguments with `realpathSync.native` first. Lexical normalization c
 **Why an unreadable ignored path refuses here.** The supplement exists to measure ignored paths, so skipping one would leave an unproved input behind a passing result. A path that disappears during the walk is absent, not unreadable. The walk refuses a name outside UTF-8, because its decoded form names another file or none.
 
 **Why the supplement hashes files in chunks.** Ignored and pruned files include database dumps and binaries past the 2 GiB limit of `readFileSync`. That limit would refuse every supplement of such a tree.
+
+**Why `verify` loops its write to a file.** § `scripts/commit-scan.ts` gives the reason. The helper also ignores a failed write to stderr, which would replace its exit status with 1.
 
 **Why modified and deleted entries use a holding directory and `<receipt>.pending`.** Checking an entry and then unlinking it by path deletes a save that lands between the two. On a volume that folds case or Unicode normalization, unlinking the old spelling can also clear the wrong alias. Syncing `<receipt>.pending` before moving the entry into a private sibling directory records its displaced path and inode for crash recovery. Moving aside lets `apply` verify the displaced inode against the baseline before disposal, and restore it on drift without overwriting newcomers.
 

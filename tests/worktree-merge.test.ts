@@ -4947,6 +4947,25 @@ test("verify exits 2 when a file cannot take its whole result, even one that als
   assert.strictEqual(readFileSync(file, "utf8"), stdout.slice(0, 1024));
 });
 
+test("verify keeps its exit status when its reader closes early", async () => {
+  const { tree, manifest, supplement } = await supplementCase();
+  const unread = async (status: number) => {
+    const result = await exec(
+      "bash",
+      [
+        "--norc", "-c", '"$@" | true; exit "${PIPESTATUS[0]}"', "bash",
+        process.execPath, SCRIPT, "verify", tree, "--baseline", manifest, "--supplement", supplement,
+      ],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+    assert.strictEqual(result.status, status, result.stderr);
+    return result.stderr;
+  };
+  assert.strictEqual(await unread(0), "");
+  writeFileSync(join(tree, "local.env"), "SECRET=2\n");
+  assert.strictEqual(await unread(1), `paths the manifest omits changed since ${supplement}: 1\n`);
+});
+
 test("verify refuses a manifest whose bytes changed while its content did not", async () => {
   const { manifest, verify } = await supplementCase();
   writeFileSync(manifest, `${readFileSync(manifest, "utf8")}\n`);

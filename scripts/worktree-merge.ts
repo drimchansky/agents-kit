@@ -1804,6 +1804,9 @@ function main(argv: readonly string[]): string[] {
 }
 
 process.stderr.on("error", () => {});
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EPIPE" && error.code !== "ENOTCONN") throw error;
+});
 
 try {
   const lines = main(process.argv.slice(2));
