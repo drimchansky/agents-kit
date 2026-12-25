@@ -31,7 +31,7 @@ const queued = recipe(heavyGuide, 'scripts/heavy-launch.sh" --label "$run_label"
 function managedLaunch({ file, options }: ReturnType<typeof fixture>, route: "direct" | "fallback" | "queue", value?: string) {
   const env = {
     ...options.env, PATH: dirname(process.execPath) + delimiter + options.env.PATH,
-    NODE_OPTIONS: value, kit_root: kitRoot, run_ids: file("run-ids"), run_label: "unit",
+    NODE_OPTIONS: value, kit_root: kitRoot, run_ids: file(route === "fallback" ? "receipt.run-ids" : "run-ids"), run_label: "unit",
     progress_log: file("log"), receipt: file("receipt")
   };
   if (route === "queue") return { env, program: queued };
