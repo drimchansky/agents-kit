@@ -54,7 +54,7 @@ The worker cannot see this chat, so its brief gives:
 - **Request:** the user's words, copied exactly, with any text they pasted marked as pasted. When they answered a question, include the question and the option they chose.
 - **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms the proposal its worker sends.
 - **Skill:** its name and arguments, plus any input it would have read from this chat.
-- **Agents:** whether the skill's own agents may run. A typed command allows them. Silence forbids them.
+- **Agents:** whether the skill's own agents may run. A typed command, or the user's yes to a proposal that names them, allows them.
 - **Workspace:** its path, branch, and base, and whether the orchestrator made it for this task.
 - **Settled choices and limits**, so that the worker neither asks again nor goes too far.
 - **Report:** what to send back at the end.
