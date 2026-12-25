@@ -70,6 +70,8 @@ For deployable engineering work, an unidentified delivered source or unavailable
 
 At finalization, resolve the actual worktree path by its recorded branch using the re-entry match above. Do not derive the path from slug. With no matching worktree, skip its clean predicate and removal command; the branch checks and deletion still apply.
 
+Remove only a worktree at `<main-checkout-path>.worktrees/<slug>/`, the path the kit creates. At any other path, refuse the entire cleanup and name the path, because another program or a running session may still use that worktree.
+
 Require both predicates:
 
 - **merged**: accept the first successful proof in order: merged PR, branch ancestry, or patch equivalence of every branch commit. For the PR proof, read `gh pr view <branch> --json number,state,mergeCommit,headRefOid`. Accept `MERGED` only when the **Head check** below on `<branch>` passes, so `<headRefOid>` holds the branch's tip. A failed read, another state, or a failed head check gives no PR proof. Without PR proof, run `git fetch origin <default-branch>`. Take the freshly fetched `origin/<default-branch>` as `<target>`. Unless the **Live-task skip** below applies, try **Ancestry** and then **Patch equivalence** below on `<branch>`. Retain `<sha>` from the successful proof for the removed marker. For the merged-PR proof, use `mergeCommit.oid`. For ancestry, use the branch tip SHA that `git rev-parse <branch>` prints before deletion. For patch equivalence, use the freshly fetched `origin/<default-branch>` commit the proof ran against. Resolve the default branch under `./task-delivery.md` § *Branch and worktree creation*. Neither `git branch --merged` nor the local default branch substitutes. A multi-commit squash without readable merged PR state may remain unproved; refuse it. When the merged predicate fails after the PR proof's head check failed on a missing PR head, give the missing-PR-head refusal under **Missing PR head** below.
@@ -101,7 +103,7 @@ git branch -d <branch>
 
 Never force worktree removal or replace `-d` with `-D`. Record the actual outcome. After successful removal, retain `` branch `<branch>` (removed YYYY-MM-DD; merged at <sha>) `` in Current-state Pointers. Keep a recorded base as the marker's last item: `` branch `<branch>` (removed YYYY-MM-DD; merged at <sha>; base `<base>`) ``.
 
-If worktree removal succeeds but branch deletion fails, record partial cleanup and name the surviving branch. Finalize anyway; do not force deletion to complete the record. A predicate or preflight refusal likewise records its reason, leaves both in place, and does not prevent finalization.
+If worktree removal succeeds but branch deletion fails, record partial cleanup and name the surviving branch. Finalize anyway; do not force deletion to complete the record. A path, predicate, or preflight refusal likewise records its reason, leaves both in place, and does not prevent finalization.
 
 **Who removes:**
 
