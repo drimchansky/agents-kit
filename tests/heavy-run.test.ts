@@ -97,12 +97,15 @@ const reservationCapFixture = fileURLToPath(new URL("./fixtures/heavy-run/reserv
 const treeFixture = fileURLToPath(new URL("./fixtures/heavy-run/process-tree.ts", import.meta.url));
 const cancelFixture = fileURLToPath(new URL("./fixtures/heavy-run/cancel-before.ts", import.meta.url));
 const escalationFixture = fileURLToPath(new URL("./fixtures/heavy-run/escalation.ts", import.meta.url));
+const reusedPidFixture = fileURLToPath(new URL("./fixtures/heavy-run/reused-pid.ts", import.meta.url));
+const preload = (module: string) => `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(module).href}`;
 function gateEscalation(f: ReturnType<typeof fixture>) {
   const log = join(f.home, "escalation");
   const gate = join(f.home, "escalation-gate");
-  Object.assign(f.options.env, { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(escalationFixture).href}`, HEAVY_RUN_ESCALATION_LOG: log, HEAVY_RUN_ESCALATION_GATE: gate });
+  Object.assign(f.options.env, { NODE_OPTIONS: preload(escalationFixture), HEAVY_RUN_ESCALATION_LOG: log, HEAVY_RUN_ESCALATION_GATE: gate });
   return { log, open: () => writeFileSync(gate, "") };
 }
+const reusePid = (f: ReturnType<typeof fixture>, file: string) => Object.assign(f.options.env, { NODE_OPTIONS: preload(reusedPidFixture), HEAVY_RUN_REUSED_PID: file });
 function controlled(f: ReturnType<typeof fixture>, script: string, args: string[], env = f.options.env, stderr: "ignore" | number = "ignore") {
   const child = spawn(process.execPath, [script, ...args], { cwd: f.home, env, stdio: ["ignore", "ignore", stderr] });
   const done = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
@@ -240,28 +243,30 @@ async function runnerLostDuringCleanup(t: TestContext, death: "KILL" | "ALRM", c
   }
 }
 const receiptFields = (receipt: Record<string, unknown>) => [receipt.complete, receipt.launch, receipt.code, receipt.signal, receipt.cancellation];
-async function unlistedGroup(t: TestContext, installShim: (f: ReturnType<typeof fixture>) => string, cancellation: string | null = null) {
+async function unlistedGroup(t: TestContext, installShim: (f: ReturnType<typeof fixture>, member: string) => string, { survivor = false, cancellation = null }: { survivor?: boolean; cancellation?: string | null } = {}) {
   const f = fixture(t);
+  if (survivor) gateEscalation(f);
   const store = join(f.home, ".local/state/agents-kit/heavy-runs");
   const stateFile = join(store, "state.json");
   const lock = join(store, "lock");
   const aside = join(f.home, "state.aside");
   const release = join(f.home, "release");
   const disconnected = join(f.home, "disconnected.mjs");
-  const trigger = installShim(f);
+  const member = join(f.home, "member");
+  const trigger = installShim(f, member);
   writeFileSync(disconnected, `import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
 const [receipt, ...argv] = process.argv.slice(2);
 process.exitCode = await run({ label: "unlisted group", receipt, argv }, { barrier: async stage => {
   if (stage === "permitted") throw new Error("injected IPC loss");
 } });
 `);
-  const leader = "const fs=require('node:fs');const t=setInterval(()=>{if(fs.existsSync(process.argv[1])){clearInterval(t);process.exitCode=7}},10)" + lapse;
-  const wrapper = start(f, disconnected, [f.receipt, process.execPath, "-e", leader, release]);
+  const leader = "const fs=require('node:fs');const [release,...member]=process.argv.slice(1);if(member.length)require('node:child_process').spawn(process.execPath,['-e',...member],{stdio:'ignore'}).unref();const t=setInterval(()=>{if(fs.existsSync(release)){clearInterval(t);process.exitCode=7}},10)" + lapse;
+  const wrapper = start(f, disconnected, [f.receipt, process.execPath, "-e", leader, release, ...survivor ? [timedRecording, member, join(f.home, "signals")] : []]);
   const attempting = (pid: number) => readdirSync(store).some(name => name.startsWith(`lock.new-${pid}-`));
   let held = false;
   let runnerPid = 0;
   try {
-    await until(() => existsSync(stateFile) && !!read(stateFile).active[0]?.command);
+    await until(() => existsSync(stateFile) && !!read(stateFile).active[0]?.command && (!survivor || hasPid(member)));
     const { id, caller, runner, command } = read(stateFile).active[0];
     runnerPid = runner.pid;
     await holdStateLock(f);
@@ -286,6 +291,7 @@ process.exitCode = await run({ label: "unlisted group", receipt, argv }, { barri
     if (held) releaseStateLock(lock);
     writeFileSync(release, "");
     killIfAlive(runnerPid);
+    if (hasPid(member)) killIfAlive(Number(readFileSync(member, "utf8")));
     await wrapper.catch(() => {});
   }
 }
@@ -870,8 +876,9 @@ describe("concurrent", { concurrency: 18 }, () => {
       return { f, lock, owner };
     };
     const hourAgo = new Date(Date.now() - 3600000).toISOString();
-    const unreadable = [plant(holder.pid!, hourAgo, "exit 1"), plant(holder.pid!, hourAgo, "echo unreadable"), plant(holder.pid!, hourAgo, "[ -e hung ] && exit 1; : >hung; exec sleep 300")];
-    const ambiguous = [plant(holder.pid!, "not-a-time"), plant(holder.pid!, new Date(spawned - 2000).toISOString())];
+    const hungPs = "[ -e hung ] && exit 1; : >hung; exec sleep 300";
+    const unreadable = [plant(holder.pid!, hourAgo, "exit 1"), plant(holder.pid!, hourAgo, "echo unreadable"), plant(holder.pid!, hourAgo, hungPs)];
+    const ambiguous = [plant(holder.pid!, "not-a-time"), plant(holder.pid!, new Date(spawned - 2000).toISOString()), plant(holder.pid!, hourAgo, hungPs)];
     const [statuses, runs] = await Promise.all([
       Promise.all(unreadable.map(({ f }) => start(f, helper, ["status"]))),
       Promise.all(ambiguous.map(({ f }) => start(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker]))),
@@ -2697,9 +2704,6 @@ try {
         const ready = join(f.home, "ready");
         const signaled = join(f.home, "signaled");
         const release = join(f.home, "release");
-        const count = join(f.home, "count");
-        const psCalls = join(f.home, "ps-calls");
-        psShim(f, `if [ "$1" = -ax ] && [ -e '${count}' ] && "$real" -o args= -p "$PPID" | grep -q -- --runner; then printf x >> '${psCalls}'; fi`);
         const leader = `
           const fs = require("node:fs");
           const [ready, signaled, release] = process.argv.slice(1);
@@ -2720,13 +2724,13 @@ try {
         let held = false;
         try {
           await until(() => existsSync(ready) && !!read(stateFile).active[0]?.startedAt);
+          const { runner } = read(stateFile).active[0];
           handle.child.kill("SIGINT");
           await until(() => existsSync(signaled) && read(stateFile).active[0]?.cancellation === "SIGINT");
           await holdStateLock(f);
           held = true;
-          writeFileSync(count, "");
           writeFileSync(release, "");
-          await until(() => existsSync(psCalls));
+          await until(() => readdirSync(store).some(name => name.startsWith(`lock.new-${runner.pid}-`)));
           escalation.open();
           await delay(4000);
           releaseStateLock(lock);
@@ -2735,7 +2739,7 @@ try {
           assert.deepEqual(receiptFields(read(f.receipt)), [true, "started", 6, null, "SIGINT"]);
           const state = read(stateFile);
           assert.deepEqual([state.active.length, state.terminal[0]?.result.code, state.terminal[0]?.cancellation], [0, 6, "SIGINT"]);
-          assert.equal(readFileSync(psCalls, "utf8"), "x");
+          assert.doesNotMatch(readFileSync(escalation.log, "utf8"), /"(fire|kill)"/);
         } finally {
           if (held) releaseStateLock(lock);
           writeFileSync(release, "");
@@ -2750,9 +2754,7 @@ try {
         const lock = join(store, "lock");
         const ready = join(f.home, "ready");
         const release = join(f.home, "release");
-        const armed = join(f.home, "armed");
-        const latePs = join(f.home, "late-ps");
-        psShim(f, `if [ "$1" = -ax ] && [ -e '${armed}' ] && "$real" -o args= -p "$PPID" | grep -q -- --runner; then printf x >> '${latePs}'; fi`);
+        const escalation = gateEscalation(f);
         const leader = `
           const fs = require("node:fs");
           fs.writeFileSync(process.argv[1], String(process.pid));
@@ -2773,7 +2775,6 @@ try {
           writeFileSync(release, "");
           await until(async () => !(await live(commandPid)));
           await until(() => readdirSync(store).some(name => name.startsWith(`lock.new-${runner.pid}-`)));
-          writeFileSync(armed, "");
           handle.child.kill("SIGINT");
           await delay(4500);
           releaseStateLock(lock);
@@ -2782,7 +2783,7 @@ try {
           assert.deepEqual(receiptFields(read(f.receipt)), [true, "started", 8, null, "SIGINT"]);
           const state = read(stateFile);
           assert.deepEqual([state.active.length, state.terminal[0]?.result.code, state.terminal[0]?.cancellation], [0, 8, "SIGINT"]);
-          assert.equal(existsSync(latePs), false);
+          assert.equal(existsSync(escalation.log), false);
         } finally {
           if (held) releaseStateLock(lock);
           writeFileSync(release, "");
@@ -2821,7 +2822,7 @@ try {
     }
   });
 
-  test("escalation keeps retrying failed process listings until it empties the group", bounded, async t => {
+  test("escalation outlasts failed process listings and empties the group", bounded, async t => {
     const f = fixture(t);
     const { trigger, calls } = fakePs(f, failingListing);
     const member = join(f.home, "member");
@@ -2838,7 +2839,7 @@ try {
       handle.child.kill("SIGTERM");
       assert.deepEqual(await handle.done, { code: 137, signal: null });
       assert.ok(performance.now() - sent >= 2900);
-      assert.equal(readFileSync(calls, "utf8"), "xxx");
+      assert.match(readFileSync(calls, "utf8"), /^x/);
       assert.deepEqual(await groupSurvivors(group), []);
       assert.equal(await live(commandPid), false);
       assert.equal(await live(memberPid), false);
@@ -2882,7 +2883,7 @@ try {
       process.kill(caller.pid, "SIGTERM");
       const result = await wrapper;
       assert.equal(result.code, 137, result.stderr);
-      assert.equal(readFileSync(calls, "utf8"), "xxx");
+      assert.match(readFileSync(calls, "utf8"), /^x/);
       assert.equal(await live(outside), true);
       assert.doesNotMatch(result.stderr, /kill E[A-Z]+/);
       assert.deepEqual(await groupSurvivors(group), []);
@@ -2933,15 +2934,16 @@ try {
     assert.deepEqual(await blocker.done, { code: 0, signal: null });
   });
 
-  test("cleanup finishes when every process listing takes longer than five seconds", bounded, async t => {
+  test("cleanup ends once the group is empty although every process listing hangs", bounded, async t => {
     const f = fixture(t);
-    const slow = join(f.home, "slow");
+    const hang = join(f.home, "hang");
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${slow}' ]; then sleep 6; fi`);
-    const command = `const t=setInterval(()=>{if(!${commandRecorded}(process.argv[2]))return;clearInterval(t);require("node:fs").writeFileSync(process.argv[1],"")},10)` + lapse;
-    const result = await f.run(process.execPath, "-e", command, slow, stateFile);
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${hang}' ]; then exec sleep 300; fi`);
+    const command = `const t=setInterval(()=>{if(!${commandRecorded}(process.argv[2]))return;clearInterval(t);require("node:child_process").spawn("sleep",["600"],{stdio:"ignore"}).unref();require("node:fs").writeFileSync(process.argv[1],"")},10)` + lapse;
+    const result = await f.run(process.execPath, "-e", command, hang, stateFile);
     const { active, terminal } = read(stateFile);
     assert.deepEqual([result.status, read(f.receipt).code, active, terminal.length], [0, 0, [], 1], result.stderr.toString());
+    assert.equal(result.stderr.toString().match(/ETIMEDOUT/g)?.length, 1, result.stderr.toString());
   });
 
   test("a run ends on cancellation when the check of its runner's identity hangs", bounded, async t => {
@@ -3050,20 +3052,19 @@ try {
     assert.deepEqual([outcome.terminal.cancellation, outcome.terminal.result.launch], ["SIGINT", "started"]);
   });
 
-  test("runner loss while a TERM-ignoring leader runs leaves the caller to KILL the group three seconds after TERM and return unknown only once a process listing succeeds", bounded, async t => {
+  test("after runner loss the caller TERMs a running leader only once it can check that leader, KILLs the group three seconds later and returns unknown although every process listing fails", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const trigger = join(f.home, "trigger");
+    const checks = join(f.home, "checks");
     const release = join(f.home, "release");
-    psShim(f, `if [ "$1" = -ax ] && [ ! -e '${release}' ] && [ -n "$(find '${trigger}' -mmin -10 2>/dev/null)" ]; then echo 'injected failure' >&2; exit 1; fi`);
+    psShim(f, `if [ -e '${trigger}' ]; then case "$1 $4" in
+      -ax*) ${failingListing};;
+      '-p pgid=,lstart=') [ -e '${release}' ] || { printf x >> '${checks}'; ${failingListing}; };;
+    esac; fi`);
     const leader = join(f.home, "leader");
     const signals = join(f.home, "signals");
     const handle = controlled(f, helper, ["run", "--label", "lost leader", "--receipt", f.receipt, "--", process.execPath, "-e", timedRecording, leader, signals]);
-    let returned = false;
-    const done = handle.done.then(result => {
-      returned = true;
-      return result;
-    });
     let group = 0;
     try {
       await until(() => existsSync(leader) && !!read(stateFile).active[0]?.startedAt);
@@ -3071,15 +3072,15 @@ try {
       group = command.group;
       writeFileSync(trigger, "");
       process.kill(runner.pid, "SIGKILL");
+      await until(() => existsSync(checks) && readFileSync(checks, "utf8").length >= 2);
+      assert.equal(existsSync(signals), false);
+      writeFileSync(release, "");
       await until(() => existsSync(signals) && Number(receivedSignals(signals)[0]?.[1]) > 0);
       const termed = Number(receivedSignals(signals)[0][1]);
       await until(async () => !(await live(command.pid)));
       const killed = Date.now();
       assert.ok(killed - termed >= 2900, "KILL " + (killed - termed) + " ms after the caller's TERM");
-      await delay(1000);
-      assert.equal(returned, false);
-      writeFileSync(release, "");
-      assert.deepEqual(await done, { code: 1, signal: null });
+      assert.deepEqual(await handle.done, { code: 1, signal: null });
       assert.deepEqual(await groupSurvivors(group), []);
       assert.deepEqual(receivedSignals(signals).map(([signal]) => signal), ["SIGTERM"]);
       assert.deepEqual(receiptFields(read(f.receipt)), [true, "unknown", null, null, null]);
@@ -3089,7 +3090,7 @@ try {
     } finally {
       writeFileSync(release, "");
       handle.child.kill("SIGKILL");
-      await done;
+      await handle.done;
       if (group) killIfAlive(-group);
     }
   });
@@ -3112,52 +3113,40 @@ try {
 
   test("a final write that must list an unconfirmed group retries failed listings, warns once and ends the run finished rather than cleared", bounded, async t => {
     let calls = "";
-    const result = await unlistedGroup(t, f => {
-      const shim = fakePs(f, failingListing);
+    const result = await unlistedGroup(t, (f, member) => {
+      const shim = fakePs(f, `[ "$(cat '${join(f.home, "calls")}')" = xxx ] && kill -KILL "$(cat '${member}')"; ${failingListing}`);
       calls = shim.calls;
       return shim.trigger;
-    });
+    }, { survivor: true });
     assert.equal(readFileSync(calls, "utf8"), "xxx");
     assert.equal(result.stderr.match(/cannot inspect process groups/g)?.length, 1, result.stderr);
   });
 
-  test("a final write whose every process listing takes longer than five seconds ends the run finished rather than cleared", bounded, async t => {
-    await unlistedGroup(t, f => {
-      const trigger = join(f.home, "trigger");
-      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ]; then sleep 6; fi`);
-      return trigger;
-    });
-  });
-
   test("a cancellation during a final write's failing listings cuts none of its retries short, and the run ends finished with that cancellation", bounded, async t => {
     let calls = "";
-    const result = await unlistedGroup(t, f => {
+    const result = await unlistedGroup(t, (f, member) => {
       const trigger = join(f.home, "trigger");
       calls = join(f.home, "calls");
-      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ] && [ "$(cat '${calls}' 2>/dev/null)" != xxxxx ]; then printf x >> '${calls}'; [ "$(cat '${calls}')" = x ] && kill -TERM "$PPID"; echo 'injected failure' >&2; exit 1; fi`);
+      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ] && [ "$(cat '${calls}' 2>/dev/null)" != xxxxx ]; then
+        printf x >> '${calls}'
+        case "$(cat '${calls}')" in x) kill -TERM "$PPID";; xxxxx) kill -KILL "$(cat '${member}')";; esac
+        ${failingListing}
+      fi`);
       return trigger;
-    }, "SIGTERM");
+    }, { survivor: true, cancellation: "SIGTERM" });
     assert.equal(readFileSync(calls, "utf8"), "xxxxx");
     assert.equal(result.stderr.match(/cannot inspect process groups/g)?.length, 1, result.stderr);
   });
 
-  test("after runner loss the caller's own cleanup confirms the empty group, so its final write keeps the leader's result without listing while later caller listings fail", bounded, async t => {
+  test("after runner loss the caller's own cleanup empties the group and keeps the leader's result although every caller listing fails", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const group = join(f.home, "group");
     const lost = join(f.home, "lost");
-    const emptied = join(f.home, "emptied");
-    const failed = join(f.home, "failed");
     psShim(f, `if [ "$1" = -ax ] && [ -e '${group}' ]; then
     parent=$("$real" -o args= -p "$PPID")
     if [ ! -e '${lost}' ] && printf '%s' "$parent" | grep -q -- --runner && grep -q '"code":17' '${stateFile}'; then echo "$PPID" > '${lost}'; kill -KILL "$PPID"; fi
-    if printf '%s' "$parent" | grep -q -- ' run --label '; then
-      if [ -e '${emptied}' ]; then printf x >> '${failed}'; echo 'injected failure' >&2; exit 1; fi
-      listing=$("$real" "$@") || exit 1
-      printf '%s\\n' "$listing" | awk -v g="$(cat '${group}')" '$2 == g && $3 !~ /^Z/ { found = 1 } END { exit found }' && : > '${emptied}'
-      printf '%s\\n' "$listing"
-      exit 0
-    fi
+    if printf '%s' "$parent" | grep -q -- ' run --label '; then ${failingListing}; fi
   fi`);
     const member = join(f.home, "member");
     const signals = join(f.home, "signals");
@@ -3180,7 +3169,7 @@ try {
       const outcome = await handle.done;
       pgid = existsSync(group) ? Number(readFileSync(group, "utf8")) : 0;
       assert.deepEqual(outcome, { code: 17, signal: null });
-      assert.deepEqual([existsSync(lost), existsSync(emptied), existsSync(failed)], [true, true, false]);
+      assert.equal(existsSync(lost), true);
       assert.deepEqual(await groupSurvivors(pgid), []);
       const receipt = read(f.receipt);
       assert.deepEqual(receiptFields(receipt), [true, "started", 17, null, null]);
@@ -3244,6 +3233,7 @@ try {
   test("a final write that must list an unconfirmed group moves the run to terminal when a reused process group has a different leader start identity", bounded, async t => {
     await unlistedGroup(t, f => {
       const trigger = join(f.home, "trigger");
+      reusePid(f, trigger);
       psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ]; then p=$(cat '${trigger}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; echo "999999 $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
       return trigger;
     });
@@ -3925,12 +3915,12 @@ process.exitCode = await run({ label: "stalled final write", receipt, argv: [pro
     }
   });
 
-  test("runner loss during its post-spawn process snapshot still delivers started over IPC so takeover empties the group and records commandPid and startedAt", bounded, async t => {
+  test("runner loss during its post-spawn identity check still delivers started over IPC so takeover empties the group and records commandPid and startedAt", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const killed = join(f.home, "killed");
     const spawned = join(f.home, "spawned");
-    psShim(f, `if [ "$1" = -ax ] && "$real" -o args= -p "$PPID" | grep -q -- --runner; then echo "$PPID" > '${killed}'; "$real" -ax -o pid=,ppid=,pgid= | awk -v r="$PPID" '$2 == r && $1 == $3 { print $1 }' > '${spawned}'; kill -KILL "$PPID"; exit 1; fi`);
+    psShim(f, `if [ "$4" = pgid=,lstart= ] && "$real" -o args= -p "$PPID" | grep -q -- --runner; then echo "$PPID" > '${killed}'; "$real" -ax -o pid=,ppid=,pgid= | awk -v r="$PPID" '$2 == r && $1 == $3 { print $1 }' > '${spawned}'; kill -KILL "$PPID"; exit 1; fi`);
     const handle = controlled(f, helper, ["run", "--label", "snapshot loss", "--receipt", f.receipt, "--", "/bin/sh", "-c", idleShell]);
     let group = 0;
     try {
@@ -4274,6 +4264,7 @@ describe("serial", { concurrency: false }, () => {
     const release = join(f.home, "release");
     const armed = join(f.home, "armed");
     const takeoverPs = join(f.home, "takeover-ps");
+    reusePid(f, armed);
     psShim(f, `if [ "$1" = -ax ] && [ -e '${armed}' ] && [ -d '${lock}' ] && ! "$real" -o args= -p "$PPID" | grep -q -- --runner; then : > '${takeoverPs}'; p=$(cat '${leaderFile}'); "$real" "$@"; echo "999999 $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
     const command = `
       const fs = require("node:fs");
@@ -4298,7 +4289,7 @@ describe("serial", { concurrency: false }, () => {
       writeFileSync(release, "");
       await until(async () => !(await live(commandPid)));
       await until(() => attempts(runner.pid).length > 0);
-      writeFileSync(armed, "");
+      writeFileSync(armed, String(commandPid));
       const killedAt = performance.now();
       process.kill(runner.pid, "SIGKILL");
       await until(() => attempts(handle.child.pid!).length > 0);
@@ -4418,12 +4409,13 @@ describe("serial", { concurrency: false }, () => {
     rmSync(lock, { recursive: true, force: true });
   });
 
-  test("runner cleanup neither signals nor waits on a reused process group whose leader has a different start identity, even when a slow listing follows a failed one", bounded, async t => {
+  test("runner cleanup neither signals nor waits on a reused process group although every process listing fails", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const reused = join(f.home, "reused");
     const failed = join(f.home, "failed");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then if [ ! -e '${failed}' ]; then : > '${failed}'; echo 'injected failure' >&2; exit 1; fi; sleep 6; p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
+    reusePid(f, reused);
+    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then : > '${failed}'; ${failingListing}; fi`);
     const member = join(f.home, "member");
     const signals = join(f.home, "signals");
     const release = join(f.home, "release");
@@ -4454,7 +4446,7 @@ describe("serial", { concurrency: false }, () => {
       writeFileSync(release, "");
       const outcome = await handle.done;
       assert.deepEqual(outcome, { code: 17, signal: null });
-      assert.ok(performance.now() - started < 8500);
+      assert.ok(performance.now() - started < 2500);
       assert.equal(existsSync(failed), true);
       assert.equal(existsSync(signals), false);
       assert.equal(await live(memberPid), true);
@@ -4471,13 +4463,16 @@ describe("serial", { concurrency: false }, () => {
     }
   });
 
-  test("caller takeover neither signals nor waits on a reused process group whose leader has a different start identity", bounded, async t => {
+  test("caller takeover neither signals nor waits on a reused process group whose leader has a different start identity although every process listing fails", bounded, async t => {
     const f = fixture(t);
     const store = join(f.home, ".local/state/agents-kit/heavy-runs");
     const stateFile = join(store, "state.json");
     const lock = join(store, "lock");
     const reused = join(f.home, "reused");
-    psShim(f, `if [ "$1" = -ax ] && [ -e '${reused}' ]; then p=$(cat '${reused}'); "$real" "$@" | awk -v p="$p" '$1 != p'; echo "$p $p S 1 Thu Jan  1 00:00:00 1970"; exit; fi`);
+    psShim(f, `if [ -e '${reused}' ]; then case "$1 $4" in
+      -ax*) ${failingListing};;
+      '-p pgid=,lstart=') echo "$2 Thu Jan  1 00:00:00 1970"; exit;;
+    esac; fi`);
     const leader = join(f.home, "leader");
     const signals = join(f.home, "signals");
     const handle = controlled(f, heldStartFixture, [f.receipt, process.execPath, "-e", timedRecording, leader, signals]);

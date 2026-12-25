@@ -386,6 +386,7 @@ describe("concurrent", { concurrency: 8 }, () => {
     const variants = [
       { name: "ps-failed", taken: hourAgo, fakePs: "exit 1" },
       { name: "ps-unreadable", taken: hourAgo, fakePs: "echo unreadable" },
+      { name: "ps-hung", taken: hourAgo, fakePs: '[ -e "$HOME/hung" ] && exit 1; : >"$HOME/hung"; exec sleep 300' },
       { name: "time-unparseable", taken: "not-a-time" },
       { name: "near-lock-time", taken: new Date(spawned - 2000).toISOString() },
     ];

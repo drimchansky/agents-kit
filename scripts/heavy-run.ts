@@ -680,7 +680,7 @@ function entry(state: State, id: string): Run {
 const psEnvironment = () => ({ ...process.env, LC_ALL: "C", TZ: "UTC0" });
 
 export function identity(pid: number, ps = "ps", timeout = PS_LIMIT_MS): Identity {
-  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), timeout, killSignal: "SIGKILL" }).trim();
+  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), stdio: "pipe", timeout, killSignal: "SIGKILL" }).trim();
   const match = /^(\d+)\s+(.+)$/.exec(fields);
   if (!match) invalid("cannot identify process " + pid);
   return { pid, group: Number(match[1]), start: match[2] };
@@ -718,9 +718,9 @@ export const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 type Listed = Identity & { parent: number };
 
-function processSnapshot(failures = 0): Listed[] {
+function processSnapshot(): Listed[] {
   const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,ppid=,lstart="], {
-    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout: PS_LIMIT_MS * Math.min(failures + 1, 6), killSignal: "SIGKILL"
+    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout: PS_LIMIT_MS, killSignal: "SIGKILL"
   });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);
@@ -736,57 +736,48 @@ function processSnapshot(failures = 0): Listed[] {
   return processes;
 }
 
-function groupReused(processes: Identity[], group: number, command: Identity | null): boolean {
-  const leader = command ? processes.find(row => row.pid === group) : undefined;
-  return leader !== undefined && leader.start !== command!.start;
+type Leads = (start?: string) => boolean;
+
+function recordedLeader(pid: number, command: Identity | null): Leads {
+  return (start = identity(pid).start) => command === null || start === command.start;
 }
 
-function groupMembers(group: number, command: Identity | null, failures: number): number[] {
-  const processes = processSnapshot(failures);
-  if (groupReused(processes, group, command)) return [];
-  return processes.filter(row => row.group === group).map(row => row.pid);
+function groupOccupied(group: number, leads: Leads): boolean {
+  if (!alive(-group)) return false;
+  const processes = processSnapshot();
+  const leader = processes.find(row => row.pid === group);
+  return (!leader || leads(leader.start)) && processes.some(row => row.group === group);
 }
 
 export const TERM_GRACE_MS = 3000;
 
-function commandGroup(pid: number | undefined, readCommand: () => Identity | null = () => null) {
+function commandGroup(pid: number | undefined, leads: Leads) {
   let failures = 0;
   let refusing = false;
-  let reused = false;
+  let over = pid === undefined;
+  const failed = (error: unknown) => { if (failures++ === 0) warn(error); };
   const deliver = (signal: NodeJS.Signals) => {
-    if (pid === undefined || reused) return;
-    try {
-      const processes = processSnapshot(failures);
-      if (groupReused(processes, pid, readCommand())) {
-        reused = true;
-        failures = 0;
-        return;
-      }
-      if (!processes.some(row => row.group === pid)) return;
-    } catch {}
+    try { over ||= alive(pid!) && !leads(); }
+    catch (error) {
+      failed(error);
+      return false;
+    }
+    if (over) return true;
     let refused = false;
-    try { process.kill(-pid, signal); }
+    try { process.kill(-pid!, signal); }
     catch (error) {
       refused = (error as NodeJS.ErrnoException).code !== "ESRCH";
       if (refused && !refusing) warn(error);
     }
     refusing = refused;
+    return true;
   };
   const remaining = () => {
-    if (pid === undefined || reused) return false;
     try {
-      const processes = processSnapshot(failures);
+      over ||= !groupOccupied(pid!, leads);
       failures = 0;
-      if (groupReused(processes, pid, readCommand())) {
-        reused = true;
-        return false;
-      }
-      return processes.some(row => row.group === pid);
-    } catch (error) {
-      if (failures === 0) warn(error);
-      failures++;
-      return true;
-    }
+    } catch (error) { failed(error); }
+    return !over;
   };
   const pause = () => backoff(failures);
   const escalate = async () => {
@@ -800,9 +791,8 @@ function commandGroup(pid: number | undefined, readCommand: () => Identity | nul
 }
 
 async function finishCleanup(group: number, command: Identity | null = null) {
-  const target = commandGroup(group, () => command);
-  if (!target.remaining()) return;
-  target.deliver("SIGTERM");
+  const target = commandGroup(group, recordedLeader(group, command));
+  while (target.remaining() && !target.deliver("SIGTERM")) await target.pause();
   const deadline = performance.now() + TERM_GRACE_MS;
   while (performance.now() < deadline) {
     await target.pause();
@@ -889,7 +879,7 @@ function spawnCommand(id: string, argv: string[], nodeOptions?: WorkerNodeEnv): 
   }
   const supervision: Supervision = {
     observation: new AbortController(),
-    id, child, group: commandGroup(child.pid, () => supervision.command), confirmed, command: null,
+    id, child, group: commandGroup(child.pid, () => child.exitCode === null && child.signalCode === null), confirmed, command: null,
     forwarded: false, terminated: false, cleaned: false, escalating: false, escalation: undefined,
     finishing: new AbortController(), start: undefined, starting: undefined
   };
@@ -939,10 +929,7 @@ function recordSpawn(supervision: Supervision, logs: string[] = []) {
   const { id, child } = supervision;
   const at = supervision.confirmed ?? now();
   if (supervision.confirmed === undefined) notify(id, { type: "started", pid: child.pid, started: at });
-  try {
-    const listed = processSnapshot().find(row => row.pid === child.pid);
-    supervision.command = listed ? { pid: listed.pid, group: listed.group, start: listed.start } : null;
-  } catch (error) { warn(error); }
+  try { supervision.command = identity(child.pid!); } catch (error) { warn(error); }
   if (supervision.command) notify(id, { type: "command", command: supervision.command });
   observe({
     id, phase: "queued", started: at, now, signal: supervision.observation.signal, command: supervision.command,
@@ -1253,7 +1240,6 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   } catch (error) { result = failure(error); }
   if (result.launch === "not-started") await takeSignals();
   let unlisted: unknown = null;
-  let failures = 0;
   const conclude = (state: State) => {
     unlisted = null;
     const index = state.active.findIndex(run => run.id === id);
@@ -1267,7 +1253,7 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
     if (finish) recordFinish(state, run, finish);
     if (!cleaned && run.commandPid !== null) {
       try {
-        if (groupMembers(run.commandPid, run.command, failures).length > 0) return;
+        if (groupOccupied(run.commandPid, recordedLeader(run.commandPid, run.command))) return;
       } catch (error) {
         unlisted = error;
         return;
@@ -1279,10 +1265,10 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   try {
     if (result.launch !== "not-started") await writeWhenFree(conclude);
     else if (joined) await mutateAsync(conclude, AbortSignal.timeout(NOT_STARTED_WRITE_MS));
-    while (unlisted !== null) {
+    for (let failures = 0; unlisted !== null; failures++) {
       if (failures === 0) warn(unlisted);
       if (result.launch === "not-started") break;
-      await backoff(failures++);
+      await backoff(failures);
       await writeWhenFree(conclude);
     }
   } catch (error) { warn(error); }
