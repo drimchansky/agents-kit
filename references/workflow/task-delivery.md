@@ -169,4 +169,4 @@ Withhold coverage for work absent from the commit. Recheck identity, tip, index,
 
 Never repeat a recorded success. On resume, repair missing step lines from the recorded SHA only after confirming that gate still covers those steps. Stop on uncertain coverage. A missing Final record or new implementation after final success takes the final gate. Apply the same boundary reuse rules on resume.
 
-Require **Ended call** for every `<call>` without a saved `commit.status` in an attempt's directory before any write that leaves its path out of the gate's record, as settlement does. That status is saved only after the commit process exits. Remove the directory once that write is confirmed, because no later step can find it. Remove only evidence verified as owned, and never reuse its path.
+Require **Ended call** before any write that leaves an attempt directory's path out of the gate's record, as settlement does. Remove the directory once that write is confirmed, because no later step can find it. Remove only evidence verified as owned, and never reuse its path.
