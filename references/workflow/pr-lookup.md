@@ -73,10 +73,10 @@ Only these cases establish a non-fork head for verifier execution:
 Resolve a PR's declared base this way wherever a consumer compares against it:
 
 1. Select the PR remote: the checkout's remote whose URL normalizes to the PR's `<host>/<owner>/<repo>` as above.
-2. Run `git fetch --refmap= --no-tags <pr-remote> refs/heads/<baseRefName> && git rev-parse 'FETCH_HEAD^{commit}'` under `./pr-checkout.md` § *Hook-free checkout*. Take the printed SHA as the base SHA once `git ls-remote <pr-remote> refs/heads/<baseRefName>` names the same one, because another session's fetch can replace `FETCH_HEAD`. On a mismatch, repeat both commands once, because the branch can move between them. A second mismatch counts as a failed fetch, with both SHAs as its error, and so does a failed `git ls-remote`. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review's fallback below. With the empty `--refmap=`, the fetch updates neither ref.
+2. Take the base SHA from `git ls-remote --exit-code <pr-remote> refs/heads/<baseRefName>`. Fetch it with `git fetch --no-tags <pr-remote> <base-sha>` under `./pr-checkout.md` § *Hook-free checkout*. The full ref keeps a same-named tag from standing in for the branch. Never compare against local `<baseRefName>` or `<pr-remote>/<baseRefName>` except under the standalone no-argument review's fallback below.
 3. Compute the merge-base with `git merge-base <base-sha> <head-sha>`.
 
-A missing matching remote or a failed fetch takes the consumer's outcome:
+A missing matching remote or a failed step 2 takes the consumer's outcome:
 
 - `publish-pr-review` stops. Name the remotes and their URLs when none matches, or the remote and Git's error when the fetch fails.
 - `review-code` stops during Setup on the PR form and with supplied `review-pr-loop` context. During **Read the PR's checks**, any base resolution failure counts as a failed PR read (`../../skills/review-code/SKILL.md` § *Review pass*).
