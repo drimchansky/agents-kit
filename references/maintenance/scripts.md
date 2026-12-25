@@ -486,7 +486,7 @@ Except in newer bash releases, a background command starts with SIGINT ignored u
 
 **How the real status survives an interrupted `wait`.** An interrupted `wait` returns 128 plus the signal number, which a helper can also return. The launcher waits once more after a signal. If the helper was already collected, bash returns 127 for that second `wait`. The launcher therefore keeps the earlier status when the helper was gone before a 127.
 
-**Why its body stands in braces.** A shell reads a script while it runs it. A kit update that rewrites the launcher in place would otherwise change what follows a long wait, and a refused command would not run.
+**Why its body stands in braces.** A shell reads a script while it runs it. An edit that rewrites the launcher in place would otherwise change what follows a long wait, and a refused command would not run.
 
 **When a missing direct launcher matters.** A missing `scripts/direct-run.ts` or `scripts/watchdog-recovery.ts` does not stop the queue launch, which needs neither. The launcher checks the managed fallback's files only once a fallback is authorized. That also covers files removed during a long wait.
 
