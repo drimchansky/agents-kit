@@ -58,7 +58,7 @@ heavy_launch_queue() {
 heavy_launch_deliver() {
   if [ ! -e "$heavy_launch_receipt" ]; then
     set -C
-    if { true >"$heavy_launch_receipt"; } 2>/dev/null || [ ! -e "$heavy_launch_receipt" ]; then heavy_launch_claimed=1; fi
+    { true >"$heavy_launch_receipt"; } 2>/dev/null
     set +C
   fi
   [ -z "$heavy_launch_helper" ] || kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null
@@ -98,90 +98,92 @@ try {
 RECEIPT
 }
 
-heavy_launch_label=
-heavy_launch_receipt=
-heavy_launch_logs=
-heavy_launch_mode=
-while [ "$1" != -- ]; do
-  case $1 in
-    --label)
-      [ -z "$heavy_launch_label" ] || heavy_launch_refuse
-      case $2 in *[![:space:]]*) heavy_launch_label=$2 ;; *) heavy_launch_refuse ;; esac
-      ;;
-    --receipt)
-      [ -z "$heavy_launch_receipt" ] || heavy_launch_refuse
-      case $2 in /*) heavy_launch_receipt=$2 ;; *) heavy_launch_refuse ;; esac
-      ;;
-    --log)
-      case $2 in /*) heavy_launch_add_log "$2" ;; *) heavy_launch_refuse ;; esac
-      ;;
-    --managed-fallback | --subagent)
-      [ -z "$heavy_launch_mode" ] || heavy_launch_refuse
-      heavy_launch_mode=$1
-      shift
-      continue
-      ;;
-    *) heavy_launch_refuse ;;
+{
+  heavy_launch_label=
+  heavy_launch_receipt=
+  heavy_launch_logs=
+  heavy_launch_mode=
+  while [ "$1" != -- ]; do
+    case $1 in
+      --label)
+        [ -z "$heavy_launch_label" ] || heavy_launch_refuse
+        case $2 in *[![:space:]]*) heavy_launch_label=$2 ;; *) heavy_launch_refuse ;; esac
+        ;;
+      --receipt)
+        [ -z "$heavy_launch_receipt" ] || heavy_launch_refuse
+        case $2 in /*) heavy_launch_receipt=$2 ;; *) heavy_launch_refuse ;; esac
+        ;;
+      --log)
+        case $2 in /*) heavy_launch_add_log "$2" ;; *) heavy_launch_refuse ;; esac
+        ;;
+      --managed-fallback | --subagent)
+        [ -z "$heavy_launch_mode" ] || heavy_launch_refuse
+        heavy_launch_mode=$1
+        shift
+        continue
+        ;;
+      *) heavy_launch_refuse ;;
+    esac
+    shift 2
+  done
+  shift
+  [ -n "$heavy_launch_label" ] && [ -n "$heavy_launch_receipt" ] || heavy_launch_refuse
+  case $1 in '' | -*) heavy_launch_refuse ;; esac
+
+  case $0 in
+    */*) heavy_launch_root=${0%/*} ;;
+    *) heavy_launch_root=. ;;
   esac
-  shift 2
-done
-shift
-[ -n "$heavy_launch_label" ] && [ -n "$heavy_launch_receipt" ] || heavy_launch_refuse
-case $1 in '' | -*) heavy_launch_refuse ;; esac
+  heavy_launch_root=$(CDPATH= cd -P -- "$heavy_launch_root/.." && pwd -P)
 
-case $0 in
-  */*) heavy_launch_root=${0%/*} ;;
-  *) heavy_launch_root=. ;;
-esac
-heavy_launch_root=$(CDPATH= cd -P -- "$heavy_launch_root/.." && pwd -P)
-
-if ! heavy_launch_present scripts/heavy-run.ts scripts/watchdog.ts scripts/watchdog-events.ts scripts/silence-watch.ts references/hooks/watchdog.mts; then
-  heavy_launch_report "helper missing at $heavy_launch_missing"
-  exec "$@"
-fi
-if ! heavy_launch_strips_types; then
-  heavy_launch_report "node cannot strip TypeScript types"
-  exec "$@"
-fi
-if [ -e "$heavy_launch_receipt" ] || [ -L "$heavy_launch_receipt" ]; then
-  printf '%s\n' "heavy-launch: receipt already exists at $heavy_launch_receipt" >&2
-  exit 125
-fi
-
-eval "set -- $heavy_launch_logs -- \"\$@\""
-
-heavy_launch_helper=
-heavy_launch_received=
-heavy_launch_claimed=
-trap 'heavy_launch_relay INT 130 || :' INT
-trap 'heavy_launch_relay TERM 143 || :' TERM
-trap 'heavy_launch_relay HUP 129 || :' HUP
-if { true 5<&0; } 2>/dev/null; then
-  { heavy_launch_queue "$@" <&5 5<&- & } 5<&0
-else
-  heavy_launch_queue "$@" &
-fi
-heavy_launch_helper=$!
-[ -z "$heavy_launch_received" ] || heavy_launch_deliver || :
-heavy_launch_collect || :
-trap 'heavy_launch_received=1' INT TERM HUP
-
-if [ -n "$heavy_launch_claimed" ]; then
-  trap '' INT TERM HUP
-  rm -f "$heavy_launch_receipt"
-  [ "$heavy_launch_status" != 125 ] || heavy_launch_status=$heavy_launch_cancelled
-fi
-[ "$heavy_launch_status" = 125 ] && heavy_launch_reason=$(heavy_launch_refusal) || exit "$heavy_launch_status"
-trap - INT TERM HUP
-[ -z "$heavy_launch_received" ] || exit "$heavy_launch_status"
-heavy_launch_report "$heavy_launch_reason"
-
-if [ "$heavy_launch_mode" = --managed-fallback ]; then
-  if heavy_launch_present scripts/direct-run.ts scripts/heavy-run.ts scripts/watchdog.ts scripts/watchdog-events.ts scripts/silence-watch.ts scripts/watchdog-recovery.ts references/hooks/watchdog.mts; then
-    heavy_launch_isolated node "$heavy_launch_root/scripts/direct-run.ts" --worker-node-env --run-id-file "$heavy_launch_receipt.run-ids" "$@"
+  if ! heavy_launch_present scripts/heavy-run.ts scripts/watchdog.ts scripts/watchdog-events.ts scripts/silence-watch.ts references/hooks/watchdog.mts; then
+    heavy_launch_report "helper missing at $heavy_launch_missing"
+    exec "$@"
   fi
-  printf '%s\n' "heavy-launch: managed fallback unavailable, helper missing at $heavy_launch_missing" >&2
-fi
-while [ "$1" = --log ]; do shift 2; done
-shift
-exec "$@"
+  if ! heavy_launch_strips_types; then
+    heavy_launch_report "node cannot strip TypeScript types"
+    exec "$@"
+  fi
+  if [ -e "$heavy_launch_receipt" ] || [ -L "$heavy_launch_receipt" ]; then
+    printf '%s\n' "heavy-launch: receipt already exists at $heavy_launch_receipt" >&2
+    exit 125
+  fi
+
+  eval "set -- $heavy_launch_logs -- \"\$@\""
+
+  heavy_launch_helper=
+  heavy_launch_received=
+  heavy_launch_cancelled=
+  trap 'heavy_launch_relay INT 130 || :' INT
+  trap 'heavy_launch_relay TERM 143 || :' TERM
+  trap 'heavy_launch_relay HUP 129 || :' HUP
+  if { true 5<&0; } 2>/dev/null; then
+    { heavy_launch_queue "$@" <&5 5<&- & } 5<&0
+  else
+    heavy_launch_queue "$@" &
+  fi
+  heavy_launch_helper=$!
+  [ -z "$heavy_launch_received" ] || heavy_launch_deliver || :
+  heavy_launch_collect || :
+  trap 'heavy_launch_received=1' INT TERM HUP
+
+  if [ -n "$heavy_launch_cancelled" ] && [ ! -s "$heavy_launch_receipt" ]; then
+    trap '' INT TERM HUP
+    [ ! -f "$heavy_launch_receipt" ] || rm -f "$heavy_launch_receipt"
+    [ "$heavy_launch_status" != 125 ] || heavy_launch_status=$heavy_launch_cancelled
+  fi
+  [ "$heavy_launch_status" = 125 ] && heavy_launch_reason=$(heavy_launch_refusal) || exit "$heavy_launch_status"
+  trap - INT TERM HUP
+  [ -z "$heavy_launch_received" ] || exit "$heavy_launch_status"
+  heavy_launch_report "$heavy_launch_reason"
+
+  if [ "$heavy_launch_mode" = --managed-fallback ]; then
+    if heavy_launch_present scripts/direct-run.ts scripts/heavy-run.ts scripts/watchdog.ts scripts/watchdog-events.ts scripts/silence-watch.ts scripts/watchdog-recovery.ts references/hooks/watchdog.mts; then
+      heavy_launch_isolated node "$heavy_launch_root/scripts/direct-run.ts" --worker-node-env --run-id-file "$heavy_launch_receipt.run-ids" "$@"
+    fi
+    printf '%s\n' "heavy-launch: managed fallback unavailable, helper missing at $heavy_launch_missing" >&2
+  fi
+  while [ "$1" = --log ]; do shift 2; done
+  shift
+  exec "$@"
+}

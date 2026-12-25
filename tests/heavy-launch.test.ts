@@ -295,10 +295,11 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
     }
 
-    for (const [change, act, sent, status] of [
-      ["replaced its receipt with a complete one", 'fs.writeFileSync("forged",process.env.PROOF);fs.renameSync("forged","receipt.json");', "SIGTERM", 55],
-      ["deleted its receipt", 'fs.rmSync("receipt.json");', "SIGINT", 143],
-      ["replaced its receipt with a named pipe", 'fs.rmSync("receipt.json");require("node:child_process").execFileSync("mkfifo",["receipt.json"]);', "SIGINT", 42]
+    for (const [change, act, sent, status, left] of [
+      ["replaced its receipt with a complete one", 'fs.writeFileSync("forged",process.env.PROOF);fs.renameSync("forged","receipt.json");', "SIGTERM", 55, true],
+      ["deleted its receipt", 'fs.rmSync("receipt.json");', "SIGINT", 143, false],
+      ["moved its receipt aside until it exits", 'fs.renameSync("receipt.json","aside");process.on("exit",()=>fs.renameSync("aside","receipt.json"));', "SIGTERM", 7, true],
+      ["replaced its receipt with a named pipe", 'fs.rmSync("receipt.json");require("node:child_process").execFileSync("mkfifo",["receipt.json"]);', "SIGINT", 42, true]
     ] as const) {
       test(`${name} relays ${sent} to a command that has ${change}`, bounded, async t => {
         const f = home(t);
@@ -307,7 +308,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
         await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
         child.kill(sent);
         const { code, signal, errors } = await closed;
-        assert.deepEqual([code, signal, f.runs()], [status, null, "x"], errors);
+        assert.deepEqual([code, signal, f.runs(), existsSync(f.receipt)], [status, null, "x", left], errors);
       });
     }
 
@@ -330,6 +331,15 @@ describe("queue launcher", { concurrency: 8 }, () => {
       assert.deepEqual([result.status, result.stdout, f.runs()], [3, JSON.stringify([["a b", "", "--log"], "--no-warnings", "session"]) + "\ninput", "x"]);
       const { reason } = f.read("receipt.json");
       assert.equal(result.stderr, reason + "\n" + unavailable(reason));
+    });
+
+    test(`${name} runs a refused command once when the launcher's file is emptied during the launch`, bounded, async t => {
+      const f = home(t);
+      const path = join(kitCopy(f.settings.cwd, []), "scripts/heavy-launch.sh");
+      f.env.PROOF = JSON.stringify(proof);
+      f.env.PATH = nodeShim(f.settings.cwd, refusedHelper(125, ': >"$HOME/kit/scripts/heavy-launch.sh"; printf "%s" "$PROOF" >"$2"'));
+      const result = await exec(shell, f.args([], [process.execPath, "-e", appendRun + "process.exitCode=3"], path), f.settings);
+      assert.deepEqual([result.status, result.stderr, f.runs()], [3, unavailable("refused"), "x"]);
     });
 
     test(`${name} runs a launch made inside a queued command directly once and queues only the outer command`, bounded, async t => {

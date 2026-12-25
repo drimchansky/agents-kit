@@ -37,7 +37,7 @@ Launcher diagnostics other than the fallback line start with `heavy-launch: `. T
 
 ## Signals
 
-SIGINT, SIGTERM or SIGHUP cancels the queued invocation, whether it goes to the launcher's process group or to its PID alone. The launcher returns the helper's status after cleanup, and no fallback starts. One that arrives before the helper has created its receipt starts nothing, leaves no receipt and ends the launcher with that signal's status.
+SIGINT, SIGTERM or SIGHUP cancels the queued invocation, whether it goes to the launcher's process group or to its PID alone. The launcher returns the helper's status after cleanup, and no fallback starts. While the receipt's directory exists, one that arrives before the helper has created its receipt starts nothing, leaves no receipt and ends the launcher with that signal's status.
 
 A fallback replaces the launcher process, so later signals reach it as in a direct launch. For a managed fallback, follow [direct cancellation](./direct-run.md#cancellation).
 
