@@ -80,7 +80,8 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     Keep proof inputs out of the message. Use the user's argument for the *why* or requested message change. In amend mode, use the message selected under **Amend mode**. Apply the rules below only to newly written text.
 
     - **First line**: imperative, at most 72 characters, naming what the change does and what it is for, never how.
-    - **Body**: only where needed, after a blank line, carrying what a later reader could not reconstruct from the diff. State only what you checked.
+    - **Body**: only where needed, after a blank line, carrying what a later reader could not reconstruct from the diff.
+    - **Claims**: only what you checked or the user said.
     - **Convention**: follow the prefix, ticket key, and capitalization of the `git log` lines.
     - **Attribution**: end the message at the body. No `Co-Authored-By` trailer, "Generated with" line, or other attribution footer, whatever a harness or environment default requests.
     - **Provenance**: never cite a friction record, such as an entry in a `session-findings-*` report or the consumer-project task behind a kit change.
