@@ -132,7 +132,7 @@ function ownerAlive(owner: LockOwner): boolean {
 function pidReused(pid: number, atMs: number): boolean {
   if (!Number.isFinite(atMs)) return false;
   const checked = Date.now();
-  const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8" });
+  const listed = spawnSync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", timeout: PS_LIMIT_MS, killSignal: "SIGKILL" });
   return listed.status === 0 && startedAfter(listed.stdout ?? "", checked, atMs);
 }
 
@@ -276,11 +276,12 @@ export function withLock<T>(dir: string, work: () => T): T {
 }
 
 const execFileAsync = promisify(execFile);
+const PS_LIMIT_MS = 5000;
 
 async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
   if (!Number.isFinite(atMs) || signal?.aborted) return false;
   const checked = Date.now();
-  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal }).catch(() => null);
+  const listed = await execFileAsync("ps", ["-p", String(pid), "-o", "etime="], { encoding: "utf8", signal, timeout: PS_LIMIT_MS, killSignal: "SIGKILL" }).catch(() => null);
   return startedAfter(listed?.stdout ?? "", checked, atMs);
 }
 
@@ -678,8 +679,8 @@ function entry(state: State, id: string): Run {
 
 const psEnvironment = () => ({ ...process.env, LC_ALL: "C", TZ: "UTC0" });
 
-export function identity(pid: number, ps = "ps", timeout?: number): Identity {
-  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), timeout }).trim();
+export function identity(pid: number, ps = "ps", timeout = PS_LIMIT_MS): Identity {
+  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), stdio: "pipe", timeout, killSignal: "SIGKILL" }).trim();
   const match = /^(\d+)\s+(.+)$/.exec(fields);
   if (!match) invalid("cannot identify process " + pid);
   return { pid, group: Number(match[1]), start: match[2] };
@@ -715,75 +716,65 @@ function warn(error: unknown) { process.stderr.write(String(error) + "\n"); }
 
 export const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-function processSnapshot(): Identity[] {
-  const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,lstart="], {
-    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES
+type Listed = Identity & { parent: number };
+
+function processSnapshot(): Listed[] {
+  const snapshot = spawnSync("ps", ["-ax", "-o", "pid=,pgid=,stat=,ppid=,lstart="], {
+    encoding: "utf8", env: psEnvironment(), maxBuffer: MAX_LISTING_BYTES, timeout: PS_LIMIT_MS, killSignal: "SIGKILL"
   });
   if (snapshot.error) throw snapshot.error;
   if (snapshot.status !== 0) invalid("cannot inspect process groups: " + snapshot.stderr);
-  const processes: Identity[] = [];
+  const processes: Listed[] = [];
   for (const row of snapshot.stdout.trim().split("\n")) {
-    const fields = /^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(row.trim());
+    const fields = /^(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.+)$/.exec(row.trim());
     if (!fields) invalid("unreadable process snapshot");
     if (Number(fields[1]) !== snapshot.pid && !fields[3].startsWith("Z")) {
-      processes.push({ pid: Number(fields[1]), group: Number(fields[2]), start: fields[4] });
+      processes.push({ pid: Number(fields[1]), group: Number(fields[2]), parent: Number(fields[4]), start: fields[5] });
     }
   }
   if (!processes.some(row => row.pid === process.pid)) invalid("process snapshot does not contain caller");
   return processes;
 }
 
-function groupReused(processes: Identity[], group: number, command: Identity | null): boolean {
-  const leader = command ? processes.find(row => row.pid === group) : undefined;
-  return leader !== undefined && leader.start !== command!.start;
+type Leads = (start?: string) => boolean;
+
+function recordedLeader(pid: number, command: Identity | null): Leads {
+  return start => command === null || (start ?? identity(pid).start) === command.start;
 }
 
-function groupMembers(group: number, command: Identity | null = null): number[] {
+function groupOccupied(group: number, leads: Leads): boolean {
+  if (!alive(-group)) return false;
   const processes = processSnapshot();
-  if (groupReused(processes, group, command)) return [];
-  return processes.filter(row => row.group === group).map(row => row.pid);
+  const leader = processes.find(row => row.pid === group);
+  return (!leader || leads(leader.start)) && processes.some(row => row.group === group);
 }
 
 export const TERM_GRACE_MS = 3000;
 
-function commandGroup(pid: number | undefined, readCommand: () => Identity | null = () => null) {
+function commandGroup(pid: number | undefined, leads: Leads) {
   let failures = 0;
   let refusing = false;
-  let reused = false;
-  const deliver = (signal: NodeJS.Signals) => {
-    if (pid === undefined || reused) return;
+  let over = pid === undefined;
+  const failed = (error: unknown) => { if (failures++ === 0) warn(error); };
+  const remaining = () => {
     try {
-      const processes = processSnapshot();
-      if (groupReused(processes, pid, readCommand())) {
-        reused = true;
-        failures = 0;
-        return;
-      }
-      if (!processes.some(row => row.group === pid)) return;
-    } catch {}
+      over ||= !groupOccupied(pid!, leads);
+      failures = 0;
+    } catch (error) { failed(error); }
+    return !over;
+  };
+  const deliver = (signal: NodeJS.Signals) => {
+    try { over ||= alive(pid!) && !leads(); }
+    catch { if (remaining() && failures) return false; }
+    if (over) return true;
     let refused = false;
-    try { process.kill(-pid, signal); }
+    try { process.kill(-pid!, signal); }
     catch (error) {
       refused = (error as NodeJS.ErrnoException).code !== "ESRCH";
       if (refused && !refusing) warn(error);
     }
     refusing = refused;
-  };
-  const remaining = () => {
-    if (pid === undefined || reused) return false;
-    try {
-      const processes = processSnapshot();
-      failures = 0;
-      if (groupReused(processes, pid, readCommand())) {
-        reused = true;
-        return false;
-      }
-      return processes.some(row => row.group === pid);
-    } catch (error) {
-      if (failures === 0) warn(error);
-      failures++;
-      return true;
-    }
+    return true;
   };
   const pause = () => backoff(failures);
   const escalate = async () => {
@@ -797,9 +788,8 @@ function commandGroup(pid: number | undefined, readCommand: () => Identity | nul
 }
 
 async function finishCleanup(group: number, command: Identity | null = null) {
-  const target = commandGroup(group, () => command);
-  if (!target.remaining()) return;
-  target.deliver("SIGTERM");
+  const target = commandGroup(group, recordedLeader(group, command));
+  while (target.remaining() && !target.deliver("SIGTERM")) await target.pause();
   const deadline = performance.now() + TERM_GRACE_MS;
   while (performance.now() < deadline) {
     await target.pause();
@@ -808,7 +798,7 @@ async function finishCleanup(group: number, command: Identity | null = null) {
   await target.escalate();
 }
 
-export function reconcile(state: State, observe = processSnapshot, at = Date.now()): Run[] {
+export function reconcile(state: State, observe: () => Identity[] = processSnapshot, at = Date.now()): Run[] {
   if (!state.active.length) return [];
   const processes = observe();
   const byPid = new Map(processes.map(row => [row.pid, row]));
@@ -851,12 +841,6 @@ function notify(id: string, value: object) {
   if (process.connected) process.send!({ id, ...value }, () => {});
 }
 
-function checkRegistration(id: string) {
-  const registered = entry(readState(), id).runner;
-  const self = identity(process.pid);
-  if (registered?.pid !== self.pid || registered.start !== self.start || registered.group !== self.pid) invalid("runner registration mismatch");
-}
-
 type WorkerNodeEnv = { NODE_OPTIONS?: string; NODE_V8_COVERAGE?: string };
 
 function readVariable(fd: number) {
@@ -882,9 +866,7 @@ export function workerEnvironment(nodeOptions?: WorkerNodeEnv) {
   return nodeOptions ? { ...process.env, ...nodeOptions } : process.env;
 }
 
-function spawnCommand(id: string, argv: string[], nodeOptions?: WorkerNodeEnv): Supervision {
-  const [executable, ...args] = argv;
-  const child = spawn(executable, args, { detached: true, stdio: "inherit", env: workerEnvironment(nodeOptions) });
+function supervise(id: string, child: ReturnType<typeof spawn>): Supervision {
   let confirmed: Time | undefined;
   if (child.pid !== undefined) {
     confirmed = now();
@@ -892,7 +874,7 @@ function spawnCommand(id: string, argv: string[], nodeOptions?: WorkerNodeEnv): 
   }
   const supervision: Supervision = {
     observation: new AbortController(),
-    id, child, group: commandGroup(child.pid, () => supervision.command), confirmed, command: null,
+    id, child, group: commandGroup(child.pid, () => child.exitCode === null && child.signalCode === null), confirmed, command: null,
     forwarded: false, terminated: false, cleaned: false, escalating: false, escalation: undefined,
     finishing: new AbortController(), start: undefined, starting: undefined
   };
@@ -938,15 +920,15 @@ function handleControl(supervision: Supervision, control: { id: string; type: st
   if (control.type === "settled" && process.connected) process.disconnect();
 }
 
-function recordSpawn(supervision: Supervision) {
+function recordSpawn(supervision: Supervision, logs: string[] = []) {
   const { id, child } = supervision;
   const at = supervision.confirmed ?? now();
   if (supervision.confirmed === undefined) notify(id, { type: "started", pid: child.pid, started: at });
-  try { supervision.command = processSnapshot().find(row => row.pid === child.pid) ?? null; } catch (error) { warn(error); }
+  try { supervision.command = identity(child.pid!); } catch (error) { warn(error); }
   if (supervision.command) notify(id, { type: "command", command: supervision.command });
   observe({
     id, phase: "queued", started: at, now, signal: supervision.observation.signal, command: supervision.command,
-    publish: localEvents(id, replaceJson)
+    sources: [1, 2, ...logs], publish: localEvents(id, replaceJson)
   }).catch(() => warn("watchdog observation unavailable"));
   supervision.start = state => recordStart(state, entry(state, id), at, child.pid ?? null, supervision.command);
   supervision.starting = writeWhenFree(supervision.start, supervision.finishing.signal).catch(warn);
@@ -980,20 +962,32 @@ async function report(supervision: Supervision, result: Result, finish?: Time) {
 
 async function runner(id: string) {
   if (!process.send || !process.connected) invalid("runner requires private IPC");
-  process.once("message", (message: { id: string; type: string; argv: string[]; nodeOptions?: WorkerNodeEnv }) => {
+  process.once("message", (message: { id: string; type: string; argv: string[]; nodeOptions?: WorkerNodeEnv; logs?: string[] }) => {
     if (message.id !== id || message.type !== "start") invalid("invalid runner permission");
-    checkRegistration(id);
-    const supervision = spawnCommand(id, message.argv, message.nodeOptions);
+    if (entry(readState(), id).runner?.pid !== process.pid) invalid("runner registration mismatch");
+    const [executable, ...args] = message.argv;
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(executable, args, { detached: true, stdio: "inherit", env: workerEnvironment(message.nodeOptions) });
+    } catch (error) {
+      process.send!({ id, type: "result", result: failure(error) }, () => { if (process.connected) process.disconnect(); });
+      return;
+    }
+    const supervision = supervise(id, child);
     for (const signal of interrupts) process.on(signal, () => {});
     process.on("message", control => handleControl(supervision, control));
-    supervision.child.once("spawn", () => recordSpawn(supervision));
+    supervision.child.once("spawn", () => recordSpawn(supervision, message.logs));
     supervision.child.once("error", error => report(supervision, failure(error)).catch(warn));
     supervision.child.once("exit", (code, signal) => report(supervision, { launch: "started", code, signal, reason: null }, now()).catch(warn));
   });
   notify(id, { type: "ready", pid: process.pid });
 }
 
-async function launch(id: string, argv: string[], { cancellation, barrier, nodeOptions }: { cancellation: AbortSignal; barrier?: Barrier; nodeOptions?: WorkerNodeEnv }): Promise<{ result: Result; cleaned: boolean; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
+async function takeSignals() {
+  for (let turn = 0; turn < 2; turn++) await new Promise(resolve => setImmediate(resolve));
+}
+
+async function launch(id: string, argv: string[], { cancellation, barrier, nodeOptions, logs }: { cancellation: AbortSignal; barrier?: Barrier; nodeOptions?: WorkerNodeEnv; logs?: string[] }): Promise<{ result: Result; cleaned: boolean; group: number | null; command: Identity | null; started: Time | null; finish: Time | null }> {
   let permission = false;
   let cleaned = false;
   let settled = false;
@@ -1028,10 +1022,11 @@ async function launch(id: string, argv: string[], { cancellation, barrier, nodeO
       if (who.group !== who.pid) invalid("runner did not create its group");
       if (!await writeWhenFree(state => { entry(state, id).runner = who; }, registrationSignal)) return;
       if (barrier) await barrier("registered", pid);
+      await takeSignals();
       cancellation.throwIfAborted();
       if (!child.connected || disconnected.signal.aborted) return;
       permission = true;
-      child.send({ id, type: "start", argv, nodeOptions }, error => { if (error) disconnect(error); });
+      child.send({ id, type: "start", argv, nodeOptions, logs }, error => { if (error) disconnect(error); });
       if (barrier) await barrier("permitted", pid);
     } catch (error) { disconnect(error); }
   }
@@ -1112,6 +1107,7 @@ async function unlessBusyAsync<T>(work: () => Promise<T>): Promise<T | null> {
 }
 
 const NOT_STARTED_WRITE_MS = 3000;
+const MAX_RESERVATIONS = 2;
 
 export const backoff = (count: number, signal?: AbortSignal) => delay(Math.min(1000, 50 * 2 ** count), undefined, { signal });
 
@@ -1137,6 +1133,20 @@ async function reclaimAbandonedLock(stop: AbortSignal) {
   }
 }
 
+function outerRun(active: Run[], listed: Listed[]) {
+  const live = new Map(listed.map(row => [row.pid, row]));
+  const self = live.get(process.pid);
+  const above = new Set<Listed>(self ? [self] : []);
+  for (const origin of self ? [self.parent, self.group] : []) {
+    for (let row = live.get(origin); row && !above.has(row); row = live.get(row.parent)) above.add(row);
+  }
+  return active.find(({ runner, commandPid, command }) => {
+    const leader = live.get(commandPid!);
+    const reused = leader && command && leader.start !== command.start;
+    return [...above].some(row => (row.pid === runner?.pid && row.start === runner.start) || (row.group === commandPid && !reused));
+  });
+}
+
 async function admit({ id, label, caller }: { id: string; label: string; caller: Identity }, clock: Clock, signal: AbortSignal, joining: () => void) {
   let previous: Sample | null = null;
   let windows: Window[] = [];
@@ -1155,8 +1165,9 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
     let inspection: unknown;
     const decide = () => mutateAsync(state => {
       let cleared: Run[];
+      let listed: Listed[] = [];
       try {
-        cleared = reconcile(state);
+        cleared = state.active[0]?.id === id ? [] : reconcile(state, () => listed = processSnapshot());
       } catch (error) {
         if (!arrived) throw error;
         inspection = error;
@@ -1164,6 +1175,8 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       }
       const current = clock.now();
       if (!arrived) {
+        const outer = outerRun(state.active, listed);
+        if (outer) invalid(`started inside queued run "${outer.label}" (${outer.id}), which keeps its place until its command exits`);
         joining();
         state.active.push({ id, label, cwd: process.cwd(), arrivedAt: current.wall, caller, runner: null,
           ordinal: state.nextOrdinal++, reservedAt: null, waitingAt: null, admission: null, samplingReason: null,
@@ -1175,7 +1188,7 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
       const first = state.active.find(other => other.reservedAt === null);
       const sameGeneration = generation === (state.lastReservation?.id ?? null);
       if (!sameGeneration) windows = [];
-      if (first === run && (!active.length || (active.every(other => other.startedAt !== null) && qualifies(windows, state.lastStart, current)))) {
+      if (first === run && (!active.length || (active.length < MAX_RESERVATIONS && active.every(other => other.startedAt !== null) && qualifies(windows, state.lastStart, current)))) {
         run.reservedAt = current.wall;
         run.applied = { ...policy };
         run.admission = active.length ? windows : "floor";
@@ -1212,17 +1225,14 @@ async function admit({ id, label, caller }: { id: string; label: string; caller:
   }
 }
 
-export async function run({ label, receipt, argv, nodeOptions }: { label: string; receipt: string; argv: string[]; nodeOptions?: WorkerNodeEnv }, { barrier, timing = clock }: { barrier?: Barrier; timing?: Clock } = {}): Promise<number> {
+export async function run({ label, receipt, argv, nodeOptions, logs }: { label: string; receipt: string; argv: string[]; nodeOptions?: WorkerNodeEnv; logs?: string[] }, { barrier, timing = clock }: { barrier?: Barrier; timing?: Clock } = {}): Promise<number> {
   const id = randomUUID();
   if (!label.trim() || !isAbsolute(receipt) || !argv[0]) invalid("expected a label, absolute receipt path and command");
   writeFileSync(receipt, JSON.stringify({ id, complete: false }), { flag: "wx", mode: 0o600 });
   const receiptIdentity = lstatSync(receipt);
   const control = new AbortController();
-  const handlers = interrupts.map(signal => {
-    const handler = () => control.abort(signal);
-    process.on(signal, handler);
-    return [signal, handler] as const;
-  });
+  const cancel = (signal: NodeJS.Signals) => control.abort(signal);
+  for (const signal of interrupts) process.on(signal, cancel);
   let result: Result;
   let joined = false;
   let cleaned = false;
@@ -1235,8 +1245,9 @@ export async function run({ label, receipt, argv, nodeOptions }: { label: string
     const caller = callerWithAncestors() ?? identity(process.pid);
     await admit({ id, label, caller }, timing, control.signal, () => { joined = true; });
     control.signal.throwIfAborted();
-    ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions }));
+    ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions, logs }));
   } catch (error) { result = failure(error); }
+  if (result.launch === "not-started") await takeSignals();
   let unlisted: unknown = null;
   const conclude = (state: State) => {
     unlisted = null;
@@ -1251,7 +1262,7 @@ export async function run({ label, receipt, argv, nodeOptions }: { label: string
     if (finish) recordFinish(state, run, finish);
     if (!cleaned && run.commandPid !== null) {
       try {
-        if (groupMembers(run.commandPid, run.command).length > 0) return;
+        if (groupOccupied(run.commandPid, recordedLeader(run.commandPid, run.command))) return;
       } catch (error) {
         unlisted = error;
         return;
@@ -1271,14 +1282,16 @@ export async function run({ label, receipt, argv, nodeOptions }: { label: string
     }
   } catch (error) { warn(error); }
   if (result.reason) warn(result.reason);
+  let recorded = false;
   try {
     const current = lstatSync(receipt);
-    if (current.dev !== receiptIdentity.dev || current.ino !== receiptIdentity.ino || JSON.parse(readFileSync(receipt, "utf8")).id !== id) invalid("receipt ownership changed");
+    if (!current.isFile() || current.dev !== receiptIdentity.dev || current.ino !== receiptIdentity.ino || JSON.parse(readFileSync(receipt, "utf8")).id !== id) invalid("receipt ownership changed");
     replaceJson(receipt, { id, complete: true, ...result, cancellation: control.signal.reason ?? null });
+    recorded = true;
   } catch (error) { warn(error); }
-  for (const [signal, handler] of handlers) process.removeListener(signal, handler);
+  for (const signal of interrupts) process.off(signal, cancel);
   if (control.signal.aborted && result.launch === "not-started") return 128 + constants.signals[control.signal.reason as NodeJS.Signals];
-  return status(result);
+  return result.code === 125 && !recorded ? 1 : status(result);
 }
 
 type Filter = { by: "since"; time: number } | { by: "after"; seq: number } | null;
@@ -1345,6 +1358,12 @@ async function statusReport(filter: Filter) {
   return formatStatus(reconciledSnapshot(), window, filter);
 }
 
+function readLogs(args: string[]) {
+  const logs: string[] = [];
+  while (args[0] === "--log" && isAbsolute(args[1] ?? "")) logs.push(args.splice(0, 2)[1]);
+  return logs;
+}
+
 async function main(args: string[]): Promise<void> {
   if (args[0] === "status") {
     const filter = statusFilter(args.slice(1));
@@ -1355,9 +1374,12 @@ async function main(args: string[]): Promise<void> {
   if (args[0] === "--runner" && args.length === 2) return runner(args[1]);
   const command = args.shift();
   const nodeOptions = command === "run" ? workerNodeOptions(args) : undefined;
-  const [labelFlag, label, receiptFlag, receipt, separator, ...argv] = args;
-  if (command !== "run" || labelFlag !== "--label" || receiptFlag !== "--receipt" || separator !== "--") invalid("expected run [--worker-node-env] --label <text> --receipt <absolute-path> -- <command> [args...]");
-  process.exitCode = await run({ label, receipt, argv, nodeOptions });
+  const [labelFlag, label, receiptFlag, receipt, ...rest] = args;
+  const logs = readLogs(rest);
+  const [separator, ...argv] = rest;
+  if (command !== "run" || labelFlag !== "--label" || receiptFlag !== "--receipt" || separator !== "--") invalid("expected run [--worker-node-env] --label <text> --receipt <absolute-path> [--log <absolute-path>]... -- <command> [args...]");
+  for (const signal of interrupts) process.on(signal, () => {});
+  process.exitCode = await run({ label, receipt, argv, nodeOptions, logs });
 }
 
 function isDirectRun(): boolean {

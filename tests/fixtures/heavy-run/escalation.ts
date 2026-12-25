@@ -19,12 +19,8 @@ if (process.argv[2] === "--runner" && log && gate) {
     return timer;
   }) as typeof setTimeout;
   const signal = process.kill.bind(process);
-  let killed = false;
   process.kill = ((pid: number, kind?: string | number) => {
-    if (pid < 0 && (kind === "SIGKILL" || kind === 9) && !killed) {
-      killed = true;
-      record("kill", { group: -pid });
-    }
+    if (pid < 0 && kind !== 0) record(kind === "SIGKILL" ? "kill" : "signal", { group: -pid });
     return signal(pid, kind);
   }) as typeof process.kill;
 }

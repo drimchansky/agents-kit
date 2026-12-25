@@ -22,7 +22,7 @@ Native adapters retain their existing permission inheritance.
 
 Settle who runs each required check before launch, because a denied check returns the executor `blocked`.
 Compare what each check needs with what the selected policy blocks. Read its command, target, test files and configuration. Judge a test that isn't written yet by the behavior it will exercise, the runner and the configuration.
-The coordinator runs each check that uses the [queued heavy-run recipe](./heavy-runs.md#launch-and-collect), needs something the policy blocks, or can't be shown to run under it. The executor or tester runs the rest.
+The coordinator runs each check that uses the [heavy-run queue](./heavy-runs.md#launch-and-collect), needs something the policy blocks, or can't be shown to run under it. The executor or tester runs the rest.
 When the policy blocks only some tests in a check, the coordinator keeps the original check unchanged, because those tests fail the whole command. If the runner can leave them out, give the executor a second check whose command does, and which must pass.
 After a launch returns `blocked` on a kind of check, give that kind to the coordinator in every later packet of the run.
 Leave the coordinator's checks out of a tester's packet, because the tester contract covers only checks the tester runs. If no check remains, don't launch the tester. Keep its pass pending under [tester intake](./tester-contract.md#coordinator-intake).
