@@ -16,7 +16,7 @@ Contract: `references/scripts/commit-scan.md`.
 
 **Why `.env` templates are exempt from the name match.** A name match is a hit without a read, and a hit is a mandatory question. A tracked `.env.example` holds placeholder settings, so that question stops unattended runs for nothing. The line patterns still read every added line of a template, and the agent's own reading covers the key formats they miss. That reading skips binary paths, so `commit` step 2 counts a binary template as a hit by name.
 
-**Why output waits for the program to succeed.** The coverage lines are ready before the patch read runs. Streaming them would leave a partial list that reads like a scan with no matches when that read fails. The buffer has no size limit, so a large change cannot fail the scan. Output stays bytes, because a path need not be valid UTF-8.
+**Why output waits for the program to succeed.** The coverage lines are ready before the patch read runs. Streaming them would leave a partial list that reads like a scan with no matches when that read fails. The buffer has no size limit, because Node's default would fail a large scan. Output stays bytes, because a path need not be valid UTF-8.
 
 **Why a write to a file loops.** Node ignores a short write when stdout is a regular file. A full disk would then cut the list short behind an exit 0. The helper therefore repeats the write until every byte lands or the write fails. Other outputs keep `process.stdout.write`, because a direct write to a full pipe can fail with `EAGAIN`.
 

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
@@ -224,7 +224,7 @@ function runScan({ base = [], files, config = [], extraEnv = {}, probes = [], co
 const scan = (config: readonly (readonly [string, string])[] = []) => runScan({ files: FILES, config });
 
 const onPath = (tool: string) => {
-  const found = (process.env.PATH ?? "").split(delimiter).map((dir) => join(dir, tool)).find((path) => existsSync(path));
+  const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
   assert.ok(found, `${tool} is on PATH`);
   return found;
 };
