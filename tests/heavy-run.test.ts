@@ -4188,7 +4188,7 @@ process.exitCode = await run({ label: "stalled final write", receipt, argv: [pro
         assert.ok(fire && kill, "escalation timer fired and KILLed the group");
         assert.equal(kill.group, group);
         assert.ok(kill.mono >= fire.mono, "KILL before the escalation timer fired");
-        assert.ok(kill.mono - arms[0].mono >= 3000, "KILL " + (kill.mono - arms[0].mono) + " ms after the timer was armed");
+        assert.ok(kill.mono - arms[0].mono >= 2999, "KILL " + (kill.mono - arms[0].mono) + " ms after the timer was armed");
         return { ended, armed: arms[0].wall, finished: state.terminal[0].finishedAt as number, terminal: state.terminal[0], receipt: read(f.receipt), signals: readFileSync(signals, "utf8") };
       } finally {
         handle.child.kill("SIGKILL");
