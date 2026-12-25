@@ -106,7 +106,7 @@ cat > "$FIXTURE/input"
   }
 }
 
-test("the Codex launch blocks skills and agents and keeps the chosen search mode", () => {
+test("the Codex launch passes the skill and agent switches and the chosen search mode", () => {
   const { args, valuesOf } = launch("codex", fence("codex exec"));
   assert(args.includes("--no-subagents"));
   assert.deepEqual(valuesOf("--disable"), ["apps", "plugins", "hooks", "multi_agent_v2"]);
@@ -114,7 +114,7 @@ test("the Codex launch blocks skills and agents and keeps the chosen search mode
   assert.equal(args.at(-1), "-");
 });
 
-test("the Claude launch blocks skills and agents in plan mode", () => {
+test("the Claude launch passes the skill and agent switches in plan mode", () => {
   const { args, valuesOf } = launch("claude", fence("cd <working-root> && claude"));
   assert(args.includes("--disable-slash-commands"));
   assert.deepEqual(valuesOf("--permission-mode"), ["plan"]);
