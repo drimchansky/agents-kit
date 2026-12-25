@@ -54,7 +54,7 @@ A cited local file is absent only when reading it returns a not-found error, bec
 
 When a fact an earlier event recorded proves wrong and no new proposal revision carries the fix, record a `correction` with the packet's token as `attempt`, naming that event's seq and what changed. List each under `Findings` with its seq.
 
-Record `review-completed` last, with the packet's token as `attempt`. Its outcome is `complete`, or `partial` when any evidence was unavailable. List unread sources with their errors, grouped by site or absolute folder, naming as many absent files as the event limit allows. Resolve a relative citation from its entry's physical folder, because the same link in two folders can name two files.
+Record `review-completed` last, with the packet's token as `attempt`. Its outcome is `complete`, or `partial` when any evidence was unavailable. List unread sources with their errors, grouped by site or absolute folder, naming as many absent files as the event limit allows, longest absent first.
 
 A refused `attempt-started` or a refusal naming an inactive attempt ends the review. The attempt may be live elsewhere, stopped, or superseded. Record nothing more and reply `refused` with the helper's message.
 
