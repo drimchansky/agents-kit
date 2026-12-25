@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -495,6 +496,11 @@ function divergentIgnored(
   });
 }
 
+function printedPath(path: string): string {
+  const quoted = JSON.stringify(path);
+  return quoted === `"${path}"` ? path : quoted;
+}
+
 function checkWorktree(
   root: string,
   manifest: Manifest,
@@ -515,7 +521,7 @@ function checkWorktree(
   const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
   const divergent = divergentIgnored(root, manifest, ignoredDropped, normalized);
   const escapes = changes.filter((change) => !inSurface(change.path, normalized));
-  const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}${inSurface(change.path, normalized) ? "" : "  ESCAPE"}`);
+  const lines = changes.map((change) => `${change.op.padEnd(8)} ${printedPath(change.path)}${inSurface(change.path, normalized) ? "" : "  ESCAPE"}`);
   return {
     root,
     current,
@@ -526,7 +532,7 @@ function checkWorktree(
     gitignore: manifest.gitignore,
     lines: [
       ...lines,
-      ...divergent.map((path) => `ignored  ${path}  NOT MEASURED`),
+      ...divergent.map((path) => `ignored  ${printedPath(path)}  NOT MEASURED`),
       `delta ${changes.length} · escapes ${escapes.length}` +
         (divergent.length > 0 ? ` · ignored-divergent ${divergent.length}` : ""),
     ],
@@ -563,7 +569,7 @@ function cmdCheck(
 }
 
 function fileDigest(path: string): string {
-  const fd = openSync(path, "r");
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const hash = createHash("sha256");
     const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
@@ -601,34 +607,40 @@ function readIfPresent<T>(path: string, read: () => T): T | undefined {
     try {
       return read();
     } catch (error) {
-      const vanished = error instanceof Error && "code" in error && error.code === "ENOENT" && !path.includes("\ufffd");
-      if (vanished) return undefined;
-      throw error;
+      if (lstatOrAbsent(path)) throw error;
+      return undefined;
     }
   });
 }
 
 function omittedEntries(root: string, manifest: Manifest, excludes: readonly string[]): Record<string, OmittedEntry> {
   const entries = entryDictionary<OmittedEntry>([]);
-  const visit = (dir: string, names: readonly string[], prefix: string): void => {
-    for (const name of names) {
+  const list = (dir: string): Buffer[] => readdirSync(dir, { encoding: "buffer" }).sort();
+  const visit = (dir: string, names: readonly Buffer[], prefix: string): void => {
+    for (const bytes of names) {
+      const name = bytes.toString();
       const path = prefix + name;
       if (inSurface(path, excludes)) continue;
       const full = join(dir, name);
+      if (!isUtf8(bytes)) unrunnable(`cannot measure ${full}: its name is not valid UTF-8`);
       const found = readIfPresent(full, () => {
         const stat = lstatSync(full);
         const inManifest = stat.isFile() && ownEntry(manifest.entries, path)?.t === "f";
         return {
           entry: inManifest ? undefined : omittedEntry(full, stat),
-          children: stat.isDirectory() ? readdirSync(full).sort() : [],
+          children: stat.isDirectory() ? list(full) : [],
+          link: stat.isSymbolicLink(),
         };
       });
       if (!found) continue;
       if (found.entry) entries[path] = found.entry;
       visit(full, found.children, `${path}/`);
+      if (!found.link && readOrRefuse(full, () => lstatOrAbsent(full))?.isSymbolicLink()) {
+        unrunnable(`cannot measure ${full}: a symlink replaced it during the walk`);
+      }
     }
   };
-  visit(root, readOrRefuse(root, () => readdirSync(root).sort()), "");
+  visit(root, readOrRefuse(root, () => list(root)), "");
   return entries;
 }
 
@@ -667,7 +679,7 @@ function cmdVerify(tree: string, manifestFile: string, supplementFile: string): 
       !leadsOnlyToExclusions(path, current, supplement.excludes),
   );
   if (changes.length > 0) {
-    const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
+    const lines = changes.map((change) => `${change.op.padEnd(8)} ${printedPath(change.path)}`);
     process.stdout.write(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
     decided(`paths the manifest omits changed since ${resolve(supplementFile)}: ${changes.length}`);
   }
@@ -1298,7 +1310,7 @@ function splitVerified(from: string, shared: string, checked: Checked): { landed
 
 function reportLanded(lines: readonly string[], landed: readonly Change[]): void {
   process.stdout.write(`${lines.join("\n")}\n`);
-  if (landed.length > 0) process.stdout.write(`${landed.map((change) => `landed   ${change.path}`).join("\n")}\n`);
+  if (landed.length > 0) process.stdout.write(`${landed.map((change) => `landed   ${printedPath(change.path)}`).join("\n")}\n`);
 }
 
 function isInTree(path: string, treeIds: readonly string[]): boolean {
@@ -1427,7 +1439,7 @@ function writeReceipt(
     verified: true,
     applied: checked.changes,
   };
-  const lines = [...checked.lines, ...outcome.handed.map((change) => `shared   ${change.path}`)];
+  const lines = [...checked.lines, ...outcome.handed.map((change) => `shared   ${printedPath(change.path)}`)];
   try {
     writeExclusively(receiptPath, () => jsonText(receipt));
   } catch (error) {

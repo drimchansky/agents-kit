@@ -4788,6 +4788,16 @@ test("check --out writes the manifest baseline would write for the tree it measu
   assert.match((await run(2, ["baseline", tree, "--out", refused, "--surface", "src"])).stderr, /baseline does not take --surface/);
 });
 
+test("check prints a path holding a newline on one line", async () => {
+  const { dir, path } = newCase();
+  const tree = path("tree");
+  write(join(tree, "src", "app.ts"), "a\n");
+  const manifest = await baseline(dir, tree);
+  write(join(tree, "a\nb.ts"), "b\n");
+  const escaped = await run(1, ["check", tree, "--baseline", manifest, "--surface", "src"]);
+  assert.strictEqual(escaped.stdout, 'added    "a\\nb.ts"  ESCAPE\ndelta 1 · escapes 1\n');
+});
+
 async function supplementCase(...excludes: readonly string[]) {
   const { dir, path } = newCase();
   const tree = path("tree");
@@ -4802,6 +4812,7 @@ async function supplementCase(...excludes: readonly string[]) {
   write(join(tree, "node_modules", "dep", "index.js"), "x\n");
   write(join(tree, "out", "report.txt"), "pruned\n");
   for (const file of ["local.env", "node_modules/dep/index.js", "out/report.txt"]) chmodSync(join(tree, file), 0o644);
+  chmodSync(join(tree, "node_modules/dep"), 0o755);
   const manifest = await baseline(dir, tree, ["--prune", "out"]);
   const supplement = path("supplement.json");
   const written = await run(0, [
@@ -4855,6 +4866,8 @@ for (const [change, expected, edit] of [
   }],
   ["an appeared pruned path", ["added    node_modules/dep/extra.js"], (tree: string) =>
     write(join(tree, "node_modules/dep/extra.js"), "z\n")],
+  ["an appeared path holding a newline", ['added    "node_modules/a\\nb"'], (tree: string) =>
+    write(join(tree, "node_modules/a\nb"), "z\n")],
   ["an appeared empty directory", ["added    out/empty"], (tree: string) => mkdirSync(join(tree, "out/empty"))],
   ["an appeared path the manifest would measure", ["added    src/new.ts"], (tree: string) => write(join(tree, "src/new.ts"), "n\n")],
   ["a disappeared ignored file", ["deleted  local.env"], (tree: string) => unlinkSync(join(tree, "local.env"))],
@@ -4975,23 +4988,26 @@ test("supplement and verify refuse an unreadable ignored path", { skip: process.
 });
 
 test("supplement and verify count a path that disappears during the walk as absent", async () => {
-  for (const [reader, target, lost] of [
+  for (const [reader, target, lost, replaced] of [
     ["lstatSync", "local.env", ["local.env"]],
     ["openSync", "local.env", ["local.env"]],
     ["readlinkSync", "cache", ["cache"]],
     ["readdirSync", "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
+    ["lstatSync", "node_modules/dep/index.js", ["node_modules/dep/index.js"], "node_modules/dep"],
   ] as const) {
     const { dir, tree, manifest, supplement } = await supplementCase();
     const recorded = Object.keys(JSON.parse(readFileSync(supplement, "utf8")).entries);
     const full = join(tree, target);
+    const moved = join(tree, replaced ?? target);
     const aside = join(dir, "aside");
     const vanishing = withFilesystemHook(dir, `
-const { ${reader}: read, renameSync } = fs;
+const { ${reader}: read, renameSync, writeFileSync } = fs;
 let present = true;
 fs.${reader} = (path, ...args) => {
   if (present && path === ${JSON.stringify(full)}) {
     present = false;
-    renameSync(path, ${JSON.stringify(aside)});
+    renameSync(${JSON.stringify(moved)}, ${JSON.stringify(aside)});
+    ${replaced ? `writeFileSync(${JSON.stringify(moved)}, "");` : ""}
   }
   return read(path, ...args);
 };
@@ -5000,7 +5016,8 @@ fs.${reader} = (path, ...args) => {
     assert.strictEqual(
       verified.stdout, [...lost.map((path) => `deleted  ${path}`), `delta ${lost.length}`, ""].join("\n"), reader,
     );
-    renameSync(aside, full);
+    rmSync(moved, { force: true });
+    renameSync(aside, moved);
     const out = join(dir, "vanishing.json");
     await run(0, ["supplement", tree, "--baseline", manifest, "--out", out, "--exclude", ".git"], vanishing);
     assert.deepStrictEqual(
@@ -5011,13 +5028,47 @@ fs.${reader} = (path, ...args) => {
   }
 });
 
-test("supplement and verify refuse a listed name that Node could not decode", async () => {
-  const { dir, tree, manifest, supplement } = await supplementCase();
+test("verify never reads through a path replaced during the walk", { timeout: 60_000 }, async () => {
+  const link = "symlinkSync(aside, path)";
+  const linked = "a symlink replaced it during the walk";
+  for (const [reader, target, replace, status, expected] of [
+    ["openSync", "local.env", link, 2, linked],
+    ["readdirSync", "node_modules/dep", link, 2, linked],
+    ["openSync", "local.env", 'execFileSync("mkfifo", [path])', 1, "modified local.env\ndelta 1\n"],
+  ] as const) {
+    const { dir, tree, manifest, supplement } = await supplementCase();
+    const full = join(tree, target);
+    const swapped = withFilesystemHook(dir, `
+import { execFileSync } from "node:child_process";
+const { ${reader}: read, renameSync, symlinkSync } = fs;
+const aside = ${JSON.stringify(join(dir, "aside"))};
+let original = true;
+fs.${reader} = (path, ...args) => {
+  if (original && path === ${JSON.stringify(full)}) {
+    original = false;
+    renameSync(path, aside);
+    ${replace};
+  }
+  return read(path, ...args);
+};
+`);
+    const verified = await run(status, ["verify", tree, "--baseline", manifest, "--supplement", supplement], swapped);
+    if (status === 1) assert.strictEqual(verified.stdout, expected);
+    else assert.strictEqual(verified.stderr, `cannot measure ${full}: ${expected}\n`);
+  }
+});
+
+test("supplement and verify refuse a listed name outside UTF-8, even beside the name it decodes to", async () => {
+  const { dir, tree, manifest } = await supplementCase();
   const parent = join(tree, "node_modules", "dep");
+  write(join(parent, "\ufffd.js"), "twin\n");
+  const supplement = join(dir, "twin.json");
+  await run(0, ["supplement", tree, "--baseline", manifest, "--out", supplement, "--exclude", ".git"]);
   const undecoded = withFilesystemHook(dir, `
 const { readdirSync } = fs;
+const invalid = Buffer.from([0xff, 0x2e, 0x6a, 0x73]);
 fs.readdirSync = (path, ...args) =>
-  path === ${JSON.stringify(parent)} ? [...readdirSync(path, ...args), "\\ufffd.js"] : readdirSync(path, ...args);
+  path === ${JSON.stringify(parent)} ? [...readdirSync(path, ...args), invalid] : readdirSync(path, ...args);
 `);
   const out = join(dir, "undecoded.json");
   for (const args of [
@@ -5025,7 +5076,7 @@ fs.readdirSync = (path, ...args) =>
     ["verify", tree, "--baseline", manifest, "--supplement", supplement],
   ]) {
     const refused = await run(2, args, undecoded);
-    assert.ok(refused.stderr.startsWith(`cannot measure ${join(parent, "\ufffd.js")}: `), refused.stderr);
+    assert.strictEqual(refused.stderr, `cannot measure ${join(parent, "\ufffd.js")}: its name is not valid UTF-8\n`);
   }
   assert.ok(!existsSync(out));
 });
