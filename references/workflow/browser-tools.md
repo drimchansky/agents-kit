@@ -9,12 +9,12 @@
 
 ## Connect
 
-- Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work. § *Server registration* gives the commands that create them.
+- Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work (§ *Server registration*).
 - Recognize its tools by name, such as `list_pages` and `take_snapshot`. § *Host notes* gives each host's prefix or call form.
 - Discover the host's browser tools, including deferred ones, before choosing another integration or reporting a browser unavailable.
 - Check each integration's connection separately. One failure does not establish another's unavailability.
 - Report a connection failure with its integration name and exact error.
-- Before acting in the user's session, confirm the page list shows their open tabs rather than a browser the server launched.
+- Before acting, confirm the page list shows the user's open tabs in their session, or none of them in isolated work. A server's saved options can select another browser.
 
 ## Act and verify
 
@@ -36,16 +36,16 @@
 
 ## Server registration
 
-When the server the task needs is missing, report it and ask the user to run the matching command and start a new session. Continue with another integration only if it provides the chosen context.
+When the server the task needs is missing, report it and ask the user to start a new session to load it. If the host has no entry for it, they first run the matching command, which can overwrite one. Continue with another integration only if it provides the chosen context.
 
 ```sh
 <add> chrome-devtools -- npx -y chrome-devtools-mcp@latest --autoConnect --no-performance-crux
 <add> chrome-devtools-isolated -- npx -y chrome-devtools-mcp@latest --isolated --no-performance-crux
 ```
 
-`<add>` is `claude mcp add --scope user`, `codex mcp add`, or `agy mcp add`. If Claude Code says the name exists, first run `claude mcp remove --scope user <name>`.
+`<add>` is `claude mcp add --scope user`, `codex mcp add`, or `agy mcp add`.
 
-`--no-performance-crux` keeps the server from sending traced page addresses to Google. `--autoConnect` needs Chrome 144 or newer with remote debugging enabled at `chrome://inspect/#remote-debugging`, and Chrome asks the user to allow the connection.
+`--no-performance-crux` keeps the server from sending traced page addresses to Google. `--autoConnect` needs Chrome 144 or newer, remote debugging enabled at `chrome://inspect/#remote-debugging`, and the user's approval in Chrome.
 
 ## Host notes
 
