@@ -140,7 +140,8 @@ describe("running silence", { concurrency: true }, () => {
       assert.equal(readFileSync(join(home, "inner.log"), "utf8"), "");
       const state = read(".local/state/agents-kit/heavy-runs/state.json");
       assert.doesNotMatch(JSON.stringify([state, read("receipt")]), /step-/);
-      const { startedAt } = state.terminal[0];
+      const { startedAt, command } = state.terminal[0];
+      assert.deepEqual(Object.keys(command), ["pid", "group", "start"]);
       return {
         notices: read("observed").map(({ at, lastProgressAt, interval }: SilenceEvent) => [at - startedAt, lastProgressAt - startedAt, interval]),
         shape: [Object.keys(state), Object.keys(state.terminal[0]), Object.keys(read("receipt"))]

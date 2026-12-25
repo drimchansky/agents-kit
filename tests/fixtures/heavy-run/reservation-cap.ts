@@ -72,14 +72,15 @@ if (mode === "simultaneous") {
   const fourth = queued.has(labels.get(4)!) ? "queued" : "admitted";
   await end(4);
   process.stdout.write(JSON.stringify({ peak, full, third, refilled, fourth, codes: await Promise.all(codes) }));
-} else {
+} else if (mode === "stored" && hold.length) {
   const seeded = readState();
   for (const run of seeded.active) if (!run.command) run.caller = identity(process.pid);
   replaceJson(stateFile, seeded);
   const end = (ordinal: number) => {
     const state = readState();
-    const [run] = state.active.splice(state.active.findIndex((run: { ordinal: number }) => run.ordinal === ordinal), 1);
+    const run = state.active.find((run: { ordinal: number }) => run.ordinal === ordinal);
     run.result ??= { launch: "started", code: 0, signal: null, reason: null };
+    state.active.splice(state.active.indexOf(run), 1);
     retainTerminal(state, run, "finished", time().wall);
     replaceJson(stateFile, state);
   };

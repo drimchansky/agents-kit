@@ -944,7 +944,10 @@ function recordSpawn(supervision: Supervision, logs: string[] = []) {
   const { id, child } = supervision;
   const at = supervision.confirmed ?? now();
   if (supervision.confirmed === undefined) notify(id, { type: "started", pid: child.pid, started: at });
-  try { supervision.command = processSnapshot().find(row => row.pid === child.pid) ?? null; } catch (error) { warn(error); }
+  try {
+    const listed = processSnapshot().find(row => row.pid === child.pid);
+    supervision.command = listed ? { pid: listed.pid, group: listed.group, start: listed.start } : null;
+  } catch (error) { warn(error); }
   if (supervision.command) notify(id, { type: "command", command: supervision.command });
   observe({
     id, phase: "queued", started: at, now, signal: supervision.observation.signal, command: supervision.command,

@@ -8,13 +8,13 @@ Run one command through the [heavy-run queue](../workflow/heavy-runs.md). The la
 
 `--label`, `--receipt` and `--log` have the helper's meaning. Create a fresh private directory for each launch's receipt and remove it after collection. The launcher refuses a receipt path that already exists, because an earlier refusal left there would otherwise authorize a direct run.
 
-The command keeps its working directory, environment, argument boundaries, standard streams and numeric exit status. The environment has one exception, because `/bin/sh` can drop inherited variables. `dash` drops those whose names are not shell identifiers, and bash 3.2 drops `OLDPWD`. The launcher writes nothing to stdout.
+The command keeps its working directory, argument boundaries, standard streams and numeric exit status. It keeps its environment too, except for names that start with `heavy_launch_` and variables that `/bin/sh` itself drops or resets, such as `OLDPWD`. The launcher writes nothing to stdout.
 
 ## Modes
 
-- Default — a direct fallback runs the original command in the original environment, except for variables `/bin/sh` drops.
+- Default — a direct fallback runs the original command in that environment.
 - `--managed-fallback` — after a refused launch, the fallback runs under the [direct launcher](./direct-run.md) with every `--log`. It records run IDs in `<receipt>.run-ids`, so the receipt's directory must be private. When that launcher or a module it loads is missing, the launcher says so on stderr and runs the original command.
-- `--subagent` — the helper and the queued command run without `CLAUDE_CODE_SESSION_ID`. A fallback runs the original command in the original environment, except for variables `/bin/sh` drops.
+- `--subagent` — the helper and the queued command run without `CLAUDE_CODE_SESSION_ID`. A fallback runs the original command with it.
 
 ## Direct fallback
 
