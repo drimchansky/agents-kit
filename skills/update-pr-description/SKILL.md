@@ -26,10 +26,10 @@ Drafts a PR title and body and writes them to one open PR. The user's explicit r
 Every other argument is a source for the draft under `./references/workflow/pr-description.md`'s source rules.
 
 - Any other URL, another PR's included, is a link to read and cite.
-- Any other token with a path separator names a task when `./references/workflow/task-layout.md` § *Discovery rules for skills* accepts it as an explicit folder path or a full `plan.md` path. Otherwise it is a file to read as it stands on disk when one exists at that path, and part of the note when none does.
+- Any other token with a path separator names a task when `./references/workflow/task-layout.md` § *Discovery rules for skills* accepts it as an explicit folder path or a full `plan.md` path. Otherwise it is a file to read as it stands on disk when one exists at that path.
 - A bare kebab-case token meant as a task names one when it resolves as `./references/workflow/task-layout.md` § *Discovery rules for skills* resolves a bare slug. With two or more tasks named, use none and name each. With none named, use the one § *Task by branch* finds.
-- Any other bare token outside the note's sentences is a file to read when it names an existing regular file, so a filename such as `proposal.md` is not taken for a note.
-- All remaining text, including a kebab-case token that resolves to no task or file, is the user's note.
+- Any other bare token meant as a source is a file to read when it names an existing regular file, so a filename such as `proposal.md` is not taken for a note.
+- All remaining text is the user's note.
 - Below the body's fence, name each URL, path, or task meant as a source that could not be read, so a mistyped one is not dropped silently.
 
 ## Task by branch
