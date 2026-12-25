@@ -106,7 +106,7 @@ Above 3,000 raw additions plus deletions, apply `./references/workflow/review-sl
   Supply it under `./references/workflow/delegated-waiting.md` § *Manual watch*.
 - the kind, `pr` or `paths`
 - the line `base tip: <sha>` in every reviewer's packet on a `pr` object, naming the base SHA Setup resolved, or on a range the SHA `a` resolved to (`./references/workflow/reviewer-contract.md` § *Launch packet*)
-- under a resolved delta, the lines `delta: <prev-head>..<head-sha>` and `earlier findings: <list | none>` in every reviewer's packet (`./references/workflow/reviewer-contract.md` § *Launch packet*). A full review with an outside report to check carries only the `earlier findings:` line
+- in every reviewer's packet, the line `earlier findings: <list | none>` once **Read earlier findings** has built it, and the line `delta: <prev-head>..<head-sha>` under a resolved delta (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - only on a sliced review, the four lines from `./references/workflow/reviewer-contract.md` § *Launch packet*: `slice: <s>/<S> — <name>`, `slice files: <normalized assignment paths, retaining rename endpoints for reads>`, `slice pass: <p>/<N>`, and `change map: <all slice IDs, names, files and counted per-file lines>`. Send the same whole change map to every reviewer.
 - the PR context Setup gathered and every extracted URL, or an explicit `none`
 - the line `reproduction: verify route only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/engineering/review.md` § *Verification Scripts*)
@@ -179,7 +179,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
 
 ## Output
 
-- **Summary:** what changed, intent, and the assessment after settlement. Give each outside report's outcome (`./references/workflow/review-delta.md` § *Outside reports*). After a failed login or thread read, say that they went unchecked. Apply `./references/engineering/review.md` § *Approval Bar* even if a reviewer recommended approval. Report only the code assessment while verification or the caller's CI is pending. For `paths`, use § *Reviewing a path set* instead.
+- **Summary:** what changed, intent, and the assessment after settlement. Give each outside report's outcome (`./references/workflow/review-delta.md` § *Outside reports*). After a failed login or thread read, say that they and your earlier findings went unchecked. Apply `./references/engineering/review.md` § *Approval Bar* even if a reviewer recommended approval. Report only the code assessment while verification or the caller's CI is pending. For `paths`, use § *Reviewing a path set* instead.
 - **Evidence:** the field from **Assess risk**.
 - **Findings:** in the shape `./references/engineering/review.md` § *Findings output shape* defines, Minors included and never capped, each rendered as a finding entry with its canonical severity marker. With `-n N` above 1 each entry carries its `cited by k/N` marker.
 - **Still open** (only with any): each earlier finding `./references/workflow/review-delta.md` § *Earlier findings* lists under **Still open**, as a finding entry with its original anchor and a link to its thread or review. These entries stay out of **Findings**, so no publication posts them again.

@@ -28,7 +28,7 @@ Supply the object by identity, not pasted text:
   - `slice files: <paths>` lists its normalized assignment paths, retaining both rename endpoints for reads.
   - `slice pass: <p>/<N>` identifies the pass among the N requested for each slice.
   - `change map: <map>` lists every slice's ID, name, files, and counted lines per file.
-- For a delta review, the line `delta: <prev-head>..<head-sha>`, and `earlier findings:` with a numbered list or `none` (`./review-delta.md` § *Earlier findings*). A full review with an outside report to check carries only the `earlier findings:` line (that file's § *Outside reports*). Each listed finding is verbatim, with its severity and anchor.
+- For a full or delta review of an open PR, the line `earlier findings:` with a numbered list or `none` (`./review-delta.md` § *Earlier findings*). Each listed finding is verbatim, with its severity and anchor. A delta review also carries the line `delta: <prev-head>..<head-sha>`.
 
 The reviewer:
 
