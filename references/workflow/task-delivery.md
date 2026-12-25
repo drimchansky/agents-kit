@@ -28,13 +28,13 @@ A read of the branches or commits an externally stored task records needs a repo
 
 **Resolving `<default-branch>`.** Read `git symbolic-ref --short refs/remotes/origin/HEAD` and strip `origin/`. If unset, use `git remote show origin`'s HEAD branch. Without a remote, use the main checkout's current branch; ask if ambiguous. Removal uses this same resolution.
 
-**When the orchestrator already made the workspace.** With no recorded branch pointer, a worker whose brief says its checkout was made for this task uses that checkout and creates no worktree (`./orchestrators.md`). Take `<base>` from the brief, or `<default-branch>` when it names none. Require all of these:
+**When the orchestrator already made the workspace.** With no recorded branch pointer, a worker whose brief says its checkout was made for this task uses that checkout and creates no worktree (`./orchestrators.md`). Take `<base>` from the brief without any `origin/` prefix, or `<default-branch>` when it names none. Require all of these:
 
 - The checkout is a linked worktree on a branch other than `<default-branch>` and `<base>`.
 - `git status --porcelain --untracked-files=all` exits 0 and prints nothing.
-- `git rev-list --count <base>..HEAD` prints `0`.
+- `git rev-list --count refs/remotes/origin/<base>..HEAD` prints `0`, or with the base as given, prefix included, when `origin` has no such branch.
 
-When one fails, ask the coordinator which checkout to use and create nothing, because the files or commits there may be someone else's. Otherwise announce the branch and path and record the pointer as below. When the brief names no base, record the branch alone.
+When one fails, ask the coordinator which checkout to use and create nothing, because the files or commits there may be someone else's. Otherwise announce the branch and path and record the pointer as below.
 
 With no recorded branch pointer, check whether the intended branch already exists. Reuse an existing branch without asking when all three of these hold:
 
@@ -52,11 +52,11 @@ Before failed recovery falls back onto `<default-branch>`, apply the continue-or
 git worktree add -b <branch> <main-checkout-path>.worktrees/<slug> <base>
 ```
 
-Announce branch, path, and base as creation happens. Add `` branch `<branch>` (base `<base>`) `` to result Current-state Pointers without replacing its existing identifiers (`./one-home.md`). Write `<base>` as the name of the branch it starts from, without a remote prefix such as `origin/`. Add `` branch `<branch>` `` alone when the branch existed before this run or its base is not a branch. Derive the worktree path; record no separate path pointer.
+Announce branch, path, and base as creation happens. Add `` branch `<branch>` (base `<base>`) `` to result Current-state Pointers without replacing its existing identifiers (`./one-home.md`). Write `<base>` as the name of the branch it starts from, without a remote prefix such as `origin/`. Add `` branch `<branch>` `` alone when its base is unknown or not a branch. Derive the worktree path; record no separate path pointer.
 
 **The sanction.** The skill's `SKILL.md` authorization provisions must name task branch/worktree lifecycle among its sanctioned writes. The user's invocation grants that lifecycle permission under `../engineering/rules.md` § *Code & Git discipline*: by command, or by a confirmed proposal that named the task branch and worktree (`./skill-conventions.md` § *The invocation gate*). A confirmed proposal that left them unnamed grants none. Ask for creation before proceeding. A standalone model-invoked run grants none and asks nothing: announce the skip and create, recreate, or remove nothing; continue on the current checkout.
 
-This sanction covers creation plus `./task-delivery-edges.md`'s re-entry and removal, not implementation commits. Touch no other ref, except the scoped `git fetch origin <default-branch>` in Removal's merged predicate, also reached during re-entry. That fetch moves only the default branch's remote-tracking ref.
+This sanction covers creation plus `./task-delivery-edges.md`'s re-entry and removal, not implementation commits. Touch no other ref, except the scoped `git fetch origin <default-branch>` in Removal's merged predicate, also reached during re-entry.
 
 **When creation is unavailable.** A sandbox or permission refusal requests the host's per-command approval once before degrading, when that path is available. Refusal evidence is `Operation not permitted` (EPERM), `Permission denied` (EACCES), `Read-only file system` (EROFS), or a host sandbox-violation report. Also count a failed filesystem write whose path the active host policy explicitly makes unwritable, even without permission text. Generic `cannot lock ref` text alone does not establish refusal. Explicit ref/path conflicts remain ordinary creation failures.
 
@@ -64,9 +64,9 @@ Request the exact refused `git worktree add` command. If that attempt already cr
 
 When approval is unavailable or denied, or the approved creation fails, make no further creation attempt or approval request. Never retry with force or relocate the worktree to another writable path.
 
-Before this refusal degrades onto `<default-branch>`, resolved above, ask the user to continue on the current checkout or stop. Edit no file and run no plan step before the answer. A stop answer leaves existing files unchanged. A refusal on a non-default branch degrades without a question.
+Before any creation failure degrades onto `<default-branch>`, resolved above, ask the user to continue on the current checkout or stop. Edit no file and run no plan step before the answer. A stop answer leaves existing files unchanged. A failure on a non-default branch degrades without a question.
 
-Every permitted degrade announces and records the failure, then continues in the current checkout as shared tree. Other creation failures take that degrade without approval or a question.
+Every permitted degrade announces and records the failure, then continues in the current checkout as shared tree.
 
 ## Checkpoint and final commits
 
