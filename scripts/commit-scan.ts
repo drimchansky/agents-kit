@@ -50,7 +50,7 @@ const SCAN_PROGRAM = String.raw`(
 )`;
 
 function scan(): Buffer {
-  const { error, signal, status, stdout } = spawnSync("bash", ["--norc", "-c", SCAN_PROGRAM], {
+  const { error, signal, status, stdout } = spawnSync("bash", ["--norc", "-p", "-c", SCAN_PROGRAM], {
     maxBuffer: Infinity,
     stdio: ["ignore", "pipe", "inherit"],
   });

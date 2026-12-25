@@ -10,7 +10,7 @@ Contract: `references/scripts/commit-scan.md`.
 
 **Why the scan is a script.** An agent that retypes the program for every commit can change a pattern without any error. A one-line call runs the same tested text each time and keeps the program out of the skill's context.
 
-**Why the program stays shell and awk.** The fallback must run without the kit's checkout, so the program must work as an inline block. A TypeScript rewrite would leave two implementations whose matches could drift. The helper therefore passes one shell program to `bash --norc -c` and adds only its failure handling.
+**Why the program stays shell and awk.** The fallback must run without the kit's checkout, so the program must work as an inline block. A TypeScript rewrite would leave two implementations whose matches could drift. The helper therefore passes one shell program to `bash --norc -p -c` and adds only its failure handling. `-p` ignores a `BASH_ENV` file and exported functions, since either could empty the result behind an exit 0.
 
 **Why the fallback copy exists.** A `setup.ts` home has `references/` but no `scripts/`. Without the copy, a commit there would have no scan. `references/workflow/commit-edges.md` § *Inline scan* holds it, and `tests/commit-scan.test.ts` fails unless that fence equals the program the helper passes to `bash`. Change both together.
 

@@ -255,8 +255,24 @@ test("the scan uses no regex interval, which some awks lack", () => {
   assert.doesNotMatch(FALLBACK, /\{[0-9]/);
 });
 
+const SECRET_FILE: Files = [["config/.env.local", `${["TOKEN", "="].join("")}fixture-value\n`]];
+const SECRET_RESULT: readonly string[] = ["coverage A\tconfig/.env.local", "credential file config/.env.local", "secret config/.env.local 1"];
+
+describe("the caller's bash setup does not change the result", () => {
+  const SETUPS: readonly (readonly [string, string])[] = [
+    ["a BASH_ENV file that exits", "echo 'exit 0' >../startup; export BASH_ENV=../startup"],
+    ["an exported git function", "git() { :; }; export -f git"],
+  ];
+  for (const [label, setup] of SETUPS) {
+    test(label, () => {
+      const result = runScan({ files: SECRET_FILE, command: ["bash", "--norc", "-c", `${setup}; exec "$@"`, "bash", ...HELPER] });
+      assert.deepEqual([result.status, result.lines], [0, SECRET_RESULT]);
+    });
+  }
+});
+
 describe("a scan that cannot complete exits 2 with a reason and no output", () => {
-  const files: Files = [["config/.env.local", `${["TOKEN", "="].join("")}fixture-value\n`]];
+  const files = SECRET_FILE;
   const failure = ({ status, stdout, stderr }: { status: number | null; stdout: string; stderr: string }) => ({
     status,
     stdout,
@@ -270,10 +286,7 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
 
   test("the limited PATH itself completes the scan", () => {
     const result = withTools({}, (path) => runScan({ files, extraEnv: { PATH: path } }));
-    assert.deepEqual(
-      [result.status, result.lines],
-      [0, ["coverage A\tconfig/.env.local", "credential file config/.env.local", "secret config/.env.local 1"]],
-    );
+    assert.deepEqual([result.status, result.lines], [0, SECRET_RESULT]);
   });
 
   test("outside a Git repository", () => {
