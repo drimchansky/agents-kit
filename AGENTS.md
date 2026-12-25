@@ -7,6 +7,7 @@ This guide applies to the agents-kit source repository. Without agents-kit's alw
 Keep runtime instructions focused on model actions:
 
 - No Don't Rationalize, Red flags, CRITICAL, or bare Verification sections.
+- Fix a rule by cutting or rewording before adding one.
 - Give each kept rule one short reason. Remove design history and repeated ownership/loading commentary.
 - Preserve each invariant beside the action it guards. Replace defensive branch lists with their invariant unless omission risks a wrong write, Git mutation, deletion, or false report.
 - In kit-prose reviews, a missed-case finding without a cited run the gap broke (session transcript, task record, or PR thread) is Minor, overriding `references/engineering/review.md` § *Calibrate Severity*. Fix it with a reason or invariant, keeping the exception above. Cases the change drops keep their severity.
