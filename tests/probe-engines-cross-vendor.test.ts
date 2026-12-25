@@ -7,8 +7,12 @@ import { test } from "node:test";
 import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 
 const RECIPE = new URL("../references/workflow/probe-engines-cross-vendor.md", import.meta.url);
-const LISTING = readFileSync(RECIPE, "utf8").match(/```bash\n\s*(set -o pipefail[\s\S]*?)\n\s*```/)?.[1];
-assert.ok(LISTING);
+const fence = (start: string) => {
+  const command = readFileSync(RECIPE, "utf8").match(new RegExp("```bash\\n\\s*(" + start + "[\\s\\S]*?)\\n\\s*```"))?.[1];
+  assert.ok(command, start);
+  return command;
+};
+const LISTING = fence("set -o pipefail");
 
 function list(listing: string, exitCode = 0) {
   const dir = mkdtempSync(join(tmpdir(), "probe-engines-"));
@@ -79,3 +83,40 @@ for (const name of ["", "a b", "x'y", 'x"y']) {
     assert.deepEqual(Object.values(list(JSON.stringify([{ name, enabled: true }]))).slice(0, 3), [1, "", "unsafe MCP server name\n"]);
   });
 }
+
+function launch(engine: "codex" | "claude", command: string) {
+  const dir = mkdtempSync(join(tmpdir(), "probe-launch-"));
+  try {
+    writeFileSync(join(dir, engine), `#!/bin/sh
+printf '%s\\n' "$@" > "$FIXTURE/args"
+cat > "$FIXTURE/input"
+`);
+    chmodSync(join(dir, engine), 0o755);
+    writeFileSync(join(dir, "probe-prompt.md"), "fixture prompt\n");
+    const values: Record<string, string> = { "search mode": "-c 'web_search=\"cached\"'", "server overrides": "-c 'mcp_servers={}'", scratch: dir, "working-root": dir };
+    const result = spawnSync("bash", ["--norc", "-c", command.replace(/<([a-z][a-z -]*)>/g, (_, name) => values[name])], {
+      encoding: "utf8", env: { PATH: `${dir}${delimiter}${process.env.PATH}`, FIXTURE: dir, WORKING_ROOT: dir },
+    });
+    assert.deepEqual([result.status, result.stderr], [0, ""]);
+    assert.equal(readFileSync(join(dir, "input"), "utf8"), engine === "codex" ? `Read ${dir}/probe-prompt.md in full and follow it.\n` : "fixture prompt\n");
+    const args = readFileSync(join(dir, "args"), "utf8").trimEnd().split("\n");
+    return { args, valuesOf: (flag: string) => args.filter((_, index) => args[index - 1] === flag) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the Codex launch passes the skill and agent switches and the chosen search mode", () => {
+  const { args, valuesOf } = launch("codex", fence("codex exec"));
+  assert(args.includes("--no-subagents"));
+  assert.deepEqual(valuesOf("--disable"), ["apps", "plugins", "hooks", "multi_agent_v2"]);
+  for (const value of ["skills.include_instructions=false", 'web_search="cached"', "mcp_servers={}"]) assert(valuesOf("-c").includes(value), value);
+  assert.equal(args.at(-1), "-");
+});
+
+test("the Claude launch passes the skill and agent switches in plan mode", () => {
+  const { args, valuesOf } = launch("claude", fence("cd <working-root> && claude"));
+  assert(args.includes("--disable-slash-commands"));
+  assert.deepEqual(valuesOf("--permission-mode"), ["plan"]);
+  assert.deepEqual(args.slice(args.indexOf("--disallowedTools")), ["--disallowedTools", "Agent", "Workflow", "RemoteTrigger"]);
+});
