@@ -397,7 +397,7 @@ function validEntry(entry: Entry): boolean {
 
 function validOmittedEntry(entry: OmittedEntry): boolean {
   if (!validMode(entry?.mode)) return false;
-  if (entry.t === "f" || entry.t === "l") return /^[0-9a-f]{64}$/.test(entry.h);
+  if (entry.t === "f" || entry.t === "l") return typeof entry.h === "string" && /^[0-9a-f]{64}$/.test(entry.h);
   return ["d", "p", "s", "c", "b"].includes(entry.t);
 }
 
@@ -631,8 +631,9 @@ function omittedEntries(root: string, manifest: Manifest, excludes: readonly str
       if (found.entry) entries[path] = found.entry;
       visit(full, found.children, `${path}/`);
       const after = readOrRefuse(full, () => lstatOrAbsent(full));
-      if (!after) delete entries[path];
-      else if (after.mode !== found.mode) unrunnable(`cannot measure ${full}: its type or mode changed during the walk`);
+      if (!after) {
+        for (const lost of Object.keys(entries)) if (inSurface(lost, [path])) delete entries[lost];
+      } else if (after.mode !== found.mode) unrunnable(`cannot measure ${full}: its type or mode changed during the walk`);
     }
   };
   visit(root, readOrRefuse(root, () => list(root)), "");

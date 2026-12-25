@@ -4984,6 +4984,7 @@ test("supplement and verify count a path that disappears during the walk as abse
     ["readlinkSync", 1, "cache", ["cache"]],
     ["readdirSync", 1, "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
     ["lstatSync", 2, "local.env", ["local.env"]],
+    ["lstatSync", 2, "node_modules/dep", ["node_modules/dep", "node_modules/dep/index.js"]],
   ] as const) {
     const { dir, tree, manifest, supplement } = await supplementCase();
     const recorded = Object.keys(JSON.parse(readFileSync(supplement, "utf8")).entries);
@@ -5076,6 +5077,7 @@ test("verify refuses a malformed supplement and one written for another manifest
     (parsed: any) => { parsed.entries = []; },
     (parsed: any) => { delete parsed.entries["local.env"].h; },
     (parsed: any) => { parsed.entries["local.env"].h = ""; },
+    (parsed: any) => { parsed.entries["local.env"].h = [parsed.entries["local.env"].h]; },
     (parsed: any) => { delete parsed.entries.cache.h; },
     (parsed: any) => { delete parsed.entries["node_modules/dep"].mode; },
     (parsed: any) => { parsed.entries["local.env"].t = "x"; },
