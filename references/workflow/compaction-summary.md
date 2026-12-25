@@ -10,7 +10,7 @@ Keep each item below in the summary. Write `none` for an item with nothing to ke
   For `implement` and `fix-findings`, keep each parallel-batch directory's exact absolute path until its cleanup completes.
 - **Task folder.** Give its absolute path and the task files the session read or changed.
 - **Running work.** For each sub-agent and background command, give its purpose, its ID or output file, and what the session does with its result.
-- **Open questions.** Keep each question's options, its recommendation or the reason none is supportable, whether the user was asked yet, and the work that waits on its answer.
+- **Open questions.** Keep each question with its options, its recommendation or the reason none is supportable, whether the user was asked yet, and the work that waits on its answer.
 - **Reviews and findings.** Name each triage and review, oldest first, so skills find the latest. From each source, clean reviews included, copy whatever a skill or final report can still use, printed or not, including:
   - the **Reviewed**, **Evidence**, **Review pass** and **Divergence** lines
   - the base tip SHA, fork status, and any pathspecs with their file list
