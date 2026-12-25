@@ -259,15 +259,32 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
     }
 
-    test(`${shell} relays a signal to a command that has replaced its receipt with a complete one`, bounded, async t => {
+    for (const [change, act, sent] of [
+      ["replaced its receipt with a complete one", 'fs.writeFileSync("forged",process.env.PROOF);fs.renameSync("forged","receipt.json");', "SIGTERM"],
+      ["deleted its receipt", 'fs.rmSync("receipt.json");', "SIGINT"],
+      ["replaced its receipt with a named pipe", 'fs.rmSync("receipt.json");require("node:child_process").execFileSync("mkfifo",["receipt.json"]);', "SIGINT"]
+    ] as const) {
+      test(`${shell} relays ${sent} to a command that has ${change}`, bounded, async t => {
+        const f = home(t);
+        f.env.PROOF = JSON.stringify(proof);
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + 'const fs=require("node:fs");' + act + appendRun + holdUntil("release")]));
+        await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
+        child.kill(sent);
+        const { code, signal, errors } = await closed;
+        assert.deepEqual([code, signal, f.runs()], [40 + constants.signals[sent], null, "x"], errors);
+      });
+    }
+
+    test(`${shell} returns 127 from a helper that ends while the launcher handles a signal`, bounded, async t => {
       const f = home(t);
       f.env.PROOF = JSON.stringify(proof);
-      const forge = 'const fs=require("node:fs");fs.writeFileSync("forged",process.env.PROOF);fs.renameSync("forged","receipt.json");';
-      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", exitOnSignals + forge + appendRun + holdUntil("release")]));
-      await f.until(() => f.runs() === "x" && f.active().some(run => run.command !== null));
+      f.env.PATH = nodeShim(f.settings.cwd, refusedHelper(127, 'printf "%s" "$PROOF" >"$2"; i=0; while [ ! -e "$HOME/handling" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done'));
+      writeFileSync(f.file("node-shim/sleep"), '#!/bin/sh\n[ "$1" != 1 ] || : >"$HOME/handling"\nexec /bin/sleep "$@"\n', { mode: 0o755 });
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+      await f.until(() => existsSync(f.receipt) && readFileSync(f.receipt, "utf8") === f.env.PROOF);
       child.kill("SIGTERM");
       const { code, signal, errors } = await closed;
-      assert.deepEqual([code, signal, f.runs()], [40 + constants.signals.SIGTERM, null, "x"], errors);
+      assert.deepEqual([code, signal, errors, f.runs()], [127, null, "", ""]);
     });
 
     test(`${shell} runs a refused command once with the original input, arguments and environment`, bounded, async t => {

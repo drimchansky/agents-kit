@@ -56,21 +56,23 @@ heavy_launch_queue() {
 }
 
 heavy_launch_deliver() {
-  set -C
-  if { true >"$heavy_launch_receipt"; } 2>/dev/null || [ ! -e "$heavy_launch_receipt" ]; then
-    heavy_launch_claimed=1
-    heavy_launch_received=TERM
+  if [ -f "$heavy_launch_receipt" ]; then
+    IFS= read -r heavy_launch_record 2>/dev/null <"$heavy_launch_receipt"
+    case $heavy_launch_record in
+      *'"complete":true'*) sleep 1 ;;
+    esac
+  elif [ ! -e "$heavy_launch_receipt" ]; then
+    set -C
+    if { true >"$heavy_launch_receipt"; } 2>/dev/null || [ ! -e "$heavy_launch_receipt" ]; then heavy_launch_claimed=1; fi
+    set +C
   fi
-  set +C
-  IFS= read -r heavy_launch_record 2>/dev/null <"$heavy_launch_receipt"
-  case $heavy_launch_record in
-    *'"complete":true'*) sleep 1 ;;
-  esac
   kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null
+  [ -z "$heavy_launch_claimed" ] || kill -s TERM "$heavy_launch_helper" 2>/dev/null
 }
 
 heavy_launch_relay() {
   heavy_launch_interrupted=1
+  [ -z "$heavy_launch_helper" ] || kill -0 "$heavy_launch_helper" 2>/dev/null || heavy_launch_gone=1
   [ -z "$heavy_launch_received" ] || return
   heavy_launch_received=$1
   heavy_launch_cancelled=$2
@@ -81,11 +83,9 @@ heavy_launch_collect() {
   heavy_launch_status=127
   while :; do
     heavy_launch_interrupted=
-    heavy_launch_unreaped=
-    if kill -0 "$heavy_launch_helper" 2>/dev/null; then heavy_launch_unreaped=1; fi
     wait "$heavy_launch_helper" 2>/dev/null
     heavy_launch_code=$?
-    if [ -n "$heavy_launch_unreaped" ] || [ "$heavy_launch_code" != 127 ]; then heavy_launch_status=$heavy_launch_code; fi
+    if [ -z "$heavy_launch_gone" ] || [ "$heavy_launch_code" != 127 ]; then heavy_launch_status=$heavy_launch_code; fi
     [ -n "$heavy_launch_interrupted" ] || return 0
   done
 }
@@ -160,6 +160,7 @@ eval "set -- $heavy_launch_logs -- \"\$@\""
 heavy_launch_helper=
 heavy_launch_received=
 heavy_launch_claimed=
+heavy_launch_gone=
 trap 'heavy_launch_relay INT 130' INT
 trap 'heavy_launch_relay TERM 143' TERM
 trap 'heavy_launch_relay HUP 129' HUP
