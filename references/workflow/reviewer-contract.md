@@ -20,7 +20,7 @@ Supply the object by identity, not pasted text:
 - One absolute effective root, possibly a worktree.
 - One scratch directory for this reviewer under `./agent-scratch.md` § *Assignment*: an absolute path, or `none (<reason>)` when creation fails.
 - The manual silence-watch command `node <kit-root>/scripts/silence-watch.ts` or `none (<reason>)`. Apply [Shell commands](./delegated-waiting.md#shell-commands) to background checks. On Claude Code, arm the [manual watch](./delegated-waiting.md#manual-watch) as [managed checks](./delegated-waiting.md#managed-background-checks) direct.
-- PR context and every extracted URL.
+- PR context, every extracted URL and the needed private sources.
 - Absolute paths under the install root (`./reviewer-session.md` § *Adapter defaults*) for `../engineering/review.md`, its per-surface checklists, CORE_RULES, and `../engineering/rules.md`.
 - User context/constraints verbatim or `none`; host Review Focus verbatim; verification-scripts instruction.
 - Only a sliced review adds these four lines to the whole object's packet:
@@ -41,7 +41,8 @@ The reviewer:
 
     Preserve `LC_ALL=C` and `--full-name`; digest mismatch hard-stops settlement.
 - Runs commands at that root, without inferring another from adapter or shell.
-- Fetches links and reports inaccessible context; loads triggered checklists.
+- Follows `../engineering/review.md` § *Linked sources*; loads triggered checklists.
+- Searches no disk outside the install root, package caches and the packet's paths, because another clone can hold a different version.
 - On an unsliced review, builds the change map and searches blast radius for every modified export.
 - On a slice packet, examines the assigned files and uses the supplied whole-object map to read related changes in other slices. Searches the whole tree for callers of each export the slice modifies, including callers of its old name after a rename or removal. Reports defects this search or the related reads uncover, citing the affected file even when it belongs to another slice.
 - On a `pr` object, reads diff hunks and line ranges where they answer the question, not whole files, so a large slice fits in context.
@@ -67,7 +68,7 @@ Return evidence only, without final verdict or audience-facing artifact. Include
 - `Identity`: whole-object identity resolved at the effective root, plus `<prev-head>` under a `delta:` packet. On a slice packet, also echo the exact `slice:` and `slice pass:` lines.
 - `Verification scripts`: every launched script and outcome, with failures/warnings merged into Findings. Name unexposed scripts as skipped. A packet's skip instruction returns `skipped (<the packet's reason>)`, not None.
 - `Divergence`: all mismatches and uncertainties about reviewed paths and check inputs (`../engineering/review.md` § *Verification Scripts*). Keep affected failures and reproductions here, excluded from Findings.
-- `Inaccessible context`: each unfetched URL and reason, with no invented content.
+- `Inaccessible context`: each needed source you lacked, by URL or key if known, with the reason and nothing invented.
 - `Change map`: for a branch or range, group files by intent and identify affected behavior for the session's risk assessment (`../engineering/review.md` § *Risk*). For a slice, cover only its assigned files. For a path set, group by concern.
 - `Earlier findings`: one entry per packet `earlier findings:` item, by its number. `fixed` cites the file:line that fixes it. `still present` gives its current file:line, a one-line excerpt and, for an outside report, its current severity. `not reproduced (<reason>)` marks an outside report the code cannot settle. `not a defect` cites the file:line evidence at the head showing the finding's claim never held. For a finding that cites the base tip's changes, the mark also cites `git diff <merge-base> <base-tip>` and shows the claim never held with those changes applied.
 - `Safety blocked`: None for completed passes, including denied checks. Otherwise give only the host's exact error code/message and completed evidence elsewhere. Substantive-field requirements are waived for these blocked returns.

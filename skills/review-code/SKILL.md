@@ -13,7 +13,7 @@ Review the object Setup resolves (the current branch's diff against its base wit
 
 ## Flags
 
-- `-n N`: request N independent passes. Each pass assigns one reviewer to the entire unsliced object or one reviewer to each slice. Pool their returns into one findings list before assigning verdicts. Default 1, no ceiling. N is a positive whole integer; anything else stops the review with a question, and a count that reads as a stray digit is confirmed before launching. Only reviewer 1 runs the project's verification scripts, and none does on the PR form or a fork PR; every reviewer fetches the extracted links itself.
+- `-n N`: request N independent passes. Each pass assigns one reviewer to the entire unsliced object or one reviewer to each slice. Pool their returns into one findings list before assigning verdicts. Default 1, no ceiling. N is a positive whole integer; anything else stops the review with a question, and a count that reads as a stray digit is confirmed before launching. Only reviewer 1 runs the project's verification scripts, and none does on the PR form or a fork PR; every reviewer opens the links it needs itself.
   For a sliced review or `-n N` above 1, apply `./references/workflow/reviewer-fleet.md` at launch, intake, pooling, and Output. <!-- cold -->
 - `-x [N]`: cross-check. Launch N independent cold reviews of the same object on the cross-vendor engine and merge them before findings are finalized (`./references/workflow/probe-cross-check.md`; shape `./references/workflow/probe-shape-cold-review.md`; contract `./references/workflow/agent-fanout.md`; engine `./references/workflow/probe-engines-cross-vendor.md`). Off by default. `-x` without a count launches one, and N has no ceiling. A token directly after `-x` made only of decimal digits can be its count. Any other token, including `#<n>` or a PR URL, is not a count and goes on to object resolution. Before taking a digits token as the count, try it as a commit (`git rev-parse --verify <token>^{commit}`) and as a tracked path (`git ls-files --error-unmatch -- <token>`). When either succeeds, stop and ask whether the token is the count or the object; otherwise take it as the count. N is a positive whole integer; a count of zero stops the review with a question before anything launches, and a count that reads as a stray digit is confirmed before launching. The probes are read-only; their outcome is recorded on the `Cross-check:` line. <!-- cold -->
 - `-i`: delta review. The reviewer reads only the commits after the head of your latest published review whose coverage chain is intact (`./references/workflow/review-delta.md`). The object, its identity, and its PR context stay whole. Off by default. Only the no-argument branch and the PR form take it. When that file's § *Full-review reasons* gives a reason, the run is a full review naming it.
@@ -81,10 +81,11 @@ Give each probe its own assigned scratch directory (`./references/workflow/agent
 
 - Read the object's own commit messages (`merge-base(a, b)..b` on a range).
 - On the no-argument object, and on a range whose `b` is the current branch's HEAD, check for an open PR with `gh pr view --json number,title,body,state,url,comments,reviews,baseRefName,headRefOid,isCrossRepository`, taking the result as PR context only when `state` is `OPEN`. The fork rules for scripts, reproductions, instruction files and `-x` read `isCrossRepository` from a result in any state. It runs on no other range. With supplied loop context, target its number and apply the supplied-context guards above. Without that context, missing `gh` or a non-GitHub remote skips the lookup, and a repository with no remote completes it with no PR. When `gh pr view` reports no pull request for the branch, read fork status at the reviewed head per `./references/workflow/pr-lookup.md` § *Fork status at a head SHA*. That read supplies no PR context.
-- On the PR form, use the read from **Resolve the PR** as PR context. That step stops the review unless the PR is `OPEN`.
+- On the PR form, use the read from **Resolve the PR** as PR context.
 - On the PR form, the PR's checks replace the project's verification scripts on both passes. The session reads them after the review, under **Read the PR's checks** below.
 - On a range with any other `b`, find the PR whose head is that SHA per `./references/workflow/pr-lookup.md`, naming `isCrossRepository` among its fields; this skill is its **no-stop consumer**: no match, no `gh`, or no remote means no PR context. Then read fork status at that SHA per `./references/workflow/pr-lookup.md` § *Fork status at a head SHA*. That read supplies no PR context.
-- If a PR exists: read its title, description, and review threads, and extract every URL from them. The URLs travel to the reviewer, which fetches them; the session fetches them only on the inline fallback.
+- If a PR exists: read its title, description, and review threads, and extract every URL from them.
+- Gather the private sources the review needs, as `./references/engineering/review.md` § *Linked sources* allows.
 - With no PR, proceed on the commits and the user's context. A path set has neither: its context is whatever the user gave.
 
 **Read earlier findings** (only with an open PR, on the no-argument and PR forms). Read the authenticated login with `gh api user --jq .login`, scoped with `GH_HOST=<host>` from the PR's URL. Read the review threads per `./references/workflow/review-delta.md` § *Earlier findings*, with `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*, asking for a path only under `-i`. Take the PR's `reviews` from the PR read this Setup already made. Before the launch, build the packet's `earlier findings:` list per `./references/workflow/review-delta.md` §§ *Outside reports* and *Earlier findings*.
@@ -108,7 +109,7 @@ Above 3,000 raw additions plus deletions, apply `./references/workflow/review-sl
 - the line `base tip: <sha>` in every reviewer's packet on a `pr` object, naming the base SHA Setup resolved, or on a range the SHA `a` resolved to (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - in every reviewer's packet, the line `earlier findings: <list | none>` once **Read earlier findings** has built it, and the line `delta: <prev-head>..<head-sha>` under a resolved delta (`./references/workflow/reviewer-contract.md` § *Launch packet*)
 - only on a sliced review, the four lines from `./references/workflow/reviewer-contract.md` § *Launch packet*: `slice: <s>/<S> — <name>`, `slice files: <normalized assignment paths, retaining rename endpoints for reads>`, `slice pass: <p>/<N>`, and `change map: <all slice IDs, names, files and counted per-file lines>`. Send the same whole change map to every reviewer.
-- the PR context Setup gathered and every extracted URL, or an explicit `none`
+- the PR context, URLs and private sources Setup gathered, or an explicit `none`
 - the line `reproduction: verify route only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/engineering/review.md` § *Verification Scripts*)
 - the line `instruction files: merge-base only — fork PR` in every reviewer's packet when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`./references/workflow/reviewer-contract.md` § *Posture*)
 - the line `git commands: PR checkout rule` in every reviewer's packet on the PR form and with supplied `review-pr-loop` context (`./references/workflow/pr-checkout.md` § *PR checkout*)
@@ -157,10 +158,7 @@ Build the change map:
 - If the diff bundles refactoring with feature work or bug fixes, flag "separate the refactor", except refactors required to enable the feature.
 - On a `paths` object the map is the reviewed files grouped by concern, with the blast-radius search unchanged; the two split findings do not arise.
 
-Read the links Setup extracted:
-
-- Fetch every extracted link concurrently (WebFetch, `gh issue view` / `gh pr view`), or one native probe batching the retrieval per `./references/workflow/agent-fanout.md`, and merge what comes back into the review context. <!-- cold -->
-- Record a link that cannot be accessed under **Inaccessible context** with the URL and reason. Do not fabricate what is behind it.
+Read links under `./references/engineering/review.md` § *Linked sources*.
 
 Launch verification scripts per `./references/engineering/review.md` § *Verification Scripts*, always, unless the caller substitutes its own evidence, the PR form's checks stand in for them, or a Setup PR lookup returned a fork PR (`isCrossRepository` true, any state): as soon as the reviewed set is determined, start them over it and review while they run; failures and warnings land as findings before output.
 `./references/workflow/agent-fanout.md` fixes the route a candidate raised there settles by. <!-- cold -->
@@ -195,7 +193,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
 - **Divergence:** combine the reviewers' and session's records per `./references/engineering/review.md` § *Verification Scripts*, including any uncertainty. Include Setup's index-versus-head record on a `paths` object. On the PR form it is `None` under `./references/workflow/pr-checkout.md` § *PR checkout*.
 - **Cross-check** (only with `-x`): the `Cross-check:` outcome line per `./references/workflow/probe-cross-check.md`, with its coverage segment above one probe. <!-- cold -->
 - **Improvements** (optional): non-blocking suggestions; on a delegated pass the return's `Improvements`, passed through.
-- **Inaccessible context** (only if any): links that could not be fetched, with URL and reason, and which findings might shift with that context. Include any failed read that left outside reports and your earlier findings unchecked.
+- **Inaccessible context** (only if any): what `./references/workflow/reviewer-contract.md` § *The return* defines, Setup's own reads included, and which findings, **Still open** ones too, might shift in a new `/review-code` run that names the source. Include any failed read that left outside reports and your earlier findings unchecked.
 
 End with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
