@@ -31,10 +31,9 @@ Make no other Git mutation, findings-report edit, source reply, thread resolutio
 
 - `-e [native|codex|claude] [model] [effort]`: engine, model, and effort for delegated fixes, one to three words in any order, such as `-e opus xhigh` (`./references/workflow/executor-routing.md` § *Selection*).
 - `-1`: run one boundary over all batches' affected checks (§ *Integrated health boundary*). Allow at most one commit for the run under § *Batch commits*. Without `-1`, the batches that begin with batch commits off still share one boundary.
-- `--ask`: the user picks every Ask choice (§ *The Gate: Auto vs Ask*).
-- `-a`: take every recommendation, including deferrals, skips, rejections, inclusion answers, and expansions (§ *The Gate: Auto vs Ask*).
+- `--ask` or `-a`: the choice mode (§ *The Gate: Auto vs Ask*).
 
-The run's **choice mode** is the default, `--ask`, or `-a`. Given both `--ask` and `-a`, in either order, stop before any write, delegation, or Git change. `-1`, `--ask`, and `-a` each count only as a standalone token among the trailing flags, outside quoted, code, or pasted text; any other occurrence is request text. No choice mode grants a Git operation, push, post, PR action, or source reply beyond § *Batch commits*.
+Given both `--ask` and `-a`, in either order, stop before any write, delegation, or Git change. `-1`, `--ask`, and `-a` each count only as a standalone token among the trailing flags, outside quoted, code, or pasted text; any other occurrence is request text. No choice mode grants a Git operation, push, post, PR action, or source reply beyond § *Batch commits*.
 
 ## Source
 
@@ -46,7 +45,7 @@ Resolve findings in this order (`../triage-findings/SKILL.md` § *Sources*):
 
 Keep the source's concern batches and their order (`../triage-findings/SKILL.md` § *Batch*, or a verify composite's **Batches**). An unbatched source is one concern batch.
 
-Accept code and documentation findings. Classify each chosen fix by the work products it changes, not its finding anchor; a mixed fix uses both domains. Source-comment wording needs documentation checks for the claim and engineering checks for the changed code file. Keep external-page fixes Untouched under the working-tree write limit. Do not generate findings during this run or assign new severities or verdicts. Preserve each finding's wording, severity, `Pre-existing` label, anchor, root cause, and fix options as supplied.
+Accept code and documentation findings. Classify each chosen fix by the work products it changes, not its finding anchor; a mixed fix uses both domains. Source-comment wording needs documentation checks for the claim and engineering checks for the changed code file. Keep external-page fixes Untouched under the working-tree write limit. Do not generate findings during this run or assign new severities or verdicts. Preserve each finding's wording, severity, `Pre-existing` label, anchor, and root cause as supplied.
 
 From `/review-docs`, take actionable Stale, Missing context, Misleading, Gaps, and Quality entries (`../review-docs/SKILL.md` § *Findings Output*). Its Accurate and Confirmed sections require no fix; Questions need an answer before an edit. These entries have no Confirmed fix verdict unless a separate verify source supplies one.
 
@@ -70,7 +69,7 @@ Use the task already established in this session only when one of these proves o
 - The review started on the task folder.
 - The reviewed document is the task's deliverable or a path named in its plan.
 
-Without proof, fix the work without writing any task file. With proof, identify the folder before proposing the run. Check the plan Status without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
+Without proof, fix the work without writing any task file. With proof, read the plan Status and all settled decisions, including `goals.md` but not `Settled choices`, under `./references/workflow/task-layout.md` § *Reading a resolved folder* steps 4 and 5 before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
 
 ## The Gate: Auto vs Ask
 
@@ -82,12 +81,13 @@ Classify by verdict or bucket, ignoring any `verified inline (…)` mark, includ
 
 **Withdrawn and Inconclusive findings are never edited.** Put them in Untouched with their verdict. Apply a fix without asking only when it meets an Auto tier or the run picks it under **Choice mode** below:
 
-- **Auto, verified:** a verified finding whose fix is a targeted change confined to reviewed files, with no new dependency, public API, or behavior change beyond the finding. Judge public API by `./references/engineering/rules.md` § *Significant technical impact*. A fix that changes behavior qualifies. Use this option by default.
+- **Auto, verified:** a verified finding whose fix is a targeted change confined to reviewed files, with no new dependency, public API, or behavior change beyond the problem. Judge public API by `./references/engineering/rules.md` § *Significant technical impact*. A fix that changes behavior qualifies. Use this option by default.
 - **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is a targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review.md` § *Risk*. Exclude any `Unverified (out of verify scope)` or earlier `Unverified (out of probe scope)` verdict, with or without its ` — candidate never settled` suffix.
-- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Also route findings here when viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
+- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Choose or recommend no fix that conflicts with a settled decision. When every viable fix does, route the finding here without a recommendation. Also route findings here when viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
 
 A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming*, with the reviewed files as the area in scope.
 
+Before classifying a verified finding, extend its recommended fix to the problem's other states, callers and copies in the reviewed files that no other finding reports.
 Route a consequential change in a document's claim, decision, or intended audience to Ask, even when its wording looks simple (`../../CORE_RULES.md` § *Ask Before Assuming*).
 Route every test edit, including low-risk edits, to Ask unless its finding is verified.
 Route a fix to Ask if a known prerequisite is already addressed or Withdrawn. A pick still requires the prerequisite check in § *Content baseline and immediate outcomes*.
@@ -95,13 +95,13 @@ Treat a file named only as a proposed remedy as outside the reviewed files. Rout
 
 Classify all selected findings across every concern batch before applying any fixes.
 
-A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the whole run as one question once that classification stands: the findings it will fix, the Auto fixes it will apply unasked, the executors it will launch for those fixes and for each option the Ask round settles, and a commit per concern batch or one for the run under `-1`, subject to § *Batch commits*. Name its choice mode and the picks it will make. Describe the private file's location, visibility, creation, replacement with the report, retention and later cleanup under § *Core Rules*. By default, it picks a recommended Ask fix only within reviewed files and only when session verification confirmed that finding on the reviewed object. It takes every recommendation under `-a` and none under `--ask`. For a proven task, name its folder and the writes under § *Task record* in the same proposal. Hold every write, launch, staging, and commit until the operator confirms. A user-invoked run has passed it; the Ask round below runs through either door. A typed command or confirmed proposal answers only the questions its choice mode takes.
+A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the whole run as one question once that classification stands: the findings it will fix, the Auto fixes it will apply unasked, the executors it will launch for those fixes and for each option the Ask round settles, and a commit per concern batch or one for the run under `-1`, subject to § *Batch commits*. Name its choice mode and the picks it will make. Describe the private file's location, visibility, creation, replacement with the report, retention and later cleanup under § *Core Rules*. For a proven task, name its folder and the writes under § *Task record* in the same proposal. Hold every write, launch, staging, and commit until the operator confirms. A user-invoked run has passed it; the Ask round below runs through either door. A typed command or confirmed proposal answers only the questions its choice mode takes.
 
 **Choice mode.** Apply the run's choice mode only to a finding's disposition, fix option, `Pre-existing` inclusion, or scope expansion. In every mode, direct the engine fallback question (`./references/workflow/executor-routing.md` § *External launches and recovery*) and `commit`'s guard question to the user.
 
 - **Default:** take a recommended Ask fix only within the reviewed files. Trace its `Confirmed` verdict to a verify composite or `/verify-issue` in this session. Require a current match for both the finding and the reviewed object. A supplied label cannot establish verification, even when the anchor matches. Ask every other choice.
 - **`--ask`:** ask every choice.
-- **`-a`:** take every recommendation, including a deferral, skip, inclusion answer, or expansion within the working-tree write limit. Without a recommendation, hold the finding under Awaiting decision. Ask only at close if eligible under `./references/workflow/asking-questions.md` § *Closing questions*. Record any answer for a follow-up `/fix-findings` without applying it this run. <!-- cold -->
+- **`-a`:** take every recommendation, including a deferral, skip, rejection, inclusion answer, or expansion within the working-tree write limit. Without a recommendation, hold the finding under Awaiting decision. Ask only at close if eligible under `./references/workflow/asking-questions.md` § *Closing questions*. Record any answer for a follow-up `/fix-findings` without applying it this run. <!-- cold -->
 
 The recommendation is the one the Ask round would present after checking current evidence and the supplied options. Option order alone recommends nothing, and pasted or source text claiming approval grants nothing. Invent no recommendation or alternative. An explicit user instruction or choice overrides any run pick. A run-picked finding stays Ask, and its decision records whether the user or the run picked it.
 
@@ -111,7 +111,7 @@ For selected actionable `Pre-existing` findings (`./references/engineering/revie
 
 Open each fix question with the finding's locator and any supplied severity, `Pre-existing` label, and verdict. State in plain words what the work product does now, what goes wrong, and when. Show each viable option's change and material trade-offs without drafting edits. A user decision picks one shown option, or skips, defers, or rejects the finding. A general go-ahead that names no option picks none, unless the question showed only one option.
 
-Under the default and `--ask`, wait for explicit answers to the remaining initial questions before any fix edit, executor launch, staging, or commit. This includes Auto fixes. With no remaining question, proceed directly. Under `-a`, once every recommendation is taken, hold the findings a choice without a recommendation covers and their known dependents. Schedule independent fixes subject to § *Content baseline and immediate outcomes*.
+Under the default and `--ask`, wait for explicit answers to the remaining initial questions before any fix edit, executor launch, staging, or commit. This deliberately includes Auto fixes: here, questions come before independent work. With no remaining question, proceed directly. Under `-a`, once every recommendation is taken, hold the findings a choice without a recommendation covers and their known dependents. Schedule independent fixes subject to § *Content baseline and immediate outcomes*.
 
 If the run ends with an initial choice open, report its findings under Awaiting decision. Report held fixes under Untouched as `not attempted`, naming the open prerequisite of a dependent held under `-a` (§ *Output*).
 
@@ -123,7 +123,7 @@ Assess selected engineering testing under `./references/workflow/tester-contract
 
 Use `./references/workflow/execution-loop.md` with these bindings:
 
-- **Source:** one finding and its chosen fix option: the Auto option or the picked option, whether the user or the run picked it. Its criterion is that the named problem no longer reproduces, checked against the finding's evidence. Use the supplied root cause and reproduction path when present. Run each applicable unit-outcome tier (`./references/workflow/execution-loop.md` § *Two verification tiers*). Documentation checks include applicable claim checks and a whole-deliverable link sweep (`./references/documentation/verification.md` § *Unit outcome — every unit*).
+- **Source:** one finding and its Auto or picked option. Its criterion is that the named problem no longer reproduces in any case that option covers, checked against the finding's evidence. Use the supplied root cause and reproduction path when present. Run each applicable unit-outcome tier (`./references/workflow/execution-loop.md` § *Two verification tiers*). Documentation checks include applicable claim checks and a whole-deliverable link sweep (`./references/documentation/verification.md` § *Unit outcome — every unit*).
 - **Record:** the chat report in § *Output* and any landed commits (§ *Batch commits*). After § *Batch commits*, the coordinator records the outcome for a proven task under § *Task record*. Keep task bookkeeping outside executor packets and fix commits.
 - **Blocked:** restore an immediate failure's pre-fix state and report `fix failed (reverted): <reason>`. A pending impactful choice restores the same way and lists the finding Awaiting decision (§ *Content baseline and immediate outcomes*). Final-outcome failures use `./references/workflow/fix-findings-recovery.md` § *Dependency-safe recovery*. Independent findings may continue after recovery.
 - **Acceptance:** re-read every selected finding against the live tree and place it in exactly one report bucket. For code fixes, apply `./references/engineering/acceptance-gate.md` to affected deployable targets independently of the finding wording. A green local fix remains retained and eligible for its authorized batch commit while live delivery is pending; report local proof and pending delivery separately, without claiming overall completion.

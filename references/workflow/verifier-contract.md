@@ -30,6 +30,7 @@ Use the packet's source and read instructions:
 Trace the reported inputs through the target code. Inspect recent Git history and existing scenario tests. Establish each conclusion from the traced path, code, specification, or test in this codebase. Intuition, prior experience, and presumed misconfiguration cannot establish a verdict.
 
 - For logic bugs, trace relevant boundaries including null, empty, and zero.
+- For lock claims, apply `../engineering/backend.md` § *Concurrency*.
 - For type errors, compare declared types with runtime behavior. Where execution is permitted and the project exposes it, run the typecheck (such as `tsc --noEmit`).
 - For runtime errors, locate the error and its triggering conditions.
 - For behavioral issues, establish intent from comments, commits, or feature flags.
