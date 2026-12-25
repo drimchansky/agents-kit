@@ -4919,6 +4919,24 @@ test("supplement without exclusions covers Git state, a FIFO and a socket", asyn
   );
 });
 
+test("verify exits 2 when a file takes only part of its change list", async () => {
+  const { dir, tree, manifest, supplement, verify } = await supplementCase();
+  for (let index = 0; index < 100; index++) write(join(tree, "node_modules", "dep", `added-${index}.js`), "");
+  const { stdout } = await verify(1);
+  const file = join(dir, "changes");
+  const cut = await exec(
+    "bash",
+    [
+      "--norc", "-c", 'ulimit -f 1; "$@" >"$0"', file,
+      process.execPath, SCRIPT, "verify", tree, "--baseline", manifest, "--supplement", supplement,
+    ],
+    { env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" }, encoding: "utf8", timeout: 60_000 },
+  );
+  assert.strictEqual(cut.status, 2, cut.stderr);
+  assert.match(cut.stderr, /^worktree-merge failed: EFBIG: /);
+  assert.strictEqual(readFileSync(file, "utf8"), stdout.slice(0, 1024));
+});
+
 test("verify refuses a manifest whose bytes changed while its content did not", async () => {
   const { manifest, verify } = await supplementCase();
   writeFileSync(manifest, `${readFileSync(manifest, "utf8")}\n`);

@@ -26,6 +26,7 @@ import {
   symlinkSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
@@ -663,6 +664,15 @@ function leadsOnlyToExclusions(path: string, entries: Record<string, OmittedEntr
   return leads(path) && Object.keys(entries).every((other) => !other.startsWith(`${path}/`) || leads(other));
 }
 
+function writeWhole(text: string): void {
+  if (!fstatSync(1).isFile()) {
+    process.stdout.write(text);
+    return;
+  }
+  const bytes = Buffer.from(text);
+  for (let written = 0; written < bytes.length;) written += writeSync(1, bytes, written);
+}
+
 function cmdVerify(tree: string, manifestFile: string, supplementFile: string): string[] {
   const root = canonical(tree);
   const { manifest, digest } = readManifestOf(root, manifestFile);
@@ -679,7 +689,7 @@ function cmdVerify(tree: string, manifestFile: string, supplementFile: string): 
   );
   if (changes.length > 0) {
     const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
-    process.stdout.write(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
+    writeWhole(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
     decided(`paths the manifest omits changed since ${resolve(supplementFile)}: ${changes.length}`);
   }
   return ["delta 0", `paths ${Object.keys(current).length} · matches ${resolve(supplementFile)}`];
