@@ -1687,6 +1687,20 @@ describe("concurrent", { concurrency: 18 }, () => {
     });
   }
 
+  test("a run whose process listing fails says it skipped the nested check, then runs its command", bounded, async t => {
+    const f = fixture(t);
+    f.options.env.NODE_OPTIONS = "--import=data:text/javascript," + encodeURIComponent(`
+      import children from "node:child_process";
+      import { syncBuiltinESMExports } from "node:module";
+      const { spawnSync } = children;
+      children.spawnSync = (file, ...rest) => file === "/bin/ps" ? { status: 1, stdout: "" } : spawnSync(file, ...rest);
+      syncBuiltinESMExports();
+    `);
+    const result = await f.run(process.execPath, "-e", append, f.marker);
+    assert.deepEqual([result.status, result.stderr.toString()], [0, "heavy-run nested check skipped: process listing failed or took over one second\n"]);
+    assert.equal(readFileSync(f.marker, "utf8"), "x");
+  });
+
   test("a run whose ancestor reuses the PID of a stored runner joins the queue", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");

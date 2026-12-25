@@ -1231,7 +1231,11 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   let finish: Time | null = null;
   try {
     mkdirSync(dir(), { mode: 0o700, recursive: true });
-    const origin = callerWithAncestors() ?? { caller: identity(process.pid), lineage: [] };
+    let origin = callerWithAncestors();
+    if (!origin) {
+      warn("heavy-run nested check skipped: process listing failed or took over one second");
+      origin = { caller: identity(process.pid), lineage: [] };
+    }
     await admit({ id, label, ...origin }, timing, control.signal, () => { joined = true; });
     control.signal.throwIfAborted();
     ({ result, cleaned, group, command, started, finish } = await launch(id, argv, { cancellation: control.signal, barrier, nodeOptions, logs }));
