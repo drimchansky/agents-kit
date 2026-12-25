@@ -99,7 +99,7 @@ Announce pass `i` as one progress line: `🔵 In progress: review pass <i>/10 on
 
    Whenever **Decide** judges a full review, also list the login's earlier findings that are still present and that the condition covers, except CI entries and those the review kept. List the review's own findings first, because a failed read stops the loop.
 
-   **New reports.** Before an approval, read the outside reports and the login's earlier findings again (`./references/workflow/review-delta.md` §§ *Outside reports* and *Earlier findings*), because one can arrive after the review's read. Settle each new one, doing the reviewer's checks yourself. Select each that those sections do not drop, and name it in a progress line. When a read fails here, stop the loop as in **Dedupe**.
+   **New reports.** Before a clean verdict, which is an approval (including the own-PR fallback) or a high-risk COMMENT, read the outside reports and the login's earlier findings again (`./references/workflow/review-delta.md` §§ *Outside reports* and *Earlier findings*), because one can arrive after the review's read. Settle only those this pass has not checked, doing the reviewer's checks yourself. Select each that those sections do not drop, and name it in a progress line. When a read fails here, stop the loop as in **Dedupe**.
 
    Apply `./references/engineering/review.md` § *Approval Bar* before dedupe. Code and CI are clear only with no original Critical/Major entries and a nonempty, known CI snapshot containing only `pass` or `skipping`. While a stricter term of the run's approval condition is unmet, code and CI are not clear either. Send a nonempty batch to **Dedupe**. With an empty batch, go to **Publish** with three empty tiers if clear, otherwise **Continue**.
 
