@@ -1,7 +1,7 @@
 ---
 name: prepare-pr
-description: Use when asked to get your own PR ready to merge or review. Repeats rebase, push, verified review and fixes until nothing blocks, at most five times. Then rewrites the description and reports readiness. Opens a missing PR as a draft. Never merges.
-argument-hint: '[-n N (review passes, default 2)] [-x [N] (cross-vendor reviews)] [--ask | -a (as in fix-findings)]'
+description: Use when asked to get your own PR ready to merge or review. Repeats rebase, push, verified review and fixes until nothing blocks, up to five times. Then rewrites the description and reports readiness. Opens a missing PR as a draft. Never merges.
+argument-hint: '[-n N (passes, default 2)] [-x [N] (cross-vendor reviews)] [--ask | -a (as in fix-findings)]'
 ---
 
 ## Core Rules
@@ -13,26 +13,26 @@ argument-hint: '[-n N (review passes, default 2)] [-x [N] (cross-vendor reviews)
 
 ## Setup
 
-The typed command, or a proposal naming these, authorizes rebasing the checked-out branch, pushing it (by force after a rebase), opening its draft PR, searching task folders for its task, replacing the PR's title and description, and each `fix-findings` run with its agents, testers, temporary worktrees, commits, any fix-forward, private choice history and task notes. Stop on the default branch, another author's PR or uncommitted changes.
+The typed command, or a proposal naming these, authorizes rebasing the checked-out branch, pushing it (by force after a rebase), opening its draft PR, searching task folders for its task, replacing the PR's title and description, and each `fix-findings` run with its agents, testers, temporary worktrees, commits, any fix-forward, private choice history, its cleanup and task notes. Stop on the default branch, another author's PR or uncommitted changes.
 
 ## Loop
 
-When a step stops early, go to Finish.
+If a step stops early, go to Finish.
 
-1. **Sync.** Fetch the PR's base (the default branch without a PR). If the branch is behind, run `../rebase/SKILL.md`. Push. After a rebase, use `--force-with-lease=<branch>:<sha>`, `<sha>` being the remote tip the branch contained before it, so it cannot drop others' commits. With no open PR, open a draft (`../../CORE_RULES.md` § *Workflow*).
+1. **Sync.** Run `../rebase/SKILL.md` onto the PR's fetched base (the default branch without a PR). Push. After a rebase, use `--force-with-lease=<branch>:<sha>`, `<sha>` being the remote tip the branch contained before it, to keep others' commits. With no open PR, open a draft (`../../CORE_RULES.md` § *Workflow*).
 2. **Review.** Run `../review-code-triage-verify/SKILL.md` without a PR argument, with `-n` (default 2) and any `-x`.
 3. **Decide.** Print its **Rounds** line. A finding blocks when it is Critical or Major, or a Minor marked `cited by N/N` (none at `-n 1`). Withdrawn findings, `Pre-existing` ones and those the user declined in this run never block.
    - Go to Finish when nothing blocks, or after the fifth review, because no review would check its fixes.
-   - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left nothing uncommitted, and settled a blocker by a fix or the user's decline. Otherwise go to Finish.
+   - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left no fix uncommitted, and settled a blocker by a fix or the user's decline, else go to Finish.
 
 ## Finish
 
-Push landed fixes unless a rebase is paused. Then run `../update-pr-description/SKILL.md` on `#<n>`. If the review finished and nothing blocks, run `gh pr checks <n> --watch` in the background for up to 30 minutes, because an unapproved check never ends. Then read the checks per `./references/engineering/review.md` § *Verification Scripts*.
+Push landed fixes unless a rebase is paused. Then run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, run `gh pr checks <n> --watch` for up to 30 minutes per `./references/workflow/delegated-waiting.md`, because an unapproved check never ends. Then read the checks per `./references/engineering/review.md` § *Verification Scripts*.
 
 ## Output
 
-- **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Ready to merge`, or `Not ready` if `BLOCKED`. Say when no check ran.
+- **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Not ready` if `BLOCKED`, else `Ready to merge`. Say if no check ran.
 - **Rounds:** one line per review: head, counts by severity, blockers.
 - **Open:** remaining and declined findings, choices the run picked, and uncommitted or unpushed work.
 
-Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what the last review's and each fix run's would. For a ready draft, **Next** gives `gh pr ready <n>`.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from the last review's and each fix run's. For a ready draft, **Next** gives `gh pr ready <n>`.

@@ -53,7 +53,7 @@ A modal flag modifies one phase; scattered conditionals suggest a misclassified 
 - `review-sessions` — index a period's conversations, scout all of them, deep-read the marked ones, read GitHub review misses after a yes, then report. Its phases launch native probes and invoke no sibling skill. This composite has no base skill.
 - `decompose-task` — propose ordered sibling parts from an approved source; after confirmation, materialize each through `prepare-ticket` and seeded `CONTEXT.md`.
 - `review-pr-loop` — review a PR, publish available findings before waiting for checks, then watch its head for up to 10 passes. Stop on PR closure or a clean submission, including a high-risk COMMENT. Each pass displays progress, provenance, risk, and each submission or its absence and reason. The loop's gate authorizes publication and the loop pins `publish-pr-review`'s selection. PR checks replace verification scripts. Head checks supervise the review phase under § *The rule*.
-- `prepare-pr` — rebase and push the author's branch, run a verified review, then fix, for up to five reviews. Stop when nothing blocks, when a fix run commits nothing or settles no blocker, or when a step stops early. Each round reports its head and blockers.
+- `prepare-pr` — rebase and push the author's branch, run a verified review, then fix, for up to five reviews. Stop when nothing blocks, when a fix run commits nothing, leaves a fix uncommitted or settles no blocker, or when a step stops early. Each round reports its head and blockers.
 
 Pass each phase's modal flags through unchanged, except the `review-code-triage-verify` settle override below.
 
