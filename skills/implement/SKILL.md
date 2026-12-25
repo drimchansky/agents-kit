@@ -44,7 +44,7 @@ A gate stop ends the run without a frame or edits. Close it with §5's Handoff b
 State each requested item and its verify criterion before implementation. The frame supplies both execution and acceptance contracts.
 
 - After the gate, read the task's `goals.md`, `ticket.md`, and `CONTEXT.md` when present. In `goals.md`, use only current goals under `## Goals`. Exclude `## Retired` (`./references/workflow/task-goals.md` § *The Goals File: Durable IDs, Cited by Step*). Frame each goal and ticket acceptance criterion the request covers as an item criterion, in its recorded wording. List each other one in the frame as outside this run's scope. <!-- cold -->
-  In §5, list under **Follow-ups** each outside goal or ticket acceptance criterion this run does not verify as met under `./references/workflow/execution-acceptance.md` § *Acceptance discipline*. Reading alone never counts as verification.
+  In §5's full report, list under **Follow-ups** each outside goal or ticket acceptance criterion this run does not verify as met under `./references/workflow/execution-acceptance.md` § *Acceptance discipline*. Reading alone never counts as verification.
   In `CONTEXT.md`, treat each `## Decisions` line, `## Not Doing (and Why)` entry, and `## MVP Scope` **Out:** bullet as a settled rule (`./references/workflow/context-schema.md`). <!-- cold -->
 - Optionally declare per-item file/directory surfaces when independent parallel work is plausible. Undeclared items run serially.
 - Keep the fix within the agreed area under `../../CORE_RULES.md` § *Ask Before Assuming*.
@@ -54,7 +54,7 @@ For engineering items, apply `./references/workflow/tester-contract.md` § *Coor
 
 ### 2. Ground Truth
 
-Establish target and authoritative sources under `./references/workflow/execution-loop.md` § *Ground truth before work* and the domain's execution.md recipe. Record framework sources and unresolved sourcing in §5.
+Establish target and authoritative sources under `./references/workflow/execution-loop.md` § *Ground truth before work* and the domain's execution.md recipe.
 
 ### 3. Run the Loop
 
@@ -75,7 +75,7 @@ Apply `./references/workflow/write-mode-posture.md` to every item. Before launch
 
 Before inline edits, apply `./references/workflow/executor-coordinator.md` § *Inline surface check* to the item's declared paths, otherwise its framed scope. Settle any widening under §1 and `./references/workflow/execution-recovery.md` § *Scope changes mid-execution* before outside edits.
 
-Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree. Record every item's placement under Executed.
+Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree.
 
 **Parallel batches.** Apply `./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*. Require declared, pairwise-disjoint surfaces and independent items; undeclared items remain serial. Merge in frame order. Bound a tail batch at §4; otherwise finish merges and required re-proofs before one boundary preceding dependent work. Do not run health per merged item. <!-- cold -->
 
@@ -91,7 +91,7 @@ In order: exercise the whole end-to-end outcome, run the integrated-health bound
 
 ### 5. Report
 
-Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before presenting* and domain checks on the full changed surface. Health must cover final unchanged bytes. For code, check shared/export consumers and cite framework grounding; stop or record ungrounded patterns under the domain's rules.
+Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before presenting* and domain checks on the full changed surface. Health must cover final unchanged bytes. For code, check shared/export consumers.
 
 For one obvious change, report only **Shipped**, **Verified**, and anything failed or pending, then the Handoff.
 
@@ -115,7 +115,7 @@ Close with the Handoff block (`./references/workflow/user-facing-messages.md` §
       In that case, also check the parent's Scope line for this child when present (`./references/workflow/task-store.md` § *Shared group context*). <!-- cold -->
       Count a goal or criterion §1 listed outside this run's scope as met only when this run verifies it under `./references/workflow/execution-acceptance.md` § *Acceptance discipline*. Reading alone never counts as verification.
       Name each outside goal or criterion counted as met with its verification evidence. Name every uncovered outcome, every unmet or unverified outside goal or criterion, and every goal or criterion that did not pass. If any uncovered, unmet, unverified, or failed item remains, omit the done record and end this sub-bullet.
-      For every task, check whether **Delivery** remains pending. For engineering tasks in a resolved Git repository, also check whether this run's changes are uncommitted or unmerged into the default branch. Apply the same check there to the work behind every counted outside goal or criterion.
+      For every task, check whether delivery remains pending. For engineering tasks in a resolved Git repository, also check whether this run's changes are uncommitted or unmerged into the default branch. Apply the same check there to the work behind every counted outside goal or criterion.
       If either check finds work pending, name the done record as waiting and say what remains. Say not to write it yet. Otherwise, name the done record `./references/workflow/task-siblings.md` accepts for a sibling without a plan. Say that tasks depending on it and the `start-group` brief count it unfinished until that record exists. Say that the user can write it, or `/start-group` from the user's statement when its parent folder holds `GROUP_CONTEXT.md`. Say that the finished task then stays in its parent folder rather than moving to Archive (`./references/workflow/task-siblings.md`). <!-- cold -->
 - **Next:** `/commit` once the changes are staged, `/review-code` over the branch once committed, or `/plan-task <follow-up>` when a follow-up needs a plan, carrying the follow-up as its argument so the command does not resolve the session's task.
     - After changing an existing task, name `/plan-task <task slug or path>` for the outside goals and ticket acceptance criteria **Know** names as open. That route replaces `/plan-task <follow-up>` for those entries and plans the existing task. Its token follows `./references/workflow/task-layout.md` § *One task, one flat folder*. <!-- cold -->
