@@ -29,11 +29,18 @@ const exitOnSignals = ["SIGINT", "SIGTERM", "SIGHUP"].map(signal => `process.on(
 
 function home(t: TestContext) {
   const running: { child: ReturnType<typeof spawn>; closed: Promise<unknown> }[] = [];
+  const stop = (child: ReturnType<typeof spawn>, signal: NodeJS.Signals) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    try { process.kill(-child.pid!, signal); } catch {}
+  };
   t.after(async () => {
+    writeFileSync(file("release"), "");
     for (const { child, closed } of running) {
-      if (child.exitCode === null && child.signalCode === null) {
-        try { process.kill(-child.pid!, "SIGTERM"); } catch {}
-      }
+      stop(child, "SIGTERM");
+      await Promise.race([closed, delay(10_000, undefined, { ref: false })]);
+      stop(child, "SIGKILL");
+      child.stdout!.destroy();
+      child.stderr!.destroy();
       await closed;
     }
   });
@@ -155,7 +162,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
     test(`${shell} starts no fallback when a group SIGINT it inherited as ignored ends the preflight probe`, bounded, async t => {
       const f = home(t);
       writeFileSync(f.file("probe.cjs"), `require("node:fs").writeFileSync("probing","");${holdUntil("release")}`);
-      f.env.PATH = nodeShim(f.settings.cwd, `"-p "*) exec '${process.execPath}' probe.cjs ;;`);
+      f.env.PATH = nodeShim(f.settings.cwd, '"-p "*) set -- probe.cjs ;;');
       const { child, closed } = f.begin("/bin/sh", ["-c", "trap '' INT; exec \"$@\"", "sh", shell, ...f.args([], [process.execPath, "-e", appendRun])]);
       await f.until(() => existsSync(f.file("probing")));
       process.kill(-child.pid!, "SIGINT");

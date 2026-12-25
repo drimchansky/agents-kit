@@ -74,7 +74,7 @@ if (mode === "simultaneous") {
   process.stdout.write(JSON.stringify({ peak, full, third, refilled, fourth, codes: await Promise.all(codes) }));
 } else {
   const seeded = readState();
-  for (const run of seeded.active) run.caller = identity(process.pid);
+  for (const run of seeded.active) if (!run.command) run.caller = identity(process.pid);
   replaceJson(stateFile, seeded);
   const end = (ordinal: number) => {
     const state = readState();
