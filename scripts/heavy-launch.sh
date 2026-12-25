@@ -175,6 +175,7 @@ heavy_launch_collect
 heavy_launch_helper=
 
 if [ -n "$heavy_launch_claimed" ]; then
+  trap '' INT TERM HUP
   rm -f "$heavy_launch_receipt"
   case $heavy_launch_status in 125 | 143) heavy_launch_status=$heavy_launch_cancelled ;; esac
 fi

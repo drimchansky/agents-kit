@@ -4,12 +4,12 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { after, describe, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { nodeShim, refusedHelper } from "./fixtures/heavy-launch/node.ts";
-import { exec, testAlive } from "./fixtures/process.ts";
+import { exec as execute, testAlive } from "./fixtures/process.ts";
 import { fixture } from "./fixtures/watchdog/direct.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -34,8 +34,14 @@ const recordRun = `*"/heavy-run.ts run") { env; echo ARGS; printf '%s\\n' "$@"; 
 const recordDirect = `*"/direct-run.ts "*) { env; echo ARGS; printf '%s\\n' "$@"; } >"$HOME/direct" ;;`;
 const appendRun = 'require("node:fs").appendFileSync("ran","x");';
 const holdUntil = (gate: string) => `const t=setInterval(()=>{if(require("node:fs").existsSync(${JSON.stringify(gate)})||!${testAlive})clearInterval(t)},10);`;
-const missSignals = `*"/heavy-run.ts run") trap '' TERM; : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`;
+const missSignals = `*"/heavy-run.ts run") trap '' INT TERM; : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`;
 const exitOnSignals = ["SIGINT", "SIGTERM", "SIGHUP"].map(signal => `process.on("${signal}",()=>process.exit(${40 + constants.signals[signal]}));`).join("");
+const quiet = (errors: string) => errors.replace(/^\(node:\d+\) ExperimentalWarning: Type Stripping .*\n\(Use .*\n/gm, "");
+
+async function exec(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; encoding: "utf8"; signal: AbortSignal; input?: string }) {
+  const result = await execute(command, args, options);
+  return { ...result, stderr: quiet(result.stderr) };
+}
 
 function home(t: TestContext) {
   const running = new Map<ReturnType<typeof spawn>, Promise<unknown>>();
@@ -55,7 +61,7 @@ function home(t: TestContext) {
     }
   });
   const { file, read, options } = fixture(t);
-  const env: NodeJS.ProcessEnv = { ...options.env, PATH: nodeShim(options.cwd, "") };
+  const env: NodeJS.ProcessEnv = { ...options.env, PATH: dirname(process.execPath) + delimiter + process.env.PATH };
   const settings = { cwd: options.cwd, env, encoding: "utf8", signal: t.signal } as const;
   const receipt = file("receipt.json");
   const args = (flags: string[], command: string[], path = launcher) => [path, "--label", "unit", "--receipt", receipt, ...flags, "--", ...command];
@@ -66,7 +72,7 @@ function home(t: TestContext) {
     let errors = "";
     child.stdout.on("data", chunk => output += chunk);
     child.stderr.on("data", chunk => errors += chunk);
-    const closed = once(child, "close").then(([code, signal]) => ({ code, signal, output, errors }));
+    const closed = once(child, "close").then(([code, signal]) => ({ code, signal, output, errors: quiet(errors) }));
     running.set(child, closed);
     child.once("close", () => running.delete(child));
     return { child, closed };
@@ -165,6 +171,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       test(`${name} starts nothing after two SIGINTs to the launcher's ${target} that the starting helper misses`, bounded, async t => {
         const f = home(t);
         f.env.PATH = nodeShim(f.settings.cwd, missSignals);
+        writeFileSync(f.file("node-shim/rm"), '#!/bin/sh\nkill -s INT 0\nexec /bin/rm "$@"\n', { mode: 0o755 });
         const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
         await f.until(() => existsSync(f.file("starting")));
         for (let sent = 0; sent < 2; sent++) {

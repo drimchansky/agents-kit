@@ -3,9 +3,8 @@ import { delimiter, join } from "node:path";
 
 export function nodeShim(directory: string, branches: string) {
   const bin = join(directory, "node-shim");
-  mkdirSync(bin, { recursive: true });
-  const quiet = 'case $1 in *.ts) export NODE_OPTIONS="--disable-warning=ExperimentalWarning${NODE_OPTIONS:+ $NODE_OPTIONS}" ;; esac';
-  writeFileSync(join(bin, "node"), `#!/bin/sh\ncase "$1 $2" in\n${branches}\nesac\n${quiet}\nexec '${process.execPath.replaceAll("'", "'\\''")}' "$@"\n`, { mode: 0o755 });
+  mkdirSync(bin);
+  writeFileSync(join(bin, "node"), `#!/bin/sh\ncase "$1 $2" in\n${branches}\nesac\nexec '${process.execPath.replaceAll("'", "'\\''")}' "$@"\n`, { mode: 0o755 });
   return bin + delimiter + process.env.PATH;
 }
 
