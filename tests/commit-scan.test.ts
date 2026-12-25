@@ -325,9 +325,24 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
   }
 });
 
+const debugLines = (count: number): Files => [["many.js", ["console", ".log(x);\n"].join("").repeat(count)]];
+
+test("a reader that closes the pipe before the result ends leaves exit 0", () => {
+  const { status, stdout, stderr } = runScan({
+    files: debugLines(20_000),
+    command: ["bash", "--norc", "-c", '"$@" | head -c 64; exit "${PIPESTATUS[0]}"', "bash", ...HELPER],
+  });
+  assert.deepEqual([status, stderr, stdout.length], [0, "", 64]);
+});
+
 describe("a result written to a file", () => {
-  const files: Files = [["many.js", ["console", ".log(x);\n"].join("").repeat(200)]];
-  const complete = runScan({ files }).stdout;
+  const files = debugLines(200);
+  let complete: string;
+  before(() => {
+    const { status, stdout, stderr } = runScan({ files });
+    assert.equal(status, 0, stderr);
+    complete = stdout;
+  });
   const toFile = (setup: string) =>
     runScan({
       files,
