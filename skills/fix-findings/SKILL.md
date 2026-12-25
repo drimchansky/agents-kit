@@ -69,7 +69,7 @@ Use the task already established in this session only when one of these proves o
 - The review started on the task folder.
 - The reviewed document is the task's deliverable or a path named in its plan.
 
-Without proof, fix the work without writing any task file. With proof, read the plan Status and any inherited `GROUP_CONTEXT.md` before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
+Without proof, fix the work without writing any task file. With proof, read the plan Status and all settled decisions under `./references/workflow/task-layout.md` § *Reading a resolved folder* before classification, without repairing identifiers. Omit task writes for a skipped task or an explicit read-only task request.
 
 ## The Gate: Auto vs Ask
 
@@ -83,11 +83,11 @@ Classify by verdict or bucket, ignoring any `verified inline (…)` mark, includ
 
 - **Auto, verified:** a verified finding whose fix is a targeted change confined to reviewed files, with no new dependency, public API, or behavior change beyond the finding. Judge public API by `./references/engineering/rules.md` § *Significant technical impact*. A fix that changes behavior qualifies. Use this option by default.
 - **Auto, non-functional:** a finding with any verdict or none, except Withdrawn or Inconclusive, whose fix is a targeted change confined to reviewed files. The change must fall within the `low` tier of `./references/engineering/review.md` § *Risk*. Exclude any `Unverified (out of verify scope)` or earlier `Unverified (out of probe scope)` verdict, with or without its ` — candidate never settled` suffix.
-- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Route a fix that conflicts with a settled task, group or project decision here, without a recommendation. Also route findings here when viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
+- **Ask:** every other actionable finding, including findings with unsettled intent or broader scope. Route a finding here, without a recommendation, when every viable fix conflicts with a settled decision. Also route findings here when viable fixes differ in user-facing behavior, scope, or significant technical impact (`../../CORE_RULES.md` § *Ask Before Assuming*).
 
 A finding with several viable fixes meets an Auto tier when every fix meets it and they differ only technically. Choose among them under `../../CORE_RULES.md` § *Ask Before Assuming*, with the reviewed files as the area in scope.
 
-When fixing a verified finding without asking, extend it and its fix to the problem's other states, callers and copies in the reviewed files that no other finding reports.
+Before classifying a verified finding, extend its unasked fix and criterion to the problem's other states, callers and copies in the reviewed files that no other finding reports.
 Route a consequential change in a document's claim, decision, or intended audience to Ask, even when its wording looks simple (`../../CORE_RULES.md` § *Ask Before Assuming*).
 Route every test edit, including low-risk edits, to Ask unless its finding is verified.
 Route a fix to Ask if a known prerequisite is already addressed or Withdrawn. A pick still requires the prerequisite check in § *Content baseline and immediate outcomes*.
