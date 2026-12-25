@@ -281,9 +281,11 @@ function ghFor(options: Options, readTimeoutMs: number): Gh {
   };
 }
 
-async function readStdin(): Promise<string> {
+async function readStdin(timeoutMs: number): Promise<string> {
+  const timer = setTimeout(() => process.stdin.destroy(new Exit(2, NAMES_USAGE)), timeoutMs);
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
+  clearTimeout(timer);
   return Buffer.concat(chunks).toString("utf8");
 }
 
@@ -293,7 +295,7 @@ export async function main(args: readonly string[], readTimeoutMs = READ_TIMEOUT
   });
 
   const options = parseArgs(args);
-  const names = options.readsNames ? parseNames(await readStdin()) : NO_NAMES;
+  const names = options.readsNames ? parseNames(await readStdin(readTimeoutMs)) : NO_NAMES;
   const clock: Clock = {
     now: Date.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

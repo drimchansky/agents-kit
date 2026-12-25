@@ -1,5 +1,7 @@
 import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 import assert from "node:assert";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -464,6 +466,16 @@ describe("CLI", { concurrency: true }, () => {
     assert.strictEqual(result.stdout, "");
     assert.match(result.stderr, /^\[pr-watch\] --names needs /);
     assert.deepStrictEqual(gh.calls(), []);
+  });
+
+  test("names that never arrive end the launch at the read deadline", async () => {
+    const program = `import { main } from ${JSON.stringify(pathToFileURL(SCRIPT).href)}; await main(process.argv.slice(1), 500);`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", program, "checks", ENTERPRISE_URL, "--head", HEAD, "--names"], { stdio: ["pipe", "ignore", "pipe"], timeout: LAUNCH.timeout, killSignal: LAUNCH.killSignal });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    const [, signal] = await once(child, "close");
+    assert.strictEqual(signal, null, "the read has its own deadline");
+    assert.match(stderr, /--names needs /);
   });
 
   test("a gh call that ignores normal termination is ended at the read deadline and leaves no process", async () => {
