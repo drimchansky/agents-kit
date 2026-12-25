@@ -19,8 +19,8 @@ Drafts a PR title and body and writes them to one open PR, or only prints them o
 
 - The first non-flag argument names the target PR when it is a `#<n>` token or a PR URL `https://<host>/<owner>/<repo>/pull/<n>`. A URL names its repository: scope every `gh` call in the run to it, the PR read included, with `GH_HOST` and `GH_REPO`, as `./references/workflow/pr-lookup.md` scopes a reviewed repository. For `#<n>`, read the PR under gh's default repository, take the repository from the returned `url`, and scope every later `gh` call the same way.
 - When the first non-flag argument only resembles a target, stop and ask whether it names the PR, because a wrong guess could overwrite the current branch's PR. This covers a token of only digits, `<owner>/<repo>#<n>`, and a PR URL with anything after `<n>`.
-- Without a target argument, a run requested in the user's own words targets the PR that those words, or the command they came with, name. Scope its `gh` calls the same way. When it is unclear which PR they mean, stop and ask, because a wrong guess could overwrite another PR.
-- When no PR is named, read the current branch's PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`. An open PR takes § *Drafting path*. Scope every later `gh` call to the repository in its returned `url` as above, because `gh api` otherwise calls gh's default host. Without an open PR, the run takes § *No-PR path* or stops, as that lookup lists.
+- Without a target argument, a run started by the user's own words targets the PR they mean. Scope its `gh` calls the same way. When that is unclear, stop and ask, because a wrong guess could overwrite another PR. Any other run, such as the typed command, targets the current branch's PR.
+- Read the current branch's PR through this skill's branch-based lookup in `./references/workflow/pr-lookup.md`. An open PR takes § *Drafting path*. Scope every later `gh` call to the repository in its returned `url` as above, because `gh api` otherwise calls gh's default host. Without an open PR, the run takes § *No-PR path* or stops, as that lookup lists.
 
 ## Sources
 
