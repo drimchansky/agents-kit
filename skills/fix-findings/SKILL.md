@@ -134,7 +134,7 @@ Use `./references/workflow/execution-loop.md` with these bindings:
 
 Before each concern batch's first fix edit, capture an immutable **concern-batch baseline** of the dirty shared tree. A later concern batch captures its baseline only after the preceding batch settles, including its deferred re-proofs and any commit. Include tracked and untracked entries. Capture staged presence, bytes and Git modes separately from the working tree without changing the index. In a Git checkout, also record HEAD as the batch's **prospective baseline**: the committed bytes and Git modes its commit builds on. Recovery, restoration, and rebuilds stay within one concern batch and never revert a landed commit.
 
-For the baseline and every working-tree capture, preserve presence, entry type, file bytes or symlink target, and full permissions. Take permissions from the helper's manifest and supplement, or capture them directly when the helper is unavailable, under `./references/workflow/executor-coordinator.md` § *Inline surface check* → **Permission comparison**.
+For the baseline and every working-tree capture, preserve presence, entry type, file bytes or symlink target, and full permissions.
 
 **Restore only attributable edits.** Limit restoration and rebuilds to the affected recorded change sets and proven run edits since the immediate capture, including unreported ones. Preserve baseline and concurrent user bytes and permissions. Surface unattributed changes to the user and leave them untouched, outside recovery and staging (`./references/workflow/fix-findings-recovery.md`).
 
