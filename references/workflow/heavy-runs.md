@@ -69,7 +69,7 @@ sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt"
 
 ## Decide whether to retry
 
-The launcher makes this decision, so never rerun the command yourself. Read only the receipt this launch wrote. If its `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback). Include that exact line beside the run in your reply. Without that line, `not-started` means nothing ran unless stderr shows `receipt ownership changed`. With no receipt from this launch, correct and relaunch a [refused invocation](../scripts/heavy-launch.md#exit-status) shown on stderr. Anything else leaves the outcome unknown.
+The launcher makes this decision, so never rerun the command yourself. Read only the receipt this launch wrote. If its `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [tried a direct run](../scripts/heavy-launch.md#direct-fallback). Include that exact line beside the run in your reply. Without that line, `not-started` means nothing ran unless stderr shows `receipt ownership changed`. With status 125 and no receipt from this launch, correct and relaunch a [refused invocation](../scripts/heavy-launch.md#exit-status) shown on stderr. Anything else leaves the outcome unknown.
 
 If `<receipt>.run-ids` exists, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to that file, and apply [direct cancellation](../scripts/direct-run.md#cancellation).
 
