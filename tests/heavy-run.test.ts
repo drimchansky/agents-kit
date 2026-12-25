@@ -1350,14 +1350,19 @@ describe("concurrent", { concurrency: 18 }, () => {
     });
   }
 
-  test("missing executable returns definitive no-launch proof", bounded, async t => {
-    const f = fixture(t);
-    assert.equal((await f.run(join(f.home, "absent"))).status, 125);
-    assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch], [true, "not-started"]);
-    assert.match(read(f.receipt).reason, /ENOENT/);
-    const state = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
-    assert.deepEqual([state.active.length, state.terminal[0]?.commandPid, state.terminal[0]?.startedAt], [0, null, null]);
-  });
+  for (const { target, folder, reason } of [
+    { target: "missing executable", folder: dirname(helper), reason: /ENOENT/ },
+    { target: "path below a regular file, on which spawn throws,", folder: helper, reason: /ENOTDIR/ }
+  ]) {
+    test(target + " returns definitive no-launch proof", bounded, async t => {
+      const f = fixture(t);
+      assert.equal((await f.run(join(folder, "absent"))).status, 125);
+      assert.deepEqual([read(f.receipt).complete, read(f.receipt).launch], [true, "not-started"]);
+      assert.match(read(f.receipt).reason, reason);
+      const state = read(join(f.home, ".local/state/agents-kit/heavy-runs/state.json"));
+      assert.deepEqual([state.active.length, state.terminal[0]?.commandPid, state.terminal[0]?.startedAt], [0, null, null]);
+    });
+  }
 
   test("non-executable target returns definitive no-launch proof without started state", bounded, async t => {
     const f = fixture(t);
@@ -1677,6 +1682,38 @@ describe("concurrent", { concurrency: 18 }, () => {
     });
   }
 
+  test("a run started inside a queued command whose caller and runner died is refused before it joins the queue", bounded, async t => {
+    const f = fixture(t);
+    const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
+    const receipt = join(f.home, "inner.json");
+    const go = join(f.home, "go");
+    const code = join(f.home, "code");
+    const outer = controlled(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, "--", "/bin/sh", "-c", `${holdShell(go)}; "$@"; echo $? >code`, "sh",
+      process.execPath, helper, "run", "--label", "inner", "--receipt", receipt, "--", process.execPath, "-e", append, f.marker]);
+    let run: ReturnType<typeof read>;
+    try {
+      await until(() => {
+        run = hasJson(stateFile) && read(stateFile).active[0];
+        return !!run?.command;
+      });
+      outer.child.kill("SIGKILL");
+      await outer.done;
+      killIfAlive(run.runner.pid);
+      await until(async () => !await live(run.runner.pid));
+      writeFileSync(go, "");
+      await until(() => hasPid(code));
+      const { active, terminal } = read(stateFile);
+      assert.deepEqual([read(code), active.map(run => run.id), terminal, existsSync(f.marker)], [125, [run.id], [], false]);
+      const { id, ...proof } = read(receipt);
+      const reason = `Error: started inside queued run "unit" (${run.id}), which keeps its place until its command exits`;
+      assert.deepEqual(proof, { complete: true, launch: "not-started", code: null, signal: null, reason, cancellation: null });
+    } finally {
+      outer.child.kill("SIGKILL");
+      killIfAlive(run?.runner?.pid);
+      if (run?.commandPid) killIfAlive(-run.commandPid);
+    }
+  });
+
   test("a run that cannot list processes beside an active run is refused with that reason before it joins the queue", bounded, async t => {
     const f = fixture(t);
     const receipt = join(f.home, "inner.json");
@@ -1687,21 +1724,26 @@ describe("concurrent", { concurrency: 18 }, () => {
     assert.deepEqual([read(receipt).launch, read(receipt).reason], ["not-started", "Error: cannot inspect process groups: injected failure\n"]);
   });
 
-  test("a run whose ancestor reuses the PID of a stored runner joins the queue", bounded, async t => {
+  test("a run whose ancestor reuses the PID of a stored runner, and whose group reuses that of its command, joins the queue", bounded, async t => {
     const f = fixture(t);
     const stateFile = join(f.home, ".local/state/agents-kit/heavy-runs/state.json");
     const wall = Date.now();
+    const go = join(f.home, "go");
+    const waiter = spawn("/bin/sh", ["-c", `${holdShell(go)}; exec "$@"`, "sh", process.execPath, helper, "run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker],
+      { cwd: f.home, env: f.options.env, stdio: "ignore", detached: true });
+    const closed = once(waiter, "close");
+    const reused = (pid: number) => ({ pid, group: pid, start: "Thu Jan  1 00:00:00 1970" });
     const holder = { ...retainedRun(1, wall), transitions: [{ kind: "started", seq: 1, at: wall }], finishedAt: null, durationMs: null, result: null,
-      caller: await identify(process.pid), runner: { pid: process.pid, group: process.pid, start: "Thu Jan  1 00:00:00 1970" } };
+      caller: await identify(process.pid), runner: reused(process.pid), commandPid: waiter.pid, command: reused(waiter.pid!) };
     mkdirSync(dirname(stateFile), { recursive: true });
     writeFileSync(stateFile, JSON.stringify({ ...emptyState(), nextOrdinal: 2, highestSeq: 1, lastStart: { wall, mono: 2000 }, lastReservation: { id: holder.id, at: wall }, active: [holder] }));
-    const waiter = controlled(f, helper, ["run", "--label", "unit", "--receipt", f.receipt, "--", process.execPath, "-e", append, f.marker]);
+    writeFileSync(go, "");
     try {
       await until(() => (hasJson(f.receipt) && read(f.receipt).complete) || read(stateFile).active.some(run => run.label === "unit" && run.waitingAt !== null));
       assert.equal(read(f.receipt).complete, false);
     } finally {
-      waiter.child.kill("SIGTERM");
-      await waiter.done;
+      waiter.kill("SIGTERM");
+      await closed;
     }
   });
 
@@ -3626,21 +3668,26 @@ process.exitCode = await run({ label: "registered disconnect", receipt, argv: [p
     assert.deepEqual(state.terminal.map(run => [run.label, run.result.launch]), [["registered disconnect", "not-started"]]);
   });
 
-  test("a runner whose queue entry vanishes after registration starts nothing, and the run returns 1 unknown without leaving signal handlers", bounded, async t => {
-    const f = fixture(t);
-    const wrapperScript = join(f.home, "vanished-entry.mjs");
-    writeFileSync(wrapperScript, `import { rmSync } from "node:fs";
+  for (const { loss, lose } of [
+    { loss: "vanishes", lose: "rmSync(state);" },
+    { loss: "loses its runner", lose: "const stored = JSON.parse(readFileSync(state, 'utf8')); stored.active[0].runner = null; writeFileSync(state, JSON.stringify(stored));" }
+  ]) {
+    test(`a runner whose queue entry ${loss} after registration starts nothing, and the run returns 1 unknown without leaving signal handlers`, bounded, async t => {
+      const f = fixture(t);
+      const wrapperScript = join(f.home, "lost-registration.mjs");
+      writeFileSync(wrapperScript, `import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { run } from ${JSON.stringify(pathToFileURL(helper).href)};
 const [state, receipt, ...argv] = process.argv.slice(2);
-process.exitCode = await run({ label: "vanished entry", receipt, argv }, { barrier: async stage => {
-  if (stage === "registered") rmSync(state);
+process.exitCode = await run({ label: "lost registration", receipt, argv }, { barrier: async stage => {
+  if (stage === "registered") { ${lose} }
 } });
 console.log(["SIGINT", "SIGTERM", "SIGHUP"].map(signal => process.listenerCount(signal)).join());
 `);
-    const result = await start(f, wrapperScript, [join(f.home, ".local/state/agents-kit/heavy-runs/state.json"), f.receipt, process.execPath, "-e", append, f.marker]);
-    assert.deepEqual([result.code, result.stdout, existsSync(f.marker)], [1, "0,0,0\n", false], result.stderr);
-    assert.deepEqual(receiptFields(read(f.receipt)), [true, "unknown", null, null, null]);
-  });
+      const result = await start(f, wrapperScript, [join(f.home, ".local/state/agents-kit/heavy-runs/state.json"), f.receipt, process.execPath, "-e", append, f.marker]);
+      assert.deepEqual([result.code, result.stdout, existsSync(f.marker)], [1, "0,0,0\n", false], result.stderr);
+      assert.deepEqual(receiptFields(read(f.receipt)), [true, "unknown", null, null, null]);
+    });
+  }
 
   test("external SIGTERM while registration waits on a held state lock aborts registration, collects the inert runner, returns 143 with runner null, and leaves no orphaned write after lock release", bounded, async t => {
     const f = fixture(t);

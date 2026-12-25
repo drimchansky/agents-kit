@@ -866,9 +866,7 @@ export function workerEnvironment(nodeOptions?: WorkerNodeEnv) {
   return nodeOptions ? { ...process.env, ...nodeOptions } : process.env;
 }
 
-function spawnCommand(id: string, argv: string[], nodeOptions?: WorkerNodeEnv): Supervision {
-  const [executable, ...args] = argv;
-  const child = spawn(executable, args, { detached: true, stdio: "inherit", env: workerEnvironment(nodeOptions) });
+function supervise(id: string, child: ReturnType<typeof spawn>): Supervision {
   let confirmed: Time | undefined;
   if (child.pid !== undefined) {
     confirmed = now();
@@ -966,8 +964,16 @@ async function runner(id: string) {
   if (!process.send || !process.connected) invalid("runner requires private IPC");
   process.once("message", (message: { id: string; type: string; argv: string[]; nodeOptions?: WorkerNodeEnv; logs?: string[] }) => {
     if (message.id !== id || message.type !== "start") invalid("invalid runner permission");
-    entry(readState(), id);
-    const supervision = spawnCommand(id, message.argv, message.nodeOptions);
+    if (entry(readState(), id).runner?.pid !== process.pid) invalid("runner registration mismatch");
+    const [executable, ...args] = message.argv;
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(executable, args, { detached: true, stdio: "inherit", env: workerEnvironment(message.nodeOptions) });
+    } catch (error) {
+      process.send!({ id, type: "result", result: failure(error) }, () => { if (process.connected) process.disconnect(); });
+      return;
+    }
+    const supervision = supervise(id, child);
     for (const signal of interrupts) process.on(signal, () => {});
     process.on("message", control => handleControl(supervision, control));
     supervision.child.once("spawn", () => recordSpawn(supervision, message.logs));
@@ -1130,11 +1136,15 @@ async function reclaimAbandonedLock(stop: AbortSignal) {
 function outerRun(active: Run[], listed: Listed[]) {
   const live = new Map(listed.map(row => [row.pid, row]));
   const self = live.get(process.pid);
-  const above = new Set<Listed>();
+  const above = new Set<Listed>(self ? [self] : []);
   for (const origin of self ? [self.parent, self.group] : []) {
     for (let row = live.get(origin); row && !above.has(row); row = live.get(row.parent)) above.add(row);
   }
-  return active.find(({ runner }) => runner && [...above].some(row => row.pid === runner.pid && row.start === runner.start));
+  return active.find(({ runner, commandPid, command }) => {
+    const leader = live.get(commandPid!);
+    const reused = leader && command && leader.start !== command.start;
+    return [...above].some(row => (row.pid === runner?.pid && row.start === runner.start) || (row.group === commandPid && !reused));
+  });
 }
 
 async function admit({ id, label, caller }: { id: string; label: string; caller: Identity }, clock: Clock, signal: AbortSignal, joining: () => void) {
