@@ -50,7 +50,7 @@ The selected form is one of:
 - **A range:** `<a>..<b>` or `<a>...<b>`, or a single rev standing for `<rev>..HEAD`, a rev being whatever `git rev-parse --verify <rev>^{commit}` accepts. Either range form reviews the diff from `merge-base(a, b)` to `b`, so echo the resolved object back before reviewing (`reviewing <merge-base>...<b>`). The single-rev form names a base by hand, but the kind is `range`, which `/publish-pr-review` posts as `COMMENT`; a review meant to approve the branch runs with no argument. **Resolve `b` to a SHA here, once** (`git rev-parse --verify <b>^{commit}`) and use that SHA everywhere `b` is recorded or compared. That merge-base is the base, so **Determine base branch** does not run.
 - **A PR:** `#<n>` or `https://<host>/<owner>/<repo>/pull/<n>`, naming an open PR of the checkout's repository. The object is the PR's head commit against its merge-base with the PR's base branch, reviewed in a detached worktree that **Resolve the PR** adds.
 
-With `-i`, a selected range or path set refuses the flag. Render `-i refused: <range | path set>; delta needs the branch or PR form` in Output's **Delta refused** slot. Then review the object in full, making none of **Resolve the delta base**'s reads.
+With `-i`, a selected range or path set refuses the flag. Render `-i refused: <range | path set>; delta needs the branch or PR form` in Output's **Delta refused** slot. Then review the object in full.
 
 **Resolve the PR** (PR form only). These commands run in the caller's checkout:
 
