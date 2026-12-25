@@ -232,10 +232,10 @@ During the watch that **Continue** started, the user may waive a stricter term o
 
 **Asked to approve.** When the user asks whether you can approve, or says something like "don't wait for CI", answer with everything that keeps you from approving, giving checks in the holding line and when you last read them. Leave the poll or watch running, because this releases nothing.
 
-**Changes.** Take each name to ignore or count again exactly as the user wrote it, because reads match exact names and a check can register late. When one has no effect on the next read, including one given at the start, say why at once and give the exact names of the checks that hold approval or are ignored. Apply every change to the ignored checks, including one the approval condition makes, where the run stands:
+**Changes.** Take each name to ignore or count again exactly as the user wrote it, because reads match exact names and a check can register late. When one has no effect on the next read, including one given at the start, say why at once and give the exact names of checks that hold approval or are ignored. Apply every change to the ignored checks, including one the approval condition makes, where the run stands:
 
 - During step 7's poll or watch: stop it, clean up its files, and go on as § *The watch* does after a waiver.
-- During the watch **Already reviewed** started: stop it the same way. If the PR is still at the expected head, go on as after `cleared:`. Otherwise restart the watch.
+- During the watch **Already reviewed** started: stop it the same way. Go on as after `cleared:` if the PR still has the expected head, else restart the watch.
 - At any other time: the next checks read, poll, watch or approval applies it.
 
 ## Ending
