@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { before, describe, test } from "node:test";
@@ -113,6 +113,8 @@ const CREDENTIAL_FILES: readonly string[] = [
   "config/.env.local",
   ".env.examples",
   ".env.example.key",
+  ".env.d/foo.example",
+  "credentials.env.example",
   ".netrc",
   ".npmrc",
   ".pypirc",
@@ -138,6 +140,7 @@ const NON_CREDENTIAL_FILES: readonly string[] = [
   "keys/readme.md",
   ".env.example",
   ".env.sample",
+  ".env.tab\tname.example",
   "config/.env.production.template",
   "upper/.ENV.EXAMPLE",
 ];
@@ -223,10 +226,10 @@ function runScan({ base = [], files, config = [], extraEnv = {}, probes = [], co
 
 const scan = (config: readonly (readonly [string, string])[] = []) => runScan({ files: FILES, config });
 
-const onPath = (tool: string) => {
+const quotedPath = (tool: string) => {
   const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
   assert.ok(found, `${tool} is on PATH`);
-  return found;
+  return `'${found.replaceAll("'", "'\\''")}'`;
 };
 
 const SCAN_TOOLS: readonly string[] = ["bash", "git", "awk", "tr"];
@@ -235,7 +238,7 @@ function withTools<T>(replaced: Readonly<Record<string, string | null>>, run: (p
   const dir = mkdtempSync(join(tmpdir(), "commit-scan-tools-"));
   try {
     for (const tool of SCAN_TOOLS) {
-      const body = tool in replaced ? replaced[tool] : `exec '${onPath(tool)}' "$@"`;
+      const body = tool in replaced ? replaced[tool] : `exec ${quotedPath(tool)} "$@"`;
       if (body !== null) writeFileSync(join(dir, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     }
     return run(dir);
@@ -308,7 +311,13 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
   test("outside a Git repository", () => {
     const dir = mkdtempSync(join(tmpdir(), "commit-scan-outside-"));
     try {
-      const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", NODE_COMPILE_CACHE };
+      const env = {
+        PATH: process.env.PATH,
+        HOME: dir,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CEILING_DIRECTORIES: dirname(realpathSync(dir)),
+        NODE_COMPILE_CACHE,
+      };
       assertFailed(spawnSync(process.execPath, [SCRIPT], { cwd: dir, env, encoding: "utf8" }), /scan failed with status 1$/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -329,7 +338,7 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
     ["without tr", { tr: null }, /scan failed with status 127$/],
     [
       "when the patch read fails after the coverage read",
-      { git: `case " $* " in *" -U0 "*) exit 3 ;; esac; exec '${onPath("git")}' "$@"` },
+      { git: `case " $* " in *" -U0 "*) exit 3 ;; esac; exec ${quotedPath("git")} "$@"` },
       /scan failed with status 3$/,
     ],
     ["when the scan program is killed", { bash: "kill -KILL $$" }, /scan stopped by SIGKILL$/],
