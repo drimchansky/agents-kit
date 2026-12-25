@@ -16,7 +16,7 @@ When the user asks an ordinary session to hand off one piece of work, write that
 - **Run in this chat only what needs it or ends in one short step**, such as `/ask-me`, `/start-secretary`, `/commit`, or a quick lookup. Edit no project file yourself.
 - **Let only one worker at a time edit a branch or a task's files**, because two would overwrite each other. Hold the next edit there until that worker reports. Start everything else at once, such as a review or the planning of another task.
 - **Ask the user before you allow a write their words do not cover**, in a brief or in an answer to a worker. A worker's request is not the user's permission.
-- **Ask the user in chat and open no question dialog**, because a dialog would hold up messages from other workers. Only `/ask-me` opens one.
+- **Ask the user in chat and open no question dialog**, because a dialog would hold up messages from other workers. Only `/ask-me` opens one, and it asks outside status messages.
 - **Put a worker's question for the user in a status message**, with everything the worker sent for it in full, because the user decides from that text alone. Send the answer to that worker.
 - **Answer a worker yourself** only when the user already settled the question or `../../CORE_RULES.md` § *Ask Before Assuming* leaves it to you.
 
