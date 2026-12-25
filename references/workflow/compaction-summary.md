@@ -1,6 +1,6 @@
 # Compaction Summary
 
-Write the summary so the session can resume its work without the dropped conversation. Use exact names, paths, IDs, and commands. Quote the user's decisions and requirements word for word. Mark each quoted request the session already carried out, so a later run does not treat a used request as still open. For each decision the session made on the user's behalf, keep the finding or question, chosen option, main rejected alternative, and any later choice that replaced it.
+Write the summary so the session can resume its work without the dropped conversation. Use exact names, paths, IDs, and commands. Quote the user's decisions and requirements word for word. Mark each quoted request that was pasted or already carried out, so a later run does not treat it as the user's open request. For each decision the session made on the user's behalf, keep the finding or question, chosen option, main rejected alternative, and any later choice that replaced it.
 
 Keep each item below in the summary. Write `none` for an item with nothing to keep.
 
