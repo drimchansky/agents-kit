@@ -17,7 +17,7 @@ Drafts a PR title and body and writes them to one open PR, or only prints them o
 
 ## Target
 
-- The run targets the PR the user means, by default the current branch's. When that is unclear, stop and ask, because a wrong guess could overwrite another PR. Unclear cases include an argument that only resembles `#<n>` or a PR URL, a PR URL after another source, and no PR named while the conversation is about another one.
+- The run targets the PR the user means, by default the current branch's. When that is unclear, stop and ask, because a wrong guess could overwrite another PR. Unclear cases include an argument that only resembles `#<n>` or `https://<host>/<owner>/<repo>/pull/<n>`, no PR named while the conversation is about another one, and PRs named only as possible sources, as in `payment-fix #42`.
 - Scope every `gh` call to the target's repository with `GH_HOST` and `GH_REPO`, as `./references/workflow/pr-lookup.md` scopes a reviewed repository, because `gh api` otherwise calls gh's default host. When nothing names the repository, read the PR under gh's default one and take it from the returned `url`.
 - For the default target, use this skill's branch-based lookup in `./references/workflow/pr-lookup.md`, which selects § *Drafting path*, § *No-PR path*, or a stop.
 
