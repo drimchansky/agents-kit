@@ -4966,6 +4966,51 @@ test("verify keeps its exit status when its reader closes early", async () => {
   assert.strictEqual(await unread(1), `paths the manifest omits changed since ${supplement}: 1\n`);
 });
 
+test("a result that cannot be written exits 2, or 1 once the command changed files", async () => {
+  const { dir, tree, manifest, supplement } = await supplementCase();
+  const discarded = join(dir, "discarded");
+  mkdirSync(discarded);
+  const out = join(dir, "out.json");
+  const cases: readonly (readonly [number, ...string[]])[] = [
+    [2, "baseline", tree, "--out", out],
+    [2, "check", tree, "--baseline", manifest, "--surface", "."],
+    [2, "supplement", tree, "--baseline", manifest, "--out", out],
+    [2, "verify", tree, "--baseline", manifest, "--supplement", supplement],
+    [1, "discard", discarded],
+  ];
+  for (const [status, ...args] of cases) {
+    const result = await exec(
+      "bash",
+      ["--norc", "-c", '"$@" 1</dev/null', "bash", process.execPath, SCRIPT, ...args],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+    assert.strictEqual(result.status, status, `${args[0]}: ${result.stderr}`);
+    assert.match(result.stderr, /^worktree-merge failed: EBADF: [^\n]*\n$/, args[0]);
+  }
+});
+
+test("--out follows symlinks before .. in every command that writes one", async () => {
+  const { dir, tree, manifest } = await supplementCase();
+  const child = join(dir, "far", "child");
+  mkdirSync(child, { recursive: true });
+  symlinkSync(child, join(dir, "link"));
+  const unrelated = join(dir, "proof.json");
+  writeFileSync(unrelated, "unrelated\n");
+  const out = `${dir}/link/../proof.json`;
+  const cases: readonly (readonly string[])[] = [
+    ["baseline", tree],
+    ["check", tree, "--baseline", manifest, "--surface", "."],
+    ["supplement", tree, "--baseline", manifest],
+  ];
+  for (const args of cases) {
+    const { stdout } = await run(0, [...args, "--out", out]);
+    assert.ok(stdout.includes(` -> ${out}\n`), stdout);
+    assert.strictEqual(readFileSync(unrelated, "utf8"), "unrelated\n");
+    JSON.parse(readFileSync(join(dir, "far", "proof.json"), "utf8"));
+    unlinkSync(join(dir, "far", "proof.json"));
+  }
+});
+
 test("verify refuses a manifest whose bytes changed while its content did not", async () => {
   const { manifest, verify } = await supplementCase();
   writeFileSync(manifest, `${readFileSync(manifest, "utf8")}\n`);

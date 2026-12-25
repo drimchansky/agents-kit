@@ -472,8 +472,8 @@ function cmdBaseline(tree: string, out: string, rawPrunes: readonly string[]): s
   const prunes = rawPrunes.map((prune) => normalizePrune(prune, root));
   const { entries, gitignore } = walk(root, prunes);
   const manifest: Manifest = { version: MANIFEST_VERSION, root, gitignore, prunes: [...prunes], entries };
-  writeJson(resolve(out), manifest);
-  return [`baseline ${root} -> ${resolve(out)}`, `paths ${Object.keys(entries).length}`];
+  writeJson(out, manifest);
+  return [`baseline ${root} -> ${out}`, `paths ${Object.keys(entries).length}`];
 }
 
 interface Checked {
@@ -568,8 +568,8 @@ function cmdCheck(
     prunes: [...new Set(checked.prunes)],
     entries,
   };
-  writeJson(resolve(out), manifest);
-  return [...checked.lines, `baseline ${checked.root} -> ${resolve(out)}`, `paths ${Object.keys(entries).length}`];
+  writeJson(out, manifest);
+  return [...checked.lines, `baseline ${checked.root} -> ${out}`, `paths ${Object.keys(entries).length}`];
 }
 
 function fileDigest(path: string): string {
@@ -673,8 +673,8 @@ function cmdSupplement(tree: string, manifestFile: string, out: string, rawExclu
     excludes,
     entries: omittedEntries(root, manifest, excludes),
   };
-  writeSupplement(resolve(out), manifestFile, supplement);
-  return [`supplement ${root} -> ${resolve(out)}`, `paths ${Object.keys(supplement.entries).length}`];
+  writeSupplement(out, manifestFile, supplement);
+  return [`supplement ${root} -> ${out}`, `paths ${Object.keys(supplement.entries).length}`];
 }
 
 function leadsOnlyToExclusions(path: string, entries: Record<string, OmittedEntry>, excludes: readonly string[]): boolean {
@@ -1805,7 +1805,9 @@ function main(argv: readonly string[]): string[] {
 
 process.stderr.on("error", () => {});
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
-  if (error.code !== "EPIPE" && error.code !== "ENOTCONN") throw error;
+  if (error.code === "EPIPE" || error.code === "ENOTCONN") return;
+  process.stderr.write(`worktree-merge failed: ${error.message}\n`);
+  process.exitCode = ["apply", "remove", "discard"].includes(process.argv[2]) ? 1 : 2;
 });
 
 try {
