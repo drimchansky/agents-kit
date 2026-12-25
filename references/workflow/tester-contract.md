@@ -78,7 +78,7 @@ Tester evidence changes neither task lifecycle vocabulary nor deployment authori
 
 Before implementation, assess whether each engineering unit warrants independent testing; reassess when new evidence reveals risk.
 Record the selected unit and concrete risk in the consumer's execution evidence.
-Interacting state transitions, retries, cancellation, authorization, compatibility, uncovered failures, and recently fixed logic can justify selection; use no score or automatic trigger.
+Interacting state transitions, retries, cancellation, authorization, compatibility, uncovered failures, and previously fixed logic can justify selection; use no score or automatic trigger.
 Keep each unit's immediate checks for selected and unselected work, whether it ran inline or delegated.
 
 ## Coordinator launch
@@ -139,7 +139,7 @@ Record accepted tester evidence in the [step's evidence entry](./task-history.md
 
 For engineering `fix-findings` work, assess each settled Auto or picked fix under § *Coordinator selection*, whether the user or the run picked it.
 Resolve test and fixture paths through that skill's existing Auto/Ask and chosen-option boundaries before launching a tester.
-Its established decisions name the findings the run will not fix, with the anchors from the fix packet (`./executor-coordinator.md` § *Bindings*).
+Its established decisions name the other findings, marked and anchored as in the fix packet (`./executor-coordinator.md` § *Bindings*).
 A selected pass authorizes no excluded finding, new fix option, or outside-surface test edit.
 Run the pass after the fix's immediate outcome proof. For a parallel batch, wait for incorporation and worktree cleanup first.
 
