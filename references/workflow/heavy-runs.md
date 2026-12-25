@@ -14,7 +14,7 @@ Wrap each queued command from its original working directory. Preserve the execu
 
 Read `kitRoot` from `~/.config/agents-kit/config.json` and expand a leading `~/` against the user's home. For a queued command, verify that `scripts/heavy-launch.sh` exists under `kitRoot`. That launcher runs the queue's remaining checks itself.
 
-Before you start the [direct launcher](../scripts/direct-run.md) yourself, verify `scripts/direct-run.ts` and each kit module it loads, resolved against `kitRoot`. It loads `scripts/heavy-run.ts`, `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/watchdog-recovery.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
+Before you start the [direct launcher](../scripts/direct-run.md) or pass `--managed-fallback`, verify `scripts/direct-run.ts` and each kit module it loads, resolved against `kitRoot`. It loads `scripts/heavy-run.ts`, `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/watchdog-recovery.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
 
 Where [managed checks](./delegated-waiting.md#managed-background-checks) apply, also confirm before launch that the launcher can write its notice store. Run this probe in the same environment.
 
@@ -22,7 +22,7 @@ Where [managed checks](./delegated-waiting.md#managed-background-checks) apply, 
 mkdir -p -m 700 "$HOME/.local/state/agents-kit/watchdog" && rm "$(mktemp "$HOME/.local/state/agents-kit/watchdog/probe.XXXXXXXX")"
 ```
 
-If the probe fails, managed checks don't apply to that command. Launch it under the [manual watch](./delegated-waiting.md#manual-watch) instead. Queued commands still use the queue.
+If the probe or the direct launcher's check fails, managed checks don't apply to that command. Launch it under the [manual watch](./delegated-waiting.md#manual-watch) instead. Queued commands still use the queue.
 
 ## Queue preparation
 
@@ -57,7 +57,7 @@ sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt"
 
 For each progress file the command writes itself, add `--log <absolute-path>` after `--receipt "$receipt"`, so its writes count as progress.
 
-Put `exec` before a standalone launch, so a host stop sent to the shell reaches the launcher. Omit it inside scripts, where later phases must still run. Add the pid-file prefix only where [manual watching](./delegated-waiting.md#manual-watch) requires one.
+Put `exec` before a standalone launch, after any pid-file prefix that [manual watching](./delegated-waiting.md#manual-watch) requires, so a host stop sent to the shell reaches the launcher. Omit it inside scripts, where later phases must still run.
 
 Follow [shell collection](./delegated-waiting.md#shell-commands) through exit. A waiting diagnostic means the invocation still owns its place. The [watchdog](../scripts/heavy-run.md) starts at command spawn, even inside a quiet script. Match a `queued` notice to the receipt ID. It concerns a running command. Queued commands and their workers are observation-only. Never replay a worker, parent or script on the strength of a notice.
 
@@ -71,11 +71,11 @@ sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt"
 
 ## Decide whether to retry
 
-The launcher makes this decision, so never rerun the command yourself. If the receipt's `launch` is `started`, the queue ran the command and its status is final. Otherwise `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback) once. Include that exact line beside the run in your reply. The collected status then belongs to the direct run if the command started.
+The launcher makes this decision, so never rerun the command yourself. If the receipt's `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback) once. Include that exact line beside the run in your reply. The collected status then belongs to the direct run if the command started. Any other receipt leaves the outcome unknown.
 
 If stderr shows a [refused invocation](../scripts/heavy-launch.md#exit-status) instead, correct it and launch it with a fresh private receipt directory.
 
-The direct run can itself be long-running and stays in the same command session. With `--managed-fallback` it runs under the [direct launcher](../scripts/direct-run.md) after a refused launch. Match its notices to `<receipt>.run-ids`, and apply [direct cancellation](../scripts/direct-run.md#cancellation). If stderr shows `heavy-launch: managed fallback unavailable` or a failed preflight, arm the [manual watch](./delegated-waiting.md#manual-watch) for the run.
+With `--managed-fallback`, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to `<receipt>.run-ids`, and apply [direct cancellation](../scripts/direct-run.md#cancellation).
 
 Keep the receipt through collection of the exit status and any required evidence. Then remove the invocation's temporary files.
 
@@ -83,7 +83,7 @@ Keep the receipt through collection of the exit status and any required evidence
 
 Run `node "$kit_root/scripts/heavy-run.ts" status` in a second terminal. Add `--since` with a timezone-qualified ISO timestamp to filter terminal records. Match the invocation by its label, cwd and ID. Check the history coverage and the reason for an unavailable measurement.
 
-The first reservation can start immediately. A second reservation needs two consecutive five-second CPU windows under 80% that began at or after the last confirmed start. Both places are taken when two `active` records have a `reservedAt`. Later runs then wait until one of those commands ends or is cancelled. A reserved command that waits for a queued run never ends by itself, so [launch such commands directly](#running-heavy-commands). See the [CLI and status fields](../scripts/heavy-run.md).
+The first reservation can start immediately. A second reservation needs two consecutive five-second CPU windows under 80% that began at or after the last confirmed start. Both places are taken when two `active` records have a `reservedAt`. Later runs then wait until one of those commands ends or is cancelled. See the [CLI and status fields](../scripts/heavy-run.md).
 
 ## Upgrade from a helper that requires `spacingMs`
 
