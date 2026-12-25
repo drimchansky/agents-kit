@@ -41,7 +41,7 @@ Read `./references/workflow/execution-loop.md` before working; §4 and §7 bind 
 
 If the user asks only to activate a task, the request is activation-only. Go directly to §1, even when no plan exists.
 
-**Use when** the user asks to implement, execute, run, carry out, or resume a task or its plan, by task folder, by `plan.md`, or by a task already established in this session. **Skip when** no task folder exists yet and the user has not asked to skip planning (`plan-task`), no plan exists and the user wants the change made without one (`implement`), the user asks to create the missing plan (follow §1's planless route), or the plan is still being iterated on. A plan whose `**Status:**` is `skipped` runs only after the user confirms reviving it; never silently run an abandoned plan. On confirmation, §3 takes the registered `skipped → executing` revive (`./references/workflow/task-lifecycle.md`).
+**Use when** the user asks to implement, execute, run, carry out, or resume a task or its plan, by task folder, by `plan.md`, or by a task already established in this session. **Skip when** no task folder exists yet, no plan exists and the user wants the change made without one (`implement`), the user asks to create the missing plan (follow §1's planless route), or the plan is still being iterated on. A plan whose `**Status:**` is `skipped` runs only after the user confirms reviving it; never silently run an abandoned plan. On confirmation, §3 takes the registered `skipped → executing` revive (`./references/workflow/task-lifecycle.md`).
 
 ## Process
 

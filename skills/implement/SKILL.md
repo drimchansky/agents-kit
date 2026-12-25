@@ -9,7 +9,7 @@ argument-hint: '[what to implement] [-e [native|codex|claude] [model] [effort] (
 1. Apply the working repository's `AGENTS.md` and `CLAUDE.md`, reading any not already in context.
 2. Load the domain pack: take the task's `**Domain:**` (default `engineering`; infer from the request when there's no `CONTEXT.md`) and apply `./references/<domain>/rules.md` on top of the core, plus the pack file each phase calls for (`execution.md`, `verification.md`, …). If the domain has no pack, run the neutral methodology and say so.
 
-Implement framed changes and report in chat. Write work products only, plus parallel-batch merge evidence under `~/.local/state/agents-kit/implement/`; task records/statuses belong to `plan-task` → `implement-task`. Run each item inline or delegated under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
+Implement framed changes and report in chat. Write only work products, parallel-batch merge evidence under `~/.local/state/agents-kit/implement/`, and the user's settled decisions about the session's task, as `./references/workflow/task-writes.md` directs outside a skill. Run each item inline or delegated under `./references/workflow/executor-routing.md` § *The registry and its authorization*. Engineering items may also receive a selected independent tester pass under `./references/workflow/tester-contract.md` § *Direct implementation binding*.
 
 Make no Git mutation except these transient coordinator-managed Git worktrees.
 
@@ -59,7 +59,7 @@ Establish target and authoritative sources under `./references/workflow/executio
 Apply `./references/workflow/execution-loop.md` and `./references/workflow/execution-recovery.md` before the first item. Bindings:
 
 - **Source:** one framed item and its predeclared criterion.
-- **Record:** §5's chat report; no task file or status.
+- **Record:** §5's chat report.
 - **Blocked:** stop at the failed item without skipping ahead; report failure, attempts, and what is needed or awaited.
 - **Acceptance:** verify the frame live in chat. For engineering, also apply `./references/engineering/acceptance-gate.md` independently of framed criteria. Report local implementation separately when downstream live verification is pending; gaps in observed behavior trigger Stop-the-Line.
 - **Health boundaries:** after each merged batch before dependent work and at §4's end-of-run gate before acceptance. A tail batch shares the final boundary. Run the domain's integrated recipe at its resolved scope (`./references/engineering/verification.md` for code). Between boundaries, prove each item's full outcome tier, including domain per-unit checks (`./references/workflow/execution-loop.md` § *Two verification tiers*).
