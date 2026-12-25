@@ -6,7 +6,7 @@ sh <kit-root>/scripts/heavy-launch.sh --label <text> --receipt <absolute-path> [
 
 Run one command through the [heavy-run queue](../workflow/heavy-runs.md). The launcher checks the queue's tooling, starts [`heavy-run.ts run`](./heavy-run.md) and decides whether to run the command directly instead. It needs a POSIX `sh` and takes the kit root from its own location.
 
-`--label`, `--receipt` and `--log` have the helper's meaning. Create the receipt's private directory first and remove it after collection. Give each launch an unused receipt path. The launcher refuses one that already exists, because an earlier refusal left there would otherwise authorize a direct run.
+`--label`, `--receipt` and `--log` have the helper's meaning. Create a fresh private directory for each launch's receipt and remove it after collection. The launcher refuses a receipt path that already exists, because an earlier refusal left there would otherwise authorize a direct run.
 
 The command keeps its working directory, environment, argument boundaries, standard streams and numeric exit status. The environment has one exception, because `/bin/sh` can drop inherited variables. `dash` drops those whose names are not shell identifiers, and bash 3.2 drops `OLDPWD`. The launcher writes nothing to stdout.
 

@@ -67,8 +67,9 @@ heavy_launch_deliver() {
     kill -s "$heavy_launch_received" "$heavy_launch_helper" 2>/dev/null || return
     [ -z "$heavy_launch_record" ] || return
     sleep 0.1
-    case $(ps -o stat= -p "$heavy_launch_helper" 2>/dev/null) in
-      '' | *Z*) return ;;
+    heavy_launch_state=$(ps -o stat= -p "$heavy_launch_helper" 2>/dev/null)
+    case $?:$heavy_launch_state in
+      1: | *Z*) return ;;
     esac
   done
 }

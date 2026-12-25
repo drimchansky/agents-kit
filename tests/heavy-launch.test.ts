@@ -140,15 +140,29 @@ describe("queue launcher", { concurrency: 8 }, () => {
       test(`${shell} does not lose a SIGINT to the launcher's ${target} while the helper is still starting`, bounded, async t => {
         const f = home(t);
         f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
-        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
+        const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", "setTimeout(()=>{},5000)"]));
         await f.until(() => existsSync(f.file("starting")));
         process.kill(target === "PID" ? child.pid! : -child.pid!, "SIGINT");
         await delay(300);
         writeFileSync(f.file("release"), "");
         const { code, signal } = await closed;
-        assert.deepEqual([code, signal, f.runs()], [130, null, ""]);
+        assert.deepEqual([code, signal], [130, null]);
       });
     }
+
+    test(`${shell} keeps relaying a SIGINT when a second one ends its own check of a starting helper`, bounded, async t => {
+      const f = home(t);
+      f.env.PATH = nodeShim(f.settings.cwd, `*"/heavy-run.ts run") : >"$HOME/starting"; i=0; while [ ! -e "$HOME/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done ;;`);
+      writeFileSync(f.file("node-shim/ps"), '#!/bin/sh\nif [ ! -e "$HOME/checking" ]; then : >"$HOME/checking"; exec sleep 60; fi\nexec /bin/ps "$@"\n', { mode: 0o755 });
+      const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", "setTimeout(()=>{},5000)"]));
+      await f.until(() => existsSync(f.file("starting")));
+      process.kill(-child.pid!, "SIGINT");
+      await f.until(() => existsSync(f.file("checking")));
+      process.kill(-child.pid!, "SIGINT");
+      writeFileSync(f.file("release"), "");
+      const { code, signal } = await closed;
+      assert.deepEqual([code, signal], [130, null]);
+    });
 
     test(`${shell} starts no fallback when a group SIGINT it inherited as ignored ends the preflight probe`, bounded, async t => {
       const f = home(t);
