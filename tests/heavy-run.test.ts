@@ -1647,7 +1647,7 @@ describe("concurrent", { concurrency: 18 }, () => {
   });
 
   const spawned = (detached: boolean) => [process.execPath, "-e", `require('node:child_process').spawn(process.argv[1],process.argv.slice(2),{stdio:'inherit',detached:${detached}}).once('exit',code=>{process.exitCode=code})`];
-  const orphaned = ["/bin/sh", "-c", '( ("$@"; echo $? >status) & ); until [ -s status ]; do sleep 0.1; done; exit "$(cat status)"', "sh"];
+  const orphaned = ["/bin/sh", "-c", '( ("$@"; echo $? >status) & ); i=0; until [ -s status ]; do [ $i -lt 6000 ] || exit 1; sleep 0.1; i=$((i+1)); done; exit "$(cat status)"', "sh"];
   const unlisted = "--import=data:text/javascript," + encodeURIComponent(`
     import children from "node:child_process";
     import { syncBuiltinESMExports } from "node:module";
