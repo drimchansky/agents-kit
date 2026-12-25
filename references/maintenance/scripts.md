@@ -18,7 +18,7 @@ Contract: `references/scripts/commit-scan.md`.
 
 **Why output waits for the program to succeed.** The coverage lines are ready before the patch read runs. Streaming them would leave a partial list that reads like a scan with no matches when that read fails. The buffer has no size limit, because Node's default would fail a large scan. Output stays bytes, because a path need not be valid UTF-8.
 
-**Why a write to a file loops.** Node ignores a short write when stdout is a regular file. A full disk would then cut the list short behind an exit 0. The helper therefore repeats the write until every byte lands or the write fails. Other outputs keep `process.stdout.write`, because a direct write to a full pipe can fail with `EAGAIN`. `worktree-merge.ts verify` writes its change list the same way.
+**Why a write to a file loops.** Node ignores a short write when stdout is a regular file. A full disk would then cut the list short behind an exit 0. The helper therefore repeats the write until every byte lands or the write fails. Other outputs keep `process.stdout.write`, because a direct write to a full pipe can fail with `EAGAIN`. `worktree-merge.ts verify` writes its result the same way. That helper also ignores a failed write to stderr, which would replace its exit status with 1.
 
 ## `scripts/corpus.ts`
 

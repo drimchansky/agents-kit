@@ -687,12 +687,10 @@ function cmdVerify(tree: string, manifestFile: string, supplementFile: string): 
       ownEntry(manifest.entries, path) !== undefined ||
       !leadsOnlyToExclusions(path, current, supplement.excludes),
   );
-  if (changes.length > 0) {
-    const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
-    writeWhole(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
-    decided(`paths the manifest omits changed since ${resolve(supplementFile)}: ${changes.length}`);
-  }
-  return ["delta 0", `paths ${Object.keys(current).length} · matches ${resolve(supplementFile)}`];
+  const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}`);
+  writeWhole(`${[...lines, `delta ${changes.length}`].join("\n")}\n`);
+  if (changes.length > 0) decided(`paths the manifest omits changed since ${resolve(supplementFile)}: ${changes.length}`);
+  return [];
 }
 
 type Listings = Map<string, ReadonlySet<string>>;
@@ -1786,8 +1784,11 @@ function main(argv: readonly string[]): string[] {
   }
 }
 
+process.stderr.on("error", () => {});
+
 try {
-  process.stdout.write(`${main(process.argv.slice(2)).join("\n")}\n`);
+  const lines = main(process.argv.slice(2));
+  if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
 } catch (error) {
   if (error instanceof Refused) {
     process.stderr.write(`${error.message}\n`);
