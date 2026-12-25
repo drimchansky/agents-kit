@@ -85,14 +85,13 @@ Publishes one review from this session's upstream review. Git writes include the
 
    Before every submission, repeat the Preconditions for the same host, repository and PR number. Do this immediately after any refresh, even a failed one. Require the same login, OPEN state, exact reviewed head and matching base under the branch or range rule. For branch approvals, require the live `baseRefName` to match the payload's target exactly.
 
-   On refresh, derive ignored failing check names from the reported buckets and states. Compare exact name sets against step 3, including the empty set. In the loop, also derive the ignored pending names, where only a name step 3 lacks is a difference. The payload keeps its pending line when a listed check has since finished. Outside the loop, stop on any difference before rendering. Recheck step 3 with any refreshed CI, preserving the retained name order.
+   On refresh, derive ignored failing check names from the reported buckets and states. In the loop, put these and the ignored pending names in step 3's two lines and change nothing else, because ignored checks never affect the verdict. Outside the loop, compare exact name sets against step 3, including the empty set, and stop on any difference before rendering. Recheck step 3 with any refreshed CI, preserving the retained name order.
 
-   Only in the loop, a valid refresh whose only drift is in check results, ignored checks included, permits three returns without posting the selected payload.
+   Only in the loop, a valid refresh whose only drift is in check results permits two returns without posting the selected payload.
    - If a non-ignored check reports `fail` or `cancel` with state other than `ACTION_REQUIRED`, return `CI failed` with the full refreshed snapshot, including pending checks.
    - If only `pending` checks block clearance, return `CI pending` with the full refreshed snapshot.
-   - Otherwise, on a difference in ignored check names, return `Ignored checks changed` with the full refreshed snapshot, because the posted body would be out of date.
 
-   Otherwise require any refreshed CI to be valid, nonempty and known, with only `pass` or `skipping` after ignores. Stop on a failed read or any drift, including a changed verdict or payload. Never substitute another payload. Use the named head-moved outcome above. Other drift requires a fresh review then `/publish-pr-review`, using the PR URL for a PR-form rerun.
+   Otherwise require any refreshed CI to be valid, nonempty and known, with only `pass` or `skipping` after ignores. Stop on a failed read or any other drift, including a changed verdict or payload. Never substitute another payload. Use the named head-moved outcome above. Other drift requires a fresh review then `/publish-pr-review`, using the PR URL for a PR-form rerun.
 
    Submit once with `gh api --method POST repos/{owner}/{repo}/pulls/<number>/reviews --input <file>` against the selected PR. Report any failure and stop without retry.
 
