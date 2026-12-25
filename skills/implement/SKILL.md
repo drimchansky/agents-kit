@@ -1,7 +1,6 @@
 ---
 name: implement
-description: Implement a change without a saved plan on explicit skill invocation. Takes a request described in the session or pointing at a file, issue, or diff.
-disable-model-invocation: true
+description: Use when asked to implement, build, fix, or change something and no saved plan or review findings cover it. Takes a request described in the session or pointing at a file, issue, or diff.
 argument-hint: '[what to implement] [-e [native|codex|claude] [model] [effort] (e.g. -e opus xhigh)]'
 ---
 

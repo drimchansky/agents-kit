@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 
 const SPEC = "tests/invocation-gate.test.ts";
-const SPEC_SHA256 = "6772b33cfb34897455e1e2280278ac4a7322011210a1d21c9cc3d2d2f7c86200";
+const SPEC_SHA256 = "159825f835ceea4124d20217942793e39d7633dc5a7857079b6536125600e149";
 
 function snapshot(command: string) {
   try {

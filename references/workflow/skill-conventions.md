@@ -80,9 +80,7 @@ Pass each phase's modal flags through unchanged, except the `review-code-triage-
 
 ## The invocation gate
 
-`implement` requires the user's explicit skill command. Use `$implement` on Codex or `/implement` on Claude Code and Antigravity. Set `disable-model-invocation: true` in its frontmatter and `policy.allow_implicit_invocation: false` in its Codex policy file.
-
-For other skills, two doors establish a **user-invoked** run:
+Two doors establish a **user-invoked** run:
 
 - **Typed command.** Require Claude Code's preceding `<command-name>` block or the Codex user's `$<name>` mention. If the host marker cannot distinguish a typed command from model loading, treat the run as model-invoked.
 - **Confirmed proposal.** Before launch, ask about one run naming the skill, arguments, and every write, including Git mutations. Require the named confirmation word or explicit yes through chat or the question tool. "yes", "go", or the named word confirms; "ok", "thanks", "nice", or a reaction acknowledges. Ask again after mere acknowledgement. No host marker is needed.
