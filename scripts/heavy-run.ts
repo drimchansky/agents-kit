@@ -1297,8 +1297,7 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   } catch (error) { warn(error); }
   for (const [signal, handler] of handlers) process.removeListener(signal, handler);
   if (control.signal.aborted && result.launch === "not-started") return 128 + constants.signals[control.signal.reason as NodeJS.Signals];
-  const code = status(result);
-  return code === 125 && !recorded ? 1 : code;
+  return result.code === 125 && !recorded ? 1 : status(result);
 }
 
 type Filter = { by: "since"; time: number } | { by: "after"; seq: number } | null;

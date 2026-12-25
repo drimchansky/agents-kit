@@ -13,7 +13,7 @@ The command keeps its working directory, environment, argument boundaries, stand
 ## Modes
 
 - Default — a direct fallback runs the original command in the original environment, except for variables `/bin/sh` drops.
-- `--managed-fallback` — after a refused launch, the fallback runs under the [direct launcher](./direct-run.md) with every `--log`. It records run IDs in `run-ids` beside the receipt, so the receipt's directory must have mode 0700 and serve one launch only. When that launcher or a module it loads is missing, the launcher says so on stderr and runs the original command.
+- `--managed-fallback` — after a refused launch, the fallback runs under the [direct launcher](./direct-run.md) with every `--log`. It records run IDs in `<receipt>.run-ids`, so the receipt's directory must be private. When that launcher or a module it loads is missing, the launcher says so on stderr and runs the original command.
 - `--subagent` — the helper and the queued command run without `CLAUDE_CODE_SESSION_ID`. A fallback runs the original command in the original environment, except for variables `/bin/sh` drops.
 
 ## Direct fallback
@@ -30,8 +30,8 @@ These are the only cases that run the command outside the queue. The first two u
 
 - A usage error, such as a command that starts with `-`, starts nothing, writes the expected form to stderr and returns 125.
 - An existing receipt path starts nothing, writes `heavy-launch: receipt already exists at <path>` to stderr and returns 125. The launcher checks the path only after the queue's tooling passes, because a direct run without that tooling uses no receipt.
-- After a fallback, the status is the fallback's own. Status 2 with `direct-run: command launch failed run ID file unavailable` on stderr means the command never ran. The managed fallback could not create `run-ids`, because the directory is not private or already holds one.
-- Otherwise the status is the [helper's](./heavy-run.md). Without a fallback line, status 125 means the command never ran if this launch left no receipt.
+- After a fallback, the status is the fallback's own. Status 2 with `direct-run: command launch failed run ID file unavailable` on stderr means the command never ran, because the managed fallback could not create `<receipt>.run-ids`.
+- Otherwise the status is the [helper's](./heavy-run.md).
 
 Launcher diagnostics other than the fallback line start with `heavy-launch: `. They never contain the command's arguments.
 

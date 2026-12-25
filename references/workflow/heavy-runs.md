@@ -71,11 +71,11 @@ sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt"
 
 ## Decide whether to retry
 
-The launcher makes this decision, so never rerun the command yourself. When the queue [cannot take the run](../scripts/heavy-launch.md#direct-fallback), it writes `heavy-run queue unavailable: <reason>` to stderr and runs the command directly once. Include that exact line beside the run in your reply. The collected status then belongs to the direct run if the command started.
+The launcher makes this decision, so never rerun the command yourself. If the receipt's `launch` is `started`, the queue ran the command and its status is final. Otherwise `heavy-run queue unavailable: <reason>` on stderr means the launcher [ran the command directly](../scripts/heavy-launch.md#direct-fallback) once. Include that exact line beside the run in your reply. The collected status then belongs to the direct run if the command started.
 
-Without that line, status 125 is final if this launch left a receipt. If it left none, the command [never ran](../scripts/heavy-launch.md#exit-status). Correct the invocation and launch it with a fresh private receipt directory.
+If stderr shows a [refused invocation](../scripts/heavy-launch.md#exit-status) instead, correct it and launch it with a fresh private receipt directory.
 
-The direct run can itself be long-running and stays in the same command session. With `--managed-fallback` it runs under the [direct launcher](../scripts/direct-run.md) after a refused launch. Match its notices to the `run-ids` file beside the receipt, and apply [direct cancellation](../scripts/direct-run.md#cancellation). If stderr shows `heavy-launch: managed fallback unavailable` or a failed preflight, arm the [manual watch](./delegated-waiting.md#manual-watch) for the run.
+The direct run can itself be long-running and stays in the same command session. With `--managed-fallback` it runs under the [direct launcher](../scripts/direct-run.md) after a refused launch. Match its notices to `<receipt>.run-ids`, and apply [direct cancellation](../scripts/direct-run.md#cancellation). If stderr shows `heavy-launch: managed fallback unavailable` or a failed preflight, arm the [manual watch](./delegated-waiting.md#manual-watch) for the run.
 
 Keep the receipt through collection of the exit status and any required evidence. Then remove the invocation's temporary files.
 

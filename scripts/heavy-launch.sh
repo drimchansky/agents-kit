@@ -184,7 +184,7 @@ heavy_launch_report "$heavy_launch_reason"
 
 if [ "$heavy_launch_mode" = --managed-fallback ]; then
   if heavy_launch_present scripts/direct-run.ts scripts/heavy-run.ts scripts/watchdog.ts scripts/watchdog-events.ts scripts/silence-watch.ts scripts/watchdog-recovery.ts references/hooks/watchdog.mts; then
-    heavy_launch_isolated node "$heavy_launch_root/scripts/direct-run.ts" --worker-node-env --run-id-file "${heavy_launch_receipt%/*}/run-ids" "$@"
+    heavy_launch_isolated node "$heavy_launch_root/scripts/direct-run.ts" --worker-node-env --run-id-file "$heavy_launch_receipt.run-ids" "$@"
   fi
   printf '%s\n' "heavy-launch: managed fallback unavailable, helper missing at $heavy_launch_missing" >&2
 fi

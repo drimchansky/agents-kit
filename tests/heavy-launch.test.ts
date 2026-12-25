@@ -388,6 +388,15 @@ describe("queue launcher", { concurrency: 8 }, () => {
     assert.match(result.stderr.slice(result.stderr.lastIndexOf("heavy-run queue unavailable: ")), /^heavy-run queue unavailable: \S[^\n]*\n$/);
   });
 
+  test("a refusal that loses its receipt starts nothing and returns 125", bounded, async t => {
+    const f = home(t);
+    f.env.PATH = nodeShim(f.settings.cwd, "");
+    writeFileSync(f.file("node-shim/ps"), '#!/bin/sh\nrm -f "$HOME/receipt.json"\nexit 1\n', { mode: 0o755 });
+    const result = await f.launch("/bin/sh", [], [process.execPath, "-e", appendRun]);
+    assert.deepEqual([result.status, f.runs()], [125, ""], result.stderr);
+    assert.doesNotMatch(result.stderr, /queue unavailable/);
+  });
+
   for (const module of queueModules) {
     test(`a missing ${module} runs the command directly once and names the file`, bounded, async t => {
       const f = home(t);
@@ -425,8 +434,8 @@ describe("queue launcher", { concurrency: 8 }, () => {
     const result = await exec("/bin/sh", [launcher, "--managed-fallback", ...logs, "--receipt", f.receipt, "--label", "unit", "--", ...command], { ...f.settings, input: "input" });
     assert.deepEqual([result.status, result.stdout, f.runs()], [5, "input", "x"]);
     assert.ok(result.stderr.includes(unavailable(f.read("receipt.json").reason)), result.stderr);
-    assert.deepEqual(f.recorded("direct").argv, [join(root, "scripts/direct-run.ts"), "--worker-node-env", "--run-id-file", f.file("run-ids"), ...logs, "--", ...command]);
-    assert.match(readFileSync(f.file("run-ids"), "utf8"), /^[a-f0-9-]{36}\n$/);
+    assert.deepEqual(f.recorded("direct").argv, [join(root, "scripts/direct-run.ts"), "--worker-node-env", "--run-id-file", f.receipt + ".run-ids", ...logs, "--", ...command]);
+    assert.match(readFileSync(f.receipt + ".run-ids", "utf8"), /^[a-f0-9-]{36}\n$/);
   });
 
   for (const module of directModules) {
@@ -440,7 +449,7 @@ describe("queue launcher", { concurrency: 8 }, () => {
       rmSync(f.file(".local"), { recursive: true });
       f.refuse();
       const refused = await exec("/bin/sh", invocation, f.settings);
-      assert.deepEqual([refused.status, f.runs(), existsSync(f.file("run-ids"))], [5, "xx", false]);
+      assert.deepEqual([refused.status, f.runs(), existsSync(f.receipt + ".run-ids")], [5, "xx", false]);
       assert.ok(refused.stderr.endsWith(unavailable(f.read("receipt.json").reason) + `heavy-launch: managed fallback unavailable, helper missing at ${join(kit, module)}\n`), refused.stderr);
     });
   }
