@@ -776,7 +776,36 @@ describe("chats", { concurrency: true }, () => {
     assert.strictEqual((await chat.check(last.id)).text, "");
   });
 
-  test("a waiting watch that loses its record ends with the reason", async () => {
+  const blockRecord = (w: World, chat: Chat, isBlocked: (minute: number) => boolean) => {
+    const away = `${w.dir}-away`;
+    return chat.watch(undefined, {
+      sleep: async (ms) => {
+        w.advance(ms);
+        const minute = (w.time.wall - START) / MINUTE;
+        if (isBlocked(minute) && existsSync(w.dir)) renameSync(w.dir, away);
+        if (!isBlocked(minute) && existsSync(away)) renameSync(away, w.dir);
+        if (minute === 12) w.finish("tests", 3);
+      },
+    });
+  };
+
+  test("a waiting watch goes on after each outage of its own record that is shorter than the interval", async () => {
+    const w = queue("record-outage");
+    const chat = w.chat();
+    await chat.ready();
+    const { lines } = await blockRecord(w, chat, (minute) => (minute >= 2 && minute < 8) || (minute >= 9 && minute < 15));
+    assert.deepStrictEqual([lines, w.time.wall - START], [[EMPTY, "tests in /w: exit code 3"], 15 * MINUTE]);
+  });
+
+  test("a waiting watch ends with the reason once its own record was out of reach for an interval", async () => {
+    const w = queue("record-outage-lasting");
+    const chat = w.chat();
+    await chat.ready();
+    await assert.rejects(blockRecord(w, chat, (minute) => minute >= 9), /cannot prepare lock/);
+    assert.strictEqual(w.time.wall - START, 19 * MINUTE);
+  });
+
+  test("a waiting watch that loses its record ends at once with the reason", async () => {
     for (const [name, spoil] of [["gone", (file: string) => rmSync(file)], ["cut", (file: string) => writeFileSync(file, "{")]] as const) {
       const w = queue(`watch-${name}`);
       const chat = w.chat();
@@ -786,6 +815,7 @@ describe("chats", { concurrency: true }, () => {
         spoil(chat.record);
       };
       await assert.rejects(chat.watch(undefined, { sleep }), /earlier results may be missing\. Stop the secretary and start it again/, name);
+      assert.strictEqual(w.time.wall - START, MINUTE, name);
     }
   });
 });

@@ -192,6 +192,8 @@ Contract: `references/scripts/queue-report.md`.
 
 **Why a `watch` token.** A resumed conversation can be open twice. The older `watch` reads the record at least once a minute, sees another token and prints `replaced`, so the two chats do not restart each other's `watch`.
 
+**Why a waiting `watch` retries its own record.** An outage such as a full disk blocks the record as well as the queue. A `watch` that ended there would leave the chat without reports after the outage. It tries again every minute for one interval, then ends with the reason, because some hosts never stop it and a lasting failure must be heard. The first pass does not retry, so a chat that starts it again hears the reason at once. A missing or damaged record ends it at once, because waiting cannot restore one.
+
 **Why causes are masked.** A damaged queue can name another record or lock owner at every check. Quoted text, IDs and numbers are left out of the comparison, so each cause is reported once until a read succeeds.
 
 ## `scripts/review-misses.ts`

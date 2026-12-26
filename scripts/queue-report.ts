@@ -70,6 +70,8 @@ interface Report {
   passed: number;
 }
 
+class LostRecord extends Error {}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -118,7 +120,7 @@ function load(file: string): Report | "missing" | "damaged" {
 function reopen(file: string): Report {
   const report = load(file);
   if (typeof report !== "string") return report;
-  throw new Error(`the queue record of this chat is ${report}, so earlier results may be missing. Stop the secretary and start it again to resume queue reports.`);
+  throw new LostRecord(`the queue record of this chat is ${report}, so earlier results may be missing. Stop the secretary and start it again to resume queue reports.`);
 }
 
 function dayOf(time: Date): string {
@@ -359,23 +361,31 @@ function dueIn(report: Report, now: number): number {
 
 async function watch(after: string | null, host: Host): Promise<string> {
   const token = randomUUID();
+  let retries = 0;
   for (let isFirst = true; ; isFirst = false) {
-    const step = await hold(host, () => {
-      const report = reopen(host.record);
-      if (!isFirst && report.watch !== token) return null;
-      if (isFirst) {
-        skipThrough(report, after, host.now());
-        report.watch = token;
-      }
-      const isDue = (isFirst && report.passed === 0) || dueIn(report, host.now()) <= 0;
-      if (isDue) check(report, host);
-      const output = takePage(report, host.now());
-      if (isFirst || isDue || output !== "") replaceJson(host.record, report);
-      return { output, wait: dueIn(report, host.now()) };
-    });
-    if (step === null) return "replaced\n";
-    if (step.output !== "") return step.output;
-    await host.sleep(Math.min(step.wait, MINUTE_MS));
+    let wait = MINUTE_MS;
+    try {
+      const step = await hold(host, () => {
+        const report = reopen(host.record);
+        if (!isFirst && report.watch !== token) return null;
+        if (isFirst) {
+          skipThrough(report, after, host.now());
+          report.watch = token;
+        }
+        const isDue = (isFirst && report.passed === 0) || dueIn(report, host.now()) <= 0;
+        if (isDue) check(report, host);
+        const output = takePage(report, host.now());
+        if (isFirst || isDue || output !== "") replaceJson(host.record, report);
+        return { output, wait: dueIn(report, host.now()), retries: Math.ceil(report.intervalMs / MINUTE_MS) };
+      });
+      if (step === null) return "replaced\n";
+      if (step.output !== "") return step.output;
+      ({ wait, retries } = step);
+    } catch (err) {
+      if (err instanceof LostRecord || retries === 0) throw err;
+      retries--;
+    }
+    await host.sleep(Math.min(wait, MINUTE_MS));
   }
 }
 
