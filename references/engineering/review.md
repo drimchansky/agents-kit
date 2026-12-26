@@ -14,7 +14,7 @@ When the review names a base tip, read what the base tip changed since the merge
 
 ### Problem Verification
 
-Does the fix address the root cause or the symptom? For bug fixes, is there now a test that would have caught the regression? For each bug fixed and each Critical or Major defect found, search elsewhere for the same pattern, other slices included. Report every match, because authors fix only what you name. After each fix commit, also look for defects in the code the fix added.
+Does the fix address the root cause or the symptom? For bug fixes, is there a test that catches the regression? For each bug fixed and each Critical or Major defect found, search the whole reviewed object and its blast radius for the same pattern. Report every match, because authors fix only what you name. After each fix commit, look for defects in the code the fix added.
 
 ### Touched Comments
 
