@@ -466,24 +466,6 @@ describe("concurrent", { concurrency: 18 }, () => {
     }
   });
 
-  test("status CLI after a boundary prints only later changes from a full retained history and refuses a malformed boundary", bounded, async t => {
-    const f = fixture(t);
-    const state = retainedHistory(510);
-    const store = join(f.home, ".local/state/agents-kit/heavy-runs");
-    mkdirSync(store, { recursive: true });
-    writeFileSync(join(store, "state.json"), JSON.stringify(state));
-    const status = (...args: string[]) => exec(process.execPath, [helper, "status", ...args], f.options);
-    const result = await status("--after", String(state.highestSeq - 3));
-    assert.equal(result.status, 0, result.stderr.toString());
-    assert.ok(result.stdout.length < 4 * 1024, String(result.stdout.length));
-    const report = JSON.parse(result.stdout.toString());
-    assert.deepEqual(report.terminal.map(r => r.id), ["run-510"]);
-    assert.deepEqual([report.highestSeq, report.discardedThroughSeq, report.historyComplete, report.active], [1530, 30, true, []]);
-    const refused = await status("--after", "x");
-    assert.equal(refused.status, 2);
-    assert.match(refused.stderr.toString(), /^Error: expected a non-negative integer sequence for --after$/m);
-  });
-
   test("a state file written without storeId stays readable and gains one at its next run or status", bounded, async t => {
     const { stateFile, runs, status } = storeFixture(t);
     await runs(1);
@@ -1285,13 +1267,13 @@ describe("concurrent", { concurrency: 18 }, () => {
     const boundary = kept.highestSeq;
     renameSync(stateFile, stateFile + ".refused");
     await runs(2);
-    const recovered = await status("--after", String(boundary));
+    const recovered = await status();
     assert.match(recovered.storeId, UUID);
     assert.notEqual(recovered.storeId, first.storeId);
-    assert.deepEqual([recovered.highestSeq, recovered.historyComplete, recovered.terminal], [boundary, true, []]);
+    assert.deepEqual([recovered.highestSeq, recovered.historyComplete], [boundary, true]);
     rmSync(stateFile);
     await runs(3);
-    const deleted = await status("--after", String(boundary));
+    const deleted = await status();
     assert.match(deleted.storeId, UUID);
     assert.ok(deleted.highestSeq > boundary, String(deleted.highestSeq));
     assert.equal(new Set([first.storeId, recovered.storeId, deleted.storeId]).size, 3);
@@ -3175,7 +3157,7 @@ try {
     assert.equal(result.status, 7, result.stderr);
     const receipt = read(f.receipt);
     assert.deepEqual(receiptFields(receipt), [true, "started", 7, null, null]);
-    const status = await start(f, helper, ["status", "--after", "0"]);
+    const status = await start(f, helper, ["status"]);
     assert.equal(status.code, 0, status.stderr);
     const report = JSON.parse(status.stdout);
     const run = report.terminal.find((entry: { id: string }) => entry.id === receipt.id);
@@ -4107,33 +4089,11 @@ process.exitCode = await run({ label: "stalled final write", receipt, argv: [pro
     assert.deepEqual(report.terminal.at(-1).transitions, [
       { seq: 1528, kind: "waiting", at: 511 }, { seq: 1529, kind: "started", at: 510 }, { seq: 1530, kind: "finished", at: 510 }
     ]);
-    const query = (time: number) => formatStatus({ state, cleared: [], snapshotTime: { mono: 1000, wall: 5001 } }, "no usable counters", { by: "since", time });
+    const query = (time: number) => formatStatus({ state, cleared: [], snapshotTime: { mono: 1000, wall: 5001 } }, "no usable counters", time);
     assert.equal(query(510).terminal.length, 1);
     assert.equal(query(5000).historyComplete, false);
     assert.equal(query(5001).historyComplete, true);
     assert.deepEqual(report.utilization, { window: null, reason: "no usable counters" });
-  });
-
-  test("status after a boundary keeps the header and every active record but only terminal records changed past it", () => {
-    const state = retainedHistory(510);
-    state.active.push(waitingRun(state, 511, 600));
-    state.nextOrdinal++;
-    validateState(state);
-    assert.deepEqual([state.highestSeq, state.discardedThroughSeq], [1531, 30]);
-    const snapshot = (filter: Parameters<typeof formatStatus>[2]) => formatStatus({ state, cleared: [], snapshotTime: { mono: 1000, wall: 5001 } }, "no usable counters", filter);
-    const header = ({ terminal, historyComplete, ...rest }: ReturnType<typeof snapshot>) => rest;
-    const full = snapshot(null);
-    const recent = snapshot({ by: "after", seq: state.highestSeq - 5 });
-    assert.deepEqual(recent.terminal.map(r => r.id), ["run-509", "run-510"]);
-    assert.deepEqual(recent.terminal, full.terminal.slice(-2));
-    assert.deepEqual(recent.active.map(r => r.id), ["run-511"]);
-    assert.deepEqual(header(recent), header(full));
-    assert.ok(JSON.stringify(full).length > 32 * 1024);
-    assert.ok(JSON.stringify(recent).length < 4 * 1024, String(JSON.stringify(recent).length));
-    assert.equal(snapshot({ by: "after", seq: 0 }).terminal.length, 500);
-    assert.deepEqual([29, 30, 1531].map(seq => snapshot({ by: "after", seq }).historyComplete), [false, true, true]);
-    const ahead = snapshot({ by: "after", seq: 1532 });
-    assert.deepEqual([ahead.terminal, ahead.active.length, ahead.highestSeq, ahead.historyComplete], [[], 1, 1531, true]);
   });
 
   test("validation requires retained transitions to cover every sequence above the discard watermark", () => {
@@ -4218,12 +4178,11 @@ process.exitCode = await run({ label: "stalled final write", receipt, argv: [pro
     assert.deepEqual(report.clearedIds, ["cleared"]);
   });
 
-  test("status filters refuse malformed --after values, a missing value and a combination with --since", () => {
-    for (const value of ["-1", "1.5", "01", "1e3", "x", "", "9007199254740992"]) {
-      assert.throws(() => statusFilter(["--after", value]), { message: "expected a non-negative integer sequence for --after" }, value);
-    }
-    for (const args of [["--after"], ["--after", "1", "--since", "2026-12-02T00:00:00Z"], ["--since", "2026-12-02T00:00:00Z", "--after", "1"]]) {
-      assert.throws(() => statusFilter(args), { message: "expected status [--since <ISO time> | --after <seq>]" }, args.join(" "));
+  test("status refuses any argument but one --since time", () => {
+    assert.equal(statusFilter([]), null);
+    assert.equal(statusFilter(["--since", "2026-12-02T00:00:00Z"]), Date.UTC(2026, 11, 2));
+    for (const args of [["--after", "1"], ["--since"], ["--since", "2026-12-02T00:00:00Z", "--since", "2026-12-02T00:00:00Z"]]) {
+      assert.throws(() => statusFilter(args), { message: "expected status [--since <ISO time>]" }, args.join(" "));
     }
   });
 
