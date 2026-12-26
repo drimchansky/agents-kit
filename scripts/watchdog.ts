@@ -12,12 +12,12 @@ type Process = Identity & { parent: number; cpu: number };
 type Sample = { members: Map<number, Process>; isolated: boolean } | null;
 const inspect = promisify(execFile);
 export const MAX_LISTING_BYTES = 16 * 1024 * 1024;
-export const INSPECT_MS = 1000;
+export const PS_LIMIT_MS = 5000;
 
 const LISTING_COLUMNS = ["-A", "-o", "pid=,ppid=,pgid=,stat=,time=,lstart="];
 const listingOptions = () => ({
   env: { ...process.env, LC_ALL: "C", TZ: "UTC0" },
-  encoding: "utf8" as const, maxBuffer: MAX_LISTING_BYTES, timeout: INSPECT_MS, killSignal: "SIGKILL" as const
+  encoding: "utf8" as const, maxBuffer: MAX_LISTING_BYTES, timeout: PS_LIMIT_MS, killSignal: "SIGKILL" as const
 });
 
 async function listing(signal?: AbortSignal) {

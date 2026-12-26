@@ -15,6 +15,16 @@ if (import.meta.url.endsWith("?no-identity")) {
   syncBuiltinESMExports();
 }
 
+if (import.meta.url.endsWith("?slow-ps")) {
+  const inspectSync = childProcess.execFileSync;
+  const inspect = promisify(childProcess.execFile);
+  const slow = (args: string[]) => ["-c", '/bin/sleep 1.2; exec /bin/ps "$@"', "ps", ...args];
+  childProcess.execFileSync = (_file, args, options) => inspectSync("/bin/sh", slow(args), options);
+  childProcess.execFile = childProcess.execFile.bind(childProcess);
+  childProcess.execFile[promisify.custom] = (_file, args, options) => inspect("/bin/sh", slow(args), options);
+  syncBuiltinESMExports();
+}
+
 if (import.meta.url.endsWith("?observe")) {
   if (existsSync("leader-first")) {
     const launch = childProcess.spawn;

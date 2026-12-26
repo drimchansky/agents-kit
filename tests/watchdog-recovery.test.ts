@@ -129,7 +129,7 @@ describe("invocation gate recovery", { concurrency: 5 }, () => {
     "cancel-prompt": ["cancellation of a worker that dies on SIGTERM returns before the grace period ends", "SIGTERM"]
   } as const;
   for (const [mode, [name, signal]] of Object.entries(cancellations)) {
-    test(name, { timeout: 10_000 }, async t => {
+    test(name, async t => {
       let home: ReturnType<typeof checkout> | undefined;
       t.after(async () => {
         const [launch] = home && existsSync(home.file("trace")) ? home.trace() : [];
@@ -332,13 +332,14 @@ describe("invocation gate recovery", { concurrency: 5 }, () => {
       const home = checkout(t, "double");
       const { env, collect, end } = await installedWatchdog(host, home);
       const run = home.launch(env);
+      let ended = false;
+      run.then(() => { ended = true; });
       try {
         const ids = new Set<string>();
         const workers: string[] = [];
         for (const [attempt, interval] of [[1, 1], [2, 3]]) {
           const name = "stall-" + attempt;
-          const deadline = Date.now() + 10_000;
-          while (!existsSync(home.file(name)) && Date.now() < deadline) await delay(5);
+          while (!existsSync(home.file(name)) && !ended) await delay(5);
           const events = home.read(name);
           assert.equal(events.length, 1);
           const [{ id, lastProgressAt, at }] = events;

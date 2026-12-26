@@ -238,7 +238,7 @@ describe("direct checks", { concurrency: 3 }, () => {
 
   test("ignores unsupported requests, forwards the controller signal and reports the child's signal", async t => {
     const { options } = fixture(t);
-    const command = 'process.on("SIGTERM",()=>process.kill(process.pid,"SIGUSR2"));process.stdout.write("ready");setTimeout(()=>{},5000)';
+    const command = 'process.on("SIGTERM",()=>process.kill(process.pid,"SIGUSR2"));process.stdout.write("ready");setTimeout(()=>{},15000)';
     const launcher = spawn(process.execPath, [direct, "--", process.execPath, "-e", command],
       { ...options, stdio: ["pipe", "pipe", "pipe", "ipc"], killSignal: "SIGKILL" });
     const closed = once(launcher, "close");
@@ -252,7 +252,7 @@ describe("direct checks", { concurrency: 3 }, () => {
     test(`repeated cancellation stops a resistant child after one grace period ${inspect ? "with" : "without"} ps`, async t => {
       const { options, file } = fixture(t);
       const preload = inspect ? [] : ["--import=" + new URL("./fixtures/watchdog/direct.ts?no-identity", import.meta.url)];
-      const command = 'process.on("SIGTERM",()=>process.stdout.write("term"));require("node:fs").writeFileSync("ready","");setTimeout(()=>{},7000)';
+      const command = 'process.on("SIGTERM",()=>process.stdout.write("term"));require("node:fs").writeFileSync("ready",String(process.pid));setTimeout(()=>{},15000)';
       const launcher = spawn(process.execPath, [...preload, direct, "--", process.execPath, "-e", command],
         { ...options, stdio: ["pipe", "pipe", "pipe", "ipc"], killSignal: "SIGKILL" });
       const closed = once(launcher, "close");
@@ -263,20 +263,23 @@ describe("direct checks", { concurrency: 3 }, () => {
       launcher.send("SIGTERM");
       await Promise.race([once(launcher.stdout, "data"), closed]);
       assert.equal(output, "term");
+      const child = Number(readFileSync(file("ready"), "utf8"));
+      const running = () => { try { return process.kill(child, 0); } catch { return false; } };
       await delay(2000);
       const repeat = performance.now();
       assert.ok(launcher.send("SIGTERM"));
+      while (running()) await delay(5);
+      const stopped = performance.now();
+      assert.ok(stopped - start >= 3000);
+      assert.ok(stopped - repeat < 3000);
       assert.deepEqual(await closed, [137, null]);
-      const end = performance.now();
-      assert.ok(end - start >= 3000);
-      assert.ok(end - repeat < 3000);
       assert.equal(output, "term");
     });
   }
 
   test("SIGTERM to the launcher PID alone skips the ordinary child's trap and stops it with SIGKILL after grace", async t => {
     const { file, options } = fixture(t);
-    const command = 'const fs=require("node:fs");process.on("SIGTERM",()=>fs.writeFileSync("trapped",""));fs.writeFileSync("ready","");setTimeout(()=>{},7000)';
+    const command = 'const fs=require("node:fs");process.on("SIGTERM",()=>fs.writeFileSync("trapped",""));fs.writeFileSync("ready","");setTimeout(()=>{},15000)';
     const launcher = spawn(process.execPath, [direct, "--", process.execPath, "-e", command], { ...options, killSignal: "SIGKILL" });
     const closed = once(launcher, "close");
     await wait(file("ready"));
@@ -289,6 +292,10 @@ describe("direct checks", { concurrency: 3 }, () => {
 
   test("IPC cancellation reaches the grandchild when PATH omits ps", async t => {
     await cancelTree(t, false, { minimalPath: true });
+  });
+
+  test("IPC cancellation reaches the grandchild when each process listing takes over a second", async t => {
+    await cancelTree(t, false, { preload: "slow-ps" });
   });
 
   for (const resistant of [false, true]) {
@@ -368,9 +375,9 @@ describe("direct checks", { concurrency: 3 }, () => {
     await cancelTree(t, true, { leaderFirst: true });
   });
 
-  async function cancelTree(t: TestContext, resistant: boolean, { group = false, leaderFirst = false, minimalPath = false } = {}) {
+  async function cancelTree(t: TestContext, resistant: boolean, { group = false, leaderFirst = false, minimalPath = false, preload = group || leaderFirst ? "observe" : "" } = {}) {
     const { file, options } = fixture(t);
-    const observe = group || leaderFirst;
+    const observe = preload === "observe";
     if (leaderFirst) writeFileSync(file("leader-first"), "");
     const worker = [
       'process.on("SIGHUP", () => fs.appendFileSync("cancelled", "hup"))',
@@ -382,8 +389,8 @@ describe("direct checks", { concurrency: 3 }, () => {
       observe ? gate + ';fs.writeFileSync("worker",String(process.pid))' : gate
     ].join("\n");
     const command = 'require("node:child_process").spawn(process.execPath, ["-e", process.argv[1], "ready", "release"], {stdio:"inherit"})';
-    const preload = observe ? ["--import=" + new URL("./fixtures/watchdog/direct.ts?observe", import.meta.url)] : [];
-    const launcher = spawn(process.execPath, [...preload, direct, "--", process.execPath, "-e", command, worker],
+    const imports = preload ? ["--import=" + new URL("./fixtures/watchdog/direct.ts?" + preload, import.meta.url)] : [];
+    const launcher = spawn(process.execPath, [...imports, direct, "--", process.execPath, "-e", command, worker],
       { ...options, env: minimalPath ? { ...options.env, PATH: options.cwd } : options.env,
         detached: true, stdio: group ? "pipe" : ["pipe", "pipe", "pipe", "ipc"], killSignal: "SIGKILL" });
     const exited = once(launcher, "exit");
