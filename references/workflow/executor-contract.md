@@ -7,7 +7,7 @@ Execute the supplied unit/segment and return evidence (§ *Launch packet*, § *C
 The coordinator supplies:
 
 - Unit text, verify criterion, and the full text of cited completion contracts.
-- Exact edit paths, or the unit's stated scope.
+- Exact edit paths, or the unit's stated scope. In the shared tree, an `implement-task` or `implement` surface also covers existing tests asserting behavior the unit is meant to change.
 - The area in scope for `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Context unavailable to the executor, with absolute paths. For reachable files, give paths and non-obvious facts; otherwise provide verbatim content.
 - Prior decisions, who made each one, and agreed boundaries.
@@ -35,7 +35,7 @@ Placement is independent of engine. Serial units use the shared tree; eligible p
 - Edit only the packet's surface. Apart from the complete-fix need below, report a needed outside edit as an attempted scope escape. Writes in the assigned scratch directory are not scope escapes. Neither is output that required checks and their tools write outside the root, such as temp directories and runner or package caches.
 - Change work products only; records, statuses, and completion verdicts remain with the coordinator.
 - Apply the effective root's instruction hierarchy and packet guidance before editing. Make the cleanup `../../CORE_RULES.md` § *Ask Before Assuming* requires inside the packet's surface. Exclude other cleanup and unlisted units; execute segment units in packet order.
-- When the complete fix needs an edit outside the packet's surface, make no outside edit. Return a pending choice that names the outside part and says whether it lies inside the packet's area. Give extending the surface and deferring that part as its options. Leave the decision to extend to the coordinator. That need is not an attempted scope escape.
+- When the complete fix needs an edit outside the packet's surface, make no outside edit. Return a pending choice that names the outside part and says whether it lies inside the packet's area. Give extending the surface and deferring that part as its options.
 - Read `../../CORE_RULES.md` § *Ask Before Assuming* before editing if neither your context nor the packet supplies it. Its absence from the packet is then not a missing item.
 - Return unresolved impactful choices to the coordinator before dependent edits. Continue independent authorized work under `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Live sandbox, approval, and managed security policies override adapter defaults and this contract. Preserve those boundaries. On denied writing or verification, stop and report a blocker without requesting or assuming broader access.
@@ -80,7 +80,7 @@ Only these consumers issue coordinator packets.
 
 ### implement-task
 
-- **Edit surface:** Touches paths, else What's scope. Exclude task folders/records, GROUP_CONTEXT files, and `GROUP_HISTORY.md`, which only `start-group` writes; grounding corrections and records belong to the coordinator.
+- **Edit surface:** Touches paths, else What's scope. Exclude task folders/records, GROUP_CONTEXT files, and `GROUP_HISTORY.md`, which only `start-group` writes.
 
 ### implement
 
