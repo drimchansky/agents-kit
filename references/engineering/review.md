@@ -14,7 +14,7 @@ When the review names a base tip, read what the base tip changed since the merge
 
 ### Problem Verification
 
-Does the fix address the root cause or the symptom? For bug fixes, is there now a test that would have caught the regression? Search for the same pattern elsewhere; a fix in one place often applies to siblings. After each fix commit, also look for defects in the code the fix added.
+Does the fix address the root cause or the symptom? For bug fixes, is there now a test that would have caught the regression? For each bug fixed and each Critical or Major defect found, search elsewhere for the same pattern, other slices included. Report every match, because authors fix only what you name. After each fix commit, also look for defects in the code the fix added.
 
 ### Touched Comments
 
@@ -220,4 +220,4 @@ A stored value outside its registry entry is invalid. A run that finds an invali
 
 ## Standard Verification Checklist
 
-Before finalizing, re-read the lenses above against the output: usage sites checked, severity by impact, no style-only findings, unchanged-code findings labeled `Pre-existing` unless the change owns them, regression tests or the gap flagged, touched comments validated, dead code listed, assumptions identified, findings in the shape § *Findings output shape* defines.
+Before finalizing, re-read the lenses against the output: usage sites checked, severity by impact, no style-only findings, unchanged-code findings labeled `Pre-existing` unless the change owns them, findings in the shape § *Findings output shape* defines.
