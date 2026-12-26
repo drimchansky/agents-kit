@@ -34,7 +34,7 @@ A chain is one full link followed by zero or more delta links. The link before a
 
 ## Resolving the previous head
 
-Use a `<prev-head>` that `prepare-pr` supplies, because its reviews are not posted. Only a failed read then makes the run full.
+Use a `<prev-head>` that `prepare-pr` supplies, because its reviews are not posted. Only a failed PR read then makes the run full.
 
 Otherwise, walk the authenticated login's links on the PR newest first by `submittedAt`. Skip each link whose head is the current head. Take the first link whose head is a strict ancestor of the current head, whose `base` is the current merge-base, and whose chain is intact. Its head is `<prev-head>`, and the run is a delta from it. A rerun at an unchanged head repeats the delta the last review read.
 
@@ -67,7 +67,7 @@ On the PR form and under `review-pr-loop` context, a missing, non-OPEN, or unrea
 Every full or delta review of an open PR carries forward the authenticated login's earlier Critical/Major findings on it, whichever review posted them.
 
 - **Read.** Fetch review threads with `node <kit-root>/scripts/pr-comments.ts <PR-URL>`, reading its JSON per `../scripts/pr-comments.md`. Take review bodies from the PR's `reviews`. Missing tools, a failed read, `paginationComplete: false`, or incomplete thread comments count as a failed threads read.
-- **Set.** Take each thread the login's submitted reviews opened and each entry in their bodies. Keep those that open with the GitHub marker for Critical or Major (`../engineering/review.md` § *Finding markers*). Drop entries labeled `(Pre-existing)` after the marker. Drop CI entries, whose locator is a check name rather than a `file:line` or tracked path. Add any others `prepare-pr` supplies.
+- **Set.** Take each thread the login's submitted reviews opened and each entry in their bodies. Keep those that open with the GitHub marker for Critical or Major (`../engineering/review.md` § *Finding markers*). Drop entries labeled `(Pre-existing)` after the marker. Drop CI entries, whose locator is a check name rather than a `file:line` or tracked path. Add any others `prepare-pr` supplies, except those § *Outside reports* sends.
 - **Supersede.** When a later review of the login's posted the same finding again, the earlier copy is superseded. Match copies as `../../skills/review-pr-loop/SKILL.md` § *The pass* step 5 **Dedupe** matches entries. Send only the latest copy, so the run lists each finding once.
 - **Send.** Send every finding left after **Supersede** to the reviewer in the packet's `earlier findings:` line, whether or not its thread is resolved or its anchored lines changed.
 - **Verify.** The session checks each returned `not a defect` mark against the head, for example with `git show <head-sha>:<path>` at the cited lines. For a finding that cites the base tip's changes, the check also reads `git diff <merge-base> <base-tip>` (`./reviewer-contract.md` § *Launch packet*). It judges the cited lines at the head with those changes applied. A mark passes only when that evidence shows the finding's claim never held. Drop a sent finding only when every standing return marks it fixed or with a passing `not a defect`. Your own check replaces each missing answer. Every other sent finding counts as still present.
