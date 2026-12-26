@@ -109,7 +109,9 @@ function load(file: string): Report | "missing" | "damaged" {
     const value: unknown = JSON.parse(readFileSync(file, "utf8"));
     return isReport(value) ? value : "damaged";
   } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "damaged";
+    if (err instanceof SyntaxError) return "damaged";
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+    throw err;
   }
 }
 

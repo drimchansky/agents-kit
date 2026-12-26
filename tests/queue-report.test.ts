@@ -2,7 +2,7 @@ import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 import assert from "node:assert";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
@@ -619,6 +619,19 @@ describe("delivery", { concurrency: true }, () => {
       assert.match(later.text, /later4 in/, name);
       assert.deepStrictEqual(await chat.check(id), later, `${name}: an ID of the lost record skips nothing`);
     }
+  });
+
+  test("a record that cannot be read at the moment is refused with the reason and kept", async () => {
+    const w = queue("record-locked");
+    const chat = w.chat();
+    await chat.ready();
+    w.finish("tests", 3);
+    const before = readFileSync(chat.record, "utf8");
+    chmodSync(chat.record, 0o000);
+    for (const send of [chat.check, chat.watch, chat.start]) await assert.rejects(send(), { code: "EACCES" });
+    chmodSync(chat.record, 0o600);
+    assert.strictEqual(readFileSync(chat.record, "utf8"), before);
+    assert.deepStrictEqual((await chat.check()).lines, [EMPTY, "tests in /w: exit code 3"]);
   });
 });
 

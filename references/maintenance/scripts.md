@@ -186,6 +186,8 @@ Contract: `references/scripts/queue-report.md`.
 
 **Why a passed line stays in the record.** Claude Code can shorten text that a chat writes before a tool call, so only the message that ends a turn reaches the user whole. The next `watch` has to start before that message. Passing an ID therefore proves only that the chat read the lines. One turn can take in several reports, and the script cannot see where a turn ends. So a passed line goes only when the chat passes a later ID at least an hour (`KEEP_MS`) after it. The list of active commands stays until a newer one replaces it, because it still says what runs now. The first run after a resume goes without an ID, although that can repeat a posted report. In a live check, a resumed chat that had to judge for itself passed the ID of lines it had never posted. Two losses remain. A turn of over an hour can pass two reports and fail before its message. And when a turn fails after the next `watch` started and the session lives on, nothing repeats the lines unless the chat runs without the ID.
 
+**Why an unreadable record is not a damaged one.** A start replaces a damaged record. A record that cannot be opened at the moment may be intact, so the run ends with the reason and leaves it alone.
+
 **Why the ID comes last.** A chat that saw only the start of a page cannot pass it. Pages hold 8,000 characters and lines 900, because Claude Code shortens long output.
 
 **Why a `watch` token.** A resumed conversation can be open twice. The older `watch` reads the record at least once a minute, sees another token and prints `replaced`, so the two chats do not restart each other's `watch`.
