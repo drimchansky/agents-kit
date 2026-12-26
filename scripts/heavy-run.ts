@@ -83,7 +83,7 @@ function sleep(ms: number): void {
 
 const LOCK_CLOCK_SLACK_MS = 5000;
 const LOCK_ABANDONED_MS = 10000;
-const LOCK_BUSY = "heavy-run queue is busy:";
+export const LOCK_BUSY = "heavy-run queue is busy:";
 
 interface LockOwner {
   readonly pid: number;
@@ -573,7 +573,7 @@ export function retainTerminal(state: State, run: Run, kind: "finished" | "clear
   }
 }
 
-function readSnapshot(): State | undefined {
+export function readSnapshot(): State | undefined {
   const path = join(dir(), "state.json");
   try {
     const file = lstatSync(path);

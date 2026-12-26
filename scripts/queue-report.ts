@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { formatStatus, reconciledSnapshot, replaceJson, validateState, withLockAsync } from "./heavy-run.ts";
+import { formatStatus, LOCK_BUSY, readSnapshot, reconciledSnapshot, replaceJson, withLockAsync } from "./heavy-run.ts";
 
 const USAGE = "usage: node scripts/queue-report.ts check --new --interval-minutes <n> [--after <ID>] | check [--after <ID>] | watch [--after <ID>]";
 const MINUTE_MS = 60_000;
@@ -16,7 +16,6 @@ const PAGE_LENGTH = 8000;
 const PIECE_LENGTH = 900;
 const TIME_LENGTH = 40;
 const RECORD_LOCK_ATTEMPTS = 10;
-const QUEUE_BUSY = "heavy-run queue is busy:";
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const LINE_ID = /^([0-9a-f]{8})-([1-9]\d*)$/;
 const VARIABLE_TEXT = /["'].*["']|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d+/gi;
@@ -285,12 +284,12 @@ function check(report: Report, host: Host, isFirstRead = false): void {
       reading = host.read();
     } catch (err) {
       reason = clean((err instanceof Error ? err.message : String(err)).split("\n")[0]);
-      if (!reason.startsWith(QUEUE_BUSY)) break;
+      if (!reason.startsWith(LOCK_BUSY)) break;
     }
   }
   if (reading !== null) compare(report, reading, isFirstRead);
   else {
-    const cause = reason.startsWith(QUEUE_BUSY) ? QUEUE_BUSY : reason.replace(VARIABLE_TEXT, "#");
+    const cause = reason.startsWith(LOCK_BUSY) ? LOCK_BUSY : reason.replace(VARIABLE_TEXT, "#");
     if (!report.causes.includes(cause)) {
       report.causes = [...report.causes, cause];
       add(report, ["The heavy-run queue could not be read at ", host.now(), `: ${reason}`]);
@@ -340,7 +339,7 @@ async function hold<T>(host: Host, work: () => T): Promise<T> {
     try {
       return await withLockAsync(`${host.record}.lock`, work);
     } catch (err) {
-      if (attempt === RECORD_LOCK_ATTEMPTS || !(err as Error).message.startsWith(QUEUE_BUSY)) throw err;
+      if (attempt === RECORD_LOCK_ATTEMPTS || !(err as Error).message.startsWith(LOCK_BUSY)) throw err;
     }
   }
 }
@@ -407,21 +406,12 @@ export function recordFile(env: NodeJS.ProcessEnv, home: string): string {
   return join(home, ".local", "state", "agents-kit", "queue-report", `${isCodex ? "codex" : "claude"}-${id!.toLowerCase()}.json`);
 }
 
-function peekQueue(): State | null {
-  try {
-    return validateState(JSON.parse(readFileSync(join(homedir(), ".local", "state", "agents-kit", "heavy-runs", "state.json"), "utf8")));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
-  }
-}
-
 export function hostFor(env: NodeJS.ProcessEnv): Host {
   return {
     record: recordFile(env, homedir()),
     now: Date.now,
     sleep: (ms) => delay(ms),
-    peek: peekQueue,
+    peek: () => readSnapshot() ?? null,
     read: reconciledSnapshot,
   };
 }

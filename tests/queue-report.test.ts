@@ -153,7 +153,9 @@ interface Chat {
 function chatOf(world: Omit<World, "host">, record: string): Chat {
   const host = (world as World).host(record);
   let last: string | null = null;
+  let calls = 0;
   const send = async (command: Command, more: Partial<Host> = {}) => {
+    assert.ok(++calls < 1000, "the pages never ended");
     last = command.after;
     return parse(await run(command, { ...host, ...more }));
   };
@@ -1072,12 +1074,12 @@ const environment = (home: string, more: NodeJS.ProcessEnv = { CLAUDE_CODE_SESSI
 };
 
 const cli = (home: string, args: readonly string[], more?: NodeJS.ProcessEnv, script = SCRIPT) =>
-  exec(process.execPath, [script, ...args], { cwd: home, env: environment(home, more), encoding: "utf8" });
+  exec(process.execPath, [script, ...args], { cwd: home, env: environment(home, more), encoding: "utf8", timeout: MINUTE });
 
 async function heavyRun(home: string, label: string, code: number): Promise<void> {
   const receipt = join(home, `receipt-${label}`);
   const result = await exec(process.execPath, [HEAVY, "run", "--label", label, "--receipt", receipt, "--", process.execPath, "-e", `process.exitCode = ${code}`], {
-    cwd: home, env: environment(home), encoding: "utf8",
+    cwd: home, env: environment(home), encoding: "utf8", timeout: MINUTE,
   });
   assert.strictEqual(result.status, code, result.stderr);
 }
@@ -1097,10 +1099,11 @@ describe("the command", { concurrency: true }, () => {
     const first = await cli(home, ["check", "--new", "--interval-minutes", "10"], undefined, script);
     assert.deepStrictEqual([first.status, first.stderr, parse(first.stdout).lines], [0, "", [START_LINE]]);
     const waiting = spawn(process.execPath, [script, "watch", "--after", parse(first.stdout).id!], { cwd: home, env: environment(home), stdio: ["ignore", "pipe", "inherit"] });
+    const closed = once(waiting, "close");
     const record = join(home, ".local/state/agents-kit/queue-report", `claude-${CHAT}.json`);
-    while (JSON.parse(readFileSync(record, "utf8")).watch === null) await delay(20);
+    while (waiting.exitCode === null && JSON.parse(readFileSync(record, "utf8")).watch === null) await delay(20);
     waiting.kill("SIGKILL");
-    await once(waiting, "close");
+    assert.deepStrictEqual(await closed, [null, "SIGKILL"]);
     await heavyRun(home, "tests", 3);
     const failed = parse((await cli(home, ["watch"], undefined, script)).stdout);
     assert.match(failed.lines.at(-1)!, /^tests in .*\/cli: exit code 3$/);
@@ -1203,7 +1206,7 @@ describe("a crash before any file change or during the output", () => {
       const home = emptyHome(`crash-${index}`);
       const points = emptyHome(`crash-${index}-points`);
       const { args, expected } = await prepare(home);
-      const result = await exec(process.execPath, ["--import", CRASH_POINTS, SCRIPT, ...args], { cwd: home, env: environment(home, { CLAUDE_CODE_SESSION_ID: CHAT, CRASH_POINTS: points }), encoding: "utf8" });
+      const result = await exec(process.execPath, ["--import", CRASH_POINTS, SCRIPT, ...args], { cwd: home, env: environment(home, { CLAUDE_CODE_SESSION_ID: CHAT, CRASH_POINTS: points }), encoding: "utf8", timeout: MINUTE });
       assert.strictEqual(result.status, 0, result.stderr);
       const names = readdirSync(points).sort();
       assert.ok(names.at(-1)!.endsWith("-output"));
@@ -1216,6 +1219,7 @@ describe("a crash before any file change or during the output", () => {
         let last: string | null = null;
         for (; page.id !== null; page = await check(crashed, last)) {
           lines.push(...page.lines);
+          assert.ok(lines.length < 1000, "the pages never ended");
           last = page.id;
         }
         for (const line of expected) assert.strictEqual(lines.filter((shown) => shown.startsWith(line)).length, 1, `${line} after ${point}: ${lines.join(" / ")}`);
