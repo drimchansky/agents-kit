@@ -165,7 +165,7 @@ function skipThrough(report: Report, id: string | null, now: number): void {
   const { passed } = report;
   if (n > passed) {
     report.lines = report.lines
-      .filter((line) => line.n > passed || now - (line.passedAt ?? 0) < KEEP_MS)
+      .filter((line) => line.n > passed || line.isList || now - (line.passedAt ?? 0) < KEEP_MS)
       .map((line) => (line.n > passed && line.n <= n ? { ...line, passedAt: now } : line));
   }
   report.passed = n;

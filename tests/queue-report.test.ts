@@ -442,6 +442,32 @@ describe("delivery", { concurrency: true }, () => {
     assert.deepStrictEqual((await chat.check(null)).lines, late.lines);
   });
 
+  test("the current list of active commands comes back without an ID however long ago it was passed", async () => {
+    const w = queue("held-list");
+    const chat = w.chat();
+    await chat.ready();
+    w.start("build");
+    await chat.check((await chat.check()).id);
+    w.advance(HOUR);
+    w.failWith(() => { throw new Error("queue broken"); });
+    const outage = await chat.check();
+    assert.strictEqual((await chat.check(outage.id)).text, "");
+    assert.deepStrictEqual((await chat.check(null)).lines, ["🔵 In progress: build in /w, started 14:05 CET", ...outage.lines]);
+  });
+
+  test("a list whose pages were passed an hour apart comes back whole", async () => {
+    const w = queue("held-list-pages");
+    const chat = w.chat();
+    await chat.ready();
+    for (let n = 0; n < 60; n++) w.wait(`job${n}. ${"x".repeat(200)}`);
+    const first = await chat.check();
+    const second = await chat.check(first.id);
+    w.advance(HOUR);
+    await chat.check(second.id);
+    const lines = await chat.drain(await chat.check(null));
+    for (let n = 0; n < 60; n++) assert.strictEqual(lines.filter((line) => line.startsWith(`⏳ Queued: job${n}. `)).length, 1, `job${n}`);
+  });
+
   test("an ID skips the printed lines through its number, and any other ID skips nothing", async () => {
     const w = queue("exact");
     const chat = w.chat();
