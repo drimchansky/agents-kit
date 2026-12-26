@@ -12,13 +12,7 @@ The recipe `implement-task`, `implement`, and `fix-findings` load when carrying 
 - Record sources for non-obvious framework decisions per the consumer's **Record** binding (`../workflow/execution-bindings.md`), with full URLs and deep links. Provenance stays in the record, never in code comments (`code-style.md` → Comments).
 - With no authoritative source, record the uncertainty per **Record**. Settle the pattern yourself unless `../../CORE_RULES.md` § *Ask Before Assuming* requires a decision, including for `./rules.md` § *Significant technical impact*.
 
-Read any per-surface checklist the step touches (`backend.md`, `react.md`, `security.md`, …) before writing. `code-style.md` → Comments governs every code-writing step: validate the comments this unit added or edited when proving its outcome, never as a repo-wide audit.
-
-## Verification cadence
-
-After every code unit, prove its stated outcome immediately and validate only the comments that unit touched. That evidence says the unit's behavior holds, not that the accumulated tree is healthy.
-
-The consumer's binding (`../workflow/execution-bindings.md`) chooses health boundaries. Select affected checks under `./verification.md` § *Two verification tiers*. Any later work-product edit makes that evidence pending again, so the final shared tree must pass a boundary before a changed-code run is presented as complete. Report a test command as passing only when it ran. Named integration assertions have their own cadence and evidence; neither substitutes for integrated health.
+Read any per-surface checklist the step touches (`backend.md`, `react.md`, `security.md`, …) before writing. `code-style.md` → Comments governs every code-writing step.
 
 ## Prove-It pattern (bug-fix steps)
 

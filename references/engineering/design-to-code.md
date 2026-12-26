@@ -1,14 +1,12 @@
 # Design to Code
 
-Use design tools/framework docs; translate into project components/tokens/layout (`css.md`, `accessibility.md`, `review.md` § *Design Spec Alignment*).
-
 ## Source of truth
 
 - [ ] Pin the exact node/frame/page ID or route. A file-only URL is not a source: ask for the exact node and never guess.
-- [ ] Before coding, fetch/read full node context; metadata/screenshots cannot substitute.
+- [ ] Read full node context before coding. Metadata and screenshots cannot substitute. On failure, retry smaller nodes or report.
 - [ ] Without tools, measure images as readings, not tokens; inspect prototype DOM/styles/states.
-- [ ] Context failures: retry smaller nodes/report; no silent screenshot fallback.
 - [ ] Record URLs/IDs/tools per Record binding and task `CONTEXT.md` References.
+- [ ] Before each screen/component, specify node/viewport and screenshot or DOM/style criteria.
 
 ## Hint priority
 
@@ -42,10 +40,14 @@ Apply this priority:
 
 ## Verify
 
-- [ ] Before each screen/component, specify node/viewport and screenshot or DOM/style criteria.
-- [ ] Compare at design size; report every deviation/reason.
-- [ ] Report all token mappings/asset substitutions.
+The coordinator takes screenshots in every supported theme at device scale 1, at wide and phone widths or design sizes.
+
+- [ ] Compare with the request/design, then the design system, then nearby screens.
+- [ ] Check clipping, overlap, crowding, invisible content and missing labels.
+- [ ] Where unspecified, flag redundant or promotional copy, badges on normal states, meaningless stat tiles, wrappers, nested cards, colored left borders and eyebrow labels.
+- [ ] Fix only clear problems in UI this run or plan built. Recheck visuals and affected assertions each round. Undo regressions. Stop at two rounds to avoid churn.
+- [ ] Briefly list screens/widths, fixes, remaining problems, older issues, preferences and unchecked screens in the final report. For designs, report all deviations/reasons, token mappings and asset substitutions.
 
 ## Delegating a design unit
 
-Packet: URLs/IDs/mappings/missing tokens/answered gaps (`../workflow/executor-contract.md` § *Launch packet*). Executors fetch via inherited MCP tools; no pre-read dump. Unavailable/denied access: send the coordinator's verbatim read as identified outside-root content.
+Packet: URLs/IDs/mappings/missing tokens/answered gaps (`../workflow/executor-contract.md` § *Launch packet*). Executors fetch via inherited MCP tools and return § *Verify*'s design items; no pre-read dump. Unavailable/denied access: send the coordinator's verbatim read as identified outside-root content.

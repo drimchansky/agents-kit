@@ -8,11 +8,6 @@
 - [ ] List transition properties; no `all` or bare Tailwind `transition`.
 - [ ] `will-change` only for observed stutter on transform/opacity/filter/clip-path; no `all`.
 - [ ] Exit faster: 150ms versus 300ms entry.
-
-## Enter and Exit
-
-- [ ] Stagger semantic groups ~100ms, split-heading words ~80ms.
-- [ ] Enter: opacity/translateY(12px)/blur(4px); exit: fixed translateY(-12px), excluding full height.
 - [ ] `AnimatePresence initial={false}` for settled elements; omit for featured entrances.
 
 ## Contextual Icon Transitions
@@ -42,8 +37,4 @@
 
 - [ ] Balance headings; pretty-wrap body; defaults for 10+ lines.
 - [ ] Root smoothing: `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;`.
-- [ ] Tabular numerals for updating/aligned numbers; inspect tabular 1.
-
-## Common Mistakes
-
-- [ ] Exclude static phone/ZIP/version numbers from tabular numerals.
+- [ ] Tabular numerals for updating/aligned numbers, not static phone/ZIP/version numbers. Inspect tabular 1.
