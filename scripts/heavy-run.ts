@@ -1294,8 +1294,6 @@ export async function run({ label, receipt, argv, nodeOptions, logs }: { label: 
   return result.code === 125 && !recorded ? 1 : status(result);
 }
 
-type Filter = { by: "since"; time: number } | { by: "after"; seq: number } | null;
-
 function sinceTime(value: string) {
   const match = /^(\d{4}-\d\d-\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.exec(value);
   const time = Date.parse(value);
@@ -1303,32 +1301,13 @@ function sinceTime(value: string) {
   return time;
 }
 
-function afterSeq(value: string) {
-  const seq = Number(value);
-  if (!/^(?:0|[1-9]\d*)$/.test(value) || !integer(seq)) invalid("expected a non-negative integer sequence for --after");
-  return seq;
-}
-
-export function statusFilter(args: string[]): Filter {
+export function statusFilter(args: string[]): number | null {
   if (args.length === 0) return null;
-  const [flag, value] = args;
-  if (args.length === 2 && flag === "--since") return { by: "since", time: sinceTime(value) };
-  if (args.length === 2 && flag === "--after") return { by: "after", seq: afterSeq(value) };
-  invalid("expected status [--since <ISO time> | --after <seq>]");
+  if (args.length === 2 && args[0] === "--since") return sinceTime(args[1]);
+  invalid("expected status [--since <ISO time>]");
 }
 
-function selected(run: Run, filter: Filter) {
-  if (filter === null) return true;
-  if (filter.by === "since") return run.endedAt! >= filter.time;
-  return run.transitions.some(event => event.seq > filter.seq);
-}
-
-function historyComplete(state: State, filter: Filter) {
-  if (filter?.by === "after") return state.discardedThroughSeq <= filter.seq;
-  return state.discardedThroughTime === null || (filter !== null && state.discardedThroughTime < filter.time);
-}
-
-export function formatStatus({ state, cleared, snapshotTime }: { state: State; cleared: Run[]; snapshotTime: Time }, measurement: Window | string, filter: Filter) {
+export function formatStatus({ state, cleared, snapshotTime }: { state: State; cleared: Run[]; snapshotTime: Time }, measurement: Window | string, since: number | null) {
   const describe = (run: Run) => {
     const terminal = run.endedAt !== null;
     const phase = terminal ? (run.clearedAt !== null ? "cleared" : "finished")
@@ -1345,17 +1324,17 @@ export function formatStatus({ state, cleared, snapshotTime }: { state: State; c
         : run.admission === "floor" ? "floor" : "unavailable", transitions: run.transitions };
   };
   return { snapshotAt: snapshotTime.wall, storeId: state.storeId, highestSeq: state.highestSeq, discardedThroughSeq: state.discardedThroughSeq,
-    discardedThroughTime: state.discardedThroughTime, historyComplete: historyComplete(state, filter),
+    discardedThroughTime: state.discardedThroughTime, historyComplete: state.discardedThroughTime === null || (since !== null && state.discardedThroughTime < since),
     settings: policy, lastReservation: state.lastReservation, lastStart: state.lastStart, clearedIds: cleared.map(run => run.id),
     utilization: typeof measurement === "string" ? { window: null, reason: measurement } : { window: measurement, reason: null },
-    active: state.active.map(describe), terminal: state.terminal.filter(run => selected(run, filter)).map(describe) };
+    active: state.active.map(describe), terminal: state.terminal.filter(run => since === null || run.endedAt! >= since).map(describe) };
 }
 
-async function statusReport(filter: Filter) {
+async function statusReport(since: number | null) {
   const before = sample(clock);
   await clock.wait();
   const window = measure(before, sample(clock));
-  return formatStatus(reconciledSnapshot(), window, filter);
+  return formatStatus(reconciledSnapshot(), window, since);
 }
 
 function readLogs(args: string[]) {
@@ -1366,9 +1345,9 @@ function readLogs(args: string[]) {
 
 async function main(args: string[]): Promise<void> {
   if (args[0] === "status") {
-    const filter = statusFilter(args.slice(1));
+    const since = statusFilter(args.slice(1));
     process.stdout.on("error", (error: NodeJS.ErrnoException) => { if (error.code !== "EPIPE" && error.code !== "ENOTCONN") throw error; });
-    process.stdout.write(JSON.stringify(await statusReport(filter)) + "\n");
+    process.stdout.write(JSON.stringify(await statusReport(since)) + "\n");
     return;
   }
   if (args[0] === "--runner" && args.length === 2) return runner(args[1]);
