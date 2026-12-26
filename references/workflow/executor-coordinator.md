@@ -1,6 +1,6 @@
 # Write-Mode Executor Coordination
 
-This file is the coordinator's side of write-mode delegation: segments, intake, proof ownership, and the consumer bindings. The executor it launches works from the companion `./executor-contract.md`.
+This file is the coordinator's side of write-mode delegation: segments, intake, proof ownership, and the consumer bindings. Executors follow `./executor-contract.md`.
 
 ## Segment launches
 
@@ -68,7 +68,7 @@ Otherwise take the third outcome above. For `fix-findings`, take a fresh Ask dec
 
 `node <kit-root>/scripts/worktree-merge.ts baseline <root> --out <session scratch>/unit-<n>.json`
 
-Resolve `<kit-root>` via `./task-store.md` § *Resolving `<kit-root>`*. Set `<session scratch>` to `<scratch>` in `../engineering/boundary-scope.md` § *Reference and delta*. On return, inspect `Changes` first. An entry outside the surface `./executor-contract.md` § *Launch packet* defines takes the failure path. Then run `check <root> --baseline <that manifest> --surface <each path> --out <session scratch>/unit-<n>-post.json` against the segment's surface union, covered tests included. Attribute changes per unit from `Changes`. Exit 0 passes; 1 means escape; 2 or unavailable kit root requires re-proof (`../scripts/worktree-merge.md`). Serial re-execution owes the same check against its own pre-unit capture.
+Resolve `<kit-root>` via `./task-store.md` § *Resolving `<kit-root>`*. Set `<session scratch>` to `<scratch>` in `../engineering/boundary-scope.md` § *Reference and delta*. On return, inspect `Changes` first. An entry outside the surface in `./executor-contract.md` § *Consumers* takes the failure path. Then run `check <root> --baseline <that manifest> --surface <each path> --out <session scratch>/unit-<n>-post.json` against the segment's surface union, covered tests included. Attribute changes per unit from `Changes`. Exit 0 passes; 1 means escape; 2 or unavailable kit root requires re-proof (`../scripts/worktree-merge.md`). Serial re-execution owes the same check against its own pre-unit capture.
 
 On success, also write the post-unit manifest's supplement with the helper's `supplement` form under `../engineering/boundary-scope.md` § *Reference and delta* → **Omitted-path proof**. Retain both paths and their `git -C <root> hash-object` ids with shared-tree engineering evidence. Use them for reuse under that section.
 
@@ -76,7 +76,7 @@ Record proof ownership by check under the consumer's **Record** binding, disting
 
 ## Inline surface check
 
-Check each inline attempt separately, including fallbacks, retries and corrections. Use only the unit's authorized paths. When none are declared, resolve its stated scope before editing.
+Check each inline attempt separately, including fallbacks, retries and corrections. Use only the unit's authorized paths, else its stated scope resolved before editing, plus the tests `./executor-contract.md` § *Consumers* adds.
 
 For engineering units, retain pre-edit captures in session-owned scratch under `../engineering/verification.md` § *Two verification tiers* → **Diagnostic procedure**. For comparisons under **Engineering diagnostics** above, treat the inline unit as a single-unit segment.
 

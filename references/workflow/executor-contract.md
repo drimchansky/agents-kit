@@ -7,7 +7,7 @@ Execute the supplied unit/segment and return evidence (§ *Launch packet*, § *C
 The coordinator supplies:
 
 - Unit text, verify criterion, and the full text of cited completion contracts.
-- Exact edit paths, or the unit's stated scope. In the shared tree, an `implement-task` or `implement` surface also covers existing tests asserting behavior the unit is meant to change.
+- Exact edit paths, or the unit's stated scope.
 - The area in scope for `../../CORE_RULES.md` § *Ask Before Assuming*.
 - Context unavailable to the executor, with absolute paths. For reachable files, give paths and non-obvious facts; otherwise provide verbatim content.
 - Prior decisions, who made each one, and agreed boundaries.
@@ -76,7 +76,7 @@ Send the report only as the coordinator reply. Make no completion claims, status
 
 ## Consumers
 
-Only these consumers issue coordinator packets.
+Only these consumers issue coordinator packets. In the shared tree, an `implement-task` or `implement` surface also covers existing tests asserting behavior the unit is meant to change.
 
 ### implement-task
 
