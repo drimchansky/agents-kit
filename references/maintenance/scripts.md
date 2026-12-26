@@ -170,6 +170,28 @@ Contract: `references/scripts/pr-watch.md`.
 
 **Why `--head` must be a full SHA.** GitHub returns full SHAs, so a short one would look like a moved head at once.
 
+## `scripts/queue-report.ts`
+
+Contract: `references/scripts/queue-report.md`.
+
+**Why a script compares the queue.** The comparison needs no judgment, and a model that does it wakes the whole conversation at every check. The script reads through `reconciledSnapshot`, which skips the CPU sample of `heavy-run.ts status`.
+
+**Why outcomes are compared by run ID.** A cancellation can reach a run that already finished without adding a transition, so a sequence comparison would miss it. The record therefore stores each finished run's outcome, clean ones included.
+
+**Why `check --new` reads the queue file twice.** The first read clears nothing. It stores the outcomes that are already there, and the record is saved before the second read. A run that fails between the two is then news whatever the clock does, and an interrupted second read cannot lose what it cleared. When the first read fails, only the start time separates old results from new ones, so the next report says that some may be missing.
+
+**Why one read can report more than the queue keeps.** Reconciliation can clear more entries than the 500 records the queue retains. `compare` adds the ones pruned in the same read back from `cleared`.
+
+**How a lost history shows.** `storeId` changes when the queue starts again, and `highestSeq` can fall when an older file is put back. A remembered run that is gone although the queue has not pruned that far shows the same after the sequence has caught up. A run last seen active and now gone means that its outcome was pruned.
+
+**Why a passed line stays in the record.** Claude Code can shorten text that a chat writes before a tool call, so only the message that ends a turn reaches the user whole. The next `watch` has to start before that message. Passing an ID therefore proves only that the chat read the lines. One turn can take in several reports, and the script cannot see where a turn ends. So a passed line goes only when the chat passes a later ID at least an hour (`KEEP_MS`) after it. The first run after a resume goes without an ID, although that can repeat a posted report. In a live check, a resumed chat that had to judge for itself passed the ID of lines it had never posted. Two losses remain. A turn of over an hour can pass two reports and fail before its message. And when a turn fails after the next `watch` started and the session lives on, nothing repeats the lines unless the chat runs without the ID.
+
+**Why the ID comes last.** A chat that saw only the start of a page cannot pass it. Pages hold 8,000 characters and lines 900, because Claude Code shortens long output.
+
+**Why a `watch` token.** A resumed conversation can be open twice. The older `watch` reads the record at least once a minute, sees another token and prints `replaced`, so the two chats do not restart each other's `watch`.
+
+**Why causes are masked.** A damaged queue can name another record or lock owner at every check. Quoted text, IDs and numbers are left out of the comparison, so each cause is reported once until a read succeeds.
+
 ## `scripts/review-misses.ts`
 
 Contract: `references/scripts/review-misses.md`.
@@ -552,9 +574,7 @@ The `start` message carries the `--log` paths over private IPC beside the comman
 
 State validation runs before mutation. It requires the retained transitions above `discardedThroughSeq` to number exactly `highestSeq` minus that watermark. Because sequences are unique and bounded by `highestSeq`, that count proves no sequence above the watermark is missing. Retained sequences at or below the watermark, such as an older waiter's arrival, are not counted. Helper writes keep the count because transition assignment is the only sequence source and runs leave the active list only through terminal retention. Pruning raises the watermark to the pruned record's highest sequence. Terminal insertion, transition assignment and pruning commit together. The discarded-time watermark takes the maximum outcome time across all pruned records even when wall time regresses.
 
-Status filters keep secretary checks bounded. An unfiltered snapshot at the 500-record cap reaches hundreds of kilobytes, while the other secretary helpers keep output under 32 KiB. `--after` keeps terminal records holding a transition above the reader's boundary, so output grows with activity since its last check. `historyComplete` is false exactly when `discardedThroughSeq` exceeds that boundary, because the watermark is the highest pruned sequence. A boundary above `highestSeq` is accepted because the helper cannot tell a reset store from a stale reader. A reset store can also reach or pass the reader's boundary before the next check. `--after` would then report the new store's later transitions as continuous history. So every new state gets a random `storeId`, and the secretary keeps it beside its boundary. A changed ID or a lower `highestSeq` makes the secretary report the restart and process the snapshot as a first check. That snapshot needs no second helper run, because both filters keep every active record and a first check skips terminal history. The two filters exclude each other because no caller needs both.
-
-`emptyState` sets `storeId`, and every write keeps it. Recovery, a deleted `state.json` and a deleted store directory therefore each start a new ID. Validation accepts a state without the field, because the helper wrote none before it existed. Refusing such a state would force recovery on a queue that is otherwise valid. The next helper write, including `status`, saves a new ID into it. A present `storeId` must be a non-empty string. `status` saves a state whose ID it has just created, even when reconciliation changes nothing. Otherwise a missing or older queue would print a different ID at every read, and the secretary would report a restart at every check.
+`emptyState` sets `storeId`, and every write keeps it. Recovery, a deleted `state.json` and a deleted store directory therefore each start a new ID. Validation accepts a state without the field, because the helper wrote none before it existed. Refusing such a state would force recovery on a queue that is otherwise valid. The next helper write, including `status`, saves a new ID into it. A present `storeId` must be a non-empty string. `status` saves a state whose ID it has just created, even when reconciliation changes nothing. Otherwise a missing or older queue would print a different ID at every read, and `scripts/queue-report.ts` would report a restart at every check.
 
 Validation accepts a stored `applied.spacingMs`, although the helper no longer writes or reads it. Runs admitted while the admission check enforced that spacing recorded the field, and nothing rewrites their records. Refusing such a record would force recovery on every queue that still holds one. A present `spacingMs` must still be a positive integer, so a malformed record stays refused. A helper process started before that removal still requires the field. It therefore refuses the state once any record lacks it.
 

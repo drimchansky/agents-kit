@@ -29,10 +29,10 @@ Each admission check behind an older entry looks for abandoned ones. A dead call
 ## Queue status
 
 ```
-node <kit-root>/scripts/heavy-run.ts status [--since <ISO timestamp with time zone> | --after <seq>]
+node <kit-root>/scripts/heavy-run.ts status [--since <ISO timestamp with time zone>]
 ```
 
-Status samples CPU utilization over one five-second window, reconciles entries, and prints one JSON object. A missing queue returns an empty snapshot and saves that empty state, so later reads print the same `storeId`. `--after` takes a non-negative safe integer written in decimal without leading zeros, and the two filters exclude each other. Invalid input, unreadable state, a busy state lock or a failed process inspection returns 2 with a reason on stderr. Retry `status` after a busy lock, whose reason begins with `Error: heavy-run queue is busy:`. [Refused state](#refused-state) covers recovery from unreadable state only. Unavailable CPU counters leave the snapshot readable.
+Status samples CPU utilization over one five-second window, reconciles entries, and prints one JSON object. A missing queue returns an empty snapshot and saves that empty state, so later reads print the same `storeId`. Invalid input, unreadable state, a busy state lock or a failed process inspection returns 2 with a reason on stderr. Retry `status` after a busy lock, whose reason begins with `Error: heavy-run queue is busy:`. [Refused state](#refused-state) covers recovery from unreadable state only. Unavailable CPU counters leave the snapshot readable.
 
 - `snapshotAt` and times ending in `At` are Unix milliseconds. `settings` gives the current policy: `intervalMs` and the utilization fraction `threshold`. `lastReservation` holds its ID and wall time. `lastStart` holds the confirmed wall and monotonic millisecond readings. Unknown values are null.
 - `utilization.window` holds `from`, `to` and the busy fraction `utilization`. Each endpoint holds `wall` and `mono` in milliseconds. An unavailable window is null with a diagnostic in `utilization.reason`.
@@ -42,7 +42,7 @@ Status samples CPU utilization over one five-second window, reconciles entries, 
 - `transitions` holds each run's `waiting`, `started`, `finished` and `cleared` events. Each has a committed integer `seq`, `kind` and observed wall time `at`. A finished transition can record a pre-start cancellation. Check `launch` and `finishedAt` for an observed command run. `clearedIds` lists the runs this status call cleared.
 - `storeId` identifies the queue state, and every write keeps it. A missing `state.json` starts a new state with a new random `storeId`, as after [recovery](#refused-state) or deletion. A sequence kept with another `storeId` belongs to an earlier history.
 - `highestSeq` covers all committed transitions. `discardedThroughSeq` is the highest sequence among pruned records, initially zero. Retained records hold every sequence above `discardedThroughSeq`, and state missing one of them is unreadable. Retention keeps the latest 500 terminal records. `discardedThroughTime` is the largest discarded terminal outcome time.
-- Filters change only `terminal` and `historyComplete`; every other field and every `active` record stay. `--since` keeps terminal records whose `endedAt` is at or after the given time. `--after` keeps terminal records holding a transition whose `seq` exceeds the given sequence. A sequence above `highestSeq` keeps no terminal record and is not refused. A restarted queue's `highestSeq` can fall below, equal or pass a kept sequence, so the reader detects a restart by a changed `storeId`. `historyComplete` is false when the `--since` interval intersects discarded outcomes, when `discardedThroughSeq` exceeds the `--after` sequence, or when an unfiltered request follows pruning.
+- `--since` changes only `terminal` and `historyComplete`. It keeps terminal records whose `endedAt` is at or after the given time. `historyComplete` is false when that interval intersects discarded outcomes, or when an unfiltered request follows pruning.
 
 ## Refused state
 
