@@ -149,7 +149,7 @@ For engineering steps, apply `./references/workflow/tester-contract.md` § *Coor
 
 #### Execution strategy: delegation by judgment
 
-Before inline edits, apply `./references/workflow/executor-coordinator.md` § *Inline surface check* to the step's `Touches:` paths or, when absent, its What scope. Settle any widening under §6 before outside edits.
+Before inline edits, apply `./references/workflow/executor-coordinator.md` § *Inline surface check* to the step. Settle any widening under §6 before outside edits.
 
 Run each delegated step through the selected engine in `./references/workflow/executor-routing.md`, under `./references/workflow/executor-contract.md` and the `implement-task` binding in `./references/workflow/executor-coordinator.md` § *Bindings*. Its **Segment bound** fixes the launch shape; serial steps and segments use the shared tree, and a chain's segments its worktree.
 

@@ -76,7 +76,7 @@ Send the report only as the coordinator reply. Make no completion claims, status
 
 ## Consumers
 
-Only these consumers issue coordinator packets. In the shared tree, an `implement-task` or `implement` surface also covers existing tests asserting behavior the unit is meant to change.
+Only these consumers issue coordinator packets. In the shared tree, an `implement-task` or `implement` packet's surface also covers existing tests asserting behavior the unit is meant to change.
 
 ### implement-task
 

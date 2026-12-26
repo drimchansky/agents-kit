@@ -68,7 +68,7 @@ Otherwise take the third outcome above. For `fix-findings`, take a fresh Ask dec
 
 `node <kit-root>/scripts/worktree-merge.ts baseline <root> --out <session scratch>/unit-<n>.json`
 
-Resolve `<kit-root>` via `./task-store.md` § *Resolving `<kit-root>`*. Set `<session scratch>` to `<scratch>` in `../engineering/boundary-scope.md` § *Reference and delta*. On return, inspect `Changes` first. An entry outside the surface in `./executor-contract.md` § *Consumers* takes the failure path. Then run `check <root> --baseline <that manifest> --surface <each path> --out <session scratch>/unit-<n>-post.json` against the segment's surface union, covered tests included. Attribute changes per unit from `Changes`. Exit 0 passes; 1 means escape; 2 or unavailable kit root requires re-proof (`../scripts/worktree-merge.md`). Serial re-execution owes the same check against its own pre-unit capture.
+Resolve `<kit-root>` via `./task-store.md` § *Resolving `<kit-root>`*. Set `<session scratch>` to `<scratch>` in `../engineering/boundary-scope.md` § *Reference and delta*. On return, inspect `Changes` first. An entry outside the unit's surface takes the failure path. Then run `check <root> --baseline <that manifest> --surface <each path> --out <session scratch>/unit-<n>-post.json` against the segment's surface union, covered tests included. Attribute changes per unit from `Changes`. Exit 0 passes; 1 means escape; 2 or unavailable kit root requires re-proof (`../scripts/worktree-merge.md`). Serial re-execution owes the same check against its own pre-unit capture.
 
 On success, also write the post-unit manifest's supplement with the helper's `supplement` form under `../engineering/boundary-scope.md` § *Reference and delta* → **Omitted-path proof**. Retain both paths and their `git -C <root> hash-object` ids with shared-tree engineering evidence. Use them for reuse under that section.
 
@@ -97,7 +97,7 @@ One plan step from a task folder.
 - **Unit:** the step, verified against its Verify line.
 - **Segment bound:** each full-plan segment takes the next two eligible consecutive serial steps in dependency order, or the shorter remainder, and never spans a checkpoint. A lettered step such as `3a` counts as one step, and plans without checkpoints follow the same two-step cap. § *Segment launches* can end a segment earlier. Launch a later serial segment only after intake of the previous segment's report. Steps of a parallel-eligible chain form their segments in its worktree (`./implement-task-edges.md` § *Automatic parallel batch*), and an inline step ends a segment; step-by-step mode launches separately.
 - **Packet:** What/Verify text, cited goals in full, edit surface, the plan's Scope as the area in scope, relevant context, and absolute task-folder path. Include applicable GROUP_CONTEXT sources identified by selected root and root-relative path (`./task-store.md` § *Shared group context*); supply outside-root content verbatim. Domain comes from CONTEXT's Domain header, default engineering.
-- **Edit surface:** the `implement-task` entry in `./executor-contract.md` § *Consumers*.
+- **Edit surface:** `./executor-contract.md` § *Consumers*.
 - **Fallback:** inline for serial steps; for a chain, serial re-execution after the other chains merge.
 - **Merge order:** plan order, taking each chain at its first step.
 
@@ -107,7 +107,7 @@ Execute one session-framed item without a saved plan.
 
 - **Unit:** the item and criterion framed by implement §1.
 - **Packet:** item, criterion, edit surface, original user ask with its scope as the area in scope, and session grounding unavailable to the executor. Domain comes from an existing task's CONTEXT Domain header, default engineering. Without a `CONTEXT.md`, infer it from the request.
-- **Edit surface:** the `implement` entry in `./executor-contract.md` § *Consumers*.
+- **Edit surface:** `./executor-contract.md` § *Consumers*.
 - **Fallback:** inline execution.
 - **Merge order:** frame order.
 
@@ -117,7 +117,7 @@ Place a settled Auto or picked Ask fix (`fix-findings` § *The Gate: Auto vs Ask
 
 - **Unit:** the fix, verified by its criterion (`fix-findings` § *Applying Fixes*). § *Write-mode routing* decides immediate proof ownership. The coordinator re-proves the retained findings each concern batch's final sweep selects, plus any deferred finding its boundary did not certify, on its final tree (`fix-findings` § *Content baseline and immediate outcomes*) and owns that batch's health and commit, or its coalesced group's.
 - **Packet:** finding verbatim with source severity/file:line, root cause, chosen fix, expected surface from its blast radius, the reviewed files as the area in scope, processing order, and dependencies. A picked option takes the same packet as an Auto fix, whether the user or the run picked it: the picked option is the chosen fix, and the prior-decisions item carries the pick and its origin. A picked expansion adds only its chosen paths to the edit surface; the area in scope stays the reviewed files. Every fix's prior-decisions item also names each finding the run will not fix whose anchor lies in the reviewed files or an added path, with that anchor. These include excluded `Pre-existing` findings and findings the selection left out. They also include skipped, deferred, or rejected **Decided** findings, Withdrawn and Inconclusive findings, and findings already Awaiting decision at launch. Their code stays untouched. Supply engineering, documentation, or both domain recipes according to the chosen edit surface, not the finding anchor.
-- **Edit surface:** the `fix-findings` entry in `./executor-contract.md` § *Consumers*.
+- **Edit surface:** `./executor-contract.md` § *Consumers*.
 - **Widening condition:** the whole widened fix must still qualify for its original Auto tier or stay within its picked option, whichever applies (`fix-findings` § *The Gate: Auto vs Ask*).
 - **Retry order:** update dependencies immediately on every fresh pick or surface change, including widening without a new pick. Repeat before each serial, parallel or recovery retry. Compare the full surface against every other finding's declarations in `./fix-findings-recovery.md` § *Choice history*. For a finding with a chosen fix, use only that fix's current surface, even for a dropped unit. Otherwise use its recorded known fix paths, including for initially deferred or held findings without packets or change sets.
   Recalculate overlaps under `fix-findings` § *The Gate: Auto vs Ask*. Preserve existing direct and transitive order for each overlap. For unordered parallel peers, make the earlier member in the batch's original merge order the prerequisite. Keep that direction when a member leaves the batch. For other new overlaps, put the other finding before the retry unless that would create a cycle.
