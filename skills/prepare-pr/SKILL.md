@@ -1,7 +1,7 @@
 ---
 name: prepare-pr
 description: Use when asked to get your own PR ready to merge or review. Repeats rebase, push, verified review and fixes until nothing blocks, up to five times. Then rewrites the description and reports readiness. Opens a missing PR as a draft. Never merges.
-argument-hint: '[-n N (passes, default 2)] [-x [N] (cross-vendor reviews)] [--ask | -a (as in fix-findings)]'
+argument-hint: '[-n N (full-review passes, default 2)] [-x [N] (cross-vendor full reviews)] [--ask | -a (as in fix-findings)]'
 ---
 
 ## Core Rules
@@ -20,10 +20,10 @@ The typed command, or a proposal naming these, authorizes rebasing the checked-o
 If a step stops early, go to Finish.
 
 1. **Sync.** Run `../rebase/SKILL.md` onto the PR's base, else the task's, else the default branch. Push. After a rebase, use `--force-with-lease=<branch>:<sha>`, `<sha>` being the remote tip the branch held before it, to keep others' commits. With no open PR, open a draft on that base (`../../CORE_RULES.md` § *Workflow*).
-2. **Review.** Run `../review-code-triage-verify/SKILL.md` without a PR argument, with `-n` (default 2) and any `-x`.
+2. **Review.** Run `../review-code-triage-verify/SKILL.md` without a PR argument. The first review takes `-n` (default 2) and any `-x`. So does one after a rebase that resolved conflicts, because older commits changed too. Every other review takes only `-i`, with the SHA of `HEAD~<k>` as `<prev-head>` and the Critical and Major blockers fixed since the last review as earlier findings. `<k>` counts the commits made since the last reviewed head, because a rebase changes their hashes.
 3. **Decide.** Print its **Rounds** line. A finding blocks when it is Critical or Major, or a Minor marked `cited by N/N` (none at `-n 1`). Withdrawn findings, `Pre-existing` ones and those the user declined in this run never block.
    - Go to Finish when nothing blocks, or after the fifth review, as no review would check its fixes.
-   - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left no fix uncommitted, and settled a blocker by a fix or the user's decline, else Finish.
+   - Otherwise run `../fix-findings/SKILL.md` on the review's findings except declined ones, with any `--ask` or `-a`. Return to step 1 if it landed commits, left no fix uncommitted, and settled every blocker by a fix or the user's decline, else Finish, as the next review could miss the rest.
 
 ## Finish
 
@@ -31,8 +31,8 @@ Push landed fixes unless a rebase is paused. Run `../update-pr-description/SKILL
 
 ## Output
 
-- **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Not ready` if `BLOCKED`, else `Ready to merge`. Name skipped checks. Say if none ran.
-- **Rounds:** a line per review: head, counts by severity, blockers.
+- **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Not ready` if `BLOCKED`, else `Ready to merge`. Name skipped checks. Say if none ran, or if the last review read only part of the PR.
+- **Rounds:** a line per review: head, what it read (the whole PR or its last `<k>` commits), counts by severity, blockers.
 - **Open:** remaining and declined findings, choices the run picked, and uncommitted or unpushed work.
 
-Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from the last review's and each fix run's. For a ready draft, **Next** gives `gh pr ready <n>`.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from every review's and fix run's. For a ready draft, **Next** gives `gh pr ready <n>`.
