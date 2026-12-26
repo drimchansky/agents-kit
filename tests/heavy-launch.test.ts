@@ -184,17 +184,14 @@ describe("queue launcher", { concurrency: 8 }, () => {
       });
     }
 
-    test(`${name} starts nothing after two close SIGINTs that the starting helper misses`, bounded, async t => {
-      await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+    test(`${name} starts nothing after a burst of SIGINTs that the starting helper misses`, bounded, async t => {
+      await Promise.all(Array.from({ length: 8 }, async () => {
         const f = home(t);
         f.env.PATH = nodeShim(f.settings.cwd, missSignals);
         const { child, closed } = f.begin(shell, f.args([], [process.execPath, "-e", appendRun]));
         await f.until(() => existsSync(f.file("starting")));
-        child.kill("SIGINT");
-        const second = performance.now() + index * 0.025;
-        while (performance.now() < second);
-        child.kill("SIGINT");
-        await f.until(() => existsSync(f.receipt));
+        for (let sent = 0; sent < 200 && !existsSync(f.receipt); sent++) child.kill("SIGINT");
+        await f.until(() => existsSync(f.receipt) || child.exitCode !== null || child.signalCode !== null);
         writeFileSync(f.file("release"), "");
         const { code, signal } = await closed;
         assert.deepEqual([code, signal, f.runs(), existsSync(f.receipt)], [130, null, "", false]);

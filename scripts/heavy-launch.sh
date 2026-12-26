@@ -78,9 +78,12 @@ heavy_launch_collect() {
   [ -n "$heavy_launch_received" ] || return 0
   heavy_launch_gone=
   kill -0 "$heavy_launch_helper" 2>/dev/null || heavy_launch_gone=1
-  wait "$heavy_launch_helper" 2>/dev/null
-  heavy_launch_code=$?
-  if [ -z "$heavy_launch_gone" ] || [ "$heavy_launch_code" != 127 ]; then heavy_launch_status=$heavy_launch_code; fi
+  while
+    wait "$heavy_launch_helper" 2>/dev/null
+    heavy_launch_code=$?
+    if [ -z "$heavy_launch_gone" ] || [ "$heavy_launch_code" != 127 ]; then heavy_launch_status=$heavy_launch_code; fi
+    kill -0 "$heavy_launch_helper" 2>/dev/null
+  do :; done
 }
 
 heavy_launch_refusal() {
