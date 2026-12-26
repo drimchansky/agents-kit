@@ -178,9 +178,9 @@ Contract: `references/scripts/queue-report.md`.
 
 **Why outcomes are compared by run ID.** A cancellation can reach a run that already finished without adding a transition, so a sequence comparison would miss it. The record therefore stores each finished run's outcome, clean ones included.
 
-**Why `check --new` reads the queue file twice.** The first read clears nothing. It stores the outcomes that are already there, and the record is saved before the second read. A run that fails between the two is then news whatever the clock does, and an interrupted second read cannot lose what it cleared. When the first read fails, only the start time separates old results from new ones, so the next report says that some may be missing.
+**Why `check --new` reads the queue file twice.** The first read clears nothing. It stores the queue's ID, its sequence, the outcomes that are already there and the commands still active, and the record is saved before the second read. A run that fails between the two is then news whatever the clock does. A second read that fails or is interrupted leaves enough for the next check to compare. Active commands are stored without an outcome, so a failure still in cleanup is reported. An empty ID stands for a queue file that was missing or had none, and it is never compared. When the first read fails, only the start time separates old results from new ones, so the next report says that some may be missing.
 
-**Why one read can report more than the queue keeps.** Reconciliation can clear more entries than the 500 records the queue retains. `compare` adds the ones pruned in the same read back from `cleared`.
+**Why one read can report more than the queue keeps.** Reconciliation can clear more entries than the 500 records the queue retains. `compare` adds the ones pruned in the same read back from `cleared`. Their sequences count as seen, so no warning about discarded history follows.
 
 **How a lost history shows.** `storeId` changes when the queue starts again, and `highestSeq` can fall when an older file is put back. A remembered run that is gone although the queue has not pruned that far shows the same after the sequence has caught up. A run last seen active and now gone means that its outcome was pruned.
 

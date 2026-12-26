@@ -225,16 +225,17 @@ function knownRuns(runs: readonly Run[]): Record<string, Known> {
   ]));
 }
 
-function gapText(report: Report, snapshot: Snapshot, runs: readonly Run[], isFirstRead: boolean): string | null {
+function gapText(report: Report, snapshot: Snapshot, runs: readonly Run[]): string | null {
   const { store, known } = report;
-  if (store === null) return isFirstRead && known !== null ? null : "The queue could not be compared since the start, so some finishes may be missing.";
+  if (store === null) return "The queue could not be compared since the start, so some finishes may be missing.";
   const present = new Set(runs.map((run) => run.id));
   const gone = Object.entries(known ?? {}).filter(([id]) => !present.has(id)).map(([, run]) => run);
   const { discardedThroughSeq } = snapshot;
-  if (store.id !== snapshot.storeId || snapshot.highestSeq < store.seq || gone.some((run) => run.seq > discardedThroughSeq)) {
+  if ((store.id !== "" && store.id !== snapshot.storeId) || snapshot.highestSeq < store.seq || gone.some((run) => run.seq > discardedThroughSeq)) {
     return "The queue history began again, so finishes since the last check may be missing.";
   }
-  if (discardedThroughSeq <= store.seq && !gone.some((run) => run.isOpen)) return null;
+  const seen = runs.flatMap((run) => run.transitions).filter(({ seq }) => seq > store.seq && seq <= discardedThroughSeq);
+  if (seen.length >= discardedThroughSeq - store.seq && !gone.some((run) => run.isOpen)) return null;
   return `History through sequence ${discardedThroughSeq} was discarded, so some finishes since the last check may be missing.`;
 }
 
@@ -248,13 +249,13 @@ function newFinishes(report: Report, runs: readonly Run[], clearedIds: readonly 
   return runs.filter(isNew).sort((a, b) => endOf(a)!.seq - endOf(b)!.seq);
 }
 
-function compare(report: Report, reading: Reading, isFirstRead: boolean): void {
+function compare(report: Report, reading: Reading): void {
   const { state, cleared } = reading;
   const pruned = cleared.filter((run) => !state.terminal.includes(run));
   const snapshot = formatStatus({ ...reading, state: { ...state, terminal: [...pruned, ...state.terminal] } }, "not sampled", null);
   const { active, terminal, clearedIds } = snapshot;
   const runs = [...active, ...terminal];
-  const gap = gapText(report, snapshot, runs, isFirstRead);
+  const gap = gapText(report, snapshot, runs);
   const finishes = newFinishes(report, runs, clearedIds);
   const longRuns = active.filter((run) => run.phase === "running" && (run.durationMs ?? 0) >= LONG_RUN_MS);
   const newLongRuns = longRuns.filter((run) => !report.longRuns.includes(run.id));
@@ -278,7 +279,7 @@ function compare(report: Report, reading: Reading, isFirstRead: boolean): void {
   report.causes = [];
 }
 
-function check(report: Report, host: Host, isFirstRead = false): void {
+function check(report: Report, host: Host): void {
   let reading: Reading | null = null;
   let reason = "";
   for (let attempt = 0; attempt < 2 && reading === null; attempt++) {
@@ -289,7 +290,7 @@ function check(report: Report, host: Host, isFirstRead = false): void {
       if (!reason.startsWith(LOCK_BUSY)) break;
     }
   }
-  if (reading !== null) compare(report, reading, isFirstRead);
+  if (reading !== null) compare(report, reading);
   else {
     const cause = reason.startsWith(LOCK_BUSY) ? LOCK_BUSY : reason.replace(VARIABLE_TEXT, "#");
     if (!report.causes.includes(cause)) {
@@ -300,21 +301,25 @@ function check(report: Report, host: Host, isFirstRead = false): void {
   report.checkedAt = host.now();
 }
 
-function historyBefore(host: Host): Record<string, Known> | null {
+function historyBefore(host: Host): Pick<Report, "store" | "known"> {
   try {
     const state = host.peek();
-    return state === null ? {} : knownRuns(formatStatus({ state, cleared: [], snapshotTime: { wall: 0, mono: 0 } }, "not sampled", null).terminal);
+    if (state === null) return { store: { id: "", seq: 0 }, known: {} };
+    const { storeId, highestSeq, active, terminal } = formatStatus({ state, cleared: [], snapshotTime: { wall: 0, mono: 0 } }, "not sampled", null);
+    const known = knownRuns([...active, ...terminal]);
+    for (const { id } of active) known[id] = { ...known[id], outcome: null };
+    return { store: { id: storeId ?? "", seq: highestSeq }, known };
   } catch {
-    return null;
+    return { store: null, known: null };
   }
 }
 
-function begin(host: Host, intervalMs: number, after: string | null): { readonly report: Report; readonly isNew: boolean } {
+function begin(host: Host, intervalMs: number, after: string | null): Report {
   const found = load(host.record);
   if (typeof found !== "string") {
     skipThrough(found, after, host.now());
     const longRuns = pending(found).flatMap((line) => line.longRun ?? []);
-    return { report: { ...found, intervalMs, watch: null, list: found.list === "" ? "" : null, longRuns }, isNew: false };
+    return { ...found, intervalMs, watch: null, list: found.list === "" ? "" : null, longRuns };
   }
   const report: Report = {
     tag: randomUUID().slice(0, 8),
@@ -322,8 +327,7 @@ function begin(host: Host, intervalMs: number, after: string | null): { readonly
     intervalMs,
     checkedAt: null,
     watch: null,
-    store: null,
-    known: historyBefore(host),
+    ...historyBefore(host),
     list: "",
     longRuns: [],
     causes: [],
@@ -333,7 +337,7 @@ function begin(host: Host, intervalMs: number, after: string | null): { readonly
     passed: 0,
   };
   add(report, [found === "missing" ? "Queue reports start here. Earlier results are not listed." : "The queue record of this chat was damaged, so earlier results may be missing."]);
-  return { report, isNew: true };
+  return report;
 }
 
 async function hold<T>(host: Host, work: () => T): Promise<T> {
@@ -377,10 +381,10 @@ export async function run(command: Command, host: Host): Promise<string> {
   mkdirSync(dirname(host.record), { recursive: true, mode: 0o700 });
   if (command.mode === "watch") return watch(command.after, host);
   return hold(host, () => {
-    const { report, isNew } = command.mode === "start" ? begin(host, command.intervalMs, command.after) : { report: reopen(host.record), isNew: false };
+    const report = command.mode === "start" ? begin(host, command.intervalMs, command.after) : reopen(host.record);
     if (command.mode === "check") skipThrough(report, command.after, host.now());
     else replaceJson(host.record, report);
-    check(report, host, isNew);
+    check(report, host);
     const output = takePage(report, host.now());
     replaceJson(host.record, report);
     return output;

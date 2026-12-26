@@ -793,14 +793,58 @@ describe("the first check", { concurrency: true }, () => {
     }
   });
 
-  test("all 501 entries that one read clears are reported, although the queue keeps only 500", async () => {
-    const w = queue("clear-501");
-    for (let n = 0; n < 501; n++) w.wait(`stale${n}.`, { caller: LOST });
-    const chat = w.chat();
-    const lines = await chat.drain(await chat.start());
-    assert.strictEqual(w.state().terminal.length, 500);
-    for (let n = 0; n < 501; n++) assert.strictEqual(lines.filter((line) => line.startsWith(`stale${n}. in /w: cleared as stale`)).length, 1);
-    assert.strictEqual((await chat.check()).text, "");
+  test("all 501 entries that one read clears are reported without a warning, although the queue keeps only 500", async () => {
+    for (const isStart of [true, false]) {
+      const w = queue(`clear-501-${isStart}`);
+      const chat = w.chat();
+      if (!isStart) await chat.ready();
+      for (let n = 0; n < 501; n++) w.wait(`stale${n}.`, { caller: LOST });
+      const lines = await chat.drain(await (isStart ? chat.start() : chat.check()));
+      assert.strictEqual(w.state().terminal.length, 500);
+      assert.deepStrictEqual(lines.filter((line) => !line.startsWith("stale")), isStart ? [START_LINE, EMPTY] : [EMPTY]);
+      for (let n = 0; n < 501; n++) assert.strictEqual(lines.filter((line) => line.startsWith(`stale${n}. in /w: cleared as stale`)).length, 1);
+      assert.strictEqual((await chat.check()).text, "");
+    }
+  });
+
+  test("a start whose own read fails compares the next read with what it saw first", async () => {
+    const cases: [string, (w: World) => () => void, string[]][] = [
+      ["quiet", () => () => {}, []],
+      ["failed", (w) => () => w.finish("tests", 3), [EMPTY, "tests in /w: exit code 3"]],
+      ["replaced", (w) => () => w.replace(emptyState()), [EMPTY, RESTARTED]],
+      ["pruned", (w) => {
+        const cleaning = w.end(w.start("cleaning"), exited(2));
+        return () => {
+          w.settle(cleaning);
+          for (let n = 0; n < 500; n++) w.finish("fine", 0);
+        };
+      }, [EMPTY, discarded(4)]],
+    ];
+    for (const [name, prepare, expected] of cases) {
+      const w = queue(`own-read-${name}`);
+      w.finish("old", 1);
+      const change = prepare(w);
+      const chat = w.chat();
+      const read = () => { throw new Error("queue broken"); };
+      const first = parse(await run({ mode: "start", intervalMs: MINUTE, after: null }, { ...chat.host, read }));
+      assert.deepStrictEqual(first.lines, [START_LINE, "The heavy-run queue could not be read at 14:05 CET: queue broken"], name);
+      change();
+      const next = await chat.check(first.id);
+      assert.deepStrictEqual(next.lines, expected, name);
+      assert.strictEqual((await chat.check(next.id ?? first.id)).text, "", name);
+    }
+  });
+
+  test("a start on a queue file that is missing or carries no ID yet gives no warning", async () => {
+    for (const name of ["missing", "without-id"]) {
+      const w = queue(`file-${name}`);
+      const { storeId: _, ...older } = w.state();
+      const chat = w.chat();
+      const first = parse(await run({ mode: "start", intervalMs: MINUTE, after: null }, { ...chat.host, peek: () => (name === "missing" ? null : older) }));
+      assert.deepStrictEqual(first.lines, [START_LINE], name);
+      w.finish("tests", 3);
+      assert.deepStrictEqual((await chat.check(first.id)).lines, [EMPTY, "tests in /w: exit code 3"], name);
+    }
   });
 
   test("a first read that never finished gives a warning and what ended since the start", async () => {
@@ -819,7 +863,7 @@ describe("the first check", { concurrency: true }, () => {
     writeFileSync(chat.record, beforeRead);
     w.finish("tests", 3);
     const lines = await chat.drain(await chat.check());
-    assert.deepStrictEqual(lines.slice(0, 3), [START_LINE, EMPTY, NOT_COMPARED]);
+    assert.deepStrictEqual(lines.slice(0, 3), [START_LINE, EMPTY, discarded(505)]);
     assert.strictEqual(lines.filter((line) => line.startsWith("stale")).length, 499);
     assert.ok(lines.includes("tests in /w: exit code 3"));
     assert.ok(!lines.some((line) => line.startsWith("old in")));
