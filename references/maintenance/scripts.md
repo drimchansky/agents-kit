@@ -154,6 +154,22 @@ Contract: `references/scripts/pr-comments.md`.
 
 **Why the entry check goes through `realpath`.** Only direct execution may fetch; tests import the pure layer without network effects. Node leaves `process.argv[1]` as typed but resolves `import.meta.url`. Without normalization, a symlinked invocation compares unequal, looks like an import, and silently does nothing.
 
+## `scripts/pr-watch.ts`
+
+Contract: `references/scripts/pr-watch.md`.
+
+**Why the waits are a script.** A model that polls sends its whole context again at every check. A process polls without the model, and every wait runs the same tested program.
+
+**Why a watch ends itself at 55 minutes.** Claude Code keeps a subscription chat's prompt cache for one hour after its last request. A wake inside that hour reads the chat from the cache instead of writing it again. It also comes before the two hours after which Claude Code stops an unattended background command. The continuation carries the failed-read count and the pushed head with the time it was first seen. A renewal therefore neither forgives earlier failures nor restarts a push's five minutes.
+
+**Why only `QUEUED` counts as queued.** A check in `IN_PROGRESS` has started. `WAITING` and `PENDING` can stand for an approval or an outside service, so neither shows that a runner is missing.
+
+**Why a timed-out read gets `SIGKILL`.** A child can ignore `SIGTERM`, and one hung read would then hold the watch past its limit.
+
+**Why `review` retries failed reads without a limit.** `review-pr-loop` reads the PR itself before it accepts a reviewer's return, and that read stops the loop on failure.
+
+**Why `--head` must be a full SHA.** GitHub returns full SHAs, so a short one would look like a moved head at once.
+
 ## `scripts/review-misses.ts`
 
 Contract: `references/scripts/review-misses.md`.

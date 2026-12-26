@@ -8,7 +8,7 @@ An orchestrator is a program, such as Orca, that starts sessions and carries mes
 
 Other kit files use "coordinator" for a session that launches its own executors, reviewers, testers, verifiers, or probes. Those agents are not workers. They follow their own contracts and skip this file.
 
-When the user asks an ordinary session to hand off one piece of work, write that piece a brief and relay its questions as below. Everything else in that session runs as usual.
+When the user asks an ordinary session to hand off one piece of work, or to run `review-pr-loop` on several PRs, write each piece a brief and relay its questions as below. Everything else in that session runs as usual.
 
 ## Coordinator
 
@@ -52,7 +52,7 @@ How long should a session last?
 The worker cannot see this chat, so its brief gives:
 
 - **Request:** the user's words, copied exactly, with any text they pasted marked as pasted. When they answered a question, include the question and the option they chose.
-- **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms the proposal its worker sends.
+- **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms its proposal.
 - **Skill:** its name and arguments, plus any input it would have read from this chat.
 - **Agents:** whether the skill's own agents may run. A typed command, or the user's yes to a proposal that names them, allows them.
 - **Workspace:** its path, branch, and base, and whether the orchestrator made it for this task.
