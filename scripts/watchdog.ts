@@ -189,7 +189,7 @@ export async function observe(options: Observation) {
     }
   }
 
-  function refresh() {
+  function refresh(allowed = POLL_MS) {
     let changed = queueActivity() ?? false;
     stamped = sources.length > 0;
     for (const [i, source] of sources.entries()) {
@@ -203,7 +203,7 @@ export async function observe(options: Observation) {
     const time = options.now();
     const elapsed = time.mono - last.mono;
     const drift = time.wall - last.wall - elapsed;
-    const gap = !stamped || elapsed < 0 || elapsed > 2 * POLL_MS || Math.abs(drift) > MAX_CLOCK_DRIFT_MS;
+    const gap = !stamped || elapsed < 0 || elapsed > POLL_MS + allowed || Math.abs(drift) > MAX_CLOCK_DRIFT_MS;
     if (gap) onStall = undefined;
     if (changed || gap) baseline = null;
     last = time;
@@ -217,7 +217,7 @@ export async function observe(options: Observation) {
 
   async function reserveConfirmedStall(current: Sample) {
     const confirmed = await sample(options);
-    if (signal.aborted || refresh() || !onStall || !confirmed?.isolated || activity(current, confirmed) !== "inactive") {
+    if (signal.aborted || refresh(PS_LIMIT_MS) || !onStall || !confirmed?.isolated || activity(current, confirmed) !== "inactive") {
       onStall = undefined;
       return;
     }
@@ -239,7 +239,7 @@ export async function observe(options: Observation) {
       if (next.due) {
         const current = stamped ? await sample(options) : null;
         if (!current?.isolated) onStall = undefined;
-        if (signal.aborted || refresh()) continue;
+        if (signal.aborted || refresh(PS_LIMIT_MS)) continue;
         const status = activity(baseline, current);
         publish({ id, phase, at: last.wall, lastProgressAt: progress.wall, interval: next.multiple, activity: status,
           observable: sources.length > 0 && !sources.some(opaque) });
