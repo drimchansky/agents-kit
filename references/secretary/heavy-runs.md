@@ -4,7 +4,7 @@
 
 An object at `secretary.duties["heavy-runs"]` enables queue reports. An absent entry disables them. Reject null, arrays, and other non-object values. `intervalMinutes`, ten by default, sets the minutes between checks.
 
-Require a positive safe integer. Using one captured time, verify its millisecond conversion is safe, its next due date is valid, and the wake minute is representable under [the wake calculation](../scripts/secretary-state.md#status). Reject invalid values without coercion. A malformed entry makes this duty unavailable. Changed settings apply at the next secretary start.
+Require a positive safe integer. Reject invalid values without coercion. A malformed entry makes this duty unavailable. Changed settings apply at the next secretary start.
 
 Take the helper from config's `kitRoot`, the path that [heavy commands](../workflow/heavy-runs.md) launch through, as `<kitRoot>/scripts/queue-report.ts`. Expand a leading `~/`. Without `kitRoot`, this duty is unavailable. Never substitute a plugin install root or ask for a checkout path.
 
