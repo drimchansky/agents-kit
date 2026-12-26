@@ -10,6 +10,7 @@ import { formatStatus, reconciledSnapshot, replaceJson, validateState, withLockA
 const USAGE = "usage: node scripts/queue-report.ts check --new --interval-minutes <n> [--after <ID>] | check [--after <ID>] | watch [--after <ID>]";
 const MINUTE_MS = 60_000;
 const LONG_RUN_MS = 60 * MINUTE_MS;
+const KEEP_MS = 60 * MINUTE_MS;
 const MAX_TIME_MS = 8.64e15;
 const PAGE_LENGTH = 8000;
 const PIECE_LENGTH = 900;
@@ -50,6 +51,7 @@ interface Line {
   readonly text: Text;
   readonly isList?: true;
   readonly longRun?: string;
+  readonly passedAt?: number;
 }
 
 interface Report {
@@ -67,7 +69,6 @@ interface Report {
   last: number;
   shown: number;
   passed: number;
-  settled: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -91,8 +92,8 @@ function isLine(value: unknown): value is Line {
 }
 
 function isReport(value: unknown): value is Report {
-  if (!isRecord(value) || !isCount(value.last) || !isCount(value.shown) || !isCount(value.passed) || !isCount(value.settled)) return false;
-  if (value.settled > value.passed || value.passed > value.shown || value.shown > value.last) return false;
+  if (!isRecord(value) || !isCount(value.last) || !isCount(value.shown) || !isCount(value.passed)) return false;
+  if (value.passed > value.shown || value.shown > value.last) return false;
   if (typeof value.tag !== "string" || !isCount(value.startedAt) || !isCount(value.intervalMs) || value.intervalMs === 0) return false;
   if (value.checkedAt !== null && !isCount(value.checkedAt)) return false;
   if (value.watch !== null && typeof value.watch !== "string") return false;
@@ -150,7 +151,6 @@ function split(text: Text): Text[] {
 }
 
 function add(report: Report, text: Text, extra: Pick<Line, "isList" | "longRun"> = {}): void {
-  if (report.passed === report.last) report.settled = report.last;
   const lines = split(text).map((piece, index) => ({ n: report.last + index + 1, text: piece, ...extra }));
   report.lines = [...report.lines, ...lines];
   report.last += lines.length;
@@ -160,12 +160,16 @@ function pending(report: Report): readonly Line[] {
   return report.lines.filter((line) => line.n > report.passed);
 }
 
-function skipThrough(report: Report, id: string | null): boolean {
+function skipThrough(report: Report, id: string | null, now: number): boolean {
   const match = LINE_ID.exec(id ?? "");
   const n = match !== null && match[1] === report.tag && Number(match[2]) <= report.shown ? Number(match[2]) : 0;
-  const isNewer = n > report.passed;
-  report.settled = Math.min(report.settled, n);
-  if (isNewer) report.lines = report.lines.filter((line) => line.n > report.settled);
+  const { passed } = report;
+  const isNewer = n > passed;
+  if (isNewer) {
+    report.lines = report.lines
+      .filter((line) => line.n > passed || now - (line.passedAt ?? 0) < KEEP_MS)
+      .map((line) => (line.n > passed && line.n <= n ? { ...line, passedAt: now } : line));
+  }
   report.passed = n;
   return isNewer;
 }
@@ -258,8 +262,7 @@ function compare(report: Report, reading: Reading, isFirstRead: boolean): void {
   const longRuns = active.filter((run) => run.phase === "running" && (run.durationMs ?? 0) >= LONG_RUN_MS);
   const newLongRuns = longRuns.filter((run) => !report.longRuns.includes(run.id));
   const list = active.filter((run) => run.phase !== "cleanup").map((run) => `${run.id}:${run.phase === "waiting" ? "waiting" : "running"}`).join(" ");
-  const isListDue = report.list === null ? list !== "" || pending(report).some((line) => line.isList) : list !== report.list;
-  if (gap !== null || finishes.length > 0 || newLongRuns.length > 0 || isListDue) {
+  if (gap !== null || finishes.length > 0 || newLongRuns.length > 0 || list !== report.list) {
     report.lines = report.lines.filter((line) => !line.isList);
     for (const text of active.length > 0 ? active.map(activeText) : [["The heavy-run queue is empty."]]) add(report, text, { isList: true });
     if (gap !== null) add(report, [gap]);
@@ -308,9 +311,9 @@ function historyBefore(host: Host): Record<string, Known> | null {
 function begin(host: Host, intervalMs: number, after: string | null): { readonly report: Report; readonly isNew: boolean } {
   const found = load(host.record);
   if (typeof found !== "string") {
-    skipThrough(found, after);
+    skipThrough(found, after, host.now());
     const longRuns = pending(found).flatMap((line) => line.longRun ?? []);
-    return { report: { ...found, intervalMs, watch: null, list: null, longRuns }, isNew: false };
+    return { report: { ...found, intervalMs, watch: null, list: found.list === "" ? "" : null, longRuns }, isNew: false };
   }
   const report: Report = {
     tag: randomUUID().slice(0, 8),
@@ -320,14 +323,13 @@ function begin(host: Host, intervalMs: number, after: string | null): { readonly
     watch: null,
     store: null,
     known: historyBefore(host),
-    list: null,
+    list: "",
     longRuns: [],
     causes: [],
     lines: [],
     last: 0,
     shown: 0,
     passed: 0,
-    settled: 0,
   };
   add(report, [found === "missing" ? "Queue reports start here. Earlier results are not listed." : "The queue record of this chat was damaged, so earlier results may be missing."]);
   return { report, isNew: true };
@@ -354,7 +356,7 @@ async function watch(after: string | null, host: Host): Promise<string> {
     const step = await hold(host, () => {
       const report = reopen(host.record);
       if (!isFirst && report.watch !== token) return null;
-      const isRepeat = isFirst && !skipThrough(report, after);
+      const isRepeat = isFirst && !skipThrough(report, after, host.now());
       if (isFirst) report.watch = token;
       const isDue = isRepeat || dueIn(report, host.now()) <= 0;
       if (isDue) check(report, host);
@@ -373,7 +375,7 @@ export async function run(command: Command, host: Host): Promise<string> {
   if (command.mode === "watch") return watch(command.after, host);
   return hold(host, () => {
     const { report, isNew } = command.mode === "start" ? begin(host, command.intervalMs, command.after) : { report: reopen(host.record), isNew: false };
-    if (command.mode === "check") skipThrough(report, command.after);
+    if (command.mode === "check") skipThrough(report, command.after, host.now());
     else replaceJson(host.record, report);
     check(report, host, isNew);
     const output = takePage(report, host.now());

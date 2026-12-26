@@ -363,15 +363,17 @@ describe("delivery", { concurrency: true }, () => {
     assert.strictEqual((await chat.check()).text, "");
   });
 
-  test("a run without an ID repeats the last report, and a later report's ID ends that", async () => {
+  test("a run without an ID repeats the last report, and a report's ID ends that for lines passed an hour ago", async () => {
     const w = queue("held");
     const chat = w.chat();
     await chat.ready();
     w.finish("one", 1);
     const first = await chat.watch();
     assert.strictEqual((await chat.check(first.id)).text, "");
-    assert.deepStrictEqual((await chat.check(null)).lines, [EMPTY, "one in /w: exit code 1"]);
+    w.advance(24 * HOUR);
+    assert.deepStrictEqual((await chat.check(null)).lines, [START_LINE, EMPTY, "one in /w: exit code 1"]);
     assert.strictEqual((await chat.check(first.id)).text, "");
+    w.advance(HOUR);
     w.finish("two", 2);
     const second = await chat.watch();
     assert.deepStrictEqual(second.lines, [EMPTY, "two in /w: exit code 2"]);
@@ -380,7 +382,28 @@ describe("delivery", { concurrency: true }, () => {
     assert.deepStrictEqual((await chat.check(first.id)).lines, second.lines);
   });
 
-  test("pages passed one after another all come back without an ID, until a report found after them is passed", async () => {
+  test("reports passed in one turn all come back without an ID when the turn never ends", async () => {
+    const w = queue("held-turn");
+    const chat = w.chat();
+    await chat.ready();
+    const passOne = async (label: string) => {
+      w.finish(label, 1);
+      const report = await chat.check();
+      assert.deepStrictEqual(report.lines, [EMPTY, `${label} in /w: exit code 1`]);
+      await chat.check(report.id);
+      w.advance(20 * MINUTE - 1);
+    };
+    const failures = (report: Report) => report.lines.filter((line) => line.endsWith("exit code 1")).map((line) => line.split(" ", 1)[0]);
+    for (const label of ["one", "two", "three"]) await passOne(label);
+    const again = await chat.check(null);
+    assert.deepStrictEqual(failures(again), ["one", "two", "three"]);
+    w.advance(HOUR);
+    await chat.check(again.id);
+    await passOne("four");
+    assert.deepStrictEqual(failures(await chat.check(null)), ["one", "two", "three", "four"]);
+  });
+
+  test("pages passed one after another all come back without an ID, until a report is passed an hour later", async () => {
     const w = queue("held-pages");
     const chat = w.chat();
     await chat.ready();
@@ -390,6 +413,7 @@ describe("delivery", { concurrency: true }, () => {
     while (pages.at(-1)!.id !== null) pages.push(await chat.check(pages.at(-1)!.id));
     assert.ok(pages.length > 3);
     assert.strictEqual(count(await chat.drain(await chat.check(null))), 100);
+    w.advance(HOUR);
     w.finish("late", 9);
     const late = await chat.check();
     assert.deepStrictEqual(late.lines, [EMPTY, "late in /w: exit code 9"]);
@@ -447,6 +471,19 @@ describe("delivery", { concurrency: true }, () => {
     const restarted = await chat.start();
     assert.deepStrictEqual(restarted.lines, [EMPTY]);
     assert.strictEqual((await chat.check(restarted.id)).text, "");
+  });
+
+  test("a restart says that the commands of a passed list are gone, and says it once", async () => {
+    const w = queue("passed-list");
+    const chat = w.chat();
+    await chat.ready();
+    const command = w.start("build");
+    await chat.check((await chat.check()).id);
+    w.settle(w.end(command, exited(0)));
+    const restarted = await chat.start();
+    assert.deepStrictEqual(restarted.lines, [EMPTY]);
+    assert.strictEqual((await chat.check(restarted.id)).text, "");
+    assert.strictEqual((await chat.start()).text, "");
   });
 
   test("an unpassed hour-long notice survives a clean end and a restart, and comes once", async () => {
