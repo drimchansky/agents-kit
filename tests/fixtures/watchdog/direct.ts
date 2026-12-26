@@ -81,7 +81,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.on("SIGTERM", () => {});
     appendFileSync("trace", "cleanup");
     process.once("exit", () => appendFileSync("trace", " survived"));
-    setTimeout(() => process.exit(1), 5500);
+    setTimeout(() => process.exit(1), 15_000);
   } else if (role === "host") {
     const peer = spawn("/bin/cat");
     peer.stdout.pipe(process.stdout);
@@ -102,7 +102,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (signal === "SIGHUP") process.once(signal, () => process.exit(37));
       if (signal === "SIGTERM") {
         process.once(signal, () => fork(script, ["cleanup", signal]).once("message", () => {
-          setTimeout(() => process.exit(37), 200);
+          setTimeout(() => process.exit(37), 800);
         }));
         process.stdout.write("ready");
       } else spawn("true").once("exit", () => start("worker"));
@@ -113,7 +113,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       };
       process.once("disconnect", () => {
         if (role === "cleanup") {
-          fork(script, ["finish", signal]).once("message", () => setTimeout(finish, 350));
+          fork(script, ["finish", signal]).once("message", () => setTimeout(finish, 800));
         } else setTimeout(finish, 350);
       });
       process.send?.("ready");

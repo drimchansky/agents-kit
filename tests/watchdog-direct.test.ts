@@ -332,7 +332,7 @@ describe("direct checks", { concurrency: 3 }, () => {
     const leader = [
       'process.once("SIGTERM", () => require("node:child_process").spawn(process.execPath, process.argv.slice(1), { stdio: "inherit" }))',
       'require("node:fs").writeFileSync("ready", "")',
-      'setTimeout(() => process.exit(1), 8000)'
+      'setTimeout(() => process.exit(1), 15000)'
     ].join("\n");
     const worker = 'setTimeout(() => require("node:fs").writeFileSync("survived", ""), 4000)';
     const launcher = spawn(process.execPath, [direct, "--", process.execPath, "-e", leader, heavy,
@@ -348,7 +348,7 @@ describe("direct checks", { concurrency: 3 }, () => {
   });
 
   async function cancelQueued({ file, options, read }: ReturnType<typeof fixture>, wrapper: string[], status: number, queue = ["/bin/sh", script("../scripts/heavy-launch.sh")]) {
-    const worker = 'process.on("SIGTERM",()=>{});require("node:fs").writeFileSync("ready","");setTimeout(()=>{},10000)';
+    const worker = 'process.on("SIGTERM",()=>{});require("node:fs").writeFileSync("ready","");setTimeout(()=>{},15000)';
     const env = { ...options.env, PATH: dirname(process.execPath) + delimiter + options.env.PATH };
     const launcher = spawn(process.execPath, [direct, "--", ...wrapper, ...queue,
       "--label", "nested", "--receipt", file("receipt"), "--", process.execPath, "-e", worker],

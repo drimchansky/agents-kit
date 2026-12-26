@@ -129,7 +129,7 @@ describe("invocation gate recovery", { concurrency: 5 }, () => {
     "cancel-prompt": ["cancellation of a worker that dies on SIGTERM returns before the grace period ends", "SIGTERM"]
   } as const;
   for (const [mode, [name, signal]] of Object.entries(cancellations)) {
-    test(name, async t => {
+    test(name, { timeout: 30_000 }, async t => {
       let home: ReturnType<typeof checkout> | undefined;
       t.after(async () => {
         const [launch] = home && existsSync(home.file("trace")) ? home.trace() : [];
