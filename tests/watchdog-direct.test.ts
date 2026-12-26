@@ -430,11 +430,12 @@ describe("direct checks", { concurrency: 3 }, () => {
     test(`one group ${signal} lets both leader and descendant finish cleanup`, async t => {
       const { file, options } = fixture(t);
       const worker = script("./fixtures/watchdog/direct.ts");
-      const launcher = spawn(process.execPath, [direct, "--", process.execPath, worker, "group-leader", signal],
+      const observer = "--import=" + new URL("./fixtures/watchdog/direct.ts?observe", import.meta.url);
+      const launcher = spawn(process.execPath, [observer, direct, "--", process.execPath, worker, "group-leader", signal],
         { ...options, detached: true, killSignal: "SIGKILL" });
       const exited = once(launcher, "exit");
       const closed = once(launcher, "close");
-      await wait(file("ready"));
+      await wait(file("observed"));
       assert.ok(launcher.pid);
       process.kill(-launcher.pid, signal);
       assert.deepEqual(await exited, [0, null]);

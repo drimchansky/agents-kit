@@ -69,7 +69,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       }, role === "group-leader" ? 300 : 500);
     });
     if (role === "group-leader") spawn(process.execPath, [script, "group-worker", signal], { stdio: "inherit" });
-    else writeFileSync("ready", "");
+    else writeFileSync("worker", String(process.pid));
   } else if (role === "mixed") {
     const args = process.argv.slice(3);
     process.once("SIGTERM", () => {
@@ -102,7 +102,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (signal === "SIGHUP") process.once(signal, () => process.exit(37));
       if (signal === "SIGTERM") {
         process.once(signal, () => fork(script, ["cleanup", signal]).once("message", () => {
-          setTimeout(() => process.exit(37), 800);
+          setTimeout(() => process.exit(37), 700);
         }));
         process.stdout.write("ready");
       } else spawn("true").once("exit", () => start("worker"));
@@ -113,8 +113,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       };
       process.once("disconnect", () => {
         if (role === "cleanup") {
-          fork(script, ["finish", signal]).once("message", () => setTimeout(finish, 800));
-        } else setTimeout(finish, 350);
+          fork(script, ["finish", signal]).once("message", () => setTimeout(finish, 700));
+        } else setTimeout(finish, 150);
       });
       process.send?.("ready");
     } else {
