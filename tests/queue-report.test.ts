@@ -776,6 +776,27 @@ describe("chats", { concurrency: true }, () => {
     assert.strictEqual((await chat.check(last.id)).text, "");
   });
 
+  test("a run tries again when another run holds the record's lock for longer than one attempt", async () => {
+    const w = queue("record-lock");
+    const chat = w.chat();
+    await chat.ready();
+    w.finish("tests", 3);
+    const lock = `${chat.record}.lock`;
+    mkdirSync(lock);
+    writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: "held" }));
+    let isOver = false;
+    const checked = chat.check().finally(() => { isOver = true; });
+    checked.catch(() => {});
+    const attempts = new Set<string>();
+    while (attempts.size < 2 && !isOver) {
+      for (const name of readdirSync(w.dir)) if (name.startsWith("chat.json.lock.new-")) attempts.add(name);
+      await delay(20);
+    }
+    rmSync(lock, { recursive: true });
+    assert.deepStrictEqual((await checked).lines, [EMPTY, "tests in /w: exit code 3"]);
+    assert.strictEqual(attempts.size, 2);
+  });
+
   const blockRecord = (w: World, chat: Chat, isBlocked: (minute: number) => boolean) => {
     const away = `${w.dir}-away`;
     return chat.watch(undefined, {
