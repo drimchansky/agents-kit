@@ -1,6 +1,6 @@
 # Design to Code
 
-Use design tools. See `review.md` § *Design Spec Alignment*.
+Use design tools.
 
 ## Source of truth
 
@@ -47,9 +47,9 @@ The coordinator screenshots each changed screen in every supported theme at devi
 - [ ] Follow the request or design, then the design system. Compare nearby screens.
 - [ ] Check clipping, overlap, crowding, invisible content and missing labels.
 - [ ] Where unspecified, flag redundant or promotional copy and badges on normal states. Flag meaningless stat tiles, wrappers, nested cards, colored left borders and eyebrow labels.
-- [ ] Fix only clear problems in UI this run built. Recheck visuals and affected assertions each round. Undo regressions. Stop at two rounds to avoid churn.
+- [ ] Fix only clear problems in UI this run or plan built. Recheck visuals and affected assertions each round. Undo regressions. Stop at two rounds to avoid churn.
 - [ ] Briefly list screens/widths, fixes, remaining problems, older issues, preferences and unchecked screens in the final report. For designs, report all deviations/reasons, token mappings and asset substitutions.
 
 ## Delegating a design unit
 
-Packet: URLs/IDs/mappings/missing tokens/answered gaps (`../workflow/executor-contract.md` § *Launch packet*). Executors fetch via inherited MCP tools; no pre-read dump. Unavailable/denied access: send the coordinator's verbatim read as identified outside-root content.
+Packet: URLs/IDs/mappings/missing tokens/answered gaps (`../workflow/executor-contract.md` § *Launch packet*). Executors fetch via inherited MCP tools and return § *Verify*'s design items; no pre-read dump. Unavailable/denied access: send the coordinator's verbatim read as identified outside-root content.
