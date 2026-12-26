@@ -86,10 +86,7 @@ As candidate findings, the same reviews check each unresolved thread that anothe
 
 A verify composite under a resolved delta (`../../skills/review-code-triage-verify/SKILL.md` § *Phase 3 — Verify*) gives each batch one diff:
 
-- A whole-object finding takes the whole object's diff, `<merge-base>...<head-sha>`. Three kinds are whole-object findings:
-  - An `earlier findings:` item.
-  - A PR-form CI finding from **Read the PR's checks** (`../../skills/review-code/SKILL.md` § *Review pass*).
-  - A base-tip finding: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
-- A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. Delta findings are every other finding from the reviewers and the `-x` probes.
+- A delta finding takes the delta's diff, `<prev-head>...<head-sha>`. It is a new finding anchored in the delta's changes, from a reviewer or an `-x` probe.
+- Every other finding is a whole-object finding and takes the whole object's diff, `<merge-base>...<head-sha>`. So does a base-tip finding wherever it is anchored: a defect that the base tip's changes since the merge-base expose (`./reviewer-contract.md` § *Launch packet*, the `delta:` rule). Identify it by its citation of the base tip's changes.
 
 Keep whole-object and delta findings in separate batches, splitting a concern zone that holds both.
