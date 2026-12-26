@@ -261,6 +261,25 @@ describe("what a report says", { concurrency: true }, () => {
     assert.deepStrictEqual((await chat.check(listed.id)).lines, [EMPTY]);
   });
 
+  test("a repeated list shows the commands as they are now, and that alone is not news", async () => {
+    const w = queue("list-refresh");
+    const chat = w.chat();
+    await chat.ready();
+    const unit = w.reserve("unit");
+    const starting = await chat.check();
+    assert.strictEqual((await chat.check(starting.id)).text, "");
+    w.begin(unit);
+    assert.strictEqual((await chat.check()).text, "");
+    assert.deepStrictEqual((await chat.check(null)).lines, [START_LINE, "🔵 In progress: unit in /w, started 14:05 CET"]);
+    w.end(unit, exited(0));
+    const cleanup = await chat.check(starting.id);
+    assert.deepStrictEqual(cleanup.lines, ["unit in /w, command ended, cleaning up, started 14:05 CET"]);
+    w.settle(unit);
+    assert.strictEqual((await chat.check(cleanup.id)).text, "");
+    assert.deepStrictEqual((await chat.check(null)).lines, [START_LINE, EMPTY]);
+    assert.deepStrictEqual((await chat.start(10, null)).lines, [START_LINE, EMPTY]);
+  });
+
   test("a queued command that starts is news", async () => {
     const w = queue("queued-start");
     const chat = w.chat();
@@ -359,7 +378,7 @@ describe("delivery", { concurrency: true }, () => {
     assert.deepStrictEqual(lost.lines, [EMPTY, "tests in /w: exit code 3"]);
     assert.deepStrictEqual((await chat.check()).lines, lost.lines);
     w.finish("lint", 1);
-    const both = await chat.watch();
+    const both = await chat.check();
     assert.deepStrictEqual(both.lines, ["tests in /w: exit code 3", EMPTY, "lint in /w: exit code 1"]);
     assert.strictEqual((await chat.check(both.id)).text, "");
     assert.strictEqual((await chat.check()).text, "");
@@ -602,6 +621,17 @@ describe("pages", { concurrency: true }, () => {
     const whole = lines.join("");
     assert.ok(whole.includes(`${"z".repeat(9000)}END in /w: exit code 1`));
     assert.ok(whole.includes(`${"😀".repeat(3000)} in /w: exit code 1`));
+  });
+
+  test("a list keeps every command when a cleanup ends between its pages", async () => {
+    const w = queue("list-pages");
+    const chat = w.chat();
+    const ending = w.end(w.start("ending"), exited(0));
+    for (let n = 0; n < 60; n++) w.wait(`job${n}. ${"x".repeat(200)}`);
+    const first = await chat.start();
+    w.settle(ending);
+    const lines = [...first.lines, ...(await chat.drain(await chat.check(first.id)))];
+    for (let n = 0; n < 60; n++) assert.strictEqual(lines.filter((line) => line.startsWith(`⏳ Queued: job${n}. `)).length, 1);
   });
 
   test("a failure between two pages is neither lost nor skipped", async () => {
@@ -987,7 +1017,7 @@ describe("the schedule", { concurrency: true }, () => {
     await chat.ready();
     w.advance(4 * MINUTE);
     w.finish("one", 1);
-    const first = await chat.watch();
+    const first = await chat.watch(null);
     assert.deepStrictEqual([first.lines.at(-1), w.time.wall - START], ["one in /w: exit code 1", 4 * MINUTE]);
     w.advance(3 * MINUTE);
     w.finish("two", 2);
@@ -995,12 +1025,22 @@ describe("the schedule", { concurrency: true }, () => {
     assert.deepStrictEqual([second.lines, w.time.wall - START], [[EMPTY, "two in /w: exit code 2"], 14 * MINUTE]);
   });
 
+  test("a watch started again with the same ID keeps an interval longer than its own run", async () => {
+    const w = queue("same-id");
+    const chat = w.chat();
+    const { id } = await chat.start(120);
+    await chat.check(id);
+    w.advance(55 * MINUTE);
+    w.finish("tests", 3);
+    assert.deepStrictEqual([(await chat.watch(id)).lines, w.time.wall - START], [[EMPTY, "tests in /w: exit code 3"], 120 * MINUTE]);
+  });
+
   test("a watch given an ID first prints what is left", async () => {
     const w = queue("leftover");
     const chat = w.chat();
     await chat.ready();
     for (let n = 0; n < 100; n++) w.finish(`f${n}. ${"x".repeat(150)}`, 1);
-    const first = await chat.watch();
+    const first = await chat.check();
     const reads = w.readCount();
     assert.strictEqual((await chat.watch(first.id)).lines[0], `f${first.lines.length - 1}. ${"x".repeat(150)} in /w: exit code 1`);
     assert.deepStrictEqual([w.readCount(), w.time.wall], [reads, START]);
@@ -1030,7 +1070,7 @@ describe("the schedule", { concurrency: true }, () => {
     });
     assert.deepStrictEqual(result.lines, [EMPTY, "a in /w: exit code 1", "b in /w: exit code 2"]);
     assert.ok(sleeps.every((ms) => ms === MINUTE));
-    assert.deepStrictEqual([(w.time.wall - from.wall) / MINUTE, w.readCount() - from.reads], [97, 6]);
+    assert.deepStrictEqual([(w.time.wall - from.wall) / MINUTE, w.readCount() - from.reads], [97, 5]);
   });
 
   test("the interval counts from the end of a check, also of a failed one, and a clock set back checks at once", async () => {

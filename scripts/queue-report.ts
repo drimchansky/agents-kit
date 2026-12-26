@@ -159,18 +159,16 @@ function pending(report: Report): readonly Line[] {
   return report.lines.filter((line) => line.n > report.passed);
 }
 
-function skipThrough(report: Report, id: string | null, now: number): boolean {
+function skipThrough(report: Report, id: string | null, now: number): void {
   const match = LINE_ID.exec(id ?? "");
   const n = match !== null && match[1] === report.tag && Number(match[2]) <= report.shown ? Number(match[2]) : 0;
   const { passed } = report;
-  const isNewer = n > passed;
-  if (isNewer) {
+  if (n > passed) {
     report.lines = report.lines
       .filter((line) => line.n > passed || now - (line.passedAt ?? 0) < KEEP_MS)
       .map((line) => (line.n > passed && line.n <= n ? { ...line, passedAt: now } : line));
   }
   report.passed = n;
-  return isNewer;
 }
 
 function takePage(report: Report, now: number): string {
@@ -261,12 +259,16 @@ function compare(report: Report, reading: Reading, isFirstRead: boolean): void {
   const longRuns = active.filter((run) => run.phase === "running" && (run.durationMs ?? 0) >= LONG_RUN_MS);
   const newLongRuns = longRuns.filter((run) => !report.longRuns.includes(run.id));
   const list = active.filter((run) => run.phase !== "cleanup").map((run) => `${run.id}:${run.phase === "waiting" ? "waiting" : "running"}`).join(" ");
+  const texts: Text[] = active.length > 0 ? active.map(activeText) : [["The heavy-run queue is empty."]];
   if (gap !== null || finishes.length > 0 || newLongRuns.length > 0 || list !== report.list) {
     report.lines = report.lines.filter((line) => !line.isList);
-    for (const text of active.length > 0 ? active.map(activeText) : [["The heavy-run queue is empty."]]) add(report, text, { isList: true });
+    for (const text of texts) add(report, text, { isList: true });
     if (gap !== null) add(report, [gap]);
     for (const run of finishes) add(report, finishText(run));
     for (const run of newLongRuns) add(report, [`${nameOf(run)}, started `, run.startedAt!, ", has been running for over an hour."], { longRun: run.id });
+  } else if (report.passed === 0) {
+    const pieces = texts.flatMap(split);
+    report.lines = report.lines.flatMap((line) => (line.isList ? pieces.splice(0, 1).map((text) => ({ ...line, text })) : line));
   }
   const prunedIds = new Set(pruned.map((run) => run.id));
   report.known = knownRuns(runs.filter((run) => !prunedIds.has(run.id)));
@@ -355,9 +357,11 @@ async function watch(after: string | null, host: Host): Promise<string> {
     const step = await hold(host, () => {
       const report = reopen(host.record);
       if (!isFirst && report.watch !== token) return null;
-      const isRepeat = isFirst && !skipThrough(report, after, host.now());
-      if (isFirst) report.watch = token;
-      const isDue = isRepeat || dueIn(report, host.now()) <= 0;
+      if (isFirst) {
+        skipThrough(report, after, host.now());
+        report.watch = token;
+      }
+      const isDue = (isFirst && report.passed === 0) || dueIn(report, host.now()) <= 0;
       if (isDue) check(report, host);
       const output = takePage(report, host.now());
       if (isFirst || isDue || output !== "") replaceJson(host.record, report);

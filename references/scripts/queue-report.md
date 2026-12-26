@@ -6,7 +6,7 @@ node <kit-root>/scripts/queue-report.ts check [--after <ID>]
 node <kit-root>/scripts/queue-report.ts watch [--after <ID>]
 ```
 
-Reports heavy-run queue news to one chat, known by the host's conversation ID. `check` reads the queue once. `watch` reads it at once unless it gets a new ID, then once per interval, and ends with the first news. A newer `watch` or start ends an older `watch`, which prints `replaced`.
+Reports heavy-run queue news to one chat, known by the host's conversation ID. `check` reads the queue once. `watch` reads it at once without an ID, then once per interval, and ends with the first news. A newer `watch` or start ends an older `watch`, which prints `replaced`.
 
 News is a command that failed, was cancelled or was cleared, one running for over an hour, missing queue history, a reason the queue cannot be read, or a changed list of active commands. A clean finish shows only through that list. Long news comes in pages.
 
