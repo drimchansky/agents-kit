@@ -137,6 +137,7 @@ describe("invocation gate recovery", { concurrency: 5 }, () => {
       });
       home = checkout(t, mode);
       const result = await home.launch();
+      assert.equal(result.error, undefined);
       assert.equal(result.status, signal === "SIGKILL" ? 137 : 143, home.errors());
       const [launch, ...events] = home.trace();
       assert.deepEqual(launch.args, approved);
