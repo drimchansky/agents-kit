@@ -678,7 +678,10 @@ function isDirectRun(): boolean {
   }
 }
 
-if (isDirectRun()) {
+if (isDirectRun() && process.argv.length > 2) {
+  console.error("usage: node setup.ts");
+  process.exitCode = 2;
+} else if (isDirectRun()) {
   for (const home of HOMES) installHome(home);
   if (skippedItems) {
     console.error("Done, but skipped homes or files were left uninstalled (see above).");
