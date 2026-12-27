@@ -24,7 +24,7 @@ Selected tester returns take `./tester-contract.md` § *Coordinator intake*; the
 
 **Engineering diagnostics.** Authorize the extra lint, type and spec checks under `./executor-contract.md` § *Launch packet*. Reserve the comparison path in session-owned scratch (`./agent-scratch.md` § *Session-owned scratch*). Copy needed captures before executor cleanup for open checks and later re-proof.
 
-If executor scratch is `none` or unwritable on the selected route, launch one engineering unit per segment. Before each launch, capture the unit's entire edit surface from its effective root in session-owned scratch. Use `../engineering/verification.md` § *Two verification tiers* → **Diagnostic procedure**. Supply `none (<reason>)` for executor scratch and the capture's absolute path in the packet.
+If executor scratch is `none` or unwritable on the selected route, launch one engineering unit per segment. Before each launch, capture the unit's entire edit surface, covered tests included, in session-owned scratch. Use `../engineering/verification.md` § *Two verification tiers* → **Diagnostic procedure**. Supply `none (<reason>)` for executor scratch and the capture's absolute path in the packet.
 
 At intake, reconcile each unit's `Changes` with the surface check and retained captures. Account for later edits in the segment using their pre-edit captures. From that unit's touched paths and presence in each tree, resolve expected targets under `../engineering/verification.md` § *Two verification tiers*. Use that resolved procedure as the packet definition for re-proof decisions. Check actual arguments, runner, fixed options, roots and any empty-list skips against it.
 

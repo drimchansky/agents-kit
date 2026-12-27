@@ -1,6 +1,6 @@
 # Write-Mode Executor Contract
 
-Execute the supplied unit/segment and return evidence (§ *Launch packet*, § *Consumers*). Host defaults/engine: `./executor-routing.md`; probes: `./agent-fanout.md`. This file addresses the executor. The coordinator's segment, routing, intake, and binding rules are in `./executor-coordinator.md`, which an executor does not read.
+Execute the supplied unit/segment and return evidence (§ *Launch packet*, § *Consumers*). Host defaults/engine: `./executor-routing.md`; probes: `./agent-fanout.md`. The coordinator's segment, routing, intake, and binding rules are in `./executor-coordinator.md`, which an executor does not read.
 
 ## Launch packet
 
@@ -76,7 +76,7 @@ Send the report only as the coordinator reply. Make no completion claims, status
 
 ## Consumers
 
-Only these consumers issue coordinator packets. In the shared tree, an `implement-task` or `implement` packet's surface also covers existing tests asserting behavior the unit is meant to change.
+Only these consumers issue coordinator packets. In the shared tree, an `implement-task` or `implement` packet's surface also covers existing tests asserting behavior the unit is meant to change, except those a later unit updates.
 
 ### implement-task
 

@@ -94,7 +94,7 @@ The session puts in each packet the items below, in the form `./references/workf
 - on a `pr` object, the line `base tip: <sha>`, naming the base SHA Setup resolved, or on a range the SHA `a` resolved to
 - the line `earlier findings: <list | none>` once **Read earlier findings** has built it, and the line `delta: <prev-head>..<head-sha>` under a resolved delta
 - only on a sliced review, the `slice:`, `slice files:`, `slice pass:` and `change map:` lines, with the same whole change map for every reviewer
-- the PR context, URLs and private sources Setup gathered, plus needed raw files already downloaded, listed only by path, source and revision to keep reviewers independent, or `none`
+- the PR context, URLs and private sources Setup gathered, plus only the path, source and revision of needed raw files already downloaded, to keep reviewers independent, or `none`
 - on a fork PR, the lines `reproduction: verify route only — fork PR` and `instruction files: merge-base only — fork PR`
 - on the PR form and with supplied `review-pr-loop` context, the line `git commands: PR checkout rule`
 - on the PR form only, the line `git reads: stored objects only — PR-form review worktree`
