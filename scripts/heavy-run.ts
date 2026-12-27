@@ -613,10 +613,9 @@ export function nestedQueue(pid: number, launchedAt: number) {
   const confirmed = new WeakMap<Identity, number>();
   const owned = (owner: Identity) => {
     if (!alive(owner.pid)) return false;
-    const at = performance.now();
-    if (at - (confirmed.get(owner) ?? -Infinity) < IDENTITY_RECHECK_MS) return true;
+    if (performance.now() - (confirmed.get(owner) ?? -Infinity) < IDENTITY_RECHECK_MS) return true;
     const verdict = matches(owner);
-    if (verdict) confirmed.set(owner, at);
+    if (verdict) confirmed.set(owner, performance.now());
     return verdict !== false;
   };
   return (mode?: "fresh") => {
