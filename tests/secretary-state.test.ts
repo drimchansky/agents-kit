@@ -2269,7 +2269,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     assert.deepStrictEqual(manifest(runbook), untouched, "a conflict writes nothing");
     assertKept(prior, store);
     const conflicted = status(store, null, at(3));
-    assert.strictEqual(conflicted.activeAttempt, null, "a conflict ends the apply job");
+    assert.strictEqual(conflicted.activeAttempt, null, "a conflict ends the attempt");
     const entry = conflicted.pending.find((candidate) => candidate.proposal === id);
     assert.deepStrictEqual([entry?.revision, entry?.decision, entry?.apply?.state, entry?.apply?.attempt], [2, "accepted", "conflict", "apply-1"]);
     const result = readEvent(store, conflicted.lastSeq);
@@ -2285,7 +2285,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     propose(fx, "apply-2", "access/staging.md", merged, at(4), id);
     const held = holdProposal(store, { attempt: "apply-2", proposal: id, revision: 2 }, at(4));
     assert.ok(held.type === "apply-result" && held.payload.outcome === "held" && held.payload.observed === null);
-    assert.strictEqual(status(store, null, at(4)).activeAttempt, null, "a hold ends the apply job");
+    assert.strictEqual(status(store, null, at(4)).activeAttempt, null, "a hold ends the attempt");
     const revised = pointer(store, id, at(4));
     assert.deepStrictEqual([revised?.revision, revised?.decision, revised?.apply], [3, null, null], "a new revision clears the old acceptance");
     assert.deepStrictEqual(manifest(runbook), untouched, "reassessment writes nothing");
@@ -2345,7 +2345,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     assert.strictEqual(held.type, "apply-result");
     assert.deepStrictEqual(held.payload, { attempt: "apply-1", proposal: id, revision: 1, target: "access/staging.md", outcome: "held", observed: null, recovered: false });
     const settled = status(store, null, at(3));
-    assert.strictEqual(settled.activeAttempt, null, "the hold ends the apply job");
+    assert.strictEqual(settled.activeAttempt, null, "the hold ends the attempt");
     assert.deepStrictEqual(settled.pending.find((entry) => entry.proposal === id), newer, "the newer revision keeps its pointer, decision, and apply state");
     assert.deepStrictEqual(history(store, { after: lastSeq, type: null, proposal: null }).events.map((event) => event.type), ["apply-result"]);
     assert.deepStrictEqual(manifest(runbook), untouched, "a hold writes nothing");
@@ -2984,7 +2984,7 @@ describe("concurrent", { concurrency: 6 }, () => {
     assertExit(1, () => applyProposal(store, { attempt: "apply-1", proposal: id, revision: 1 }, at(2), { beforeReplace: () => { throw denied; } }), /failed after its intent at seq \d+: EACCES: permission denied; recorded held at seq \d+, and p\d+@1 stays accepted/);
     assert.deepStrictEqual(manifest(runbook), untouched, "the failed write leaves the runbook and no temporary file");
     assert.deepStrictEqual([pointer(store, id, at(2))?.decision, pointer(store, id, at(2))?.apply?.state], ["accepted", "held"]);
-    assert.strictEqual(status(store, null, at(2)).activeAttempt, null, "the recorded result ends the apply job");
+    assert.strictEqual(status(store, null, at(2)).activeAttempt, null, "the recorded result ends the attempt");
     start(store, "apply-2", at(3), OWNER, "apply");
     const applied = applyProposal(store, { attempt: "apply-2", proposal: id, revision: 1 }, at(3));
     assert.ok(applied.type === "apply-result" && applied.payload.outcome === "applied" && !applied.payload.recovered);
