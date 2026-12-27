@@ -7,7 +7,7 @@ import { devNull, homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { Control, runProcess, type ProcessResult, type RunOptions } from "../scripts/executor-run.ts";
 
 const USAGE = `usage: node evals/review-bench.ts prepare
@@ -19,6 +19,7 @@ const REVIEWS_AT_ONCE = 4;
 const REVIEW_MINUTES = 60;
 const WEEKLY_LIMIT_PERCENT = 85;
 const INSTALLED_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents", "references", ":(exclude)references/maintenance"];
+const OLD_LOG_FOLDER = "references/maintenance";
 const INSTALL_MARKERS = ["skills/review-code/.agents-kit", "agents/.agents-kit-reviewer"];
 const CREDENTIAL_PATHS = [".ssh", ".aws", ".config/gh", ".docker", ".netrc", ".npmrc"];
 const PASSED_VARIABLES = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TERM|TZ|(HTTPS?|NO|ALL)_PROXY|SSL_CERT_(FILE|DIR)|NODE_EXTRA_CA_CERTS)$/i;
@@ -237,7 +238,7 @@ interface ReviewRecord {
   weekly: { before: number; after: number; resetsAt: number } | null;
 }
 
-interface ResultSet { readonly benchmark: string; readonly skill: string; readonly host: HostName; readonly kit: string | null; readonly passes?: number }
+interface ResultSet { readonly benchmark: string; readonly skill: string; readonly host: HostName; readonly kit: string | null; readonly passes?: number; readonly model?: string; readonly effort?: string }
 
 export interface ReviewOptions {
   readonly host: HostName;
@@ -294,12 +295,14 @@ function privatePaths(bench: Bench): string[] {
     ...(settings.taskRoots ?? []).map((root: { path: string }) => root.path),
     settings.runbookRoot, settings.secretary?.duties?.["meeting-sync"]?.folder,
   ].filter(folder => typeof folder === "string");
-  const checkout = String(settings.kitRoot ?? "");
+  const absolute = (path: string) => path.replace(/^~(?=\/|$)/, () => bench.home);
+  const checkouts: string[] = settings.kitRoot ? [absolute(String(settings.kitRoot))] : [];
   const paths = [
     kitStateDir(bench),
-    ...(checkout === "" ? [] : [join(checkout, "evals"), `${checkout}.worktrees`]).map(path => path.replace(/^~(?=\/|$)/, () => bench.home)),
-    join(bench.kitRoot, "evals"),
-    ...folders.map(folder => folder.replace(/^~(?=\/|$)/, () => bench.home)),
+    ...checkouts.map(checkout => `${checkout}.worktrees`),
+    ...[bench.kitRoot, ...checkouts].flatMap(root => [".git", "evals", OLD_LOG_FOLDER].map(name => join(root, name))),
+    ...[".claude", ".codex", ".local/share/agents-kit"].map(install => join(bench.home, install, OLD_LOG_FOLDER)),
+    ...folders.map(absolute),
     ...CREDENTIAL_PATHS.map(path => join(bench.home, path)),
   ];
   return unique(paths.flatMap(path => [path, resolved(path)]));
@@ -391,7 +394,7 @@ function claudeWeekly(_bench: Bench, place: Place): Weekly[] {
   });
 }
 
-const CODEX_PRIVATE = readdirSync(join(homedir(), ".codex")).filter(name => !CODEX_READABLE.includes(name))
+const CODEX_PRIVATE = listDirectory(join(homedir(), ".codex")).filter(name => !CODEX_READABLE.includes(name))
   .flatMap(name => name.endsWith(".sqlite") ? [name, `${name}-wal`, `${name}-shm`, `${name}-journal`] : [name])
   .filter((name, index, names) => names.indexOf(name) === index).map(name => join(".codex", name));
 
@@ -648,8 +651,12 @@ export async function review(bench: Bench, options: ReviewOptions, log: Log, sig
   const cli = await capture(`${host.command} --version`, host.command, ["--version"], { env: passedEnv(bench) });
 
   const set = join(resultsDir(bench), `${options.host}-${kit.version.slice(0, 12)}${process.env.BENCH_SUFFIX ?? ""}`);
+  const about = { benchmark: bench.commit, skill: "review-code", host: options.host, kit: kit.version, passes: PASSES, model: pins.model, effort: pins.effort } satisfies ResultSet;
+  const aboutFile = join(set, "set.json");
+  const earlier: unknown = existsSync(aboutFile) ? JSON.parse(readFileSync(aboutFile, "utf8")) : about;
+  if (!isDeepStrictEqual(earlier, about)) throw new Exit(2, `${set} was made with other options:\n  it has ${JSON.stringify(earlier)}\n  now    ${JSON.stringify(about)}\nRepeat its options to continue it, or set BENCH_SUFFIX to make another set`);
   mkdirSync(set, { recursive: true });
-  writeJson(join(set, "set.json"), { benchmark: bench.commit, skill: "review-code", host: options.host, kit: kit.version, passes: PASSES } satisfies ResultSet);
+  writeJson(aboutFile, about);
   log(`${host.title} with the kit at ${kit.version.slice(0, 12)}, reviewer ${pins.model} at ${pins.effort}: ${set}`);
 
   const places = new Map(asked.map(pull => {

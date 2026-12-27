@@ -67,9 +67,11 @@ function record(log: Log, dir: string, run: number): void {
   const usage = (field: string) => reviews.every(({ usage }) => usage?.[field] !== undefined) ? sum(reviews.map(({ usage }) => usage[field])) : null;
   const judging = pulls.map(({ folder }) => judgingCost(folder));
   const [first] = reviews;
+  const reviewers = new Set(reviews.map(({ model, effort }) => `${model} at ${effort}`));
+  if (reviewers.size > 1) throw new Error(`the reviews ran on different reviewers: ${[...reviewers].join(", ")}`);
   log.runs.push({
     run, date: String(first.startedAt ?? "").slice(0, 10), skill: about.skill, host: about.host, hostVersion: /\d+(\.\d+)+/.exec(first.cli)?.[0] ?? "",
-    reviewer: `${first.model} at ${first.effort}`, passes: about.passes ?? 1, kit: about.kit?.slice(0, 8) ?? null, attempts: folders.length,
+    reviewer: [...reviewers][0], passes: about.passes ?? 1, kit: about.kit?.slice(0, 8) ?? null, attempts: folders.length,
     usd: usage("usd") === null ? null : Number(usage("usd")!.toFixed(2)), tokens: usage("tokens"),
     judgingUsd: judging.includes(null) ? null : Number(sum(judging as number[]).toFixed(2)),
     minutes: Math.round(sum(reviews.map(({ minutes }) => minutes))), longest: Math.max(...reviews.map(({ minutes }) => minutes)),
