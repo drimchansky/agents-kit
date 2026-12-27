@@ -16,6 +16,10 @@
 - <target / environment> — <preprod or prod disposition>; <expected-release evidence>; <workload and health checks>; <live functional check or browser journey>; goals <IDs this check exercises>; verifier <who>; next <action>
 - <goal IDs no permitted check can reach> — <why the state is unreachable; omit the line when there are none>
 
+## PR slices
+
+- Steps <n–m>: <concern>, branch `<branch>`; or One PR: <reason>
+
 ## Shared files
 
 - <path> — <regenerating command, that command marked `per key`, or `hand-edited`>

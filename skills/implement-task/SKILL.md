@@ -11,7 +11,7 @@ argument-hint: "[task slug or path; defaults to the session's task] [step by ste
 
 Execute `plan.md`, record state in `result.md` and step evidence in `history.md`, and link checked steps to their result sections. Gate `goals.md` before setting `done`.
 
-Apply `./references/workflow/task-writes.md` to task edits and `./references/workflow/task-progress.md` to every progress marker, including downward repairs. Correct grounding (`CONTEXT.md`, `goals.md`, `ticket.md`, an inherited `GROUP_CONTEXT.md`) under § *Correcting Grounding Where It's Wrong*. The sole exception is the loader's proven identifier repair in `CONTEXT.md` and `goals.md`, which changes no meaning (`./references/workflow/task-authorship.md` § *Files*). The skill authors a doc task's deliverable as the plan directs and never writes a deliverable's `**Published:**` line. Its Git writes are the task's own branch and worktree (§1, §3, §8), the branch-scoped `git fetch origin <default-branch>` the **merged** predicate runs, checkpoint and final commits under the sanction §2 establishes, and the transient coordinator-managed Git worktrees below. Nothing is pushed or amended.
+Apply `./references/workflow/task-writes.md` to task edits and `./references/workflow/task-progress.md` to every progress marker, including downward repairs. Correct grounding (`CONTEXT.md`, `goals.md`, `ticket.md`, an inherited `GROUP_CONTEXT.md`) under § *Correcting Grounding Where It's Wrong*. The sole exception is the loader's proven identifier repair in `CONTEXT.md` and `goals.md`, which changes no meaning (`./references/workflow/task-authorship.md` § *Files*). The skill authors a doc task's deliverable as the plan directs and never writes a deliverable's `**Published:**` line. Its Git writes are the task's own branches and worktree (§1, §3, §4, §8), the branch-scoped `git fetch origin <default-branch>` the **merged** predicate runs, checkpoint and final commits under the sanction §2 establishes, and the transient coordinator-managed Git worktrees below. Nothing is pushed or amended.
 
 - Executor worktrees for parallel batches (`./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*). <!-- cold -->
 - The detached comparison worktree for engineering diagnostics (`./references/workflow/executor-coordinator.md` § *Write-mode routing* → **Engineering diagnostics**).
@@ -143,7 +143,11 @@ Run the loop in `./references/workflow/execution-loop.md`: the five beats, the t
 
     After recording steps and on resume, compare authored checkpoints with their §5 records, even when no steps remain. Recover pending batches through §1 at their original bounds. Until a checkpoint is ready, continue only covered work. Settle each ready checkpoint in plan order before later steps or §7. Never repeat a settled success.
 
-    Run the checkpoint assertions. Run a boundary after them only if this checkpoint commits work or joins a parallel batch. For authorized commits the coordinator then follows `./references/workflow/task-delivery.md` § *Checkpoint and final commits* on the shared tree. Finalize the checkpoint (§5) after any authorized attempt settles. Then take **Pause or continue** above.
+    Run the checkpoint assertions. Run a boundary after them only if this checkpoint commits work or joins a parallel batch. For authorized commits the coordinator then follows `./references/workflow/task-delivery.md` § *Checkpoint and final commits* on the shared tree. Finalize the checkpoint (§5) after any authorized attempt settles.
+
+    With several PRs in the plan's `## PR slices`, first apply `./references/workflow/pr-slices.md` § *Cutting and handing off*, and again in §9. <!-- cold -->
+
+    Then take **Pause or continue** above.
 
 For engineering steps, apply `./references/workflow/tester-contract.md` § *Coordinator selection* and § *Task implementation binding* before forming launches. Apply its coordinator intake before a selected step's completion record or dependent successor.
 

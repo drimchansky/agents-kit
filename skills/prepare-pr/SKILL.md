@@ -13,11 +13,13 @@ argument-hint: '[-n N (full-review passes, default 2)] [-x [N] (cross-vendor ful
 
 ## Setup
 
-The typed command, or a proposal naming these, authorizes fast-forwarding and rebasing the checked-out branch, pushing it (by force only over a tip this branch held before), opening its draft PR, searching task folders for its task, replacing the PR's title and description, and each `fix-findings` run with its agents, testers, temporary worktrees, commits, any fix-forward, private choice history, its cleanup and task notes. Stop on the default branch, another author's PR or uncommitted changes.
+The typed command, or a proposal naming these, authorizes fast-forwarding and rebasing the checked-out branch, pushing it (by force only over a tip this branch held before), opening or stacking its draft PR, searching task folders for its task, replacing the PR's title and description, and each `fix-findings` run with its agents, testers, temporary worktrees, commits, any fix-forward, private choice history, its cleanup and task notes. Stop on the default branch, another author's PR or uncommitted changes.
 
 ## Loop
 
 If a step stops early, go to Finish.
+
+When this repository's plan lists the branch under `## PR slices`, apply `./references/workflow/pr-slices.md` § *Preparing a slice* in Sync, Finish and Output. It takes precedence. <!-- cold -->
 
 1. **Sync.** Fetch the branch's tip from GitHub, if any. When it contains HEAD, run `git merge --ff-only --no-overwrite-ignore <tip>`. When they diverged and no `git reflog <branch>` entry contains `<tip>`, stop, because a push would drop a colleague's commits. Name both commits and print this for the user to run, saying `<unused backup>` keeps what exists only here:
 
