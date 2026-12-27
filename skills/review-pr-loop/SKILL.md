@@ -21,7 +21,7 @@ PR checks replace local lint, typecheck, and tests. Keep any candidate reproduct
 
 ## Host
 
-Every wait runs `<kit-root>/scripts/pr-watch.ts` (`./references/scripts/pr-watch.md`) in the background. Launch and collect it through `./references/workflow/delegated-waiting.md` § *Shell commands*, and stop it through its § *Per-host primitives*. During Setup, resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*.
+Every wait runs `<kit-root>/scripts/pr-watch.ts` (`./references/scripts/pr-watch.md`) in the background. Launch and collect it through `./references/workflow/shell-waiting.md` § *Shell commands*, and stop it through `./references/workflow/delegated-waiting.md` § *Per-host primitives*. During Setup, resolve `<kit-root>` per `./references/workflow/task-store.md` § *Resolving `<kit-root>`*.
 
 - Run it in the selected checkout with the selected PR's URL and the pass's expected head. Its `checks` and `push` modes also take the run's ignored checks.
 - It limits its own reads and running time, so this script alone needs no silence watch, timer or clock check.

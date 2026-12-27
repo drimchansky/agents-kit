@@ -1,6 +1,6 @@
 # `scripts/silence-watch.ts`
 
-Use only for a [manual watch](../workflow/delegated-waiting.md#manual-watch). The caller judges activity and stops the watch.
+Use only for a [manual watch](../workflow/shell-waiting.md#manual-watch). The caller judges activity and stops the watch.
 
 ```
 node <kit-root>/scripts/silence-watch.ts --interval <seconds> <file>...

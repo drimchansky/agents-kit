@@ -96,7 +96,7 @@ The fence is a sanctioned copy per `references/maintenance/repository.md` § *Co
 
 ## Separate checks call
 
-When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./delegated-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's message write and its full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. Run the rest of commit §4 from `d=` through the final line, including ordinary landed-tree verification.
+When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./shell-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's message write and its full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. Run the rest of commit §4 from `d=` through the final line, including ordinary landed-tree verification.
 
 ## Stop classification
 

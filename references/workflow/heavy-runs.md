@@ -4,7 +4,7 @@ Queue every Nx command that targets multiple projects, even when `nx affected` o
 
 Queue e2e runs that cover a whole project or more, such as `npx nx e2e checkout-e2e`. Run named spec files in one project directly, with or without a test-name filter. Examples include `npx nx e2e checkout-e2e --spec=src/e2e/guest.cy.ts` and, outside Nx, `npx playwright test e2e/guest.spec.ts --grep "saved card"` and `node --test tests/cart.test.ts`. Run servers and watchers directly, even for several projects, because a queued one keeps its place until you stop it.
 
-For background checks where [managed checks](./delegated-waiting.md#managed-background-checks) apply, follow their launch and collection. Direct means outside the queue. Keep each queued invocation inside a script on the heavy runner. Redirect the runner itself when the phase writes to a log.
+For background checks where [managed checks](./shell-waiting.md#managed-background-checks) apply, follow their launch and collection. Direct means outside the queue. Keep each queued invocation inside a script on the heavy runner. Redirect the runner itself when the phase writes to a log.
 
 Wrap each queued command from its original working directory. Preserve the executable, argument boundaries, environment and standard streams. Label the run with the repository and suite, affected target or run-many target, for example `shop checkout e2e`, `shop nx affected test` or `shop nx run-many test`.
 
@@ -14,13 +14,13 @@ Read `kitRoot` from `~/.config/agents-kit/config.json` and expand a leading `~/`
 
 Before you start the [direct launcher](../scripts/direct-run.md) or pass `--managed-fallback`, verify `scripts/direct-run.ts` and each kit module it loads, resolved against `kitRoot`. It loads `scripts/heavy-run.ts`, `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/watchdog-recovery.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
 
-Where [managed checks](./delegated-waiting.md#managed-background-checks) apply, also confirm before launch that the launcher can write its notice store. Run this probe in the same environment.
+Where [managed checks](./shell-waiting.md#managed-background-checks) apply, also confirm before launch that the launcher can write its notice store. Run this probe in the same environment.
 
 ```sh
 mkdir -p -m 700 "$HOME/.local/state/agents-kit/watchdog" && rm "$(mktemp "$HOME/.local/state/agents-kit/watchdog/probe.XXXXXXXX")"
 ```
 
-If the probe or the direct launcher's check fails, managed checks don't apply to that command. Launch it under the [manual watch](./delegated-waiting.md#manual-watch) instead. Queued commands still use the queue.
+If the probe or the direct launcher's check fails, managed checks don't apply to that command. Launch it under the [manual watch](./shell-waiting.md#manual-watch) instead. Queued commands still use the queue.
 
 ## Queue preparation
 
@@ -31,7 +31,7 @@ After preflight, create one private receipt directory per queued invocation. Use
 
 Keep the returned path and use a fresh `receipt.json` inside it.
 
-If queue preflight or preparation fails, run the original command directly once. Apply [the direct check procedure](./delegated-waiting.md#managed-background-checks) where available. Beside that run in your reply include exactly `heavy-run queue unavailable: <reason>`. Fill in the applicable reason.
+If queue preflight or preparation fails, run the original command directly once. Apply [the direct check procedure](./shell-waiting.md#managed-background-checks) where available. Beside that run in your reply include exactly `heavy-run queue unavailable: <reason>`. Fill in the applicable reason.
 
 - Missing config or key — `no kitRoot configured`
 - Unreadable file — `config unreadable: <error>`
@@ -41,7 +41,7 @@ If queue preflight or preparation fails, run the original command directly once.
 
 ## Launch and collect
 
-Run one [queue launcher](../scripts/heavy-launch.md) command from the original directory with the exact command arguments. Where [managed checks](./delegated-waiting.md#managed-background-checks) apply:
+Run one [queue launcher](../scripts/heavy-launch.md) command from the original directory with the exact command arguments. Where [managed checks](./shell-waiting.md#managed-background-checks) apply:
 
 ```sh
 sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt" --managed-fallback -- "$@"
@@ -55,9 +55,9 @@ sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt"
 
 For each progress file the command writes itself, add `--log <absolute-path>` after `--receipt "$receipt"`, so its writes count as progress.
 
-Put `exec` before a standalone launch, after any pid-file prefix that [manual watching](./delegated-waiting.md#manual-watch) requires, so a host stop sent to the shell reaches the launcher. Omit it inside scripts, where later phases must still run.
+Put `exec` before a standalone launch, after any pid-file prefix that [manual watching](./shell-waiting.md#manual-watch) requires, so a host stop sent to the shell reaches the launcher. Omit it inside scripts, where later phases must still run.
 
-Follow [shell collection](./delegated-waiting.md#shell-commands) through exit. A waiting diagnostic means the invocation still owns its place. The [watchdog](../scripts/heavy-run.md) starts at command spawn, even inside a quiet script. Match a `queued` notice to the receipt ID. It concerns a running command. Queued commands and their workers are observation-only. Never replay a worker, parent or script on the strength of a notice.
+Follow [shell collection](./shell-waiting.md#shell-commands) through exit. A waiting diagnostic means the invocation still owns its place. The [watchdog](../scripts/heavy-run.md) starts at command spawn, even inside a quiet script. Match a `queued` notice to the receipt ID. It concerns a running command. Queued commands and their workers are observation-only. Never replay a worker, parent or script on the strength of a notice.
 
 ### Claude Code subagents
 
@@ -65,13 +65,13 @@ Follow [shell collection](./delegated-waiting.md#shell-commands) through exit. A
 sh "$kit_root/scripts/heavy-launch.sh" --label "$run_label" --receipt "$receipt" --subagent -- "$@"
 ```
 
-`--subagent` keeps the runner from sending notices to a session that cannot match them. Watch the launch under the [manual watch](./delegated-waiting.md#manual-watch).
+`--subagent` keeps the runner from sending notices to a session that cannot match them. Watch the launch under the [manual watch](./shell-waiting.md#manual-watch).
 
 ## Decide whether to retry
 
 The launcher makes this decision, so never rerun the command yourself. Read only the receipt this launch wrote. If its `launch` is `started`, the queue ran the command and its status is final. If it is `not-started` or there is no receipt, `heavy-run queue unavailable: <reason>` on stderr means the launcher [tried a direct run](../scripts/heavy-launch.md#direct-fallback). Include that exact line beside the run in your reply. Without that line, `not-started` means nothing ran unless stderr shows `receipt ownership changed`. With status 125 and no receipt from this launch, correct and relaunch a [refused invocation](../scripts/heavy-launch.md#exit-status) shown on stderr. Anything else leaves the outcome unknown.
 
-If `<receipt>.run-ids` exists, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to that file, and apply [direct cancellation](../scripts/direct-run.md#cancellation). Otherwise watch a direct run under the [manual watch](./delegated-waiting.md#manual-watch).
+If `<receipt>.run-ids` exists, the direct run uses the [direct launcher](../scripts/direct-run.md). Match its notices to that file, and apply [direct cancellation](../scripts/direct-run.md#cancellation). Otherwise watch a direct run under the [manual watch](./shell-waiting.md#manual-watch).
 
 Keep the receipt through collection of the exit status and any required evidence. Then remove the invocation's temporary files.
 

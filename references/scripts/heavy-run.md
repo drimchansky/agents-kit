@@ -12,7 +12,7 @@ The helper preserves the command's current directory, environment, arguments, st
 
 The runner watches inherited regular-file stdout and stderr and every `--log` file. Repeat `--log` for each progress file the command writes itself. A change in any of them restarts the five-minute interval. Missing logs count as unchanged. Queue waits and existing file ages don't count. Pipes, terminals and redirection inside the child can hide writes that no `--log` names. A relative path or a missing value refuses the launch with status 125 and no receipt.
 
-Each quiet interval produces a notice with run ID, phase, observation time, last observed progress (initially launch), interval number and activity. A stream or existing log that is not a regular file, such as a pipe or terminal, marks the notice output not observable instead of silent. [Delivery](../workflow/delegated-waiting.md#managed-background-checks) can lag or skip intervals. Notices never change receipts or authorize retries.
+Each quiet interval produces a notice with run ID, phase, observation time, last observed progress (initially launch), interval number and activity. A stream or existing log that is not a regular file, such as a pipe or terminal, marks the notice output not observable instead of silent. [Delivery](../workflow/shell-waiting.md#managed-background-checks) can lag or skip intervals. Notices never change receipts or authorize retries.
 
 Activity compares samples since the latest progress. Neither CPU growth (`working-cpu`) nor a new descendant (`working-child`) resets silence. `inactive` requires two comparable samples with neither change. Opaque output, missing or incomparable samples and timing gaps can yield `insufficient`.
 
