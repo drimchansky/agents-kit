@@ -13,7 +13,7 @@ argument-hint: '[source] [-e [native|codex|claude] [model] [effort] (e.g. -e opu
 
 On every host, even without a task, follow `./references/workflow/fix-findings-history.md` § *Choice history* before the initial Ask round and on resume. Its § *Report delivery* covers cleanup and reporting-only resumes.
 
-Each authorized run writes private choice history and any parallel-batch merge evidence under `~/.local/state/agents-kit/fix-findings/`. On Codex the history path remains visible to the compact hook.
+Each authorized run writes private choice history and any parallel-batch merge evidence under `~/.local/state/agents-kit/fix-findings/`. On Codex the compact hook can see the history path.
 
 Apply selected code and documentation findings and report the rest untouched. Consume a verify composite's root cause and ordered fix options without repeating its investigation.
 
@@ -122,7 +122,7 @@ Select engineering fixes for independent testing under `./references/workflow/te
 
 Use `./references/workflow/execution-loop.md` with these bindings:
 
-- **Source:** one finding and its Auto or picked option. Its criterion is that the named problem no longer reproduces in any case that option covers, checked against the finding's evidence. Use the supplied root cause and reproduction path when present. Run each applicable unit-outcome tier (`./references/workflow/execution-loop.md` § *Two verification tiers*). Documentation checks include applicable claim checks and a whole-deliverable link sweep (`./references/documentation/verification.md` § *Unit outcome — every unit*).
+- **Source:** one finding and its Auto or picked option. Its criterion is that the named problem no longer reproduces in any case that option covers, checked against the finding's evidence. Use the supplied root cause and reproduction path when present. Run each applicable unit-outcome tier (`./references/workflow/execution-loop.md` § *Two verification tiers*). Documentation fixes take the claim checks and whole-deliverable link sweep in `./references/documentation/verification.md` § *Unit outcome — every unit*.
 - **Record:** the chat report in § *Output* and any landed commits. Once batch commits are done, the coordinator writes a proven task's records (§ *Task record*), outside executor packets and fix commits.
 - **Blocked:** report an immediate failure as `fix failed (reverted): <reason>`, and list a pending impactful choice Awaiting decision (§ *Content baseline and immediate outcomes*). Independent findings may continue after recovery.
 - **Acceptance:** re-read every selected finding against the live tree and place it in exactly one report bucket. For code fixes, apply `./references/engineering/acceptance-gate.md` to affected deployable targets independently of the finding wording. A green local fix remains retained and eligible for its authorized batch commit while live delivery is pending.
@@ -198,7 +198,7 @@ Then invoke `../commit/SKILL.md` in ordinary mode, never with `--amend`. Pass th
 
 Settle a finding choice raised during a concern batch under the choice mode before that batch commits. Once the choice settles and the prerequisite's fix is retained, run its held dependents in that batch. Edits held for a choice still open at commit stay out of any batch commit.
 
-Read `commit`'s landed SHA, tree comparison, message and files. Require proof the landed tree equals the approved index before advancing any target or batch. On a post-commit stop, report the landing and failed or missing proof. Preserve the tree and index and stop without retry or rollback. A failed or missing tree comparison puts the batch in Retained, failing. Never substitute a post-hook re-proof for that comparison.
+Read `commit`'s landed SHA, tree comparison, message and files. Require proof the landed tree equals the approved index before advancing any target or batch; a post-hook re-proof never replaces it. A failed or missing comparison puts the batch in Retained, failing. On a post-commit stop, report the landing and failed or missing proof, preserve the tree and index, and stop without retry or rollback.
 
 After successful verification in a PR-bound run, require the original expected HEAD as the commit's sole parent. Recheck the checkout and each PR source under § *Source* with only the expected SHA replaced by the verified SHA. On a match, append that advance once against the pending batch and recheck the updated pin. On any mismatch, stop without writes.
 
@@ -232,7 +232,7 @@ Apply `./references/workflow/task-progress.md` to progress this run independentl
 
 ## Output
 
-Use lists and omit empty buckets. Preserve the finding's original text, severity, any `Pre-existing` label, and supplied verdict label in each entry.
+Use lists and omit empty buckets. Keep each finding's supplied text, severity, `Pre-existing` label and verdict in its entry.
 
 - **Commits:** one line per concern batch in processing order, or one line for a coalesced run naming its concerns. Give the landed SHA and message title, any failure after landing, `none — nothing to stage`, or why its commit did not land and what stays staged. When landing or the SHA is uncertain, report the missing proof. Name uncommitted changes outside the checkout and permission changes that remain local, even alongside a landed commit. Say when batch commits were off, naming the concern batch and baseline-failing check that turned them off, or that no checkout exists.
   Append a separate `fix-forward` line with its commit outcome, repaired SHA, failed suite and the fact that no review raised it.
