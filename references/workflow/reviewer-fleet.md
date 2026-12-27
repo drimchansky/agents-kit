@@ -4,7 +4,7 @@ Load for a sliced review or when `review-code -n N` requests more than one revie
 
 ## Launch
 
-Dispatch all requested primary packets in one message using the host primitive from `./delegated-waiting.md` § *Per-host primitives*. Wait for reviewers only after dispatch. The N unsliced packets differ only in scratch directory (`./agent-scratch.md` § *Assignment*) and verification-scripts instruction. Send the S × N sliced packets in the order `./reviewer-session.md` § *The launch* sets.
+Dispatch as many requested primary packets in one message as the host allows, using the host primitive from `./delegated-waiting.md` § *Per-host primitives*. Dispatch the rest as places free up, including any refused for lack of one. The N unsliced packets differ only in scratch directory (`./agent-scratch.md` § *Assignment*) and verification-scripts instruction. Send the S × N sliced packets in the order `./reviewer-session.md` § *The launch* sets.
 
 ## Intake and verification
 

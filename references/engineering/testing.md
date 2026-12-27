@@ -17,4 +17,4 @@
 ## Common Mistakes
 
 - [ ] Wrong behavior fails tests; no internal-state/call-order assertions, overmocking, or copied setup.
-- [ ] For each new test or runtime check, ask what change would make it fail.
+- [ ] What change would make each new test or runtime check fail? Before adding a test, name and reuse any that already catches that change.

@@ -8,6 +8,7 @@ The recipe `implement-task`, `implement`, and `fix-findings` load when carrying 
 - For framework-specific code (hooks, routing primitives, ORM calls, framework-blessed patterns), fetch the matching version's official docs before writing it. Do not write from memory.
 - Source hierarchy: official docs → official changelog/blog → web standards (MDN, web.dev) → runtime/browser compatibility (caniuse, node.green). Stack Overflow, blog posts, and training data are not primary sources.
 - When the manifest leaves a version missing or ambiguous, read it from the lockfile (`package-lock.json`, `pnpm-lock.yaml`, `poetry.lock`, `go.sum`, `Cargo.lock`, …). Ask the user only when neither settles the version.
+- Prefer existing APIs and the fewest new parts that cover every case of the problem.
 - A unit whose ask cites a design source (a Figma node, a mockup, a prototype) reads it before any UI code: `design-to-code.md`.
 - Record sources for non-obvious framework decisions per the consumer's **Record** binding (`../workflow/execution-bindings.md`), with full URLs and deep links. Provenance stays in the record, never in code comments (`code-style.md` → Comments).
 - With no authoritative source, record the uncertainty per **Record**. Settle the pattern yourself unless `../../CORE_RULES.md` § *Ask Before Assuming* requires a decision, including for `./rules.md` § *Significant technical impact*.
@@ -16,7 +17,7 @@ Read any per-surface checklist the step touches (`backend.md`, `react.md`, `secu
 
 ## Prove-It pattern (bug-fix steps)
 
-When a step fixes a bug, write a failing test that reproduces it first, watch it fail, then implement the fix and watch the test pass. The reproduction test joins the step's verify criterion as a permanent regression guard; a test written after the fix tests the implementation rather than the bug.
+Prove each bug fix with a test you watch fail first, new only if none catches the bug. Before writing the fix, list the states and side effects it adds, then check each. The reproduction test joins the step's verify criterion as a permanent regression guard; a test written after the fix tests the implementation rather than the bug.
 
 ## Splitting a step that's too big
 

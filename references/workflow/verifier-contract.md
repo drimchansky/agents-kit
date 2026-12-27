@@ -33,7 +33,7 @@ Trace the reported inputs through the target code. Inspect recent Git history an
 - For lock claims, apply `../engineering/backend.md` § *Concurrency*.
 - For type errors, compare declared types with runtime behavior. Where execution is permitted and the project exposes it, run the typecheck.
 - For runtime errors, locate the error and its triggering conditions.
-- For behavioral issues, establish intent from comments, commits, or feature flags.
+- For behavioral issues, establish intent from comments, commits, or feature flags. Acceptance alone cannot refute Critical risks, new evidence or omitted consequences.
 
 Investigate each supplied finding separately. Preserve its number. Cite the command and observed output for any conclusion that relies on a run.
 
