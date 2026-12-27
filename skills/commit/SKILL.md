@@ -31,7 +31,7 @@ For every ordinary commit, keep the PR target when supplied. Otherwise capture t
 
 When HEAD does not resolve, capture and recheck under `./references/workflow/commit-edges.md` § *First commit*, which proves the branch has no commit or stops. <!-- cold -->
 
-On resuming a PR-bound call, first return to the caller's recovery under `./references/workflow/fix-findings-recovery.md` § *Pending batch commit*. <!-- cold -->
+On resuming a PR-bound call, first return to the caller's recovery under `./references/workflow/fix-findings-history.md` § *Pending batch commit*. <!-- cold -->
 
 Check the original target and approved index before and after taking the snapshot and after every pre-commit pause. Use step 4's comparisons. On missing, unreadable or mismatched proof, report and stop. Never adopt a new digest, fall back to standalone mode or offer a signing hand-over on failure.
 
