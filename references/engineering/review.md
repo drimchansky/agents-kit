@@ -142,7 +142,7 @@ Assess overall code health before filtering findings for publication. Code and v
   - On the PR form require `scripts: CI` with zero failing and zero pending. In `review-pr-loop`, require the loop's clear CI snapshot instead.
 
 Only Critical blocks merge. Fix Major before merge. Minor permits approval with comments.
-Recommend or publish approval, including equivalent wording, only for a clear change that improves code health and has `low` or `standard` risk, or `high` risk under § *Approval condition*. `prepare-pr`'s `Ready to merge` reports GitHub's state and approves nothing, so risk does not limit it.
+Recommend or publish approval, including equivalent wording, only for a clear change that improves code health and has `low` or `standard` risk, or `high` risk under § *Approval condition*. `Ready to merge` from `prepare-pr` or `shepherd-pr` reports GitHub's state and approves nothing, so risk does not limit it.
 At `high` without that permission, publish only COMMENT. Say who can approve on GitHub. On the user's own PR, direct them to another eligible reviewer. On someone else's PR, leave approval to the user if eligible. If ownership is unknown, say “an eligible reviewer”.
 Missing or malformed risk never authorizes approval.
 

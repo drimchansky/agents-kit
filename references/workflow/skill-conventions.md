@@ -54,6 +54,7 @@ A modal flag modifies one phase; scattered conditionals suggest a misclassified 
 - `decompose-task` — propose ordered sibling parts from an approved source; after confirmation, materialize each through `prepare-ticket` and seeded `CONTEXT.md`.
 - `review-pr-loop` — review a PR, publish available findings before waiting for checks, then watch its head for up to 10 passes. Stop on PR closure or a clean submission, including a high-risk COMMENT. Each pass displays progress, provenance, risk, and each submission or its absence and reason. The loop's gate authorizes publication and the loop pins `publish-pr-review`'s selection. PR checks replace verification scripts. Head checks supervise the review phase under § *The rule*.
 - `prepare-pr` — rebase and push the author's branch, run a verified review, then fix, for up to five reviews. Stop when nothing blocks, when a fix run commits nothing, leaves a fix uncommitted or a blocker unsettled, or when a step stops early. Each round reports its head and blockers.
+- `shepherd-pr` — wait for review, verify requests, fix, rebase, review new commits, push, reply and ask again. Stop at readiness, closure, an interrupted step, an unchanged cause, five rounds or two working days without reviewer news. Report comments, commits and replies per round.
 
 Pass each phase's modal flags through unchanged, except the `review-code-triage-verify` settle override below.
 
@@ -110,6 +111,7 @@ Name cross-project, registered-root, or installed-state sweep scope in the propo
 - `fix-findings` — the user's preference for explicit invocation; the proposal is its § *The Gate: Auto vs Ask*.
 - `review-pr-loop` — a publishing write with no preview of its own; the proposal is its § *Setup*.
 - `prepare-pr` — publishing writes with no preview of their own; the proposal is its § *Setup*.
+- `shepherd-pr` — publishing writes with no preview of their own; the proposal is its § *Setup*.
 - `archive-task` — a filing write with no preview of its own; the proposal is its § *1. Resolve the target task folder*.
 - `sync-meeting-notes` — a filing write with no preview of its own; the proposal is its § *Resolve the folder*.
 - `maintain` — a sweep beyond the current project; the proposal is its § *Setup — resolve targets*.
