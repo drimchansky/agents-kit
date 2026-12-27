@@ -23,18 +23,19 @@ The averages and what they mean are on the [first page](./README.md). `runs.json
 <!-- /runs -->
 
 - **Findings valid** is the share of a review's findings that the judge confirms, including real problems that ReviewBench does not list.
-- **Reviews** and **Judging** are the cost of the whole run at API prices. Codex reviews are counted in tokens. Claude judges the reviews of both hosts.
-- **Time:** a run took about 40 to 55 minutes to review, four pull requests at once, and 40 to 85 minutes to judge.
+- **Reviews** and **Judging** are the cost of all 25 reviews and their final judging at API prices. They leave out reviews that did not count and judgings that were replaced. Codex reviews are counted in tokens. Claude judges the reviews of both hosts.
+- **Time:** a run took about 40 to 60 minutes to review, four pull requests at once, and 40 to 85 minutes to judge.
+- **Weekly limits:** with one reviewer, the reviews of a run took 4 to 6 points of Claude's weekly limit, or 5 to 10 of Codex's. With `-n 3` on Codex they took 15. Judging takes a further share of Claude's, which no run measured.
 
 ## What was different in a run
 
 <!-- notes -->
 
-- **Run 14:** `simnaut/emdash` needed 15 reviewers at once, so the run raised Codex's limit of agents to 20. With the usual limit of 8, that review would get only 8 of them.
+- **Run 14:** `simnaut/emdash` needed 15 reviewers at once, so the run raised Codex's limit of agents to 20. With the usual limit of 8, that review would get only 8 of them. The kit is the merged #161, which also has #159 and #160. They change no file of `review-code`, and one line of the core rules.
 - **Run 13:** repeats run 12, to see whether its gap to run 10 was chance.
 - **Run 12:** first run on Codex after #161. It scored 4 points lower than run 10, and 9 lower on high or medium severity. Run 13 did not show that gap.
 - **Run 10:** five of its high or medium problems are one defect in six files of `PaulStSmith/figlet-comment-generator`. This run wrote a finding per file, and runs 4, 7, 12 and 13 wrote one for all.
-- **Run 8:** another model and effort than the kit pins. 15 of its 40 attempts did not count, because reviewers thought that the kit's own files were blocked.
+- **Run 8:** another model and effort than the kit pins. 15 of its 40 attempts did not count and used 3.1M more tokens, because reviewers thought that the kit's own files were blocked.
 - **Run 7:** 7 of its 32 attempts did not count, because the model stopped before it had seen any code.
 - **Run 5:** lower effort than the kit pins.
 - **Run 3:** made with earlier scripts, which also chose a file for findings that name none. That is worth less than 2 points.

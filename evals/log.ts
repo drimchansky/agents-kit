@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 type Counts = readonly [found: number, highOrMedium: number, high: number, valid: number, findings: number];
 type Known = readonly [all: number, highOrMedium: number, high: number];
@@ -163,7 +164,7 @@ function compare(log: Log, names: readonly string[]): void {
   console.log(`Largest differences in problems found: ${pulls.map(({ pr, difference }) => `${pr} ${signed(difference)}`).join(", ")}.`);
 }
 
-if (import.meta.main) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   const log: Log = readJson(FILE);
   if (command === "record" && rest.length === 2) record(log, rest[0], Number(rest[1]));

@@ -42,7 +42,7 @@ Runtime CLI/stdout/exit contracts stay in `references/scripts/<name>.md`. Mainta
 
 ## Change routing
 
-Inspect affected skills, direct references, and relevant Git history before editing. Reverse-search shared-contract consumers across `skills/`, `references/`, `scripts/`, `agents/`, and `CORE_RULES.md`.
+Inspect affected skills, direct references, and relevant Git history before editing. Reverse-search shared-contract consumers across `skills/`, `references/`, `scripts/`, `evals/`, `agents/`, and `CORE_RULES.md`.
 
 For installation or adapter changes, inspect `tests/setup-install.test.ts` and `scripts/health-check.ts` together. Read the surface-to-suite mapping in `references/maintenance/repository.md` § *Change routing* when selecting checks.
 

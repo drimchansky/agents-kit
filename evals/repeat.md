@@ -4,7 +4,7 @@ An eval runs only when the user asks for it. After a change to `review-code`, th
 
 ## Before you start
 
-- Tell the user the expected cost, time and share of the weekly limits, from the last run of the same setup in `runs.md`. Judging uses the Claude plan, also for Codex reviews. Ask before you add a run.
+- Tell the user the expected cost, time and share of the weekly limits, from `runs.md`. Judging uses the Claude plan, also for Codex reviews. Ask before you add a run.
 - Check that Claude Code and Codex are logged in on their plans.
 - Install the kit version you want to test by running `node setup.ts` from a checkout of that version. It must stay installed and unchanged until the reviews end, so tell the user. Judging doesn't need it.
 
@@ -54,11 +54,12 @@ node evals/log.ts tables
 `tables` fills in the tables of `README.md` and the table and notes of `runs.md`. Edit the rest by hand:
 
 - **In `runs.json`:** the run's `notes` with anything that differs from the setup below, `attempts` when reviews had to run again, and the pull request of a new kit version in `kits`. Then repeat `tables`.
+- **In `runs.md`:** the time and the weekly limits, when the run falls outside their ranges. `review` prints the weekly usage after each review.
 - **In `README.md`:** the sentences under § *What the numbers say*. Compute each gap with `log.ts compare`. Write no comparison into a run's notes unless a reader needs it to trust the number.
 
 ## How `compare` judges a gap
 
-It redraws the 25 pull requests 10,000 times, and the runs too when a side has several. It calls a gap larger than chance when 95% of the redrawn gaps lie on one side of zero and the gap is at least 7 points.
+It redraws the 25 pull requests 10,000 times, and the runs too when a side has several. It calls a gap larger than chance when the 95% interval of the redrawn gaps excludes zero and the gap is at least 7 points.
 
 - **Why both conditions:** the interval alone called two runs of one setup different in 6 to 9% of simulated pairs, more often than the 5% it promises. Going by how much the runs so far vary, 95% of the gaps between two single runs of one setup stay below 7 points.
 - **What it cannot see:** anything that shifts a whole run, such as a change of the model behind the same name.

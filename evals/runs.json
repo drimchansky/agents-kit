@@ -1,5 +1,5 @@
 {
-  "kits": {"971c9598":"#118","7f7a653b":"#157","bd9d8bab":"#161","d46f3f0f":"#161"},
+  "kits": {"971c9598":"#118","7f7a653b":"#157","bd9d8bab":"#161 before merge","d46f3f0f":"#161"},
   "countsPerPull": ["found", "found, high or medium", "found, high", "valid findings", "findings"],
   "pulls": [
     {"pr":"AA-Factory/aafactory-prototype#17","known":[9,6,3]},
@@ -152,7 +152,7 @@
       "judgingUsd": 50.54,
       "minutes": 109,
       "longest": 12,
-      "notes": "another model and effort than the kit pins. 15 of its 40 attempts did not count, because reviewers thought that the kit's own files were blocked.",
+      "notes": "another model and effort than the kit pins. 15 of its 40 attempts did not count and used 3.1M more tokens, because reviewers thought that the kit's own files were blocked.",
       "counts": [[4,3,3,4,5],[2,1,0,2,5],[3,2,2,6,6],[4,2,1,14,17],[5,3,0,9,9],[5,3,1,7,10],[6,6,3,19,21],[16,13,1,44,51],[10,7,0,25,27],[4,3,1,7,10],[5,3,0,7,9],[2,2,0,1,2],[3,0,0,14,17],[6,5,1,14,14],[2,1,0,12,14],[4,1,1,12,15],[1,1,0,1,2],[4,2,1,9,13],[8,7,0,15,16],[4,2,0,8,10],[1,0,0,84,93],[7,4,0,16,17],[7,5,0,7,8],[4,1,0,26,29],[3,2,0,12,16]]
     },
     {
@@ -260,7 +260,7 @@
       "judgingUsd": 52.77,
       "minutes": 230,
       "longest": 21,
-      "notes": "`simnaut/emdash` needed 15 reviewers at once, so the run raised Codex's limit of agents to 20. With the usual limit of 8, that review would get only 8 of them.",
+      "notes": "`simnaut/emdash` needed 15 reviewers at once, so the run raised Codex's limit of agents to 20. With the usual limit of 8, that review would get only 8 of them. The kit is the merged #161, which also has #159 and #160. They change no file of `review-code`, and one line of the core rules.",
       "counts": [[4,3,3,8,14],[4,2,0,7,9],[2,1,1,8,8],[4,2,1,8,12],[7,3,0,13,13],[3,2,0,8,9],[15,12,4,42,44],[18,12,1,47,52],[9,5,0,24,25],[4,3,1,8,10],[5,4,1,8,11],[0,0,0,4,5],[1,0,0,12,14],[6,5,1,10,11],[2,2,0,10,16],[4,1,1,11,15],[2,2,0,7,7],[3,2,1,9,14],[8,7,0,16,19],[5,2,0,6,7],[1,0,0,89,94],[6,5,0,17,18],[9,6,0,10,10],[4,2,1,18,18],[2,2,0,12,13]]
     }
   ]
