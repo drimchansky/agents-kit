@@ -13,7 +13,7 @@ The coordinator supplies:
 - For `runbook-maintenance`, the following fields:
     - The runbook's original physical root retained by the coordinator, resolved under `./task-store.md` § *The root registry*.
     - The retained interval, absolute helper path, and original store ID. The coordinator resolved these once at startup; later configuration cannot replace them.
-    - One job: `review` with a fresh attempt token and the coordinator's owner label, or `apply` with a fresh attempt token, the owner label, and one accepted `<proposal>@<revision>`.
+    - One job with the coordinator's owner label: `review` with a fresh attempt token, or `apply` with one or more accepted `<proposal>@<revision>`, each with its own fresh attempt token.
     - The current UTC time.
 
 Report a missing or ambiguous item and do no job. Infer no retained setting or job from the adapter, installation, shell, or current configuration.
