@@ -597,9 +597,9 @@ async function spawnCollect(
   return { status: run.status, stdout: run.stdout.toString("utf8"), stdoutBuffer: run.stdout, stderr, diagnostic: stderr !== "" ? stderr : (run.error?.message ?? ""), error: run.error };
 }
 
-async function spawnSetup(isolatedHome: string): Promise<SetupRun & { readonly stdout: string }> {
+async function spawnSetup(isolatedHome: string, args: readonly string[] = []): Promise<SetupRun & { readonly stdout: string }> {
   assertIsolatedHome(isolatedHome);
-  const run = await spawnCollect(process.execPath, [SETUP], {
+  const run = await spawnCollect(process.execPath, [SETUP, ...args], {
     env: { ...process.env, HOME: isolatedHome },
   });
   const stderr = run.diagnostic;
@@ -1766,6 +1766,19 @@ describe("an import of setup.ts", () => {
       { status: 0, stdout: "", stderr: "", home: [] },
     );
   });
+});
+
+describe("setup.ts given an argument", () => {
+  const scenario = useScenario("setup-argument");
+
+  for (const arg of ["--help", "--dry-run", "home"]) {
+    test(`${arg} prints the usage line, exits 2 and installs nothing`, async () => {
+      const run = await spawnSetup(scenario.home, [arg]);
+      assert.deepStrictEqual([run.status, run.stdout], [2, ""], run.log);
+      assert.match(run.stderr, /^usage: node setup\.ts$/m);
+      assert.deepStrictEqual(readdirSync(scenario.home), []);
+    });
+  }
 });
 
 describe("a clean install into an empty home", () => {

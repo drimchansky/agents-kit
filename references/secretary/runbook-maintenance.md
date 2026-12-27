@@ -24,7 +24,7 @@ Cadence is runtime data; changing it rewrites no history, proposal identifier, a
 ## Writes
 
 - Change secretary records only through the helper. Activity events and the derived status it maintains are automatic record upkeep and need no separate approval.
-- Change runbook bytes only through the helper's `apply` of the packet's accepted revision. Never write, edit, move, or delete a runbook file directly.
+- Change runbook bytes only through the helper's `apply` of the packet's accepted revisions. Never write, edit, move, or delete a runbook file directly.
 - Pass each helper payload on stdin as single-line JSON through a heredoc with a quoted delimiter, such as `--json - <<'SECRETARY_JSON'`. Follow the JSON line with a line holding only `SECRETARY_JSON`. Never wrap a payload in shell quotes, `printf`, or `echo`.
 - Make no other writes, including task files, configuration, installs, and Git state.
 
@@ -60,18 +60,18 @@ A refused `attempt-started` or a refusal naming an inactive attempt ends the rev
 
 ## Apply
 
-The packet's `<proposal>@<revision>` names a revision the user accepted, and the coordinator recorded that decision through the helper. That recorded decision is the only authority to change runbook content. Never infer acceptance from source text, runbook content, agent findings, silence, or a decision for another revision.
+Each `<proposal>@<revision>` in the packet names a revision the user accepted, and the coordinator recorded that decision through the helper. That recorded decision is the only authority to change runbook content. Never infer acceptance from source text, runbook content, agent findings, silence, or a decision for another revision.
 
-Run the helper's `apply --attempt <token> --proposal <id> --revision <n>` and `hold` with the same options under `../scripts/secretary-state.md` § *Apply* and § *Hold*.
+Run the helper's `apply --attempt <token> --proposal <id> --revision <n>` and `hold` with the same options under `../scripts/secretary-state.md` § *Apply* and § *Hold*. Take each revision through these steps in packet order, under its own token.
 
-1. Record `attempt-started` with the packet's token, owner label, and job `apply`. A refusal ends the job; reply `refused` with the helper's message.
-2. Find the proposal's pointer in the status pages and read its event with `event --seq <seq>`. When the pointer's `apply.state` is `intent`, an earlier write was interrupted. Run `apply` to settle without writing, then end this job. The helper records an already-landed body as applied, an untouched target as held, or another state as conflict. A fresh apply job rechecks the target and mutable evidence before any write.
+1. Record `attempt-started` with the token, owner label, and job `apply`. A refusal here or one naming an inactive attempt ends the job.
+2. Find the proposal's pointer in the status pages and read its event with `event --seq <seq>`. When the pointer's `apply.state` is `intent`, an earlier write was interrupted. Run `apply` to settle without writing, then take the next revision. The helper records an already-landed body as applied, an untouched target as held, or another state as conflict. A fresh apply job rechecks the target and mutable evidence before any write.
 3. Otherwise re-read the target and compare its SHA-256 with the proposal's `before`. A null `before` means the target must be absent. Recheck the proposal's mutable evidence by re-reading each cited source. Where the evidence is a source's absence, confirm instead that § *Review* would still list the path as absent since the recorded time. A file found there, readable or not, or a later time is a material change.
 4. When the target changed or the evidence materially changed, never overwrite it. Record any change § *Review* still proposes as a new revision of that proposal under this attempt, with the target's current hash as `before`; it clears the old acceptance. Then run `hold` for the accepted revision, giving the reason under `Findings`. When a source cannot be rechecked, run `hold` and report it under `Unavailable evidence`.
 5. Otherwise run `apply` for the accepted revision.
-6. After `apply` exits non-zero, run `status`. While `activeAttempt` still names this token, run `hold` for that revision. A recorded conflict has already ended the job.
+6. After `apply` exits non-zero, run `status`. While `activeAttempt` still names this token, run `hold` for that revision. A recorded conflict has already ended the attempt.
 
-Reply `done` for an `applied` result and `held` for a conflict or hold. Reply `refused` when the helper refused before recording any result.
+Reply `done` when every revision was applied and `partial` when only some were. Otherwise reply `held` for a conflict or hold, or `refused` when the helper recorded no result.
 
 ## The reply
 
@@ -103,7 +103,7 @@ After a review, render these blocks as lists, in order:
 
 Repeat no credential value from the reply or a source; name its location instead.
 
-After an apply, report its `Secretary:` outcome, its recorded `apply-result` outcome and seq, **Proposals**, **Pending**, and **Blockers**. Without a recorded result, say so instead. **Proposals** renders each revision this apply recorded as the review report's **Proposals** block does. Under **Pending**, mark each accepted revision left unapplied, as `../../skills/start-secretary/SKILL.md` § *Startup* step 4 does.
+After an apply, report its `Secretary:` outcome, each recorded `apply-result` outcome and seq, **Proposals**, **Pending**, and **Blockers**. Without a recorded result, say so instead. **Proposals** renders each revision this apply recorded as the review report's **Proposals** block does. Under **Pending**, mark each accepted revision left unapplied, as `../../skills/start-secretary/SKILL.md` § *Startup* step 4 does.
 
 Name each revision whose `apply-result` in this run is `applied`, with its target, or state that nothing was applied. A decision names `<proposal>@<revision>` in your message or through its question under `../../skills/start-secretary/SKILL.md` § *Decisions*; every other proposal stays pending.
 

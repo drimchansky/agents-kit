@@ -536,13 +536,13 @@ describe("direct checks", { concurrency: 3 }, () => {
     assert.equal(notices[0].interval, 1);
   });
 
-  test("nested queue activity requires the recorded caller identity and reports an emptied list once at most", async t => {
+  test("nested queue activity requires the recorded caller identity, starts the next check's delay after a slow one and reports an emptied list once at most", async t => {
     const { options } = fixture(t);
     const result = await exec(process.execPath, [script("./fixtures/watchdog/nested-queue.ts")], options);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), {
       otherStart: [false, false, false], otherGroup: [false, false, false], recorded: [true, true, true],
-      exited: [false, false, false], terminal: [true, false, false]
+      slowCheck: [true, true, true, 1], exited: [false, false, false], terminal: [true, false, false]
     });
   });
 

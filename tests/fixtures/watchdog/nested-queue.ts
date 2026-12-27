@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import childProcess, { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { emptyState, identity, nestedQueue } from "../../../scripts/heavy-run.ts";
@@ -25,13 +26,24 @@ function write(active: ReturnType<typeof run>[], terminal: ReturnType<typeof run
 }
 const poll = nestedQueue(worker, 0);
 const calls = () => [poll(), poll(), poll()];
-const observed: Record<string, boolean[]> = {};
+const observed: Record<string, (boolean | number)[]> = {};
 write([run({ ...held, start: "Thu Jan  1 00:00:00 1970" })]);
 observed.otherStart = calls();
 write([run({ ...held, group: held.group + 1 })]);
 observed.otherGroup = calls();
 write([run(held)]);
 observed.recorded = calls();
+const inspect = childProcess.execFileSync;
+let [time, checks] = [performance.now(), 0];
+performance.now = () => time;
+childProcess.execFileSync = ((...args: Parameters<typeof inspect>) => {
+  time += 5000;
+  checks += 1;
+  return inspect(...args);
+}) as typeof inspect;
+syncBuiltinESMExports();
+write([run(held)]);
+observed.slowCheck = [...calls(), checks];
 holder.kill("SIGKILL");
 await once(holder, "exit");
 observed.exited = calls();

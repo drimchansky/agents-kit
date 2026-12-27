@@ -61,7 +61,7 @@ Installs skills, `references/`, `CORE_RULES.md`, and native agent definitions in
 node setup.ts
 ```
 
-**Contract.** stdout names each home and every installed or skipped item.
+**Contract.** Any argument prints the usage line to standard error, installs nothing and exits 2. stdout names each home and every installed or skipped item.
 After merging `~/.codex/hooks.json`, stdout names all three kit hooks to trust in Codex `/hooks`.
 When the merge shifts a user hook's group or handler index, that line also names each shifted hook by event, old and new positions, matcher, and MCP tool or command. The line asks the user to check enablement for the kit and moved hooks before renewing trust. A command shows only its program word after any plain `NAME=value`, `NAME+=value` or `NAME[i]=value` assignments, so values such as tokens stay unprinted. A plain value holds only letters, digits and `_./:@%+,=-`. Any other word before the program, or a program word holding other characters such as a quote, `(`, `;` or `&`, shows the command only as `…`.
 When `~/.codex/config.toml` also holds a non-empty hook event list, stdout says Codex warns at startup about hooks split across both files.

@@ -1,6 +1,6 @@
 ---
 name: init-config
-description: Use when asked to create, update, or repair agents-kit config: task roots, runbook, meeting folder, secretary intervals, or review defaults. Turns on heavy-run reporting, an opt-in secretary duty. Writes `~/.config/agents-kit/config.json` only after you confirm. Never drops a hand-authored entry unasked.
+description: 'Use when asked to create, update, or repair agents-kit config: task roots, runbook, meeting folder, secretary intervals, or review defaults. Turns on heavy-run reporting, an opt-in secretary duty. Writes `~/.config/agents-kit/config.json` only after you confirm. Never drops a hand-authored entry unasked.'
 argument-hint: '[search directories — defaults to the usual project parents; or runbook, meeting-folder, duty, or review-defaults (ignored checks) setup]'
 ---
 

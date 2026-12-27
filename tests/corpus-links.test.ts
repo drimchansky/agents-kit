@@ -720,7 +720,9 @@ function parseSkillFrontmatter(text: string): { readonly fields?: ReadonlyMap<st
   const fields = new Map<string, string>();
   for (const line of lines.slice(1, end)) {
     const match = /^([a-z-]+):\s*(.*)$/.exec(line);
-    if (match) fields.set(match[1], parseFrontmatterValue(match[2]));
+    if (!match) continue;
+    if (/^[^"'].*:(?:\s|$)/.test(match[2])) return { error: `frontmatter ${match[1]} holds an unquoted colon` };
+    fields.set(match[1], parseFrontmatterValue(match[2]));
   }
   return { fields };
 }
@@ -1157,7 +1159,7 @@ describe("detector fault-based self-tests", () => {
     assert.match(failures[6], /^skills\/spaced\/SKILL\.md:5 places <!-- cold --> inside numbered ## Core Rules block$/);
   });
 
-  test("skill frontmatter detector catches missing fences, mismatched names, and blank, quoted empty, or comment-only descriptions", () => {
+  test("skill frontmatter detector catches missing fences, mismatched names, unquoted colons, and blank, quoted empty, or comment-only descriptions", () => {
     const snapshot: CorpusSnapshot = {
       skills: new Set([
         "valid",
@@ -1165,6 +1167,8 @@ describe("detector fault-based self-tests", () => {
         "no-fence",
         "unterminated",
         "wrong-name",
+        "colon",
+        "quoted-colon",
         "double-empty",
         "single-empty",
         "blank-desc",
@@ -1177,6 +1181,8 @@ describe("detector fault-based self-tests", () => {
         ["skills/no-fence/SKILL.md", "# No fence\n"],
         ["skills/unterminated/SKILL.md", "---\nname: unterminated\ndescription: Missing end fence.\n"],
         ["skills/wrong-name/SKILL.md", "---\nname: other\ndescription: Wrong name.\n---\n"],
+        ["skills/colon/SKILL.md", "---\nname: colon\ndescription: Repairs config: roots.\n---\n"],
+        ["skills/quoted-colon/SKILL.md", "---\nname: quoted-colon\ndescription: 'Repairs config: roots.'\n---\n"],
         ["skills/double-empty/SKILL.md", '---\nname: double-empty\ndescription: ""\n---\n'],
         ["skills/single-empty/SKILL.md", "---\nname: single-empty\ndescription: ''\n---\n"],
         ["skills/blank-desc/SKILL.md", "---\nname: blank-desc\ndescription:   \n---\n"],
@@ -1186,7 +1192,8 @@ describe("detector fault-based self-tests", () => {
     };
 
     const failures = checkSkillFrontmatter(snapshot);
-    assert.equal(failures.length, 8, failures.join("\n"));
+    assert.equal(failures.length, 9, failures.join("\n"));
+    assert.ok(failures.includes("skills/colon/SKILL.md frontmatter description holds an unquoted colon"), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes("skills/no-fence/SKILL.md does not open with a frontmatter fence")), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes("skills/unterminated/SKILL.md frontmatter is not terminated")), failures.join("\n"));
     assert.ok(failures.some((f) => f.includes('skills/wrong-name/SKILL.md frontmatter name "other" does not match directory "wrong-name"')), failures.join("\n"));
