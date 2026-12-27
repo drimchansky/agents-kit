@@ -18,7 +18,7 @@
 
 ## PR slices
 
-- Steps <n–m>: <concern>, branch `<branch>`; or One PR: <reason>
+- Steps <n–m>: <concern>, branch `<branch>` or the task's branch; or One PR: <reason>
 
 ## Shared files
 

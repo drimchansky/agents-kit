@@ -2,11 +2,13 @@
 
 ## Cutting and handing off
 
-Once the checkpoint that ends a lower slice has landed its commit, run `git branch <slice-branch> <sha>` with it and tell the user that the slice can be prepared. If the name holds another commit here or on GitHub, ask. Stay on the task's branch and record nothing more. Without a landed commit, cut nothing and say so.
+Once the checkpoint that ends a lower slice has landed its commit, run `git branch <slice-branch> <sha>` with it and tell the user that the slice can be prepared. If the name holds another commit here or on GitHub, ask. Stay on the task's branch and record nothing more. Without a landed commit, cut nothing, say so and, with commits off, offer one PR instead.
 
 In the Handoff, **Next** lists finished, unmerged slices bottom first instead of the review suggestion. Restore only missing lower branches with a landed checkpoint and no PR. Reuse existing checkouts. Otherwise give `git worktree add <path> <slice-branch>` for each lower branch. Run `/prepare-pr -n 3` in each checkout, last in the task's worktree. Start each when the one below is ready. Before merging, press **Rebase stack** when offered and wait for checks again.
 
 ## Preparing a slice
+
+The plan's task owns every slice. Pass its folder to `update-pr-description`. On lower slices give it to `fix-findings` read-only, because `/implement-task` may still write it.
 
 1. **Base.** Target the task's base for the lowest slice or a merged predecessor. Otherwise target the preceding PR's branch. If missing or closed unmerged, stop and prepare it first.
 2. **Sync.** On every divergence, stop with Sync's command. Never force-push. Rebase only before first publication. Before rebasing an upper slice, require both checkpoint SHAs (current and preceding, `result.md`) in HEAD. Replay after the predecessor's SHA even onto an ancestor.

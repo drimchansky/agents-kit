@@ -19,7 +19,7 @@ The typed command, or a proposal naming these, authorizes fast-forwarding and re
 
 If a step stops early, go to Finish.
 
-When this repository's plan lists the branch under `## PR slices`, apply `./references/workflow/pr-slices.md` § *Preparing a slice* in Sync, Finish and Output. It takes precedence. <!-- cold -->
+When this repository's plan lists the branch under `## PR slices`, or lists several and its task's Pointers record the branch, apply `./references/workflow/pr-slices.md` § *Preparing a slice*. It takes precedence. <!-- cold -->
 
 1. **Sync.** Fetch the branch's tip from GitHub, if any. When it contains HEAD, run `git merge --ff-only --no-overwrite-ignore <tip>`. When they diverged and no `git reflog <branch>` entry contains `<tip>`, stop, because a push would drop a colleague's commits. Name both commits and print this for the user to run, saying `<unused backup>` keeps what exists only here:
 

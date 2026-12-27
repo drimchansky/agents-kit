@@ -136,7 +136,7 @@ Trace each step's prerequisites against earlier steps' `Verify` criteria. Add a 
 
 At each checkpoint, name the concrete end-to-end outcomes the dependent step needs or the join must prove. For code, follow `./references/engineering/planning.md` § *Checkpoints*. Format the gate under § *Output*.
 
-For unstarted Large or Complex engineering plans only, fill `## PR slices` bottom first or justify one PR. Cover each step once in order. Each slice holds one concern with code, tests and docs, regardless of size. Its checkpoint proves release without later slices. Name distinct lower branches by concern under the repository pattern or `task/<concern>`. Keep the task branch last.
+Add `## PR slices` only to unstarted Large or Complex engineering plans, bottom first, or justify one PR. Cover each step once in order. Each slice holds one concern with code, tests and docs, regardless of size. Its checkpoint proves release without later slices. Name distinct lower branches by concern under the repository pattern or `task/<concern>`. The last slice uses the task's branch, unnamed.
 
 Let checkpoints divide the plan into phases. Keep steps that document, register, or verify the whole plan together at the end. A phase can span several themes. Steps share a theme when they share one surface or build on one another within the phase. For code, `./references/engineering/planning.md` § *Checkpoints* defines a surface.
 
