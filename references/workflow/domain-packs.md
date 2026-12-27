@@ -43,7 +43,7 @@ Default absent Domain to `engineering`. Load requested phase files from `referen
 - **Documentation-contributed skills** load `references/documentation/`: `review-docs` checks accuracy against code and whole-document quality; `prepare-diagram` produces Mermaid diagrams.
 - **Mixed-domain findings:** `fix-findings` applies the engineering pack, documentation pack, or both to each chosen fix according to its edit surface. A finding's anchor does not determine the domain.
 - **Pack-free skills** apply the neutral core and resolve no pack themselves:
-  - `ask-me` collects questions awaiting the user from the conversation, the session task and its inherited groups, and asks them. It reads `CONTEXT.md`, `plan.md`, `goals.md`, a pending `approaches.md`, the active Blocked section and Open findings in `result.md`, and inherited or cited `GROUP_CONTEXT.md` files.
+  - `ask-me` collects questions awaiting the user from the conversation, the session task and its inherited groups, and asks them. It reads `CONTEXT.md`, `plan.md`, `goals.md`, a pending `approaches.md`, the active Blocked or In review section and Open findings in `result.md`, and inherited or cited `GROUP_CONTEXT.md` files.
   - `archive-task` and `maintain` operate on task envelopes and store artifacts. Read `task-layout.md`, its filing/role-file satellites, and `task-lifecycle.md`. Archive uses location and terminal-state rules. Maintain uses format and registry rules.
   - `review-sessions` reads host session logs through native probes and writes one report. It touches no task and no work product.
   - `prepare-ticket` writes a domain-neutral upstream artifact before a Domain marker exists; apply `ticket-format.md` and `task-layout.md`.

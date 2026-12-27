@@ -12,7 +12,7 @@ With a session task, use only the one task this session established; with severa
 - Each open entry under `## Open Questions` in `CONTEXT.md` and `plan.md`. Take only the open part of a partly answered entry (`./references/workflow/task-writes.md` § *Answered entries under Open Questions*). Do not ask an approach-wait entry, or a plan entry that cites `approaches.md` and gates a step. `/choose-approach` settles both (`./references/workflow/task-approaches.md` §§ *Approach-wait entries* and *Other readers and writers*).
 - The question behind each goal in `goals.md` marked `_(unresolved: …)_`.
 - Each unresolved deciding question in the `## Current decision` of an `approaches.md` that reads `**Decision:** pending` (`./references/workflow/task-approaches.md` § *Other readers and writers*).
-- On a `blocked` plan, each decision or input the result's active `## Blocked` section needs from the user. Skip a cause that only another person or an outside event can clear.
+- On a `blocked` or `in-review` plan, each decision, input or permission the result's active `## Blocked` or `## In review` section needs from the user. Skip a wait that only another person or an outside event can clear.
 - Each pending decision under the result's `## Open findings`.
 - Each open question in every `GROUP_CONTEXT.md` the task inherits (`./references/workflow/task-store.md` § *Shared group context*). Skip waiting questions.
 
