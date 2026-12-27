@@ -47,7 +47,7 @@ Load the phase recipe:
 
 - `exploration.md`: codebase exploration before planning/review.
 - `planning.md`: plan-depth proxies, vertical slices, size caps, checkpoints.
-- `execution.md`: stack/docs, bug reproduction, verification cadence.
+- `execution.md`: stack/docs, bug reproduction.
 - `verification.md`: outcome/health tiers; scope, acceptance, and batched fixes in `boundary-scope.md`, `acceptance-gate.md`, and `batched-fixes.md`.
 - `review.md`: review lenses, complexity, severity, risk, and approval.
 
@@ -58,9 +58,9 @@ Select checklists for the changed surface:
 - `code-style.md`: functions, parameter limits, comments, scoped validation, public-API docs.
 - `contracts.md`: status codes, error codes, response shapes, id rules, documented contract rows, client parsers
 - `css.md`: native-first features, responsive floor, Tailwind, tokens, cascade layers, color
-- `design-to-code.md`: UI from Figma nodes, mockups, or prototypes, with or without design tools.
+- `design-to-code.md`: Figma nodes, mockups or prototypes. Other UI builds use only its § *Verify*.
 - `forms.md`: control choice, hints, autocomplete, validation timing, tap sizing, submission
-- `interactions.md`: motion, enter/exit, icon transitions, tactile feedback, surfaces, typography
+- `interactions.md`: motion, icon transitions, tactile feedback, surfaces, typography
 - `performance.md`: measuring first, main-thread yielding, LCP, CLS
 - `privacy.md`: data minimization, transparency, embeds, fingerprinting, user rights
 - `react.md`: version-aware components, hooks, context, derived state
