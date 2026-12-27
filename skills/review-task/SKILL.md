@@ -113,7 +113,7 @@ Check failure modes and boundaries, actor transitions, required inputs, dependen
 
 For Due/Lead time, confirm each lead time fits its own and dependent deadlines, including early starts for long-lead work. Check declared `Touches:` against actual edits and all generator outputs. See `./references/engineering/planning.md` § *Declaring edit surfaces (`Touches:`)* for engineering traps.
 
-Check placement against `plan-task` § *8. Add Checkpoints*. Trace each dependency to the earlier `Verify` criteria and check every chain join. For unstarted Large or Complex engineering plans, flag missing or invalid `## PR slices` under §8. Flag missing, unnecessary, or misplaced checkpoints. Plans record no request for parallel execution, so count an existing chain phase as requested and its join as necessary. Flag missing, misplaced, vague, or health-shaped assertions. For engineering outcomes use `./references/engineering/planning.md` § *Checkpoints*.
+Check placement against `plan-task` § *8. Add Checkpoints*. Trace each dependency to the earlier `Verify` criteria and check every chain join. For unstarted Large or Complex engineering plans, flag missing or invalid `## PR slices` under `plan-task` §8. Flag missing, unnecessary, or misplaced checkpoints. Plans record no request for parallel execution, so count an existing chain phase as requested and its join as necessary. Flag missing, misplaced, vague, or health-shaped assertions. For engineering outcomes use `./references/engineering/planning.md` § *Checkpoints*.
 
 Report phase findings separately from checkpoint findings. Apply these layout checks only to plans with a `## Phase` heading (`plan-task` § *Output*):
 
@@ -121,7 +121,7 @@ Report phase findings separately from checkpoint findings. Apply these layout ch
 - Flag a missing description sentence or one that repeats or paraphrases a checkpoint bullet from its phase.
 - With no checkpoints, flag the phased layout and recommend `## Steps`. Otherwise flag any phase before the last without a closing `### Checkpoint after Step N`.
 
-Check every chain phase against `plan-task` §8. Flag undeclared overlaps and cross-chain imports or links.
+Check every chain phase against `plan-task` §8.
 
 For an engineering plan, assess `## Live verification` against `./references/engineering/acceptance-gate.md` § *Resolve live targets*. Trace frontend, backend, and deployed library consumers independently; check preprod/prod dispositions, expected-release identity, workload health, live behavior, and browser journeys where applicable. Flag unknown targets, missing access, or an unsupported `not applicable` disposition as pending, even if no live goal is cited. Report each goal that needs live evidence under that file's § *Live evidence per goal* when no preproduction or production check names it and no supported reason shows its state is unreachable.
 
