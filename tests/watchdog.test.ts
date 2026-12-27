@@ -167,10 +167,10 @@ interface Scenario {
   clock?(ms: number): ReturnType<typeof time>;
   until?: number;
   opaque?: boolean;
-  lag?: number;
+  lag?: number[];
 }
 
-async function scenario(t: TestContext, { samples, tick, clock = time, until = 300_000, opaque, onStall, nestedQueue, lag = 0 }: Scenario) {
+async function scenario(t: TestContext, { samples, tick, clock = time, until = 300_000, opaque, onStall, nestedQueue, lag = [] }: Scenario) {
   const home = fixture(t);
   const file = join(home, "phase");
   writeFileSync(file, "");
@@ -182,7 +182,7 @@ async function scenario(t: TestContext, { samples, tick, clock = time, until = 3
     id: "run", phase: onStall ? "direct" : "queued", onStall, started: time(0), signal: controller.signal, sources: opaque ? [file, -1] : [file],
     command: { pid: PID, group: PID, start: "start" }, nestedQueue,
     inspect: async () => {
-      if (index === 0) elapsed += lag;
+      elapsed += lag[index] ?? 0;
       const sample = samples[index++];
       if (!sample) throw new Error("inspection denied");
       return sample;
@@ -259,8 +259,21 @@ describe("activity of the observed command", { concurrency: true }, () => {
 
   test("a slow baseline inspection is not a polling gap", async t => {
     let count = 0;
-    await scenario(t, { samples: Array(7).fill(root), lag: 3000, until: 1_200_000, onStall: () => count++ });
+    await scenario(t, { samples: Array(7).fill(root), lag: [3000], until: 1_200_000, onStall: () => count++ });
     assert.equal(count, 1);
+  });
+
+  test("recovery survives slow samples but not a suspension", async t => {
+    const cases: [number, Partial<Scenario>][] = [
+      [1, { lag: Array(7).fill(5000) }],
+      [0, { lag: Array(7).fill(6500) }],
+      [0, { clock: ms => time(ms < 20_000 ? ms : ms + 3000) }]
+    ];
+    for (const [expected, options] of cases) {
+      let count = 0;
+      await scenario(t, { samples: Array(7).fill(root), until: 1_200_000, ...options, onStall: () => count++ });
+      assert.equal(count, expected, JSON.stringify(options));
+    }
   });
 
   test("a quiet child uses CPU, a new descendant appears, then the same tree goes idle", async t => {

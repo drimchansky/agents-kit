@@ -3200,7 +3200,7 @@ try {
     const result = await unlistedGroup(t, (f, member) => {
       const trigger = join(f.home, "trigger");
       calls = join(f.home, "calls");
-      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ] && [ "$(cat '${calls}' 2>/dev/null)" != xxxxx ]; then
+      psShim(f, `if [ "$1" = -ax ] && [ -e '${trigger}' ] && "$real" -o args= -p "$PPID" | grep -q 'disconnected[.]mjs' && [ "$(cat '${calls}' 2>/dev/null)" != xxxxx ]; then
         printf x >> '${calls}'
         case "$(cat '${calls}')" in x) kill -TERM "$PPID";; xxxxx) kill -KILL "$(cat '${member}')";; esac
         ${failingListing}

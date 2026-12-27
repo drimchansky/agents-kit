@@ -15,6 +15,16 @@ if (import.meta.url.endsWith("?no-identity")) {
   syncBuiltinESMExports();
 }
 
+if (import.meta.url.endsWith("?slow-ps")) {
+  const inspectSync = childProcess.execFileSync;
+  const inspect = promisify(childProcess.execFile);
+  const slow = (args: string[]) => ["-c", '/bin/sleep 1.2; exec /bin/ps "$@"', "ps", ...args];
+  childProcess.execFileSync = (_file, args, options) => inspectSync("/bin/sh", slow(args), options);
+  childProcess.execFile = childProcess.execFile.bind(childProcess);
+  childProcess.execFile[promisify.custom] = (_file, args, options) => inspect("/bin/sh", slow(args), options);
+  syncBuiltinESMExports();
+}
+
 if (import.meta.url.endsWith("?observe")) {
   if (existsSync("leader-first")) {
     const launch = childProcess.spawn;
@@ -59,7 +69,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       }, role === "group-leader" ? 300 : 500);
     });
     if (role === "group-leader") spawn(process.execPath, [script, "group-worker", signal], { stdio: "inherit" });
-    else writeFileSync("ready", "");
+    else writeFileSync("worker", String(process.pid));
   } else if (role === "mixed") {
     const args = process.argv.slice(3);
     process.once("SIGTERM", () => {
@@ -71,7 +81,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.on("SIGTERM", () => {});
     appendFileSync("trace", "cleanup");
     process.once("exit", () => appendFileSync("trace", " survived"));
-    setTimeout(() => process.exit(1), 5500);
+    setTimeout(() => process.exit(1), 15_000);
   } else if (role === "host") {
     const peer = spawn("/bin/cat");
     peer.stdout.pipe(process.stdout);
@@ -92,7 +102,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (signal === "SIGHUP") process.once(signal, () => process.exit(37));
       if (signal === "SIGTERM") {
         process.once(signal, () => fork(script, ["cleanup", signal]).once("message", () => {
-          setTimeout(() => process.exit(37), 200);
+          setTimeout(() => process.exit(37), 700);
         }));
         process.stdout.write("ready");
       } else spawn("true").once("exit", () => start("worker"));
@@ -103,8 +113,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       };
       process.once("disconnect", () => {
         if (role === "cleanup") {
-          fork(script, ["finish", signal]).once("message", () => setTimeout(finish, 350));
-        } else setTimeout(finish, 350);
+          fork(script, ["finish", signal]).once("message", () => setTimeout(finish, 700));
+        } else setTimeout(finish, 150);
       });
       process.send?.("ready");
     } else {

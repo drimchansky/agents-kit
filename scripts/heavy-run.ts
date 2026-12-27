@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { INSPECT_MS, listingSync, MAX_LISTING_BYTES, observe, processes, type Identity } from "./watchdog.ts";
+import { listingSync, MAX_LISTING_BYTES, observe, processes, PS_LIMIT_MS, type Identity } from "./watchdog.ts";
 import { localEvents } from "./watchdog-events.ts";
 
 type Result = { launch: "started" | "not-started" | "unknown"; code: number | null; signal: NodeJS.Signals | null; reason: string | null };
@@ -276,7 +276,6 @@ export function withLock<T>(dir: string, work: () => T): T {
 }
 
 const execFileAsync = promisify(execFile);
-const PS_LIMIT_MS = 5000;
 
 async function pidReusedAsync(pid: number, atMs: number, signal?: AbortSignal): Promise<boolean> {
   if (!Number.isFinite(atMs) || signal?.aborted) return false;
@@ -649,7 +648,7 @@ export function nestedQueue(pid: number, launchedAt: number) {
 
 function matches(owner: Identity): boolean | null {
   try {
-    const live = identity(owner.pid, "/bin/ps", INSPECT_MS);
+    const live = identity(owner.pid, "/bin/ps");
     return live.group === owner.group && live.start === owner.start;
   } catch {
     return null;
@@ -679,8 +678,8 @@ function entry(state: State, id: string): Run {
 
 const psEnvironment = () => ({ ...process.env, LC_ALL: "C", TZ: "UTC0" });
 
-export function identity(pid: number, ps = "ps", timeout = PS_LIMIT_MS): Identity {
-  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), stdio: "pipe", timeout, killSignal: "SIGKILL" }).trim();
+export function identity(pid: number, ps = "ps"): Identity {
+  const fields = execFileSync(ps, ["-p", String(pid), "-o", "pgid=,lstart="], { encoding: "utf8", env: psEnvironment(), stdio: "pipe", timeout: PS_LIMIT_MS, killSignal: "SIGKILL" }).trim();
   const match = /^(\d+)\s+(.+)$/.exec(fields);
   if (!match) invalid("cannot identify process " + pid);
   return { pid, group: Number(match[1]), start: match[2] };

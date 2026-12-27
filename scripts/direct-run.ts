@@ -4,7 +4,7 @@ import { lstatSync, openSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, isAbsolute } from "node:path";
 import { backoff, identity, interrupts, nestedQueue, now, queueCallers, replaceJson, TERM_GRACE_MS, workerEnvironment, workerNodeOptions } from "./heavy-run.ts";
-import { INSPECT_MS, observe, ownedDescendants, workerGone, type Identity } from "./watchdog.ts";
+import { observe, ownedDescendants, workerGone, type Identity } from "./watchdog.ts";
 import { localEvents } from "./watchdog-events.ts";
 import { gateRecipe } from "./watchdog-recovery.ts";
 
@@ -205,7 +205,7 @@ function reportError(attempt: Attempt, error: NodeJS.ErrnoException) {
 }
 
 function leaderIdentity(pid: number) {
-  try { return identity(pid, "/bin/ps", INSPECT_MS); }
+  try { return identity(pid, "/bin/ps"); }
   catch { return null; }
 }
 
