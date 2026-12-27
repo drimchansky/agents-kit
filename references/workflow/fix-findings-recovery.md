@@ -2,7 +2,27 @@
 
 Read the section for the case that arose. A `fix-findings` section citation refers to `skills/fix-findings/SKILL.md`.
 
-A coalesced boundary group stands in for its members' concern batch throughout this file, except the final sweep, which each member runs (`fix-findings` § *Integrated health boundary*).
+A coalesced boundary group stands in for its members' concern batch throughout this file, except the final sweep, which each member runs (§ *Coalesced boundary*).
+
+## Model-invoked proposal
+
+Name every write the run will need, because a confirmed proposal grants only what it named (`./skill-conventions.md` § *The invocation gate*). In one question, give:
+
+- The findings the run will fix, the Auto fixes it will apply unasked, its choice mode and the picks it will make.
+- The executors it will launch for those fixes and for each option the Ask round settles, and selected tester delegation with its bounded test and fixture edits.
+- A commit per concern batch, or one for the run under `-1`, subject to `fix-findings` § *Batch commits*. With separate batch commits, also name one conditional fix-forward edit and extra commit, with the repair bounds in § *Once-per-run suite failure*.
+- The private file's location, visibility, creation, replacement with the report, retention and later cleanup (`./fix-findings-history.md`).
+- For a proven task, its folder and the writes under `fix-findings` § *Task record*.
+
+After confirmation, recheck which writes it named before each one.
+
+## Coalesced boundary
+
+Under `-1`, every concern batch joins one boundary group. Without `-1`, the batches that begin with batch commits off form one boundary group. Run one boundary after the last member's final outcome sweep over the union of members' retained change sets. Capture only the first member's baseline for recovery. Keep the change sets in processing order. Wherever `fix-findings` or this file names a concern batch's baseline, change sets, or boundary, a member reads its group's. Each member still runs its own final outcome sweep on the shared tree at that member's end. Recovery, restoration, attribution, and the Fixed condition span the group, and a member's finding takes the current batch's recovery control. Deferral keeps member identity: a deferred finding carries to the group's boundary under a batch's conditions and holds no later member's start. Under `-1`, apply `fix-findings` § *Batch commits* to the group as a single batch.
+
+## Signing hand-over
+
+Give the user only `commit`'s guarded block. When the hand-over comes before the run's last planned commit, first run each once-per-run suite that lacks a passing result on the approved index's bytes. A passing result on other bytes, such as a fix-forward's combined tree, does not count. Run it on a coordinator-managed scratch copy of that index, in staged bytes and Git modes. Give the block only when every suite passes; otherwise withhold it and report the failed suite.
 
 ## PR-bound commit recovery
 
@@ -78,7 +98,7 @@ For a proven landed cause with batch commits off, make no fix-forward attempt. R
 2. Re-prove retained outcomes on the combined tree. Run the checks affected by the repair's change set under `fix-findings` § *Integrated health boundary*. Keep its green manifest separately. The repair commit lands last, so rerun every once-per-run suite on the bytes it lands, the failed one included (`../engineering/boundary-scope.md` § *Per check class* → **Suites that cannot be narrowed**).
 3. On any failed re-proof, affected check or suite rerun, remove only the attempt within the skill's attribution bound. Stop before any further commit. Leave the last batch uncommitted. Report the suite, responsible SHA and second failure under **Know**. Mark the implicated findings **Retained, failing**.
 4. If a concern commit remains, save the verified repair delta and restore only the attempt's bytes to their pre-repair state. Commit that batch alone against its original green manifest. Reapply the repair only to the unchanged pre-repair state. When that commit stops the run, such as at a withheld signing hand-over, still reapply the saved repair, unstaged, so it stays stageable. Report the batch and the repair as outstanding commits.
-5. Commit the repair last against the combined tree's manifest. Follow `fix-findings` § *Batch commits* for both commits. Stop on drift or a blocked commit and report any outstanding repair.
+5. Commit the repair last against the combined tree's manifest, staging only its own change set. Follow `fix-findings` § *Batch commits* for both commits. In the repair's `commit` argument, mark it `fix-forward`, name the repaired SHA and failed suite, and state that no review raised it. Stop on drift or a blocked commit and report any outstanding repair.
 
 ## Delegation mechanics
 
@@ -100,3 +120,14 @@ After gate 3 or serial fallback intake, append only the accepted delta, from gat
 - Later final-outcome or health failures use the immutable concern-batch baseline and ordered ledger above.
 
 Remove executor worktrees before recovery. Continue only after removing failed fixes and implicated groups from the shared tree.
+
+## Lapsed live checks
+
+When a landed fix meets the lapse condition for live checks, even before anything is deployed (`../engineering/acceptance-gate.md` § *Resolve live targets*), move each lapsed check out of Live verification. While the plan is in-review, tag each goal whose passed live checks have all lapsed `pending live` in Acceptance. Give each such goal local evidence on the fixed code, or the reason there is none (that file's § *Live evidence per goal*). Do the same for each goal already `pending live` on a target that condition covers. Otherwise a goal the fix broke could keep waiting. A local failure makes the goal `unmet` and takes `./task-progress.md` § *Downward repairs*. While the plan is in-review, also tag any other external goal `pending external` when any fix this run retained, even uncommitted or never deployed, alters what its sign-off or confirmation covered (`./acceptance-criteria.md` § *Externally-verified goals — the `(external)` marker*). On any other Status, keep each goal's accepted verdict in Acceptance. Put each affected check and goal in In review while the plan is in-review, or in Open findings for any other Status. Name the target, earlier revision, owner and next check on the new revision. Preserve the plan Status and a done plan's Completed line on these grounds alone. A fix that does neither creates no pending item here, because the earlier checks and confirmations still cover what is delivered.
+
+## Closing answers under `-a`
+
+Append each choice the user settles in the `-a` closing dialog to choice history. Keep a grouped `Pre-existing` answer as one pick covering all affected findings. Reconcile each outcome under `fix-findings` § *Task record*. In the Handoff's **Know**, add the user's **Picked** details and update any invalidated picks they replace. Explicitly replace each affected finding's earlier **Awaiting decision** outcome.
+
+- Report skips, deferrals, rejections, and `Pre-existing` exclusions under **Decided**.
+- Report selected fixes, approved expansions, and newly included findings as **Untouched** (`not attempted`). Keep each finding open with the user's choice and name the follow-up `/fix-findings` for that finding and choice. Inclusion alone picks no fix.

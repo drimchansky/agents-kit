@@ -1,6 +1,6 @@
 # fix-findings: Choice History, Report and Pending Commits
 
-A `fix-findings` section citation refers to `skills/fix-findings/SKILL.md`. A coalesced boundary group counts as one concern batch here (`fix-findings` § *Integrated health boundary*).
+A `fix-findings` section citation refers to `skills/fix-findings/SKILL.md`. A coalesced boundary group counts as one concern batch here.
 
 ## Choice history
 
