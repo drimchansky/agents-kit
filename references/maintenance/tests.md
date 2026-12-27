@@ -48,10 +48,11 @@ The default suite proves neither agent compliance with instructions nor real ven
 
 **The `commit-scan` suite runs `scripts/commit-scan.ts`, the step 2 scan of `skills/commit/SKILL.md`.** Scan cases spawn the helper on staged fixtures and use the host's system `awk`. One case runs the fallback fence from `references/workflow/commit-edges.md` § *Inline scan* on the same fixtures and requires the same result. Another gives the helper a fake `bash` that prints the program it receives. The fallback fence must equal that program byte for byte. The failure cases require exit 2, empty stdout and a `[commit-scan]` line. Those for a missing or failing tool limit `PATH` to wrappers. The case with a failed patch read lets the coverage read succeed first, so it also proves that no partial result is printed. The cases that write to a file require the whole result, or exit 2 when a file size limit cuts it short. The early-closed pipe case needs more output than Node's 1 MiB default limit, or it does not test the helper's unlimited buffer.
 
-The suite takes the helper's path from step 2. At test time it also extracts these from the skill text and runs them with `bash --norc`, the shell the skill's commands assume:
+The suite takes the helper's path from step 2. At test time it also extracts these and runs them with `bash --norc`, the shell the skill's commands assume:
 
-- From step 2's **Binary paths**: the type and count commands, the staged object `:0:<path>`, the staged-blob read, and the UTF-16 check.
-- Step 1's path command, with its `<path spec>` and `<descendant spec>` forms, and the parts that **Binary paths** omits for a gitlink.
+- From step 2's **Binary paths**: the type and count commands and the staged object `:0:<path>`.
+- From step 1: the path command, with its `<path spec>` and `<descendant spec>` forms.
+- From `references/workflow/commit-edges.md` § *Binary paths*: the staged-blob read, the UTF-16 check, and the parts of the path command that a gitlink read omits.
 
 A missing helper path, fallback fence, type or count command, staged object, path command or omitted part fails the whole suite at load. A missing staged read or UTF-16 check fails only the case that uses it. Rewording those sentences can break the suite, so keep the extracted phrases or update its patterns with them. Each run uses a temporary directory, a temporary `HOME`, and `GIT_CONFIG_NOSYSTEM=1`. It also turns off Node's experimental warnings, because older supported versions print one for type stripping and some cases require an empty stderr. Locally the system `awk` is macOS's BWK awk; in CI it is the ubuntu-24.04 runner's. The suite therefore pins no one awk's behavior. Its no-interval assertion keeps the scan portable to awks without `{n}` interval support, such as older mawk releases, which would otherwise let fixed-length token patterns pass unmatched. Fixture values are split in the source so the scan does not flag the suite itself.
 

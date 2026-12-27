@@ -17,14 +17,14 @@ assert.ok(FALLBACK, "the fallback scan fence is present");
 const BINARY_TYPE = SKILL.match(/When `(git cat-file -t <object>)` prints `blob`/)?.[1] ?? "";
 const BINARY_COUNT = SKILL.match(/count with `(git cat-file blob <object> \| [^`]+)`/)?.[1] ?? "";
 assert.ok(BINARY_TYPE && BINARY_COUNT, "the Binary paths commands are present");
-const STAGED_READ = SKILL.match(/read its staged blob with `(git cat-file blob :0:<path>)`/)?.[1] ?? "";
+const STAGED_READ = EDGES.match(/read its staged blob with `(git cat-file blob :0:<path>)`/)?.[1] ?? "";
 const STAGED_OBJECT = SKILL.match(/Judge a staged path by its staged blob, `<object>` being `([^`]+)`/)?.[1] ?? "";
 assert.equal(STAGED_OBJECT, ":0:<path>", "Binary paths names the stage-0 staged object");
 const PATH_COMMAND = SKILL.match(/Read `(git diff --cached [^`]+ -- <path spec> <descendant spec>)` only/)?.[1] ?? "";
 const PATH_SPEC = SKILL.match(/Form `<path spec>` as `([^`]+)`/)?.[1] ?? "";
 const DESCENDANT_SPEC = SKILL.match(/and `<descendant spec>` as `([^`]+)`/)?.[1] ?? "";
 assert.ok(PATH_COMMAND && PATH_SPEC && DESCENDANT_SPEC, "step 1's path command and its specs are present");
-const GITLINK_OMITS = SKILL.match(/step 1's path command minus `([^`]+)` and `([^`]+)`/)?.slice(1) ?? [];
+const GITLINK_OMITS = EDGES.match(/commit §1's path command minus `([^`]+)` and `([^`]+)`/)?.slice(1) ?? [];
 assert.equal(GITLINK_OMITS.length, 2, "the parts a gitlink read omits are present");
 
 const staged = (path: string) => STAGED_OBJECT.replace("<path>", path);
@@ -632,7 +632,7 @@ describe("the Binary paths check", () => {
   });
 
   test("UTF-16 text keeps its debug hits through the UTF-16 check, mixed-script text included, and other binaries do not", () => {
-    const utf16Check = SKILL.match(/Drop its `debug` matches unless `([^`]+)` prints `utf16`/)?.[1] ?? "";
+    const utf16Check = EDGES.match(/Drop its `debug` matches unless `([^`]+)` prints `utf16`/)?.[1] ?? "";
     assert.ok(utf16Check, "the Binary paths UTF-16 check is present");
     const debugLine = ["console", ".log(a);"].join("");
     const result = runScan({

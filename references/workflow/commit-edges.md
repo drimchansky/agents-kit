@@ -1,6 +1,45 @@
-# commit: Inline Scan, Separate Checks and Stops
+# commit: Amendments, First Commits, Binary Paths, Scan, Separate Checks and Stops
 
 Read the applicable section when its `commit` trigger fires. `commit §N` refers to that skill's process step. The inline scan, the separate checks call and both hand-over blocks are allowed inline exceptions to the multiline-program and discover-first rules in `../../CORE_RULES.md` § *Shell Commands*.
+
+## Amend mode
+
+Amend requires an existing HEAD and no active rebase, merge, cherry-pick, or revert. Capture the original HEAD SHA and branch hash using commit §4's block from `h=` through `b=`. For an attached HEAD, also record the name from `git symbolic-ref --short -q HEAD` and stop if that lookup fails. Run the snapshot commands yourself, then recheck the SHA and branch hash. A mismatch stops the run.
+
+Read the original commit's full message, author, parents, and patch together with the staged diff. Inspect a merge commit against its first parent, and a root commit as its complete tree. Establish the prospective replacement's full change and file list from the original parent to the index, accounting for staged reversals.
+
+Preserve the original message verbatim unless the user requests a change or staged additions make it misleading; a rewrite accounts for the complete replacement. Preserve the author, parents, and existing trailers, and add no attribution of your own. Do not use `--reset-author` or convert a merge into a single-parent commit.
+
+With nothing staged, permit amend only for an explicitly requested message change; otherwise report that there is no requested change to apply. For a message-only amend, code checks are N/A; signing and configured hooks still run.
+
+Run `commit`'s guard and verification gate over the prospective replacement, with these changes to its steps:
+
+- **commit §1:** use the message selected above instead of drafting one.
+- **commit §2:** use the complete replacement for message coverage.
+- **commit §3:** run checks over the complete replacement. In the helper's proof, also pass `--base HEAD^1` where HEAD has a parent.
+- **commit §4:** fill in the captured SHA and branch hash. A detached HEAD's branch hash is the hash of empty input. Keep `amend target` in diagnostics and add no checkout test before `h=`. Omit `unmerged=` through the index comparison. Run `git commit --amend -F "<file>"` instead. Skip `landed=` through `COMMIT-VERIFIED`, showing `HEAD` on the cleanup line. A message-only amend keeps both re-checks and the commit.
+- **commit §5:** instead of `COMMIT-VERIFIED`, report the original and replacement SHAs and compare against the prospective replacement's full file list, parent list, author, and tree.
+
+## First commit
+
+For an unborn ordinary target only, substitute this for the `h=` line of commit §4 at capture and every recheck, including a signing hand-over. Compare against an empty captured SHA and require a root commit. Pass no `--base` in commit §3's helper proof.
+
+```
+unborn_ref=$(git symbolic-ref -q HEAD) || { echo 'COMMIT-STOP ordinary target unreadable'; exit 1; }
+if git show-ref --verify --quiet "$unborn_ref"; then echo 'COMMIT-STOP ordinary target moved'; exit 1; else
+    test "$?" -eq 1 || { echo 'COMMIT-STOP ordinary target unreadable'; exit 1; }
+fi
+h=
+```
+
+## Binary paths
+
+`<object>` and `<path>` take commit §2's **Binary paths** values.
+
+- **No blob**, such as a gitlink's `commit` or a failed lookup: read the path only with commit §1's path command minus `--text` and `<descendant spec>`.
+- **Only the `HEAD` blob is binary:** never read the path's diff, which prints the old bytes. In place of each diff, hunk or added-lines read, read its staged blob with `git cat-file blob :0:<path>` and confirm its matches there.
+- **Matches on a binary path:** count each `secret` match as a hit without reading it. Drop its `debug` matches unless `git cat-file blob :0:<path> | head -c 8000 | od -An -v -tu1 | awk '{ for (i = 1; i <= NF; i++) b[n++] = $i } END { u = (n > 1 && (b[0] b[1] == "255254" || b[0] b[1] == "254255")); for (i = 0; i < n; i++) if (b[i] == 0) z[i % 2]++; for (p = 0; p < 2; p++) if (n > 3 && z[p] * 4 >= n / 2 && z[1 - p] * 8 <= z[p]) u = 1; if (u) print "utf16"; else print "other" }'` prints `utf16`. It does for a UTF-16 byte-order mark, or when NULs fill at least a quarter of the code units at one byte parity and the other parity holds at most an eighth as many. Non-Latin text breaks exact alternation, since some of its code units hold no NUL or hold it at the other parity. Count each `debug` match on such a UTF-16 path as a hit without reading it.
+- **Names:** the scan's name pattern misses many credential containers. Count every other added or modified binary path as a `credential file` hit when its name starts with `.env.` or suggests a private key, keystore, keyring or password database, such as `secring.gpg`.
 
 ## Inline scan
 
@@ -67,7 +106,7 @@ Otherwise classify by the marker or, when absent, by the call that stopped.
 
 - **`COMMIT-STOP message write failed`**: report the failure and stop with HEAD and the index unchanged. Name the message file's path, since it may hold a partial message, and say they can delete it.
 - **`COMMIT-STOP check failed`**: map the printed label to its command from your record. Report that command and its printed tail, and stop. Keep the message file and the log, and name the log's path.
-- **`COMMIT-STOP staged set moved`**: report both digests and stop. Do not commit, do not print the hand-over block, and do not re-run the preconditions against the new set.
+- **`COMMIT-STOP staged set moved`**: report both digests and stop. Do not commit, print the hand-over block, or take a new snapshot.
 - **`COMMIT-STOP staged set unreadable`**: report the failure and stop with HEAD and the index unchanged. Keep the message file, and name its path and any log's.
 - **`COMMIT-STOP amend target moved`**: report both identities and stop. Do not amend and do not print the hand-over block.
 - **`COMMIT-STOP task target unverified`**: report the failed guard and stop without hand-over.
@@ -83,7 +122,7 @@ For either interruption, read HEAD, branch, and the staged digest. Report the ob
 
 For every ordinary call, including standalone, print commit §4's lines from `d=` through `COMMIT-VERIFIED` inside a subshell. Fill in the absolute message path and original snapshot, target and approved index. Include the landed SHA capture and tree comparison. Warn that a post-commit stop means the commit already landed and must not be retried.
 
-For `implement-task`, first verify the signing failure against the guarded call's saved nonzero Git status and diagnostics, then rerun the task guard. If either check fails, stop without hand-over. Otherwise include the **Task commit** block in those lines with a fresh `<call>` subdirectory inside the attempt directory. Keep its inner subshell and `exec git commit`, so `commit.pid` names the block's own commit process rather than the user's shell.
+For `implement-task`, first verify the signing failure against the guarded call's saved nonzero Git status and diagnostics, then rerun the task guard. If either check fails, stop without hand-over. Otherwise include the **Task commit** block (`./task-delivery.md` § *Checkpoint and final commits*) in those lines with a fresh `<call>` subdirectory inside the attempt directory. Keep its inner subshell and `exec git commit`, so `commit.pid` names the block's own commit process rather than the user's shell.
 
 In amend mode, print this block instead, also filling in the captured HEAD SHA and branch hash:
 
