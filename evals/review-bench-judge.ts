@@ -4,6 +4,8 @@ import { registerHooks } from "node:module";
 import { askClaude, JUDGE_MODEL, withRetries } from "./review-bench.ts";
 
 const MODEL_LIBRARY = "@earendil-works/pi-coding-agent";
+const UNSTRIPPABLE = "constructor(readonly dir: string, readonly excludedProducers: readonly string[] = []) {";
+const STRIPPABLE = "readonly dir: string; readonly excludedProducers: readonly string[]; constructor(dir: string, excludedProducers: readonly string[] = []) { this.dir = dir; this.excludedProducers = excludedProducers;";
 const TOOL_NAMES: Record<string, string> = { read: "Read", grep: "Grep", find: "Glob", ls: "Glob" };
 
 registerHooks({
@@ -14,6 +16,13 @@ registerHooks({
       if (existsSync(source)) return next(source.href, context);
     }
     return next(specifier, context);
+  },
+  load(url, context, next) {
+    const loaded = next(url, context);
+    if (!url.endsWith("/scripts/eval/eval.ts")) return loaded;
+    const source = Buffer.from(loaded.source as Uint8Array).toString();
+    if (!source.includes(UNSTRIPPABLE)) throw new Error("ReviewBench's eval.ts has changed, so review-bench-judge.ts cannot prepare it for Node");
+    return { ...loaded, source: source.replace(UNSTRIPPABLE, STRIPPABLE) };
   },
 });
 

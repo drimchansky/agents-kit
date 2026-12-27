@@ -987,7 +987,7 @@ export async function judge(bench: Bench, options: JudgeOptions, log: Log, signa
     mkdirSync(working);
     const { result } = await runChild({
       command: process.execPath, root: benchmarkDir(bench), prefix: join(working, "judge"),
-      args: ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", "--import", pathToFileURL(join(import.meta.dirname, "review-bench-judge.ts")).href, "scripts/eval/eval.ts",
+      args: ["--disable-warning=ExperimentalWarning", "--import", pathToFileURL(join(import.meta.dirname, "review-bench-judge.ts")).href, "scripts/eval/eval.ts",
         "--candidate", join(dir, "findings.json"), "--provider", "claude-cli", "--model", JUDGE_MODEL, "--output", join(working, "score.json"),
         "--snapshot-dir", repositoryDir(bench, pull), "--allow-empty"],
       env: { ...passedEnv(bench), DISABLE_AUTOUPDATER: "1", REVIEW_BENCH_CALLS: join(working, "calls.jsonl") },
