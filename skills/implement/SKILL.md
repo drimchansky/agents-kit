@@ -73,7 +73,7 @@ Respect dependencies. Pause for requested inspections between items under `./ref
 
 Apply `./references/workflow/write-mode-posture.md` to every item. Before launch, complete the `./references/workflow/executor-contract.md` § *Launch packet* items with the original ask, item/criterion, established grounding, and edit surface. That grounding includes each task-level or inherited fact or rule from §1 that binds the item.
 
-Before inline edits, apply `./references/workflow/executor-coordinator.md` § *Inline surface check* to the item's declared paths, otherwise its framed scope. Settle any widening under §1 and `./references/workflow/execution-recovery.md` § *Scope changes mid-execution* before outside edits.
+Before inline edits, apply `./references/workflow/executor-coordinator.md` § *Inline surface check* to the item. Settle any widening under §1 and `./references/workflow/execution-recovery.md` § *Scope changes mid-execution* before outside edits.
 
 Launch the selected engine through `./references/workflow/executor-routing.md` under `./references/workflow/executor-coordinator.md` § *Bindings*, implement binding. Serial items use the shared tree.
 
