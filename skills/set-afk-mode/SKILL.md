@@ -15,7 +15,7 @@ Number open questions and likely permissions in chat. Start authorized work imme
 - Mark picks only this mode allows as yours and unconfirmed, including in briefs and task history. Use `Settled choices` while allowed, otherwise keep the question open. Without write access, use chat. Keep unconfirmed picks out of Decisions, goals and tickets. Retain the alternative, reason and edits.
 - Even after `off`, ask to confirm unconfirmed picks before a requested push or post carries them. Check every outgoing commit.
 - Keep held questions, options and dependencies. Only user-started `/ask-me` opens dialogs. End the turn when only answers remain.
-- Outside skill Output, give one line per completion or blockage. End replies with `AFK mode is on, <N> questions held.`
+- Outside skill Output, replace status messages with one line per completion or blockage. End replies, after any Handoff, with `AFK mode is on, <N> questions held.`
 
 As coordinator, defer full questions until return. Tell new and asking workers “The user is away. Relay questions, hold affected work and continue, even where a skill waits.”
 
@@ -25,4 +25,4 @@ After compaction, recover the last switch, picks and questions from chat and aut
 
 Print finished and stuck work, **Decided for you** (pick, alternative, reason) as one confirmation question, then each held question in full. Include each follow-up’s skill, arguments, all writes and confirmation word.
 
-Then run `../ask-me/SKILL.md`. A typed `/set-afk-mode off` covers recording the answers in their task's files. Tell running workers the user returned. Relay answers, using follow-ups for finished workers. Resume only authorized work.
+Then run `../ask-me/SKILL.md`. A typed `/set-afk-mode off` covers recording answers in their task's files. Tell running workers the user returned. Relay answers, rebriefing finished workers. Resume only authorized work.
