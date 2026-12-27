@@ -40,11 +40,11 @@ Apply this priority:
 
 ## Verify
 
-The coordinator takes screenshots in every supported theme at device scale 1, at wide and phone widths or design sizes.
+The coordinator screenshots every supported theme (`../workflow/browser-tools.md`) at device scale 1, at wide and phone widths or design sizes.
 
 - [ ] Compare with the request/design, then the design system, then nearby screens.
 - [ ] Check clipping, overlap, crowding, invisible content and missing labels.
-- [ ] Where unspecified, flag redundant or promotional copy, badges on normal states, meaningless stat tiles, wrappers, nested cards, colored left borders and eyebrow labels.
+- [ ] Where unspecified, find redundant or promotional copy, badges on normal states, meaningless stat tiles, wrappers, nested cards, colored left borders and eyebrow labels.
 - [ ] Fix only clear problems in UI this run or plan built. Recheck visuals and affected assertions each round. Undo regressions. Stop at two rounds to avoid churn.
 - [ ] Briefly list screens/widths, fixes, remaining problems, older issues, preferences and unchecked screens in the final report. For designs, report all deviations/reasons, token mappings and asset substitutions.
 
