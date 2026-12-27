@@ -19,7 +19,7 @@ Each setup runs `/review-code`, unless its row says otherwise, on the same 25 pu
 
 <!-- /setups -->
 
-**Kit** names the newest pull request in that version of the kit, and **Reviewers** the value of `-n`. For the results of each run, see [`runs.md`](./runs.md). To make another run, follow [`repeat.md`](./repeat.md).
+**Kit** names the last pull request merged into that version of the kit, and **Reviewers** the value of `-n`. #161 before merge is that pull request's own branch, without #159 and #160. For the results of each run, see [`runs.md`](./runs.md). To make another run, follow [`repeat.md`](./repeat.md).
 
 ## What the numbers say
 

@@ -25,7 +25,7 @@ The averages and what they mean are on the [first page](./README.md). `runs.json
 - **Findings valid** is the share of a review's findings that the judge confirms, including real problems that ReviewBench does not list.
 - **Reviews** and **Judging** are the cost of all 25 reviews and their final judging at API prices. They leave out reviews that did not count and judgings that were replaced. Codex reviews are counted in tokens. Claude judges the reviews of both hosts.
 - **Time:** a run took about 40 to 60 minutes to review, four pull requests at once, and 40 to 85 minutes to judge.
-- **Weekly limits:** with one reviewer, the reviews of a run took 4 to 6 points of Claude's weekly limit, or 5 to 10 of Codex's. With `-n 3` on Codex they took 15. Judging takes a further share of Claude's, which no run measured.
+- **Weekly limits:** with one reviewer, the reviews of a run took 4 to 6 points of Claude's weekly limit, or 5 to 10 of Codex's. With `-n 3` on Codex they took 15. On Claude, only the 6 covers reviews alone. The 4 and 5 also include judging of other runs, and no run measured judging alone.
 
 ## What was different in a run
 

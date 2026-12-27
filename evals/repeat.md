@@ -53,8 +53,8 @@ node evals/log.ts tables
 
 `tables` fills in the tables of `README.md` and the table and notes of `runs.md`. Edit the rest by hand:
 
-- **In `runs.json`:** the run's `notes` with anything that differs from the setup below, `attempts` when reviews had to run again, and the pull request of a new kit version in `kits`. Then repeat `tables`.
-- **In `runs.md`:** the time and the weekly limits, when the run falls outside their ranges. `review` prints the weekly usage after each review.
+- **In `runs.json`:** the run's `notes` with anything that differs from the setup below, `attempts` when reviews had to run again, and the last pull request merged into a new kit version in `kits`. Then repeat `tables`.
+- **In `runs.md`:** the time and the weekly limits, when the run falls outside their ranges. `review` prints the weekly usage after each review, and that counts everything else that uses the plan meanwhile.
 - **In `README.md`:** the sentences under § *What the numbers say*. Compute each gap with `log.ts compare`. Write no comparison into a run's notes unless a reader needs it to trust the number.
 
 ## How `compare` judges a gap
