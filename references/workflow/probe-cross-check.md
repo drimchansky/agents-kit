@@ -22,3 +22,19 @@ Shared mechanics:
   - `Cross-check: skipped (completed 0/<N>; probe <i> dropped (<reason>); …)`
 - **Name each drop's reason.** Give a probe that did not complete one reason. Use `no scratch directory: <reason>` when it never launched because its scratch directory is `none (<reason>)` (`./agent-scratch.md` § *Assignment*). Use `probe failed: <error>` when its command exited non-zero, keeping only the error code and message it reported. Use `no return` when it exited 0 and left its output file empty or missing. Use `stopped by user` when the user called it off. With one probe, that reason fills `skipped (<reason>)`.
 - **A skip before launch keeps the single-probe form.** A skip decided for the whole cross-check before any probe launches, such as a fork PR or a missing engine, reads `skipped (<reason>)` at every N, as in `Cross-check: skipped (fork PR)`. Put no engine name and no `×<c>` count on the line; `/publish-pr-review` takes the engine from the host mapping above.
+
+## Cold reviews
+
+Only `review-code -x` follows this section, whether run alone or by a composite. Bold step names refer to `../../skills/review-code/SKILL.md` § *Setup*.
+
+**Read the count before resolving the object.** A token directly after `-x` made only of decimal digits can be its count. Any other token, including `#<n>` or a PR URL, is not a count and goes on to object resolution. Before taking a digits token as the count, try it as a commit (`git rev-parse --verify <token>^{commit}`) and as a tracked path (`git ls-files --error-unmatch -- <token>`). When either succeeds, stop and ask whether the token is the count or the object; otherwise take it as the count. N is a positive whole integer with no ceiling. A count of zero stops the review with a question before anything launches, and a count that reads as a stray digit is confirmed before launching.
+
+**Launch before the review pass.** Launch no probe when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`../engineering/review.md` § *Verification Scripts*), and record the outcome as `Cross-check: skipped (fork PR)`. Otherwise launch at the first point the object allows:
+
+- On the PR form and a path set, as soon as the object is resolved.
+- On the no-argument object and a range, once **Gather context** finishes its PR lookups and fork-status reads.
+- With `-i`, only once **Resolve the delta base** finishes.
+
+Before the first probe starts, announce the launch as one progress line: `🔵 In progress: cross-check (<engine> ×<N>) on <object>`, without ` ×<N>` when N is 1. Start each probe at the effective root as its own background command per `./probe-engines-cross-vendor.md`, with its own assigned scratch directory (`./agent-scratch.md` § *Assignment*). Fill its prompt from `./probe-shape-cold-review.md`, including the lines that file adds for the PR form and for a resolved delta.
+
+**Before removing the PR-form worktree,** stop each launched probe still running there through its own background command (`./delegated-waiting.md` § *Per-host primitives*), and collect each finished one (`./shell-waiting.md` § *Shell commands*).

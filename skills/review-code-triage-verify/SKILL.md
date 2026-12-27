@@ -27,7 +27,8 @@ The review phase's Git writes follow `../review-code/SKILL.md` § *Setup*: the P
 
 Resolve the object per `../review-code/SKILL.md`'s Setup and hand it to phase 1.
 
-On the PR form, keep the worktree that Setup's **Resolve the PR** adds until Phase 3 ends. Remove it from the caller's checkout with `git worktree remove --force <path>` after Phase 3, or where the run ends sooner: a stop, a failure, or the no-findings route. Before removing it, collect each finished `-x` probe and stop each one still running in it, each through its own background command (`./references/workflow/delegated-waiting.md` §§ *Per-host primitives* and *Shell commands*). Remove only a worktree this run's Setup added; when its `worktree add` failed, remove nothing.
+On the PR form, keep the worktree that Setup's **Resolve the PR** adds until Phase 3 ends. Remove it from the caller's checkout with `git worktree remove --force <path>` after Phase 3, or where the run ends sooner: a stop, a failure, or the no-findings route. Remove only a worktree this run's Setup added; when its `worktree add` failed, remove nothing.
+Before removing it on an `-x` run, stop or collect each probe as `./references/workflow/probe-cross-check.md` § *Cold reviews* directs. <!-- cold -->
 
 Then confirm no path of the reviewed set appears in the working-tree change set: the union of `git diff HEAD --name-only` and `git ls-files --others --exclude-standard --full-name`. The reviewed set is `git diff --name-only <merge-base>...<head>` on a `pr` object and `git ls-files --full-name --error-unmatch -- <paths>` on a `paths` object. Run every command at the effective root; `--full-name` keeps both listings root-relative. On the PR form, skip this check. Setup populated the PR-form worktree from the reviewed head, and `./references/workflow/pr-checkout.md` § *PR checkout* allows no working-tree read there.
 

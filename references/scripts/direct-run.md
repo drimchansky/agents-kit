@@ -6,7 +6,7 @@ node <kit-root>/scripts/direct-run.ts [--worker-node-env] [--run-id-file <absolu
 
 Run one check outside the queue, without a receipt. Pass arguments separately and shell syntax through an explicit script. Repeat `--log` for progress files.
 
-Use the [managed launch](../workflow/delegated-waiting.md#managed-background-checks) to isolate launcher startup. `--worker-node-env` reads `NODE_OPTIONS` on descriptor 3 and `NODE_V8_COVERAGE` on 4. For each exported variable send `=` and its exact value, even if empty. Always append one newline per descriptor.
+Use the [managed launch](../workflow/shell-waiting.md#managed-background-checks) to isolate launcher startup. `--worker-node-env` reads `NODE_OPTIONS` on descriptor 3 and `NODE_V8_COVERAGE` on 4. For each exported variable send `=` and its exact value, even if empty. Always append one newline per descriptor.
 
 Use a fresh absolute `--run-id-file` path in private scratch you own. The launcher creates it exclusively (0600) and writes one UUID per spawn attempt, original first. A failed write blocks that attempt. For [invocation-gate recovery](#invocation-gate-recovery) it also creates `<path>.groups` that way, with one `<pid> <group> <start>` line per worker. A failed group record only warns. After collection remove only the files this launch created.
 

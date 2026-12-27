@@ -19,7 +19,7 @@ const heavy = script("../scripts/heavy-run.ts");
 const queueLauncher = readFileSync(script("../scripts/heavy-launch.sh"), "utf8");
 const kitRoot = dirname(dirname(direct));
 const heavyGuide = readFileSync(script("../references/workflow/heavy-runs.md"), "utf8");
-const directGuide = readFileSync(script("../references/workflow/delegated-waiting.md"), "utf8");
+const directGuide = readFileSync(script("../references/workflow/shell-waiting.md"), "utf8");
 function recipe(guide: string, marker: string) {
   const block = [...guide.matchAll(/^\x60{3}sh\n([\s\S]*?)^\x60{3}$/gm)].find(match => match[1].includes(marker));
   assert.ok(block, marker);

@@ -96,11 +96,36 @@ After a green gate with no outstanding attempt, apply **Active Git operations** 
 
 Capture the shared working tree immediately before each `commit` invocation and compare it again on return, even on failure. Include tracked and untracked work products, their presence, type, bytes or link targets, and full permissions.
 
-Run `skills/commit/SKILL.md` in ordinary mode over that staged set. Supply the approved index digest and the inputs its § *Process* step 1's **Caller check before invocation** names: the staged-set digest, a description of the staged changes and the shared paths. At the commit that finishes implementation, final or checkpoint, also name the once-per-run suites due there. A checkpoint commit followed by a step-by-step pause or a **Blocked** stop names none. Also supply the saved attempt for `commit` §4's **Task commit** block and **Task guard**. Pass the why of the bounded steps from their plan entries, which also serves as that description. Pass this run's green boundary manifest path and id only when eligible for commit reuse. When permissions preclude reuse, require `commit` to check an isolated copy built from staged bytes and Git modes. Failed or unavailable checks block the commit. The task implementation request supplies the explicit permission its authorization provisions require. Never pass `--amend`.
+Run `skills/commit/SKILL.md` in ordinary mode over that staged set. Supply the approved index digest and the inputs its § *Process* step 1's **Caller check before invocation** names: the staged-set digest, a description of the staged changes and the shared paths. At the commit that finishes implementation, final or checkpoint, also name the once-per-run suites due there. A checkpoint commit followed by a step-by-step pause or a **Blocked** stop names none. Also supply the saved attempt for **Task commit** and **Task guard** below. Pass the why of the bounded steps from their plan entries, which also serves as that description. Pass this run's green boundary manifest path and id only when eligible for commit reuse. When permissions preclude reuse, require `commit` to check an isolated copy built from staged bytes and Git modes. Failed or unavailable checks block the commit. The task implementation request supplies the explicit permission its authorization provisions require. Never pass `--amend`.
 
-**Attempt evidence.** Require exclusive coordinator access, including on resume. Give the guarded command and any signing hand-over separate fresh `<call>` subdirectories inside the attempt directory for `commit` §4's **Task commit** block. Keep each `<call>`'s `commit.pid`, `commit.fence`, `commit.status`, `commit.stdout`, and `commit.stderr` through confirmed atomic settlement, including across hand-over and failed rechecks. Exclude them from message and check-log cleanup.
+**Attempt evidence.** Require exclusive coordinator access, including on resume. Give the guarded command and any signing hand-over separate fresh `<call>` subdirectories inside the attempt directory for the **Task commit** block. Keep each `<call>`'s `commit.pid`, `commit.fence`, `commit.status`, `commit.stdout`, and `commit.stderr` through confirmed atomic settlement, including across hand-over and failed rechecks. Exclude them from message and check-log cleanup.
 
 **Task guard.** Generate a self-contained check against the saved values. Repeat **Active Git operations** inside the guard and exit nonzero on any active operation. Include **Intent-to-add**. Match the absolute Git directory and `git write-tree` output. Match the approved index digest, recomputed at the root. Match the full `git symbolic-ref -q HEAD` ref, requiring exit 1 for saved detached HEAD. Match `git rev-parse --verify HEAD` to the saved tip. For a saved unborn branch, require the matching attached ref instead. Require `git for-each-ref --format='%(refname)' <ref>` on that ref to exit 0 and print nothing. Explicitly exit nonzero on any missing evidence, read error or mismatch.
+
+**Task commit.** Replace the entire `git commit` line of `commit` §4's form with this block. Expand **Task guard** in it. Safely encode the saved values and the absolute `<call>` path. Keep `exec git commit` as the subshell's last command, so `commit.pid` names the committing process.
+
+```
+commit_status=0
+(
+    sh -c 'printf "%s\n" "$PPID" && LC_ALL=C TZ=UTC0 ps -o lstart= -p "$PPID"' > "<call>/commit.pid.tmp" &&
+        mv "<call>/commit.pid.tmp" "<call>/commit.pid" || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+    test ! -e "<call>/commit.fence" || { echo 'COMMIT-STOP task target unverified'; exit 1; }
+    ( <task guard> ) || { echo 'COMMIT-STOP task target unverified'; exit 1; }
+    : > "<call>/commit.stdout" && : > "<call>/commit.stderr" || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+    exec git commit -F "<file>" >> "<call>/commit.stdout" 2>> "<call>/commit.stderr"
+) || commit_status=$?
+test -e "<call>/commit.stderr" || exit 1
+printf '%s\n' "$commit_status" > "<call>/commit.tmp" &&
+    mv "<call>/commit.tmp" "<call>/commit.status" || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+cat "<call>/commit.stdout" && cat "<call>/commit.stderr" >&2 || { echo 'COMMIT-STOP task evidence unavailable'; exit 1; }
+if test "$commit_status" -ne 0; then
+    echo 'COMMIT-STOP commit failed'
+    echo "HEAD $(git rev-parse -q --verify HEAD)"
+    echo "branch $(git symbolic-ref --short -q HEAD)"
+    echo "digest $(git diff --cached | git hash-object --stdin)"
+    exit "$commit_status"
+fi
+```
 
 Require `commit`'s snapshot to match the saved attempt before proceeding. Read its report and command output for the landed SHA, tree comparison, message and files. Before issuing a signing hand-over, record it as below. Keep the attempt directory and hand-over output directory open and stop until resume. Otherwise apply **Reconcile an attempt** even after command failure or a missing report. A failed or uncertain attempt blocks later steps and acceptance. Never amend, push or open a PR.
 

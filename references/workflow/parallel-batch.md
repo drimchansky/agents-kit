@@ -8,7 +8,7 @@ Intake: `./executor-coordinator.md` § *Write-mode routing*. The open-leg rule b
 
 **Prepare.** Capture one **batch baseline** manifest from the shared tree before creating worktrees. Use that same manifest for every unit's check/apply. Preserve presence, type, mode and bytes or link target for every declared shared path and generator output. Never follow symlinks during capture, seeding or shared-path incorporation, including in parent directories.
 
-For `implement` and `fix-findings`, first create one fresh owner-only **batch directory** under `~/.local/state/agents-kit/<consumer>/batches/`. `fix-findings` names and records it under `./fix-findings-recovery.md` § *Choice history*. Keep the batch baseline manifest there, and each unit's gate 2 evidence in its own subdirectory. Store captured symlink targets as text, not as links.
+For `implement` and `fix-findings`, first create one fresh owner-only **batch directory** under `~/.local/state/agents-kit/<consumer>/batches/`. `fix-findings` names and records it under `./fix-findings-history.md` § *Choice history*. Keep the batch baseline manifest there, and each unit's gate 2 evidence in its own subdirectory. Store captured symlink targets as text, not as links.
 
 Create a linked detached Git worktree per eligible unit (`git worktree add --detach`). Mirror staged, unstaged and untracked work, including deletions and renames. Outside Git, use a plain scratch copy instead. In either case, copy every measured regular file's full baseline permissions (`0o7777` mask). Include Git-clean files and declared shared paths. Executors cannot create, switch, or seed worktrees.
 

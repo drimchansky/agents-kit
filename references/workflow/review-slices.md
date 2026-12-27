@@ -31,7 +31,7 @@ Number each slice and give it a short concern name. Build the whole change map f
 
 ## Launch failure
 
-When the launch stops for a `./reviewer-session.md` § *Degrade rule* reason other than `reviewer failed`, before any slice reviewer runs, drop the slices. Run the host's unsliced inline pass and record that reason on its `Review pass: inline (<reason>)` form. The sections below then do not apply.
+When the launch stops for a `./reviewer-session.md` § *Degrade rule* reason other than `reviewer failed`, before any slice reviewer runs, drop the slices. Run the unsliced pass under `./review-fallbacks.md` § *Inline fallback* and record that reason on its `Review pass: inline (<reason>)` form. The sections below then do not apply.
 
 ## Intake and recovery
 
@@ -42,7 +42,7 @@ Record every unavailable reviewer at intake with its reviewer number, slice, pas
 Check coverage for every slice before recovering any:
 
 - Keep each slice with at least one usable return. Drop its unavailable reviewers without repeating their work.
-- If any uncovered slice has a safety-blocked reviewer, stop the whole review with **Blocked output**. Print no findings or Reviewed provenance.
+- If any uncovered slice has a safety-blocked reviewer, stop the whole review under `./review-fallbacks.md` § *Blocked output*. Print no findings or Reviewed provenance.
 - Recover each remaining uncovered slice inline only when all its failures were ordinary. Apply the slice packet's reading and safety rules to its assigned files and whole-tree dependencies. Supply its findings and change map.
 
 Recovery runs no verification scripts. Apply the reviewer 1 verification rule in `./reviewer-fleet.md` § *Intake and verification* once for the whole object.
@@ -61,7 +61,7 @@ Choose the line from the slice coverage recorded at intake:
 
 - With at least one usable delegated return and all slices covered: `Review pass: delegated (<model> ×<completed>; <S> slices; completed <completed>/<requested>; …)`. Use the installed adapter's resolved model.
 - With all slices recovered inline after their launched reviewers failed: `Review pass: inline (reviewer failed; <S> slices; completed 0/<requested>; …)`. Attribute the review to the session model on `Reviewed`, without a multiplier.
-- On a terminal safety block: `Review pass: blocked (<S> slices; completed <completed>/<requested>; …)`. Count usable returns from the other slices. End the line after the drops and follow the host's **Blocked output** rule.
+- On a terminal safety block: `Review pass: blocked (<S> slices; completed <completed>/<requested>; …)`. Count usable returns from the other slices. End the line after the drops and follow `./review-fallbacks.md` § *Blocked output*.
 
 In place of the ellipsis, list every `reviewer <i> (slice <s>) dropped (<reason>)` in reviewer order. On a usable review, follow the drops with `slice <s> inline (reviewer failed)` for each recovery, then the whole object's `scripts:` record from `./reviewer-fleet.md` § *Scripts on the Review pass line*. Separate entries with `; `. Use only the entries that apply.
 
