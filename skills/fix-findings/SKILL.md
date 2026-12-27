@@ -112,7 +112,7 @@ For selected actionable `Pre-existing` findings (`./references/engineering/revie
 
 Open each fix question with the finding's locator and any supplied severity, `Pre-existing` label, and verdict. State in plain words what the work product does now, what goes wrong, and when. Show each viable option's change and material trade-offs without drafting edits. A user decision picks one shown option, or skips, defers, or rejects the finding. A general go-ahead that names no option picks none, unless the question showed only one option.
 
-In AFK mode (`/set-afk-mode`), apply its local choice rule to remaining default questions except rejections and third fixes of the same mechanism. Under `-a` or AFK, hold findings with open choices and their known dependents and schedule independent fixes subject to § *Content baseline and immediate outcomes*. Otherwise wait for explicit answers to every remaining initial question before any fix edit (including Auto), executor launch, staging, or commit.
+In AFK mode (`/set-afk-mode`), apply its local choice rule to remaining default fix-option questions except third fixes of the same mechanism. Under `-a` or AFK, hold findings with open choices and their known dependents and schedule independent fixes subject to § *Content baseline and immediate outcomes*. Otherwise wait for explicit answers to every remaining initial question before any fix edit (deliberately including Auto), executor launch, staging, or commit.
 
 Keep an unchanged pick within its agreed boundaries. When new evidence materially changes a consequential choice or exceeds those boundaries, first follow `./references/workflow/fix-findings-recovery.md` § *Approved decisions and changed evidence*. <!-- cold -->
 

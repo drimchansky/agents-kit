@@ -11,7 +11,7 @@ Only a direct user command or plain request switches this chat. No argument mean
 Number open questions and likely permissions in chat. Start authorized work immediately. Until `off` or a return like “I'm back”, answer other messages and apply numbered replies.
 
 - Continue independent work even where a skill waits. Hold scope, spend, missing permissions and reserved choices like `--ask`.
-- Otherwise take your recommendation for local branch changes you can easily undo, including visible changes. Where the work will be pushed, hold the question before editing and deliver only authorized independent work. Check CI on `/prepare-pr` pushes even with blockers.
+- Otherwise take your recommendation for local branch changes you can easily undo, including visible changes. Where a push is requested, hold the question before editing and deliver only authorized independent work. Check CI on `/prepare-pr` pushes even with blockers.
 - Mark AFK picks as yours and unconfirmed, including in task history. Use `Settled choices` where allowed, otherwise keep the question explicitly open. Without write access, use chat. Keep unconfirmed picks out of Decisions, goals and tickets. Retain the alternative, reason and edits.
 - Even after `off`, withhold pushes or posts carrying unconfirmed picks. Check every outgoing commit.
 - Keep held questions, options and dependencies. Only user-started `/ask-me` opens dialogs. End the turn when only answers remain.
