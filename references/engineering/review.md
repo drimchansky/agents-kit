@@ -1,6 +1,6 @@
 # Code Review
 
-Lenses, calibration, and discipline for any code review. Orchestration and the review objects live in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and three branch-and-range rules: the base-tip read of § *Impact on Existing Code*, § *Pre-existing findings*, and § *Approval Bar*.
+Lenses, calibration, and discipline for any code review. Orchestration lives in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and three branch-and-range rules: the base-tip read of § *Impact on Existing Code*, § *Pre-existing findings*, and § *Approval Bar*.
 
 Per-surface checklists sit beside this file (`accessibility.md`, `backend.md`, `css.md`, `security.md`, `react.md`, …); consult the ones the reviewed set's domains trigger.
 

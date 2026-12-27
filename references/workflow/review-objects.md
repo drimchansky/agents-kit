@@ -26,7 +26,7 @@ A range is `<a>..<b>` or `<a>...<b>`, or a single rev standing for `<rev>..HEAD`
 
 **Resolve `b` to a SHA here, once** (`git rev-parse --verify <b>^{commit}`) and use that SHA everywhere `b` is recorded or compared. That merge-base is the base, so **Determine base branch** does not run.
 
-In **Gather context**, when `b` is the current branch's HEAD, run the no-argument object's PR lookup. With any other `b`, find the PR whose head is that SHA per `./pr-lookup.md`, naming `isCrossRepository` among its fields. `review-code` is its **no-stop consumer**: no match, no `gh`, or no remote means no PR context. Then read fork status at that SHA per `./pr-lookup.md` § *Fork status at a head SHA*. That read supplies no PR context.
+In **Gather context**, when `b` is the current branch's HEAD, run the no-argument object's PR lookup (`../../skills/review-code/SKILL.md` § *Setup*). With any other `b`, find the PR whose head is that SHA per `./pr-lookup.md`, naming `isCrossRepository` among its fields. `review-code` is its **no-stop consumer**: no match, no `gh`, or no remote means no PR context. Then read fork status at that SHA per `./pr-lookup.md` § *Fork status at a head SHA*.
 
 ## Path set
 

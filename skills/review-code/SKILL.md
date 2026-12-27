@@ -82,7 +82,7 @@ Above 3,000 raw additions plus deletions, apply `./references/workflow/review-sl
 ## Review pass
 
 **Launch.** Unless the user explicitly asked for an in-session pass, launch the native `reviewer` adapter under `./references/workflow/reviewer-session.md` § *The launch*. For a sliced review, prepare all S × N packets before dispatch.
-When the user asked for one or no reviewer can launch, follow `./references/workflow/review-fallbacks.md` § *Inline fallback* before any in-session review work. <!-- cold -->
+Before any in-session pass, follow `./references/workflow/review-fallbacks.md` § *Inline fallback*. <!-- cold -->
 
 The session puts in each packet the items below, in the form `./references/workflow/reviewer-contract.md` § *Launch packet* gives, which also numbers sliced reviewers:
 

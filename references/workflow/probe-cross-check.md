@@ -31,7 +31,7 @@ Only `review-code -x` follows this section, whether run alone or by a composite.
 
 **Launch before the review pass.** Launch no probe when a Setup PR lookup returns a PR reading `isCrossRepository` true in any state (`../engineering/review.md` § *Verification Scripts*), and record the outcome as `Cross-check: skipped (fork PR)`. Otherwise launch at the first point the object allows:
 
-- On the PR form, after the fork-status read in **Resolve the PR**; on a path set, as soon as the object is resolved.
+- On the PR form and a path set, as soon as the object is resolved.
 - On the no-argument object and a range, once **Gather context** finishes its PR lookups and fork-status reads.
 - With `-i`, only once **Resolve the delta base** finishes.
 
