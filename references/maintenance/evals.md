@@ -15,16 +15,17 @@ ReviewBench setup, 25 pull requests, one review each:
 | 5    | `review-code` on Claude Code | Opus 5.6 at high      | `971c9598` | 44%                 | 58%                     | 89%                   | 22.3            | $2.94       | 5   |
 | 6    | `review-code` on Codex       | GPT-6.2 Sol at xhigh  | `7f7a653b` | 37%                 | 55%                     | 87%                   | 14.9            | 4.3M tokens | 10  |
 | 7    | `review-code` on Codex       | GPT-6.2 Sol at xhigh  | `971c9598` | 36%                 | 50%                     | 87%                   | 15.0            | 3.5M tokens | 4   |
-| 8    | `review-code` on Codex       | GPT-6.2 Sol at xhigh  | `971c9598` | 36%                 | 50%                     | 84%                   | 15.9            | 3.7M tokens | 7   |
-| 9    | `review-code` on Codex       | GPT-6.3 Astra at high | `971c9598` | 35%                 | 48%                     | 86%                   | 17.4            | 2.5M tokens | 8   |
-| 10   | `review-code` on Codex       | GPT-6.2 Sol at xhigh  | `bd9d8bab` | 33%                 | 47%                     | 87%                   | 14.4            | 4.0M tokens | 12  |
-| 11   | Claude Code's `/code-review` | Opus 5.6 at xhigh     | none       | 32%                 | 50%                     | 92%                   | 11.6            | $2.07       | 2   |
+| 8    | `review-code` on Codex       | GPT-6.2 Sol at xhigh  | `bd9d8bab` | 36%                 | 52%                     | 86%                   | 15.7            | 4.5M tokens | 13  |
+| 9    | `review-code` on Codex       | GPT-6.2 Sol at xhigh  | `971c9598` | 36%                 | 50%                     | 84%                   | 15.9            | 3.7M tokens | 7   |
+| 10   | `review-code` on Codex       | GPT-6.3 Astra at high | `971c9598` | 35%                 | 48%                     | 86%                   | 17.4            | 2.5M tokens | 8   |
+| 11   | `review-code` on Codex       | GPT-6.2 Sol at xhigh  | `bd9d8bab` | 33%                 | 47%                     | 87%                   | 14.4            | 4.0M tokens | 12  |
+| 12   | Claude Code's `/code-review` | Opus 5.6 at xhigh     | none       | 32%                 | 50%                     | 92%                   | 11.6            | $2.07       | 2   |
 
-- **Opus 5.6 on Claude Code beats both GPT models on Codex** by more than chance in real problems found, in every pairing of ranks 1 to 5 with ranks 6 to 10.
-- **The shorter `review-code` of PR #161 is level with the version before it on Claude Code**, and open on Codex. There it is 4.1 points behind, which can be chance, and 8.6 on high or medium severity. Run 12 says why that second gap proves little.
+- **Opus 5.6 on Claude Code beats both GPT models on Codex** by more than chance in real problems found, in every pairing of ranks 1 to 5 with ranks 6 to 11.
+- **The shorter `review-code` of PR #161 shows no loss beyond chance.** On Claude Code it is level with the version before it. On Codex its first run was 8.6 points behind on high or medium severity, but its second run scored like the earlier Codex runs. A loss of a few points on Codex stays possible, because the version before it has only one run there.
 - **Opus at high against xhigh is open.** High is 2.6 points behind run 6, which can be chance, and 7.0 behind run 3, whose findings were converted differently. It costs about a quarter less.
 - **GPT-6.3 Astra at high and GPT-6.2 Sol at xhigh are level.** Astra uses about a third fewer tokens.
-- **The same kit, model and effort do not score the same twice.** Runs 3 and 6 differ by 4.4 points, less than 2 of them from a different conversion of the findings. Runs 4 and 7 differ by 0.3.
+- **The same kit, model and effort do not score the same twice.** Runs 3 and 6 differ by 4.4 points, less than 2 of them from a different conversion of the findings. Runs 4 and 7 differ by 0.3. Runs 12 and 13 differ by 2.6, and by 4.9 on high or medium severity.
 
 ## Repeat an eval
 
@@ -56,15 +57,15 @@ The judge matches a finding only with known problems in the file it names. A rev
 
 ### Changes to the scripts
 
-Runs 5 to 12 needed these changes to `scripts/review-bench.ts` from `98938df9`, except where an item names its runs or says that no run has tried it. The kit and its installed copy stay untouched.
+Runs 5 to 13 needed these changes to `scripts/review-bench.ts` from `98938df9`, except where an item names its runs or says that no run has tried it. The kit and its installed copy stay untouched.
 
 - **Model, effort and name:** `readPins` returns the asked model and effort, and the result set's name gets a suffix. Without the suffix, a second run on the same kit commit finds the first run's results and starts nothing.
 - **Opus version:** on Claude Code, `readPins` returns the full model ID of the run you compare with, such as `claude-opus-5-6`, even when only the kit commit changes. The alias `opus` moves to each new Opus version, and the script accepts any of them. With the full ID, the reviewers follow the session's version and the script rejects any other. Runs 9 and 11 used it.
 - **Reviewer on Claude Code:** another effort or Opus version needs nothing more. `CLAUDE_CODE_EFFORT_LEVEL`, which the script sets, overrides the effort that the reviewer agent pins. For another model family, add `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` to the environment that `claudeLaunch` returns. Without it, the reviewers stay on Opus and no review counts. No run has tried it, so review one pull request with `--pr` first.
 - **Reviewer on Codex:** `--model` changes only the session. Pass `-c agents.reviewer.config_file="<file>"` with a copy of `agents/reviewer.toml` that names the other model and effort.
 - **Blocked paths on Codex:** block each private entry of `~/.codex` by name, not the whole folder. Codex tells the model which paths are blocked but not which folders inside them are allowed, so Astra often refused to open the kit's own files.
-- **This log:** `setup.ts` installs it with the rest of `references/`, so a review could read earlier results. Add every copy of `references/maintenance` to `privatePaths`: under `~/.claude`, `~/.codex` and `~/.local/share/agents-kit`, in the kit checkout, in each of its worktrees and in the clone. Runs 9 to 12 did. With the same launch settings, a test session on each host could not open the log and could open the rest of `references/`.
-- **Session logs:** the script deletes Claude Code's session logs after each review. To count which kit files a review opened, copy them into the review's folder first. Runs 9 to 12 did this on both hosts.
+- **This log:** `setup.ts` installs it with the rest of `references/`, so a review could read earlier results. Add every copy of `references/maintenance` to `privatePaths`: under `~/.claude`, `~/.codex` and `~/.local/share/agents-kit`, in the kit checkout, in each of its worktrees and in the clone. Runs 9 to 13 did. With the same launch settings, a test session on each host could not open the log and could open the rest of `references/`.
+- **Session logs:** the script deletes Claude Code's session logs after each review. To count which kit files a review opened, copy them into the review's folder first. Runs 9 to 13 did this.
 - **File paths:** the judge matches a finding only with known problems in the same file. Read `a.ts:4,9` and `a.ts:4, b.ts:7` as the first file they name.
 
 After `judge`, set the severity of findings that a review lists in a table, or as numbered titles, from the heading above them. The script leaves them without one, which lowers only the Critical and Major score. Add each finding that a `check:` line reports as dropped, and judge that review again.
@@ -86,7 +87,26 @@ After `judge`, set the severity of findings that a review lists in a table, or a
 
 ## Runs
 
-Runs 9 to 12 were made together to compare `review-code` before and after PR #161, which moves its rarely needed rules into files that a review opens on demand. Runs 5 to 8 were made together to compare models and efforts on one kit commit.
+Runs 9 to 12 were made together to compare `review-code` before and after PR #161, which moves its rarely needed rules into files that a review opens on demand. Run 13 repeats run 12, to see whether its gap was chance. Runs 5 to 8 were made together to compare models and efforts on one kit commit.
+
+### Run 13: `review-code` on Codex after PR #161, second run, 2026-12-27
+
+- **Kit commit:** `bd9d8babd7e4c58e358acc43e67c8ea78fc1bbd0`, the same as run 12
+- **Host and reviewer:** Codex 0.180.0, `gpt-6.2-sol` at xhigh
+- **Iterations:** 1 per pull request; 25 of 25 counted at the first try
+- **Results:** 123 of 342 real problems (36%), 16 of 35 high (46%), 84 of 163 high or medium (52%), 337 of 392 findings valid (86%). Critical and Major findings alone: 97 of 342 (28%) and 76 of 163 (47%).
+- **Against run 12, the same setup:** 2.6 points ahead (interval -0.9 to 6.3) and 4.9 on high or medium (-2.7 to 11.9), both possibly chance
+- **Against run 10, the version before:** 1.5 points behind (-6.3 to 2.2) and 3.7 on high or medium (-12.8 to 2.8), both possibly chance. Without `PaulStSmith/figlet-comment-generator`: level (-3.2 to 2.9) and 0.6 behind (-6.2 to 4.0).
+- **Against run 4:** 0.3 points behind (-3.3 to 2.7) and 1.2 ahead on high or medium (-4.4 to 6.3), both possibly chance
+- **Against run 7:** level (-3.6 to 3.3) and 1.2 ahead on high or medium (-3.8 to 5.5), both possibly chance
+- **Runs 12 and 13 averaged, against run 10:** 2.8 points behind (-7.7 to 1.1) and 6.1 on high or medium (-14.9 to 0.3), both possibly chance. Without that pull request: 1.4 (-5.0 to 1.9) and 3.2 (-8.3 to 1.3).
+- **Runs 12 and 13 averaged, against runs 4 and 7 averaged:** 1.5 points behind (-4.5 to 1.4) and 1.2 on high or medium (-4.5 to 2.3), both possibly chance
+- **What this shows:** the gap of run 12 looks like chance. A repeat of the same version moved by more than half of it, and landed on the scores of runs 4 and 7. A real loss of a few points is not ruled out, because the version before has only run 10.
+- **Moved rules:** all 25 reviews opened the range rules in `review-objects.md` before they launched a reviewer. Six also opened `review-fallbacks.md`, which none of them needed. The session loaded about 8% less kit text than in run 10.
+- **Cost:** 111.6M tokens, 105.2M of them cached, 12% more than run 12 and 5% more than run 10. Weekly usage went from 33% to 43%, which includes another Codex session. Judging cost $41.33 at API prices.
+- **Time:** about 55 minutes of reviewing, 209 minutes summed over the reviews and 17.3 for the longest; about 60 minutes of judging
+- **Differences from the setup:** other sessions used the machine, one of them on Codex for part of the run. The reviews took 10% longer than in run 12.
+- **Saved as:** `codex-bd9d8babd7e4-sol-xhigh-2`
 
 ### Run 12: `review-code` on Codex after PR #161, 2026-12-27
 
@@ -95,7 +115,7 @@ Runs 9 to 12 were made together to compare `review-code` before and after PR #16
 - **Iterations:** 1 per pull request; 25 of 25 counted at the first try
 - **Results:** 114 of 342 real problems (33%), 15 of 35 high (43%), 76 of 163 high or medium (47%), 312 of 360 findings valid (87%). Critical and Major findings alone: 94 of 342 (27%) and 71 of 163 (44%).
 - **Against run 10, the version before:** 4.1 points behind (interval -9.8 to 0.8), possibly chance, and 8.6 on high or medium (-18.0 to -0.4)
-- **What the second gap rests on:** 5 of its 14 problems are one defect in `PaulStSmith/figlet-comment-generator`. Both runs found it, but run 10 wrote a finding per file and this run wrote one for all six. Without that pull request the gap is 5.8 points (-12.9 to 1.4), possibly chance. Run 10 also has the best high or medium score of the Codex runs. The text that reviewers read differs only in pointers to moved sections. One run per version cannot rule out a real loss of a few points.
+- **What the second gap rests on:** mostly on run 10. 5 of the 14 problems are one defect in `PaulStSmith/figlet-comment-generator` that both runs found. Run 10 wrote a finding for each of the six files, while this run, like runs 4, 7 and 13, wrote one for all of them. Without that pull request the gap is 5.8 points (-12.9 to 1.4), possibly chance. The text that reviewers read differs only in pointers to moved sections. Run 13 repeats this run and does not show the gap.
 - **Against run 4:** 2.9 points behind (-7.1 to 1.2) and 3.7 on high or medium (-9.1 to 2.9), both possibly chance
 - **Against run 7:** 2.6 points behind (-6.8 to 1.5) and 3.7 on high or medium (-9.2 to 2.1), both possibly chance
 - **Against run 11:** 13.5 points behind (8.4 to 18.5) and 16.0 on high or medium (8.2 to 23.5), both more than chance
@@ -315,34 +335,34 @@ Real problems found, with high and medium severity in brackets, and valid findin
 | vanyastaff/nebula#224                      | 5 (2)       | 28 of 31    | 5 (2)       | 32 of 36    | 4 (1)       | 14 of 20    | 4 (1)       | 26 of 29    |
 | wirechat/wirechat#183                      | 6 (4)       | 18 of 18    | 9 (4)       | 26 of 26    | 4 (3)       | 12 of 13    | 3 (2)       | 12 of 16    |
 
-| Pull request                               | Run 9 found | Run 9 valid | Run 10 found | Run 10 valid | Run 11 found | Run 11 valid | Run 12 found | Run 12 valid |
-| ------------------------------------------ | ----------- | ----------- | ------------ | ------------ | ------------ | ------------ | ------------ | ------------ |
-| AA-Factory/aafactory-prototype#17          | 3 (3)       | 9 of 11     | 4 (3)        | 7 of 8       | 6 (5)        | 9 of 11      | 4 (3)        | 6 of 12      |
-| allan-mobley-jr/gimmes#468                 | 3 (2)       | 8 of 9      | 2 (1)        | 3 of 5       | 4 (1)        | 8 of 10      | 3 (1)        | 3 of 5       |
-| ardevd/jadx-collaboration#3                | 4 (3)       | 10 of 13    | 3 (2)        | 5 of 6       | 3 (2)        | 11 of 12     | 3 (2)        | 6 of 7       |
-| AY2526S2-CS2103T-W14-3/tp#152              | 5 (3)       | 22 of 24    | 5 (3)        | 9 of 12      | 4 (3)        | 19 of 20     | 5 (3)        | 9 of 10      |
-| brexhq/CrabTrap#15                         | 10 (4)      | 14 of 17    | 6 (4)        | 8 of 8       | 9 (4)        | 16 of 17     | 4 (2)        | 8 of 9       |
-| brianc/node-postgres#3650                  | 5 (3)       | 9 of 13     | 4 (3)        | 6 of 6       | 6 (3)        | 12 of 14     | 4 (3)        | 5 of 6       |
-| cmik/apilix#12                             | 14 (11)     | 62 of 63    | 11 (10)      | 35 of 35     | 16 (13)      | 68 of 73     | 8 (7)        | 34 of 34     |
-| DisciplinedSoftware/Codebase-Conversion#1  | 20 (12)     | 67 of 74    | 14 (10)      | 26 of 33     | 19 (11)      | 72 of 77     | 16 (12)      | 28 of 34     |
-| gagneurlab/PROTRIDER#10                    | 10 (7)      | 31 of 34    | 10 (5)       | 20 of 22     | 12 (8)       | 36 of 38     | 10 (5)       | 20 of 22     |
-| k1LoW/gh-copilot-review#9                  | 5 (3)       | 12 of 14    | 6 (4)        | 9 of 10      | 5 (3)        | 12 of 13     | 5 (3)        | 8 of 10      |
-| konturio/disaster-ninja-fe#1230            | 8 (6)       | 11 of 15    | 5 (5)        | 7 of 10      | 7 (6)        | 10 of 11     | 5 (4)        | 6 of 7       |
-| Marvell-Consulting/statswales-frontend#626 | 2 (2)       | 7 of 8      | 0 (0)        | 2 of 4       | 2 (2)        | 5 of 6       | 2 (2)        | 2 of 4       |
-| mheuss/chronicle#14                        | 5 (0)       | 31 of 32    | 3 (0)        | 11 of 12     | 1 (0)        | 20 of 21     | 2 (0)        | 9 of 11      |
-| NCATSTranslator/translator-ingests#336     | 8 (6)       | 19 of 21    | 7 (5)        | 11 of 11     | 9 (6)        | 18 of 19     | 6 (5)        | 11 of 12     |
-| PaulStSmith/figlet-comment-generator#32    | 2 (1)       | 17 of 20    | 6 (6)        | 12 of 17     | 2 (2)        | 16 of 21     | 1 (1)        | 9 of 15      |
-| PierreJanineh/TechDebtMCP#135              | 4 (2)       | 15 of 16    | 3 (1)        | 13 of 17     | 5 (2)        | 18 of 20     | 1 (0)        | 9 of 14      |
-| renedierking/LANdalf#88                    | 3 (2)       | 7 of 9      | 2 (2)        | 4 of 4       | 1 (1)        | 5 of 6       | 1 (1)        | 4 of 4       |
-| scotthamilton77/agents-config#1            | 3 (2)       | 11 of 15    | 1 (1)        | 7 of 11      | 2 (2)        | 13 of 16     | 2 (2)        | 8 of 10      |
-| scottlz0310/Mcp-Docker#29                  | 8 (6)       | 27 of 31    | 8 (7)        | 15 of 18     | 10 (8)       | 31 of 34     | 9 (7)        | 16 of 16     |
-| sdsykes/fastimage#165                      | 7 (2)       | 16 of 19    | 5 (2)        | 5 of 9       | 6 (2)        | 12 of 14     | 5 (2)        | 9 of 10      |
-| simnaut/emdash#2                           | 2 (1)       | 125 of 131  | 1 (0)        | 58 of 63     | 1 (0)        | 125 of 142   | 1 (0)        | 53 of 56     |
-| superhighfives/pika#200                    | 11 (7)      | 25 of 25    | 9 (6)        | 16 of 16     | 9 (5)        | 30 of 31     | 4 (3)        | 12 of 13     |
-| superyyrrzz/ForgeMap#106                   | 8 (6)       | 10 of 15    | 6 (6)        | 6 of 6       | 10 (7)       | 10 of 12     | 8 (5)        | 9 of 10      |
-| vanyastaff/nebula#224                      | 5 (2)       | 33 of 36    | 5 (2)        | 18 of 18     | 6 (2)        | 37 of 40     | 4 (2)        | 18 of 18     |
-| wirechat/wirechat#183                      | 6 (2)       | 23 of 25    | 2 (2)        | 11 of 12     | 5 (4)        | 21 of 22     | 1 (1)        | 10 of 11     |
+| Pull request                               | Run 9 found | Run 9 valid | Run 10 found | Run 10 valid | Run 11 found | Run 11 valid | Run 12 found | Run 12 valid | Run 13 found | Run 13 valid |
+| ------------------------------------------ | ----------- | ----------- | ------------ | ------------ | ------------ | ------------ | ------------ | ------------ | ------------ | ------------ |
+| AA-Factory/aafactory-prototype#17          | 3 (3)       | 9 of 11     | 4 (3)        | 7 of 8       | 6 (5)        | 9 of 11      | 4 (3)        | 6 of 12      | 5 (4)        | 9 of 14      |
+| allan-mobley-jr/gimmes#468                 | 3 (2)       | 8 of 9      | 2 (1)        | 3 of 5       | 4 (1)        | 8 of 10      | 3 (1)        | 3 of 5       | 2 (1)        | 3 of 6       |
+| ardevd/jadx-collaboration#3                | 4 (3)       | 10 of 13    | 3 (2)        | 5 of 6       | 3 (2)        | 11 of 12     | 3 (2)        | 6 of 7       | 3 (2)        | 7 of 7       |
+| AY2526S2-CS2103T-W14-3/tp#152              | 5 (3)       | 22 of 24    | 5 (3)        | 9 of 12      | 4 (3)        | 19 of 20     | 5 (3)        | 9 of 10      | 5 (3)        | 14 of 19     |
+| brexhq/CrabTrap#15                         | 10 (4)      | 14 of 17    | 6 (4)        | 8 of 8       | 9 (4)        | 16 of 17     | 4 (2)        | 8 of 9       | 4 (2)        | 10 of 10     |
+| brianc/node-postgres#3650                  | 5 (3)       | 9 of 13     | 4 (3)        | 6 of 6       | 6 (3)        | 12 of 14     | 4 (3)        | 5 of 6       | 4 (3)        | 6 of 7       |
+| cmik/apilix#12                             | 14 (11)     | 62 of 63    | 11 (10)      | 35 of 35     | 16 (13)      | 68 of 73     | 8 (7)        | 34 of 34     | 12 (11)      | 38 of 40     |
+| DisciplinedSoftware/Codebase-Conversion#1  | 20 (12)     | 67 of 74    | 14 (10)      | 26 of 33     | 19 (11)      | 72 of 77     | 16 (12)      | 28 of 34     | 15 (10)      | 34 of 37     |
+| gagneurlab/PROTRIDER#10                    | 10 (7)      | 31 of 34    | 10 (5)       | 20 of 22     | 12 (8)       | 36 of 38     | 10 (5)       | 20 of 22     | 10 (7)       | 26 of 27     |
+| k1LoW/gh-copilot-review#9                  | 5 (3)       | 12 of 14    | 6 (4)        | 9 of 10      | 5 (3)        | 12 of 13     | 5 (3)        | 8 of 10      | 5 (3)        | 7 of 9       |
+| konturio/disaster-ninja-fe#1230            | 8 (6)       | 11 of 15    | 5 (5)        | 7 of 10      | 7 (6)        | 10 of 11     | 5 (4)        | 6 of 7       | 5 (4)        | 7 of 8       |
+| Marvell-Consulting/statswales-frontend#626 | 2 (2)       | 7 of 8      | 0 (0)        | 2 of 4       | 2 (2)        | 5 of 6       | 2 (2)        | 2 of 4       | 0 (0)        | 1 of 2       |
+| mheuss/chronicle#14                        | 5 (0)       | 31 of 32    | 3 (0)        | 11 of 12     | 1 (0)        | 20 of 21     | 2 (0)        | 9 of 11      | 3 (0)        | 11 of 16     |
+| NCATSTranslator/translator-ingests#336     | 8 (6)       | 19 of 21    | 7 (5)        | 11 of 11     | 9 (6)        | 18 of 19     | 6 (5)        | 11 of 12     | 6 (5)        | 11 of 11     |
+| PaulStSmith/figlet-comment-generator#32    | 2 (1)       | 17 of 20    | 6 (6)        | 12 of 17     | 2 (2)        | 16 of 21     | 1 (1)        | 9 of 15      | 1 (1)        | 6 of 9       |
+| PierreJanineh/TechDebtMCP#135              | 4 (2)       | 15 of 16    | 3 (1)        | 13 of 17     | 5 (2)        | 18 of 20     | 1 (0)        | 9 of 14      | 1 (0)        | 9 of 12      |
+| renedierking/LANdalf#88                    | 3 (2)       | 7 of 9      | 2 (2)        | 4 of 4       | 1 (1)        | 5 of 6       | 1 (1)        | 4 of 4       | 2 (1)        | 4 of 6       |
+| scotthamilton77/agents-config#1            | 3 (2)       | 11 of 15    | 1 (1)        | 7 of 11      | 2 (2)        | 13 of 16     | 2 (2)        | 8 of 10      | 1 (1)        | 7 of 10      |
+| scottlz0310/Mcp-Docker#29                  | 8 (6)       | 27 of 31    | 8 (7)        | 15 of 18     | 10 (8)       | 31 of 34     | 9 (7)        | 16 of 16     | 9 (7)        | 13 of 17     |
+| sdsykes/fastimage#165                      | 7 (2)       | 16 of 19    | 5 (2)        | 5 of 9       | 6 (2)        | 12 of 14     | 5 (2)        | 9 of 10      | 5 (2)        | 5 of 6       |
+| simnaut/emdash#2                           | 2 (1)       | 125 of 131  | 1 (0)        | 58 of 63     | 1 (0)        | 125 of 142   | 1 (0)        | 53 of 56     | 1 (0)        | 61 of 68     |
+| superhighfives/pika#200                    | 11 (7)      | 25 of 25    | 9 (6)        | 16 of 16     | 9 (5)        | 30 of 31     | 4 (3)        | 12 of 13     | 7 (6)        | 13 of 14     |
+| superyyrrzz/ForgeMap#106                   | 8 (6)       | 10 of 15    | 6 (6)        | 6 of 6       | 10 (7)       | 10 of 12     | 8 (5)        | 9 of 10      | 8 (6)        | 7 of 8       |
+| vanyastaff/nebula#224                      | 5 (2)       | 33 of 36    | 5 (2)        | 18 of 18     | 6 (2)        | 37 of 40     | 4 (2)        | 18 of 18     | 5 (2)        | 17 of 17     |
+| wirechat/wirechat#183                      | 6 (2)       | 23 of 25    | 2 (2)        | 11 of 12     | 5 (4)        | 21 of 22     | 1 (1)        | 10 of 11     | 4 (3)        | 11 of 12     |
 
 ## Saved data
 
-The replies, findings and judgments are on the maintainer's machine, under `~/.local/state/agents-kit/review-bench/64281f31df0863f584544d481463d9efe14d8dfb/results/`. The changed scripts of runs 5 to 12 are in `harness/` next to `results/`, those of runs 9 to 12 in its folder `runs-9-to-12/`. The results quote the answer key, so no review may read them. If they are gone, this file still holds the scores, and a new run needs only the setup above. `compare` then cannot read the earlier run, so compute the gap and its interval from the counts per pull request. In each redraw, a run's score is its problems found divided by the known problems, each summed over the drawn pull requests.
+The replies, findings and judgments are on the maintainer's machine, under `~/.local/state/agents-kit/review-bench/64281f31df0863f584544d481463d9efe14d8dfb/results/`. The changed scripts of runs 5 to 13 are in `harness/` next to `results/`, those of runs 9 to 13 in its folder `runs-9-to-12/`. The results quote the answer key, so no review may read them. If they are gone, this file still holds the scores, and a new run needs only the setup above. `compare` then cannot read the earlier run, so compute the gap and its interval from the counts per pull request. In each redraw, a run's score is its problems found divided by the known problems, each summed over the drawn pull requests.
