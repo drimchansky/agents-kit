@@ -91,7 +91,7 @@ The merge proofs below test a commit `<commit>`, written as a branch or a SHA. A
 
 - `git rev-list --count <target>..<branch>` prints `0`.
 - The Pointers entry for `<branch>` reads `` branch `<branch>` (base `<base>`) ``, with `<base>` other than `<default-branch>`. Each of `refs/heads/<base>` and `refs/remotes/origin/<base>` is a base ref when `git rev-parse --verify --quiet` on it exits 0. For at least one base ref `<base-ref>`, `git cherry <base-ref> <branch>` also exits 0 and prints no `+` lines. With no base ref, this condition does not hold.
-- The plan lists several `## PR slices`, and the last one's checkpoint has no landed commit.
+- The last of several PR slices has no landed commit.
 
 Before removing anything, preflight `git branch -d`'s containment from the main checkout: `git merge-base --is-ancestor <branch> <upstream, else HEAD>`. This differs from the merged predicate; a newly created task branch may have no upstream. If containment fails, refuse the entire cleanup and leave branch and worktree together.
 

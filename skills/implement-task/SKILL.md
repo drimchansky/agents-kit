@@ -145,7 +145,7 @@ Run the loop in `./references/workflow/execution-loop.md`: the five beats, the t
 
     Run the checkpoint assertions. Run a boundary after them only if this checkpoint commits work or joins a parallel batch. For authorized commits the coordinator then follows `./references/workflow/task-delivery.md` § *Checkpoint and final commits* on the shared tree. Finalize the checkpoint (§5) after any authorized attempt settles.
 
-    With several PRs in the plan's `## PR slices`, first apply `./references/workflow/pr-slices.md` § *Cutting and handing off*, and again in §9. <!-- cold -->
+    For several `## PR slices`, apply `./references/workflow/pr-slices.md` § *Cutting and handing off* here and in §9. <!-- cold -->
 
     Then take **Pause or continue** above.
 
