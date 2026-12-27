@@ -100,7 +100,7 @@ Before drafting that proposal, read `./references/workflow/fix-findings-recovery
 
 **Choice mode.** Apply the run's choice mode only to a finding's disposition, fix option, `Pre-existing` inclusion, or scope expansion. In every mode, direct the engine fallback question (`./references/workflow/executor-routing.md` § *External launches and recovery*) and `commit`'s guard question to the user.
 
-- **Default:** take a recommended Ask fix only within the reviewed files. Trace its `Confirmed` verdict to a verify composite or `/verify-issue` in this session. Require a current match for both the finding and the reviewed object. A supplied label cannot establish verification, even when the anchor matches. Ask every other choice.
+- **Default:** take a recommended Ask fix only within the reviewed files. Trace its `Confirmed` verdict to a verify composite or `/verify-issue` in this session. Require a current match for both the finding and the reviewed object. A supplied label cannot establish verification, even when the anchor matches. In AFK mode (`/set-afk-mode`), also apply its local choice rule to other fix options, except third fixes of the same mechanism. Ask every other choice.
 - **`--ask`:** ask every choice.
 - **`-a`:** take every recommendation, including a deferral, skip, rejection, inclusion answer, or expansion within the working-tree write limit. Without a recommendation, hold the finding under Awaiting decision. Ask only at close if eligible under `./references/workflow/asking-questions.md` § *Closing questions*. Record any answer for a follow-up `/fix-findings` without applying it this run. <!-- cold -->
 
@@ -112,7 +112,7 @@ For selected actionable `Pre-existing` findings (`./references/engineering/revie
 
 Open each fix question with the finding's locator and any supplied severity, `Pre-existing` label, and verdict. State in plain words what the work product does now, what goes wrong, and when. Show each viable option's change and material trade-offs without drafting edits. A user decision picks one shown option, or skips, defers, or rejects the finding. A general go-ahead that names no option picks none, unless the question showed only one option.
 
-In AFK mode (`/set-afk-mode`), apply its local choice rule to remaining default fix-option questions except third fixes of the same mechanism. Under `-a` or AFK, hold findings with open choices and their known dependents and schedule independent fixes subject to § *Content baseline and immediate outcomes*. Otherwise wait for explicit answers to every remaining initial question before any fix edit (deliberately including Auto), executor launch, staging, or commit.
+Under `-a` or AFK, hold findings with open choices and their known dependents and schedule independent fixes subject to § *Content baseline and immediate outcomes*. Otherwise wait for explicit answers to every remaining initial question before any fix edit (deliberately including Auto), executor launch, staging, or commit.
 
 Keep an unchanged pick within its agreed boundaries. When new evidence materially changes a consequential choice or exceeds those boundaries, first follow `./references/workflow/fix-findings-recovery.md` § *Approved decisions and changed evidence*. <!-- cold -->
 
