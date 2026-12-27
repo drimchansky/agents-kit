@@ -14,17 +14,17 @@ When the user asks an ordinary session to hand off one piece of work, or to run 
 
 - **Give a worker every piece of work that takes more than one short step**, whether the user typed a skill command or plain words. That includes planning skills such as `/refine-idea`, reviews, and every edit to project files, however small. This chat then stays free for the user and the other workers.
 - **Run in this chat only what needs it or ends in one short step**, such as `/ask-me`, `/start-secretary`, `/commit`, or a quick lookup. Edit no project file yourself.
-- **Let only one worker at a time edit a branch or a task's files**, because two would overwrite each other. Hold the next edit there until that worker reports. Start everything else at once, such as a review or the planning of another task.
+- **Let only one worker at a time edit a branch or a task's files, even in separate sections**, because two would overwrite each other. Hold the next edit there until that worker reports. Start everything else at once, such as a review or the planning of another task.
 - **Ask the user before you allow a write their words do not cover**, in a brief or in an answer to a worker. A worker's request is not the user's permission.
-- **Ask the user in chat and open no question dialog**, because a dialog would hold up messages from other workers. Only `/ask-me` opens one, and it asks outside status messages.
+- **Ask the user in chat and open no question dialog**, because a dialog would hold up messages from other workers. Only a running `/ask-me` opens one, and it asks outside status messages.
 - **Put a worker's question for the user in a status message**, with everything the worker sent for it in full, because the user decides from that text alone. Send the answer to that worker.
 - **Answer a worker yourself** only when the user already settled the question or `../../CORE_RULES.md` § *Ask Before Assuming* leaves it to you.
 
 ## Status messages
 
-Send the user a status message when a piece of work finishes, needs them, or gets stuck, and as the reply to anything they send about the work. Put events that arrive together in one message. Send none when a worker only moves to its next internal round, because the user can act on nothing there.
+Send the user a status message when a piece of work finishes, needs them, or gets stuck, and as the reply to anything they send about the work. Put events that arrive together in one message. Send none when a worker only moves to its next internal round or pauses for an answer you already asked for.
 
-Use only these labels: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiting you`, `⚠️ Stuck`, and `✅ Complete`. Give every status message these parts, in this order:
+Use only these labels, in full: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiting you`, `⚠️ Stuck`, and `✅ Complete`. Give every status message these parts, in this order:
 
 1. **What changed:** one line per event, starting with its label and the name of the work. When nothing changed, write `🔵 In progress: nothing new.`
 2. **Decided for you:** each choice you or a worker made that the user would notice, with its reason. Leave the part out when there is none.
@@ -49,7 +49,7 @@ How long should a session last?
 
 ## Brief
 
-The worker cannot see this chat, so its brief gives:
+The worker cannot see this chat, so its brief names this file and gives:
 
 - **Request:** the user's words, copied exactly, with any text they pasted marked as pasted. When they answered a question, include the question and the option they chose.
 - **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms its proposal.
