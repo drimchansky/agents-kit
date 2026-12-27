@@ -20,7 +20,7 @@ When starting task or code work, read the task's `CONTEXT.md`, relevant project 
 
 For browser UI, use `references/workflow/browser-tools.md`. For CI or deploy waits, use `references/workflow/delegated-waiting.md` § *How to wait*. For relevant stored knowledge, consult `references/workflow/runbook.md`. Follow it too when the user asks to save a fact to the runbook, or evidence contradicts an entry you used.
 
-If another session gave you this task, or the user asks you to orchestrate or hand work to other sessions, follow `references/workflow/orchestrators.md`. Agents a skill launches skip it.
+If another session gave you this task, or the user has you coordinate sessions or hand them work, read `references/workflow/orchestrators.md` first and after compaction. Skill-launched agents skip it.
 
 Follow skill delegation contracts. Parallelize independent investigations when warranted. Batch related edits, serialize dependent edits and edits to the same artifact, run domain checks, and clean scratch except retained evidence.
 
