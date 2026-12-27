@@ -28,4 +28,6 @@ With a session task, record each answer about that task under `./references/work
 
 ## Output
 
-Close with the Handoff in `./references/workflow/user-facing-messages.md` § *Blocks*, or as a coordinator with a status message (`./references/workflow/orchestrators.md`). **Done** counts the questions asked and answered. **Know** gives the task token when there is one. When the user answered any question, it also names the file each answer was written to, or says the answer remains only in the conversation. **Awaiting you** names each declined or deferred question. **Next** gives `/start-group "<absolute group path>"` or `/choose-approach` with any answers to state there. It also gives `/choose-approach` when an open entry was left to it.
+Close with the Handoff in `./references/workflow/user-facing-messages.md` § *Blocks*. **Done** counts the questions asked and answered. **Know** gives the task token when there is one. When the user answered any question, it also names the file each answer was written to, or says the answer remains only in the conversation. **Awaiting you** names each declined or deferred question. **Next** gives `/start-group "<absolute group path>"` or `/choose-approach` with any answers to state there. It also gives `/choose-approach` when an open entry was left to it.
+
+A coordinator sends a status message instead (`./references/workflow/orchestrators.md`). <!-- cold -->
