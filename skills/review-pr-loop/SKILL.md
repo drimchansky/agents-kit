@@ -65,10 +65,10 @@ Every wait runs `<kit-root>/scripts/pr-watch.ts` (`./references/scripts/pr-watch
 - When the run's approval condition covers high-risk PRs, print this message once, after every other Setup step. It tells the user the condition's reach before anything is posted.
 
   ```text
-  Approval condition: "<your words>". It covers every push in this run, including a high-risk PR such as auth, payments, migrations or CI. I approve only when your condition holds, no Critical or Major finding from this change stands, and no check is failing or pending. [Pre-existing findings do not block approval.] [Ignored checks do not block approval: <check>[, <check>…].] On your own PR, GitHub allows only a comment.
+  Approval condition: "<your words>". It covers every push in this run, including a high-risk PR such as auth, payments, migrations or CI. I approve only when your condition holds, no Critical or Major finding from this change stands, and no check is failing or pending. [Pre-existing findings and Majors recorded as decided do not block approval.] [Ignored checks do not block approval: <check>[, <check>…].] On your own PR, GitHub allows only a comment.
   ```
 
-  Leave out the pre-existing sentence when the condition names such findings. Include the ignored-checks sentence only when the run ignores any.
+  In the pre-existing sentence, leave out each kind the condition names. Include the ignored-checks sentence only when the run ignores any.
 
 Every Setup stop uses § *Output*, including stops after worktree creation. Report `Passes: none — Setup stopped: <reason>` and name any added worktree left in place.
 
