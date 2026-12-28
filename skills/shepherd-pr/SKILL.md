@@ -33,15 +33,15 @@ gh event listen --resource="$url" --timeout="$remaining" --event=com.github.pull
 1. **Sync** as `../prepare-pr/SKILL.md` § *Loop* does, up to the fast-forward. Stop if HEAD differs from `<tip>` or a stacked PR needs GitHub's rebase.
 2. **Verify** the PR's open requests with `../triage-findings-verify/SKILL.md`, then undecided ones and failed checks with `../verify-issue/SKILL.md`.
 3. **Ask** the user about conflicting requests, scope or user-visible changes, questions the code cannot answer and remarks on an approval.
-4. **Fix** confirmed, undeclined findings and the user's instructions with `../fix-findings/SKILL.md`. Then rebase an unstacked PR as Sync does, but an approved one only for a fix, conflict or `BEHIND`, to keep its approval.
-5. **Review** new work and fix blockers as Loop's later reviews do. A clean rebase keeps the last review valid. Stop if a third review still blocks.
+4. **Fix** confirmed, undeclined findings and the user's instructions with `../fix-findings/SKILL.md`. Then rebase an unstacked PR as Loop does, but an approved one only for a fix, conflict or `BEHIND`, to keep its approval.
+5. **Review** new work and fix blockers as Loop's later reviews do. A clean rebase keeps the last review valid. Stop if a third review blocks.
 6. **Push** changes once with `--force-with-lease=<branch>:<tip>`. Stop if refused.
 7. **Reply** once to each verified request still open, in its thread or a linking PR comment, with the pushed fix, the user's decision or the deciding code. End with what you did not check, your model and this skill's name.
 8. **Ask again**, after a push or reply, each earlier human reviewer without current approval, on GitHub and once in the named channel. Never remind. Return to Wait.
 
 ## Finish
 
-Finish when ready to merge, after any stop, a round that left its cause on the same head, five rounds, or two working days' wait without reviewer news. Stop the listener. If pushed, run `../update-pr-description/SKILL.md`.
+Finish when ready to merge, after any stop, a round that left its cause on the same head, five rounds, or two working days without reviewer news. Stop the listener. If pushed, run `../update-pr-description/SKILL.md` on `$url`.
 
 ## Output
 
