@@ -25,9 +25,9 @@ After Step 2's checks, use the first entry that matches, or continue planning if
 - **A `done` plan whose result has an old or unclear format:** Stop for the hand repair or evidence that `./references/workflow/task-layout.md` § *Result format before writing* asks for.
 - **A `done` plan without `result.md` or its Acceptance section, or whose finished work the user reports as broken:** Stop before you inspect any checkout. Name the gap and route only to `/resume-task`. The user first moves an archived folder out by hand (`./references/workflow/task-archiving.md`).
 - **Any other `done` plan:** Ask whether to start a new folder, because new work never reopens a finished plan.
-- **An `approaches.md` that awaits a choice, an open approach-wait entry in `CONTEXT.md`, or strong evidence against the selected approach:** Write no plan, not even a requested revision. Report and route as `./references/workflow/task-approaches.md` § *Other readers and writers* says. You may still clarify other points, and write new goals once Step 7 leaves one task.
+- **An `approaches.md` that awaits a choice, an open approach-wait entry in `CONTEXT.md`, or material evidence against the selected approach:** Write no plan, not even a requested revision. Report and route as `./references/workflow/task-approaches.md` §§ *Approach-wait entries* and *Other readers and writers* say. You may still clarify other points, and write new goals once Step 7 leaves one task.
 - **A live plan that the user asked to revise:** Revise it in place under § *Invariants*.
-- **A live, valid plan that covers the request and cites the current decision of any `approaches.md`:** Reuse it, and write no new goals or plan.
+- **A live, valid plan that covers the request and cites the current decision of any `approaches.md`:** Reuse it.
 - **Any other live plan:** Ask whether to revise it in place or start a new folder.
 
 ## Invariants
@@ -51,7 +51,7 @@ Check for older file names and a done record before you load the folder. Then fo
 
 The loader may repair an existing plan's folder only if the user chose revision, or if broken goal IDs in `goals.md` alone prevent reuse. After an ID repair, check reuse again. Never reuse a plan whose goal coverage the loader calls unreliable.
 
-Context from parent groups limits the work but adds no requirements. Also read any `ticket.md`, and the criteria and open questions in any `approaches.md`. Keep the task's domain, or infer it under `./references/workflow/context-schema.md`, which also says how to write a missing `CONTEXT.md`.
+Even for a new folder, read the parent groups' context (`./references/workflow/task-store.md` § *Shared group context*). It adds constraints, not requirements. Also read any `ticket.md`, and the criteria and open questions in any `approaches.md`. Keep the task's domain, or infer it under `./references/workflow/context-schema.md`.
 
 ### 3. Draft the Goals
 
@@ -64,7 +64,7 @@ Ask about failing goals and unclear kinds of verification in one round, apart fr
 
 ### 4. Explore the Domain's Reality
 
-Before you design, check the context and any selected approach against current sources and the groups' constraints. Follow the domain's guide (`./references/engineering/exploration.md` for code). If strong evidence contradicts the selected approach, go back to § *Existing work*.
+Before you design, find similar work to follow, the area affected and its constraints. Check the context and any selected approach against current sources and the groups' constraints. Follow the domain's guide (`./references/engineering/exploration.md` for code).
 
 ### 5. Evaluate Approaches
 
@@ -117,7 +117,7 @@ Choose the deepest level that matches (for code, `./references/engineering/plann
 
 ## Output
 
-Copy `./references/templates/goals.md` and `./references/templates/plan.md` for new files. Add `## Exploration Findings`, `## Approach`, `## Risks` and `## Open Questions` only when this run has content for them. Leave out empty fields and template prompts. Add `**Ticket:** [./ticket.md](./ticket.md)` when there is a ticket. Name a documentation task's `**Deliverable:**` (`./references/workflow/doc-task-files.md`).
+Copy a missing `CONTEXT.md`, `goals.md` or `plan.md` from `./references/templates/`. Add `## Exploration Findings`, `## Approach`, `## Risks` and `## Open Questions` only when this run has content for them. Leave out empty sections, fields and template prompts. Add `**Ticket:** [./ticket.md](./ticket.md)` when there is a ticket. Name a documentation task's `**Deliverable:**` (`./references/workflow/doc-task-files.md`).
 
 - Put each checkpoint directly after its step, under the exact heading `### Checkpoint after Step N`, because scripts look for it. List its outcomes as bullets without checkboxes.
 - Without checkpoints, use one `## Steps` section. Otherwise use `## Phase N — <title>` sections, numbered from 1. Every checkpoint ends a phase, and only the last phase may lack one. Under each title, one sentence says what the phase builds and why its steps belong together, without paraphrasing a checkpoint. For a single step or whole-plan work, what it builds is enough.
@@ -132,5 +132,5 @@ Close with the Handoff block (`./references/workflow/user-facing-messages.md` §
 - **Know:** Give the task's token, remaining loader problems, pending live checks, and a ticket that `CONTEXT.md` does not cite.
 - **Awaiting you:** Link what § *Existing work* asks or stops for, unresolved goals, and questions that a step waits for. For a reused `to-do` plan, look for a review that covers the current plan and context, and name its open findings on the first step to run. For a reused `blocked` or `in-review` plan, read and link that section of its result, and summarize the wait.
 - **Next:** After a stop or a question, give only the routes it offers, if any. A new folder takes `/plan-task <new-slug>`. A revision takes `/plan-task <token>` with the request to revise.
-    - For a new, revised or unreviewed `to-do` plan, recommend `/review-task <token>` if it is Large or Complex, or has integrations, shared changes or new patterns.
+    - For a new or revised plan, or an unreviewed `to-do` one, recommend `/review-task <token>` if it is Large or Complex, or has integrations, shared changes or new patterns.
     - Otherwise give `/implement-task <token>`. For a reused plan, name what must clear before work can start, resume or be checked again.
