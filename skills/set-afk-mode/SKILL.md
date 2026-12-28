@@ -23,6 +23,6 @@ After compaction, recover the last switch, picks and questions from chat and aut
 
 ## Off
 
-End the turn with finished and stuck work, **Decided for you** (choice, alternative, reason), then numbered full questions: one confirming unconfirmed picks, then each held one. Include each follow-up’s skill, arguments, all writes and confirmation word.
+Tell running workers the user returned. End the turn with finished and stuck work, **Decided for you** (choice, alternative, reason), then numbered full questions: one confirming unconfirmed picks, then each held one. Include each follow-up’s skill, arguments, all writes and confirmation word.
 
-A typed `/set-afk-mode off` covers recording answers in their task's files. Tell running workers the user returned. Relay answers, rebriefing finished workers. Resume only authorized work.
+A typed `/set-afk-mode off` covers recording answers in their task's files. Relay answers, rebriefing finished workers. Resume only authorized work.
