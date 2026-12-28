@@ -25,7 +25,7 @@ After Step 2's checks, use the first entry that matches, or continue planning if
 - **A `done` plan whose result has an old or unclear format:** Stop for the hand repair or evidence that `./references/workflow/task-layout.md` § *Result format before writing* asks for.
 - **A `done` plan without `result.md` or its Acceptance section, or whose finished work the user reports as broken:** Stop before you inspect any checkout. Name the gap and route only to `/resume-task`. The user first moves an archived folder out by hand (`./references/workflow/task-archiving.md`).
 - **Any other `done` plan:** Ask whether to start a new folder, because new work never reopens a finished plan.
-- **An `approaches.md` that awaits a choice, an open approach-wait entry in `CONTEXT.md`, or material evidence against the selected approach:** Write no plan, not even a requested revision. Report and route as `./references/workflow/task-approaches.md` §§ *Approach-wait entries* and *Other readers and writers* say. You may still clarify other points, and write new goals once Step 7 leaves one task.
+- **An `approaches.md` that awaits a choice, an open approach-wait entry in `CONTEXT.md`, or material evidence against the selected approach:** Write no plan, not even a requested revision. Report and route as `./references/workflow/task-approaches.md` §§ *Approach-wait entries* and *Other readers and writers* say. You may still record other answers, and write new goals once Step 7 leaves one task.
 - **A live plan that the user asked to revise:** Revise it in place under § *Invariants*.
 - **A live, valid plan that covers the request and cites the current decision of any `approaches.md`:** Reuse it.
 - **Any other live plan:** Ask whether to revise it in place or start a new folder.
