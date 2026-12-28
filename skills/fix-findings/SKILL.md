@@ -93,7 +93,7 @@ Route every test edit, including low-risk edits, to Ask unless its finding is ve
 Route a fix to Ask if a known prerequisite is already addressed or Withdrawn.
 Treat a file named only as a proposed remedy as outside the reviewed files. Route that fix to Ask.
 
-Classify all selected findings across batches before fixes. Read commit diffs since the merge-base. When two or more commits fixed the behavior, state or rule a finding concerns, the approach is in doubt, so only the user chooses the next fix, in every mode, even for Auto: patch, simplify or remove. Under `-a`, hold it as if no recommendation existed.
+Classify all selected findings across batches before fixes. Read the diffs of the branch's own commits to each finding's files. When two or more fixed the behavior, state or rule the finding concerns, the approach is in doubt. Then in every mode, even for Auto, only the user chooses the next fix: patch, simplify or remove. Under `-a`, hold it as if no recommendation existed.
 
 A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) proposes the whole run as one question once that classification stands. Hold every write, launch, staging, and commit until the operator confirms. A typed command or confirmed proposal passes this gate, but answers only the questions its choice mode takes.
 Before drafting that proposal, read `./references/workflow/fix-findings-recovery.md` § *Model-invoked proposal* for what it has to name. <!-- cold -->
