@@ -41,7 +41,7 @@ When unsure, leave `Touches:` off and keep the step out of a chain phase; an und
 
 Follow `plan-task` § *8. Add Checkpoints* for placement and § *Output* for layout. Each assertion names an end-to-end flow and its observable result, such as “a user signs in and sees their dashboard.” Keep health commands and their results out of assertions. `implement-task` §4 sets health boundaries.
 
-In a phase or chain theme under `plan-task` § *8. Add Checkpoints*, a code surface is one named module, section, or contract. Neither a shared file alone nor a dependency on an earlier phase gives steps a theme.
+In a chain theme under `plan-task` § *8. Add Checkpoints*, a code surface is one named module, section, or contract. Neither a shared file alone nor a dependency on an earlier phase gives steps a theme.
 
 ## Scaling plan depth
 
