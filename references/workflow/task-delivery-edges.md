@@ -87,10 +87,11 @@ The merge proofs below test a commit `<commit>`, written as a branch or a SHA. A
 
 **Missing PR head.** A head check fails on a missing PR head when `git cat-file -e <headRefOid>^{commit}` exits non-zero and the host query does not pass. Name that `<headRefOid>` as not available locally. Tell the user to fetch `refs/pull/<n>/head`, with `<n>` from the PR read's `number`.
 
-**Live-task skip.** The **merged** predicate skips **Ancestry** and **Patch equivalence** when the branch's task is not terminal under `./status-transitions.md` and either condition below holds. A task without a plan counts as not terminal unless `./implement-task-edges.md` § *Existing-task gate* → **Recorded-done check** finds it recorded done.
+**Live-task skip.** The **merged** predicate skips **Ancestry** and **Patch equivalence** when the branch's task is not terminal under `./status-transitions.md` and any condition below holds. A task without a plan counts as not terminal unless `./implement-task-edges.md` § *Existing-task gate* → **Recorded-done check** finds it recorded done.
 
 - `git rev-list --count <target>..<branch>` prints `0`.
 - The Pointers entry for `<branch>` reads `` branch `<branch>` (base `<base>`) ``, with `<base>` other than `<default-branch>`. Each of `refs/heads/<base>` and `refs/remotes/origin/<base>` is a base ref when `git rev-parse --verify --quiet` on it exits 0. For at least one base ref `<base-ref>`, `git cherry <base-ref> <branch>` also exits 0 and prints no `+` lines. With no base ref, this condition does not hold.
+- The last of several PR slices has no landed commit.
 
 Before removing anything, preflight `git branch -d`'s containment from the main checkout: `git merge-base --is-ancestor <branch> <upstream, else HEAD>`. This differs from the merged predicate; a newly created task branch may have no upstream. If containment fails, refuse the entire cleanup and leave branch and worktree together.
 

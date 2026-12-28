@@ -42,7 +42,7 @@ Extract the goal, ordered steps, scope, integration points, and implicit assumpt
 
 Read each `### Checkpoint after Step N` and its assertions. Engineering checkpoint assertions follow `./references/engineering/planning.md` § *Checkpoints*.
 
-When the plan has `## Phase N — <title>` sections, read each plan phase's header and the description sentence under it. Note which steps and checkpoint each plan phase holds.
+When the plan has `## Phase N — <title>` sections, read each plan phase's header and the description sentence under it.
 
 Restate the intent in your own words. Identify ambiguous steps without silently selecting an interpretation.
 
@@ -111,9 +111,9 @@ Report substantive drift with its evidence before proposing corrections.
 
 Check failure modes and boundaries, actor transitions, required inputs, dependency order, domain constraints, and missing execution details.
 
-For Due/Lead time, confirm each lead time fits its own and dependent deadlines, including early starts for long-lead work. Check declared `Touches:` against actual edits and all generator outputs. Check disjointness across parallel chains apart from declared overlaps in `## Shared files`. See `./references/engineering/planning.md` § *Declaring edit surfaces (`Touches:`)* for engineering traps.
+For Due/Lead time, confirm each lead time fits its own and dependent deadlines, including early starts for long-lead work. Check declared `Touches:` against actual edits and all generator outputs. See `./references/engineering/planning.md` § *Declaring edit surfaces (`Touches:`)* for engineering traps.
 
-Check placement against `plan-task` § *8. Add Checkpoints*. Trace each dependency to the earlier `Verify` criteria and check every chain join. Flag missing, unnecessary, or misplaced checkpoints. Plans record no request for parallel execution, so count an existing chain phase as requested and its join as necessary. Flag missing, misplaced, vague, or health-shaped assertions. For engineering outcomes use `./references/engineering/planning.md` § *Checkpoints*.
+Check placement against `plan-task` § *8. Add Checkpoints*. Trace each dependency to the earlier `Verify` criteria and check every chain join. For unstarted Large or Complex engineering plans, flag missing or invalid `## PR slices` under `plan-task` §8. Flag missing, unnecessary, or misplaced checkpoints. Plans record no request for parallel execution, so count an existing chain phase as requested and its join as necessary. Flag missing, misplaced, vague, or health-shaped assertions. For engineering outcomes use `./references/engineering/planning.md` § *Checkpoints*.
 
 Report phase findings separately from checkpoint findings. Apply these layout checks only to plans with a `## Phase` heading (`plan-task` § *Output*):
 
@@ -121,7 +121,7 @@ Report phase findings separately from checkpoint findings. Apply these layout ch
 - Flag a missing description sentence or one that repeats or paraphrases a checkpoint bullet from its phase.
 - With no checkpoints, flag the phased layout and recommend `## Steps`. Otherwise flag any phase before the last without a closing `### Checkpoint after Step N`.
 
-Identify chain phases under `plan-task` § *8. Add Checkpoints*. Only in those phases, including the last, flag fewer than two chains, a chain over three steps or any step lacking `Touches:` paths. Flag any step there that edits a path another chain edits outside `## Shared files`. Also flag links to or imports of files another chain creates.
+Check every chain phase against `plan-task` §8.
 
 For an engineering plan, assess `## Live verification` against `./references/engineering/acceptance-gate.md` § *Resolve live targets*. Trace frontend, backend, and deployed library consumers independently; check preprod/prod dispositions, expected-release identity, workload health, live behavior, and browser journeys where applicable. Flag unknown targets, missing access, or an unsupported `not applicable` disposition as pending, even if no live goal is cited. Report each goal that needs live evidence under that file's § *Live evidence per goal* when no preproduction or production check names it and no supported reason shows its state is unreachable.
 
@@ -129,7 +129,7 @@ Historically completed plans follow `./references/engineering/acceptance-gate.md
 
 For code, also apply that file's Common gaps to check in a code plan, including UI states, navigation, data, analytics, and patterns.
 
-Assess whether large work contains independently useful, verifiable delivery seams and identify dependencies (`./references/workflow/decomposition.md`). Name candidate sibling outcomes when a split would improve delivery. Keep a tightly coupled fix together. For an explicit one-task request, flag unbounded steps and propose bounded steps within the same folder. Treat the cut as a proposal for `plan-task`, never create folders during review.
+Assess whether large work contains independently useful, verifiable delivery seams and identify dependencies (`./references/workflow/decomposition.md`). Name candidate sibling outcomes when a split would improve delivery. For an explicit one-task request, flag unbounded steps and propose bounded steps within the same folder. Treat the cut as a proposal for `plan-task`, never create folders during review.
 
 ### 8. Check Pattern Consistency
 
