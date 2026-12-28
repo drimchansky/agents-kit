@@ -4,15 +4,13 @@ This guide applies to the agents-kit source repository. Without agents-kit's alw
 
 ## Writing standard
 
-Keep runtime instructions focused on model actions:
-
-- No Don't Rationalize, Red flags, CRITICAL, or bare Verification sections.
-- Fix a rule by cutting or rewording before adding one.
-- Give each kept rule one short reason. Remove design history and repeated ownership/loading commentary.
-- Preserve each invariant beside the action it guards. Replace defensive branch lists with their invariant unless omission risks a wrong write, Git mutation, deletion, or false report.
-- In kit-prose reviews, a missed-case finding without a cited run the gap broke (session transcript, task record, or PR thread) is Minor, overriding `references/engineering/review.md` § *Calibrate Severity*. Fix it with a reason or invariant, keeping the exception above. Cases the change drops keep their severity.
-- Put direct owner pointers beside their actions. Retain cold markers only where `references/workflow/skill-conventions.md` § *Cold citations* allows them. Keep helper, suite, and installer rationale in the corresponding maintenance reference.
-- Write one idea per sentence, aiming for 20 words. Avoid em-dash chains and "X is what Y" constructions. Reserve `never` and `MUST` for invariants. Add no size script or ratchet.
+- Focus on agent actions. State conditions, not steps. Give each state one line, and everything unplanned one way out. Grant permissions once.
+- Omit Don't Rationalize, Red flags, CRITICAL and bare Verification sections.
+- Cut or reword before adding. Give each rule one short reason. Remove design history and repeated ownership or loading notes.
+- Keep invariants and direct owner pointers beside their actions. Replace defensive lists with their invariant unless omission risks a wrong write, Git mutation, deletion or false report.
+- In kit-prose reviews, a missed case without a cited run it broke (transcript, task record, PR thread) is Minor, overriding `references/engineering/review.md` § *Calibrate Severity*. Fix it with a reason or invariant, keeping the exception above. Dropped cases keep their severity. Lengthen `plan-task` only to fix a failure in a cited run.
+- Follow `references/workflow/skill-conventions.md` § *Cold citations*. Keep helper, suite and installer rationale in maintenance references.
+- Write one idea per sentence, aiming for 20 words. Avoid em-dash chains and “X is what Y”. Reserve `never` and `MUST` for invariants. No size script or ratchet.
 
 ## Ownership
 
