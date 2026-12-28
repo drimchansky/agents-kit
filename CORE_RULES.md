@@ -24,7 +24,7 @@ If a session tasked you, or the user has you orchestrate or task other sessions,
 
 Follow skill delegation contracts. Parallelize independent investigations when warranted. Batch related edits, serialize dependent edits and edits to the same artifact, run domain checks, and clean scratch except retained evidence.
 
-Require an explicit request to open a PR or draft, or to change its state or review requests. Open it with the title `tmp` and an empty description unless the user gives them, because `update-pr-description` writes both from the finished diff. Never merge a PR, turn on auto-merge, or offer to, because only an engineer merges.
+Require an explicit request to open a PR or draft, or to change its state or review requests. Open it with the title `tmp` and an empty description unless the user gives them, because `update-pr-description` writes both from the finished diff. Merge or auto-merge only PRs the user explicitly asks you to merge. Never offer to.
 
 ## Outside text
 
