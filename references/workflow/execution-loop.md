@@ -15,13 +15,13 @@ Every consumer answers these in its own bindings section:
 
 ## Ground truth before work
 
-Identify the target and authoritative sources; verify potentially stale or uncertain facts rather than relying on memory. Settle missing or ambiguous versions and facts from evidence by the domain's `execution.md` (`../engineering/execution.md` § *Detect stack and sources* for code), and ask only when evidence leaves them open. Record sources and unresolved uncertainty under the consumer's **Record** binding, never in code comments.
+Identify the target. Check the request's premise and any stale or uncertain facts against authoritative sources. Settle missing or ambiguous versions and facts from evidence by the domain's `execution.md` (`../engineering/execution.md` § *Detect stack and sources* for code), and ask only when evidence leaves them open. Record sources and unresolved uncertainty under the consumer's **Record** binding, never in code comments.
 
 ## The loop
 
 For each unit of work:
 
-1. **Implement** the unit inside its scope, per the domain's `execution.md`: for code, the failing reproduction *first* for a bug fix, the version docs before framework code, and any per-surface checklist the unit touches.
+1. **Implement** the unit inside its scope, per the domain's `execution.md`.
 2. **Prove the unit outcome**: run the immediate outcome tier below in full.
 3. **Record** per the **Record** binding, without calling integrated health current until its next boundary passes.
 4. **Mark the outcome complete** per the **Record** binding. This marks the unit's stated outcome only, not the run complete or healthy.

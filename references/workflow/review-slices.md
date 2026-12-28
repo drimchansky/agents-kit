@@ -35,9 +35,9 @@ When the launch stops for a `./reviewer-session.md` § *Degrade rule* reason oth
 
 ## Intake and recovery
 
-Run no commands against the tree during **Wait**, until every launched reviewer returns or fails. Classify explicit safety signals first under `./reviewer-session.md` § *Safety blocks*. Compare each returned object identity and its exact `slice:` and `slice pass:` echoes with the packet. Any conflicting identity stops the whole review, even with a usable same-slice return. Report the mismatch without settlement or further launches. Apply the session's completeness check to the remaining unblocked returns.
+Run no commands against the tree during **Wait**, until every reviewer returns or fails. Classify explicit safety signals first under `./reviewer-session.md` § *Safety blocks*. Compare each returned object identity and its exact `slice:` and `slice pass:` echoes with the packet. Any conflicting identity stops the whole review, even with a usable same-slice return. Report the mismatch without settlement or further launches. Apply the session's completeness check to the remaining unblocked returns.
 
-Record every unavailable reviewer at intake with its reviewer number, slice, pass, and fleet drop reason. Include launch failures such as host capacity refusals. Count only usable delegated returns as completed. Keep the requested denominator at S × N, including on blocked output.
+Record every unavailable reviewer at intake with its reviewer number, slice, pass, and fleet drop reason. Include launch failures. Count only usable delegated returns as completed. Keep the requested denominator at S × N, including on blocked output.
 
 Check coverage for every slice before recovering any:
 
