@@ -63,7 +63,7 @@ The endpoint returns only open and merged PRs. A closed unmerged fork PR is ther
 Only these cases establish a non-fork head for verifier execution:
 
 - An OPEN PR at the reviewed head reading `isCrossRepository` false.
-- On a branch, its OPEN PR reading `isCrossRepository` false whose head is an ancestor of the reviewed `HEAD`.
+- On a branch, its OPEN PR reading `isCrossRepository` false whose head is an ancestor of the reviewed `HEAD` or an entry in `git reflog <branch>`, as after an unpushed rebase.
 - The reviewed head is the checkout's `HEAD` and the repository has no remote.
 
 ## The PR base
