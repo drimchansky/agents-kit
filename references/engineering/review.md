@@ -64,7 +64,7 @@ If sibling projects exist, flag naming divergence for equivalent concepts, reinv
 - Nitpicks on code being deleted or moved.
 - Hypothetical future problems, unless the change creates a concrete risk.
 - Failures that guards, callers or instructions already prevent, unless another path reaches them. Read those first.
-- Major or Minor points recorded as decided in code, commits or the PR. Check relevant commits. PR text counts only when clearly from the author or a maintainer. Still report new evidence, omitted consequences and every Critical risk.
+- Major or Minor points recorded as decided in code, commits or the PR. Check relevant commits. PR text counts only when clearly from the author or a maintainer. In the Summary, name each Major left out and where it is recorded, because nothing else shows it. Still report new evidence, omitted consequences and every Critical risk.
 - Comment verbosity or style on its own; a comment-only finding clears one of the Touched Comments bars.
 
 ## Calibrate Severity

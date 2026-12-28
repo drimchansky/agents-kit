@@ -131,7 +131,7 @@ Applied by the reviewer on a delegated pass and by the session on the inline fal
 
 **On a `pr` object, examine tests first.** Test diffs reveal intent and expected behavior; read them before the implementation.
 
-**On a `paths` object, read the tests for the behavior they intend** rather than examining them first: no diff dates them. Spend the effort on the exports the rest of the project consumes, then the security surfaces, then the complexity and dead code that collect where nothing has changed in a while.
+**On a `paths` object, read the tests for the behavior they intend** rather than examining them first: no diff dates them. Spend the effort on the exports the rest of the project consumes, then the security surfaces, then the dead code that collects where nothing has changed in a while.
 
 Apply the full review process from `./references/engineering/review.md`; its lenses apply to a diff and a path set alike, with § *Reviewing a path set* saying where the second reads differently.
 
