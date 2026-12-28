@@ -41,6 +41,6 @@ Push landed fixes unless a step stopped early. Run `../update-pr-description/SKI
 
 - **Verdict:** `Not ready` with the cause, unless a completed review of the PR's current head left no blocker, the description was written, every check passed or was skipped, and `mergeStateStatus` is not `UNKNOWN` (reread it), `DIRTY` or `BEHIND`. Then `Ready for review by other engineers` when `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, else `Not ready` if `BLOCKED`, else `Ready to merge`. Name skipped checks. Say if none ran, or if the last review read only part of the PR.
 - **Rounds:** a line per review: head, what it read (the whole PR or its last `<k>` commits), counts by severity, blockers.
-- **Open:** remaining and declined findings, choices the run picked, and uncommitted or unpushed work.
+- **Open:** remaining and declined findings, each Major a review left out as decided, choices the run picked, and uncommitted or unpushed work.
 
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from every review's and fix run's. For a ready draft, **Next** gives `gh pr ready <n>`.

@@ -2,7 +2,7 @@
 
 ## Cutting and handing off
 
-Once the checkpoint that ends a lower slice has landed its commit, run `git branch <slice-branch> <sha>` with it and tell the user that the slice can be prepared. If the name holds another commit here or on GitHub, ask. Stay on the task's branch and record nothing more. Without a landed commit, cut nothing, say so and, with commits off, offer to replace the list with One PR.
+Once the checkpoint that ends a lower slice has landed its commit, run `git branch <slice-branch> <sha>` with it and tell the user that the slice can be prepared. If the name holds another commit here or on GitHub, ask. Stay on the task's branch and record nothing more. Without a landed commit, cut nothing, say so and, with commits off, offer to list the uncut slices as one PR.
 
 In the Handoff, **Next** lists finished, unmerged slices bottom first instead of the review suggestion. Restore only missing lower branches with a landed checkpoint and no PR. Reuse existing checkouts. Otherwise give `git worktree add <path> <slice-branch>` for each lower branch. Run `/prepare-pr -n 3` in each checkout, last in the task's worktree. Start each when the one below is ready. Before merging, press **Rebase stack** when offered and wait for checks again.
 

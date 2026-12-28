@@ -41,7 +41,7 @@ gh event listen --resource="$url" --timeout="$remaining" --event=com.github.pull
 
 ## Finish
 
-Finish when ready to merge, after any stop, a round that left its cause on the same head, five rounds, or two working days without reviewer news. Stop the listener. If pushed, run `../update-pr-description/SKILL.md` on `$url`.
+Finish when ready to merge, after any stop, a round that left its cause on the same head, five rounds, or two working days awaiting reviewer news. Stop the listener. If pushed, run `../update-pr-description/SKILL.md` on `$url`.
 
 ## Output
 
