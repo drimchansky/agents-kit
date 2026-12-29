@@ -7,8 +7,10 @@ Each setup runs `/review-code`, unless its row says otherwise, on the same 25 pu
 | Setup                                               | Kit               | Reviewers | Real problems found | High or medium | Cost per PR | Runs   |
 | --------------------------------------------------- | ----------------- | --------- | ------------------- | -------------- | ----------- | ------ |
 | Claude Code, Opus 5.6 at xhigh                      | #118              | 1         | 49% (46 to 51)      | 62% (59 to 64) | $4.05       | 3, 6   |
+| Claude Code, Opus 5.6 at xhigh                      | #171              | 3         | 48%                 | 60%            | $8.83       | 16     |
 | Claude Code, Opus 5.6 at xhigh                      | #157              | 1         | 47%                 | 60%            | $3.99       | 9      |
 | Claude Code, Opus 5.6 at xhigh                      | #161 before merge | 1         | 47%                 | 63%            | $3.94       | 11     |
+| Claude Code, Opus 5.6 at xhigh                      | #171              | 1         | 46%                 | 61%            | $3.96       | 15     |
 | Claude Code, Opus 5.6 at high                       | #118              | 1         | 44%                 | 58%            | $2.94       | 5      |
 | Claude Code's own `/code-review`, Opus 5.6 at xhigh | none              |           | 32%                 | 50%            | $2.07       | 2      |
 | Codex, GPT-6.2 Sol at xhigh                         | #157              | 1         | 37%                 | 55%            | 4.3M tokens | 10     |
@@ -24,8 +26,8 @@ Each setup runs `/review-code`, unless its row says otherwise, on the same 25 pu
 ## What the numbers say
 
 - **Best setup:** `/review-code` with Opus 5.6 on Claude Code. It finds about 12 points more of the real problems than GPT-6.2 Sol on Codex, and about 15 more than Claude Code's own `/code-review`. Both gaps are larger than chance. It costs about twice as much as `/code-review`.
-- **Did the last change help?** #161 made the kit load less text, and no loss in quality shows. On Claude Code the score is level with #157. On Codex it is 3 points lower, and 6 on high or medium severity. Both can be chance, and half of the 6 points come from one pull request (run 10 in [`runs.md`](./runs.md)).
-- **Do three reviewers find more?** Not clearly. On Codex, `-n 3` scored 3 points higher than one reviewer, which can be chance, and used 2.4 times the tokens. `-n 3` has no run on Claude Code yet.
+- **Did the last change help?** #164 was meant to cut wrong findings. On Claude Code, a review now finds as many real problems as before with fewer findings: 25 per pull request, against 26 to 28 in the four earlier runs of the same model and effort. Mostly findings of low severity are gone. The share of valid findings did not change and stays at 91%. This is one run, and Codex has none with #164 yet.
+- **Do three reviewers find more?** Not clearly, on either host. On Claude Code, `-n 3` scored 2 points higher than one reviewer and 1 point lower on high or medium severity, for 2.2 times the cost. On Codex it scored 3 points higher, for 2.4 times the tokens. All of these gaps can be chance. On Claude Code, all three reviewers reported about 70% of the findings, so they mostly see the same problems.
 - **Cheaper options:** Opus at high effort costs a quarter less than at xhigh and scored 5 points lower, which can be chance. On Codex, GPT-6.3 Astra at high scored like Sol at xhigh with a third fewer tokens.
 
 ## How far to trust a gap

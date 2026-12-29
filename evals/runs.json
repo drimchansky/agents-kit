@@ -1,5 +1,5 @@
 {
-  "kits": {"971c9598":"#118","7f7a653b":"#157","bd9d8bab":"#161 before merge","d46f3f0f":"#161"},
+  "kits": {"971c9598":"#118","7f7a653b":"#157","bd9d8bab":"#161 before merge","d46f3f0f":"#161","6a2a6f6e":"#171"},
   "countsPerPull": ["found", "found, high or medium", "found, high", "valid findings", "findings"],
   "pulls": [
     {"pr":"AA-Factory/aafactory-prototype#17","known":[9,6,3]},
@@ -262,6 +262,42 @@
       "longest": 21,
       "notes": "`simnaut/emdash` needed 15 reviewers at once, so the run raised Codex's limit of agents to 20. With the usual limit of 8, that review would get only 8 of them. The kit is the merged #161, which also has #159 and #160. They change no file of `review-code`, and one line of the core rules.",
       "counts": [[4,3,3,8,14],[4,2,0,7,9],[2,1,1,8,8],[4,2,1,8,12],[7,3,0,13,13],[3,2,0,8,9],[15,12,4,42,44],[18,12,1,47,52],[9,5,0,24,25],[4,3,1,8,10],[5,4,1,8,11],[0,0,0,4,5],[1,0,0,12,14],[6,5,1,10,11],[2,2,0,10,16],[4,1,1,11,15],[2,2,0,7,7],[3,2,1,9,14],[8,7,0,16,19],[5,2,0,6,7],[1,0,0,89,94],[6,5,0,17,18],[9,6,0,10,10],[4,2,1,18,18],[2,2,0,12,13]]
+    },
+    {
+      "run": 15,
+      "date": "2026-12-29",
+      "skill": "review-code",
+      "host": "claude",
+      "hostVersion": "2.1.358",
+      "reviewer": "claude-opus-5-6 at xhigh",
+      "passes": 1,
+      "kit": "6a2a6f6e",
+      "attempts": 25,
+      "usd": 99.04,
+      "tokens": null,
+      "judgingUsd": 62,
+      "minutes": 180,
+      "longest": 16.4,
+      "notes": "first run after #164, which changed the review rules. The kit is the merged #171. Of the other changes since #161, only small ones touch files that a review reads.",
+      "counts": [[7,6,3,10,13],[3,1,0,6,8],[3,2,2,9,12],[5,3,1,13,14],[6,3,0,13,15],[5,3,0,13,13],[14,12,5,55,57],[15,11,1,62,70],[13,7,0,31,34],[5,3,1,9,11],[9,7,1,14,14],[2,2,0,6,7],[3,0,0,20,21],[8,5,1,16,17],[2,1,0,16,20],[4,1,1,17,19],[3,2,0,8,8],[2,2,1,11,14],[9,6,0,31,32],[6,2,0,13,16],[2,1,1,107,110],[10,6,0,26,26],[9,7,0,9,13],[5,2,1,26,30],[9,4,0,26,29]]
+    },
+    {
+      "run": 16,
+      "date": "2026-12-29",
+      "skill": "review-code",
+      "host": "claude",
+      "hostVersion": "2.1.358",
+      "reviewer": "claude-opus-5-6 at xhigh",
+      "passes": 3,
+      "kit": "6a2a6f6e",
+      "attempts": 25,
+      "usd": 220.75,
+      "tokens": null,
+      "judgingUsd": 106.46,
+      "minutes": 238,
+      "longest": 25.2,
+      "notes": "first run with `-n 3` on Claude Code. `simnaut/emdash` got 15 reviewers and 239 findings, and cost $59 of the $221. Its judging was interrupted after 223 of 235 findings and continued in the same session, so no finding was judged twice.",
+      "counts": [[6,5,3,9,12],[3,1,0,11,14],[3,2,2,13,16],[4,3,1,17,18],[8,4,0,20,20],[5,3,0,11,14],[15,12,5,78,82],[20,12,1,73,81],[10,6,0,42,46],[5,3,1,12,14],[7,5,1,13,13],[2,2,0,8,8],[3,0,0,25,27],[12,6,1,25,28],[1,1,0,19,24],[3,1,1,19,22],[3,2,0,8,9],[5,3,1,17,21],[9,7,0,33,37],[6,2,0,14,17],[2,1,1,218,239],[11,5,0,33,35],[8,6,0,12,19],[6,2,1,37,40],[8,3,0,25,26]]
     }
   ]
 }
