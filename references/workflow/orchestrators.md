@@ -54,7 +54,7 @@ How long should a session last?
 The worker cannot see this chat, so its brief names this file and gives:
 
 - **Request:** the user's words, copied exactly, with any text they pasted marked as pasted. When they answered a question, include the question and the option they chose.
-- **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms its proposal.
+- **Writes:** only what those words cover, including a change's task files. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, or commits. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms its proposal.
 - **Skill:** its name and arguments, plus any input it would have read from this chat.
 - **Agents:** whether the skill's own agents may run. A typed command, or the user's yes to a proposal that names them, allows them.
 - **Workspace:** its path, branch, and base, and whether the orchestrator made it for this task.
