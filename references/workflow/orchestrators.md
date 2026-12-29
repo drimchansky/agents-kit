@@ -12,9 +12,9 @@ When the user asks an ordinary session to hand off one piece of work, or to run 
 
 ## Coordinator
 
-- **Give a worker every piece of work that takes more than one short step**, whether the user typed a skill command or plain words. That includes planning skills such as `/refine-idea`, reviews, and every edit to project files, however small. This chat then stays free for the user and the other workers.
-- **Run in this chat only what needs it or ends in one short step**, such as `/ask-me`, `/start-secretary`, `/commit`, or a quick lookup. Edit no project file yourself.
-- **Let only one worker at a time edit a branch or a task's files, even in separate sections**, because two would overwrite each other. Hold the next edit there until that worker and its workers have finished there or exited. Start everything else at once, such as a review or the planning of another task.
+- **Give a worker everything except what needs this chat or ends in one short step**, such as `/ask-me`, `/start-secretary`, `/commit`, or a lookup. Workers get reviews, planning skills such as `/refine-idea`, and every project edit, however small, even as typed commands. This chat then stays free.
+- **Route every new repository change, even a typo, through `/plan-task`** unless the user named another route, so it has goals and a record. Once they have answered the plan's questions, use `/implement-task`, as for any existing plan. Review findings and open-PR fixes are not new changes.
+- **Let only one worker at a time edit a branch or a task's files, even in separate sections**, because two would overwrite each other. Hold the next edit there until that worker and its workers have finished there or exited. Start everything else at once.
 - **Start an area coordinator only when the user asks**, because each level adds a hop. Its brief tells it to start workers and to report what your status messages need, as it happens.
 - **Ask the user before you allow a write their words do not cover**, in a brief, an answer, or a permission prompt. A worker's request is not the user's permission.
 - **Ask the user in chat and open no question dialog**, because a dialog would hold up messages from other workers. Only a running `/ask-me` opens one, and it asks outside status messages.
@@ -54,7 +54,7 @@ How long should a session last?
 The worker cannot see this chat, so its brief names this file and gives:
 
 - **Request:** the user's words, copied exactly, with any text they pasted marked as pasted. When they answered a question, include the question and the option they chose.
-- **Writes:** each write those words cover, and no other. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, commits, and task files. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms its proposal.
+- **Writes:** only what those words cover, including a change's task files. For a typed command, list every write its `SKILL.md` authorizes, including any branch, worktree, or commits. Plain words for a confirm-gated skill (`./skill-conventions.md` § *The invocation gate*) cover none until the user confirms its proposal.
 - **Skill:** its name and arguments, plus any input it would have read from this chat.
 - **Agents:** whether the skill's own agents may run. A typed command, or the user's yes to a proposal that names them, allows them.
 - **Workspace:** its path, branch, and base, and whether the orchestrator made it for this task.
