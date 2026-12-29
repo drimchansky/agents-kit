@@ -1,5 +1,5 @@
 {
-  "kits": {"971c9598":"#118","7f7a653b":"#157","bd9d8bab":"#161 before merge","d46f3f0f":"#161","6a2a6f6e":"#171"},
+  "kits": {"971c9598":"#118","7f7a653b":"#157","bd9d8bab":"#161 before merge","d46f3f0f":"#161","6a2a6f6e":"#171","9d299b3d":"#172","90932897":"#174"},
   "countsPerPull": ["found", "found, high or medium", "found, high", "valid findings", "findings"],
   "pulls": [
     {"pr":"AA-Factory/aafactory-prototype#17","known":[9,6,3]},
@@ -298,6 +298,60 @@
       "longest": 25.2,
       "notes": "first run with `-n 3` on Claude Code. `simnaut/emdash` got 15 reviewers and 239 findings, and cost $59 of the $221. The judging of that review was stopped early and resumed by hand in the same session.",
       "counts": [[6,5,3,9,12],[3,1,0,11,14],[3,2,2,13,16],[4,3,1,17,18],[8,4,0,20,20],[5,3,0,11,14],[15,12,5,78,82],[20,12,1,73,81],[10,6,0,42,46],[5,3,1,12,14],[7,5,1,13,13],[2,2,0,8,8],[3,0,0,25,27],[12,6,1,25,28],[1,1,0,19,24],[3,1,1,19,22],[3,2,0,8,9],[5,3,1,17,21],[9,7,0,33,37],[6,2,0,14,17],[2,1,1,218,239],[11,5,0,33,35],[8,6,0,12,19],[6,2,1,37,40],[8,3,0,25,26]]
+    },
+    {
+      "run": 17,
+      "date": "2026-12-29",
+      "skill": "review-code",
+      "host": "codex",
+      "hostVersion": "0.180.0",
+      "reviewer": "gpt-6.2-sol at xhigh",
+      "passes": 1,
+      "kit": "9d299b3d",
+      "attempts": 29,
+      "usd": null,
+      "tokens": 106677204,
+      "judgingUsd": 36.48,
+      "minutes": 193,
+      "longest": 16.5,
+      "notes": "first run on Codex after #164. The last two reviews, `sdsykes/fastimage` and `wirechat/wirechat`, ran on `90932897` (#174), because the installed kit changed before they ended. #174 changes only `orchestrators.md`, which none of the 25 reviews opened. 4 of the 29 attempts did not count: 2 for the changed kit, and 2 were stopped by hand. Like run 10, this run wrote a finding per file for one defect in `PaulStSmith/figlet-comment-generator`, which gives it five more high or medium problems than one finding for all.",
+      "counts": [[6,5,3,4,10],[4,1,0,8,10],[3,2,2,7,7],[5,3,1,9,12],[5,3,0,9,9],[3,3,0,8,8],[13,11,4,34,35],[17,11,1,29,34],[9,5,0,16,18],[5,3,1,7,9],[5,4,1,8,9],[0,0,0,1,1],[1,0,0,10,12],[6,5,1,9,10],[6,6,0,12,17],[2,0,0,7,11],[2,2,0,3,4],[1,1,0,9,12],[9,7,0,17,18],[5,2,0,7,10],[1,0,0,64,68],[10,5,0,17,17],[9,6,0,8,8],[4,2,1,17,18],[1,1,0,7,8]]
+    },
+    {
+      "run": 18,
+      "date": "2026-12-29",
+      "skill": "review-code",
+      "host": "codex",
+      "hostVersion": "0.180.0",
+      "reviewer": "gpt-6.3-astra at xhigh",
+      "passes": 1,
+      "kit": "90932897",
+      "attempts": 25,
+      "usd": null,
+      "tokens": 135005648,
+      "judgingUsd": 31.74,
+      "minutes": 209,
+      "longest": 24.1,
+      "notes": "another model than the kit pins. In `simnaut/emdash` the reply lists 8 findings and links a temporary file with all 120, and only the reply is scored. So compare the number of findings without that pull request.",
+      "counts": [[5,4,3,4,5],[4,2,0,5,7],[3,2,2,10,10],[5,3,1,15,19],[9,5,1,12,13],[4,3,1,6,13],[13,11,4,53,55],[18,12,1,46,57],[12,7,0,29,33],[5,3,1,9,11],[6,4,1,11,14],[2,2,0,4,4],[4,0,0,16,21],[7,5,1,19,19],[2,2,0,10,15],[4,1,1,10,14],[1,1,0,7,7],[3,2,1,7,13],[8,6,0,19,21],[6,2,0,9,11],[0,0,0,7,8],[9,5,0,22,23],[7,5,0,10,12],[4,1,0,19,20],[6,2,0,19,21]]
+    },
+    {
+      "run": 19,
+      "date": "2026-12-29",
+      "skill": "review-code",
+      "host": "codex",
+      "hostVersion": "0.180.0",
+      "reviewer": "gpt-6.3-astra at high",
+      "passes": 1,
+      "kit": "90932897",
+      "attempts": 25,
+      "usd": null,
+      "tokens": 96138315,
+      "judgingUsd": 45.57,
+      "minutes": 148,
+      "longest": 15.6,
+      "notes": "another model and effort than the kit pins. Repeats run 8 on a newer kit and a newer Codex, and needed no second attempt.",
+      "counts": [[4,3,3,5,10],[3,2,0,2,5],[3,2,2,7,7],[5,3,1,17,20],[7,4,1,10,13],[5,4,1,6,9],[10,9,4,41,44],[17,11,1,49,59],[12,7,0,33,36],[5,3,1,9,11],[8,6,1,8,10],[2,2,0,2,3],[4,0,0,14,18],[7,5,1,17,17],[2,1,0,13,16],[5,1,1,12,18],[1,1,0,5,5],[2,1,0,7,11],[10,8,0,16,17],[5,2,0,8,10],[1,0,0,85,93],[8,5,0,14,15],[9,6,0,8,9],[4,1,0,19,23],[4,2,0,12,16]]
     }
   ]
 }
