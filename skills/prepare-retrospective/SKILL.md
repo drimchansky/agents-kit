@@ -14,9 +14,9 @@ argument-hint: '[period] [personal | work] [sources] [for <reader>]'
 
 Use the requested dates or the last full week in the user's timezone. Write for the user unless they name another reader.
 
-Use the stated kind. Otherwise infer it from named sources, treating a mix as personal.
+Use the stated kind. Otherwise infer it from named sources, treating a mix as personal, or ask.
 
-If sources are missing, use the runbook only for a known kind (`./references/workflow/runbook.md`). If still missing, ask for sources and any goals. Resolve an unclear kind before reading.
+If sources are missing, use the runbook (`./references/workflow/runbook.md`). If still missing, ask for sources and any goals.
 
 Show dates, kind, reader and source scope. On model invocation, confirm the search and proposed note before reading sources.
 
@@ -48,4 +48,4 @@ Save only on an answer to these questions or “save”. A revision or a request
 
 Create only the shown note, separate from sources. If it exists, reread it and append only missing additions, preserving every line. Stop if the path now points elsewhere.
 
-If you asked for sources, offer separately to remember just their locations by kind in the runbook. Show the proposed entry. Only a yes to that offer authorizes the entry and index under `./references/workflow/runbook.md` § *Save one fact*. Clarify an ambiguous reply before either write.
+If you asked for source or save locations, offer separately to remember just those by kind in any configured runbook. Show the proposed entry. Only a yes to that offer authorizes the entry and index under `./references/workflow/runbook.md` § *Save one fact*. Clarify an ambiguous reply before either write.
