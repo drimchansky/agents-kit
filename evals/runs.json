@@ -152,7 +152,7 @@
       "judgingUsd": 50.54,
       "minutes": 109,
       "longest": 12,
-      "notes": "another model and effort than the kit pins. 15 of its 40 attempts did not count and used 3.1M more tokens, because reviewers thought that the kit's own files were blocked.",
+      "notes": "used Astra at high instead of the Sol at xhigh default in `971c9598`. 15 of its 40 attempts did not count and used 3.1M more tokens, because reviewers thought that the kit's own files were blocked.",
       "counts": [[4,3,3,4,5],[2,1,0,2,5],[3,2,2,6,6],[4,2,1,14,17],[5,3,0,9,9],[5,3,1,7,10],[6,6,3,19,21],[16,13,1,44,51],[10,7,0,25,27],[4,3,1,7,10],[5,3,0,7,9],[2,2,0,1,2],[3,0,0,14,17],[6,5,1,14,14],[2,1,0,12,14],[4,1,1,12,15],[1,1,0,1,2],[4,2,1,9,13],[8,7,0,15,16],[4,2,0,8,10],[1,0,0,84,93],[7,4,0,16,17],[7,5,0,7,8],[4,1,0,26,29],[3,2,0,12,16]]
     },
     {
@@ -332,7 +332,7 @@
       "judgingUsd": 31.74,
       "minutes": 209,
       "longest": 24.1,
-      "notes": "another model than the kit pins. In `simnaut/emdash` the reply lists 8 findings and links a temporary file with all 120, and only the reply is scored. So compare the number of findings without that pull request.",
+      "notes": "switched from Sol to Astra and kept the xhigh effort set in `90932897`. In `simnaut/emdash` the reply lists 8 findings and links a temporary file with all 120, and only the reply is scored. So compare the number of findings without that pull request.",
       "counts": [[5,4,3,4,5],[4,2,0,5,7],[3,2,2,10,10],[5,3,1,15,19],[9,5,1,12,13],[4,3,1,6,13],[13,11,4,53,55],[18,12,1,46,57],[12,7,0,29,33],[5,3,1,9,11],[6,4,1,11,14],[2,2,0,4,4],[4,0,0,16,21],[7,5,1,19,19],[2,2,0,10,15],[4,1,1,10,14],[1,1,0,7,7],[3,2,1,7,13],[8,6,0,19,21],[6,2,0,9,11],[0,0,0,7,8],[9,5,0,22,23],[7,5,0,10,12],[4,1,0,19,20],[6,2,0,19,21]]
     },
     {
@@ -350,7 +350,7 @@
       "judgingUsd": 45.57,
       "minutes": 148,
       "longest": 15.6,
-      "notes": "another model and effort than the kit pins. Repeats run 8 on a newer kit and a newer Codex, and needed no second attempt.",
+      "notes": "used Astra at high instead of the Sol at xhigh default in `90932897`. Repeats run 8 on a newer kit and a newer Codex, and needed no second attempt.",
       "counts": [[4,3,3,5,10],[3,2,0,2,5],[3,2,2,7,7],[5,3,1,17,20],[7,4,1,10,13],[5,4,1,6,9],[10,9,4,41,44],[17,11,1,49,59],[12,7,0,33,36],[5,3,1,9,11],[8,6,1,8,10],[2,2,0,2,3],[4,0,0,14,18],[7,5,1,17,17],[2,1,0,13,16],[5,1,1,12,18],[1,1,0,5,5],[2,1,0,7,11],[10,8,0,16,17],[5,2,0,8,10],[1,0,0,85,93],[8,5,0,14,15],[9,6,0,8,9],[4,1,0,19,23],[4,2,0,12,16]]
     }
   ]
