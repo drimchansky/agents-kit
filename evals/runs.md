@@ -36,8 +36,8 @@ The averages and what they mean are on the [first page](./README.md). `runs.json
 
 <!-- notes -->
 
-- **Run 19:** another model and effort than the kit pins. Repeats run 8 on a newer kit and a newer Codex, and needed no second attempt.
-- **Run 18:** another model than the kit pins. In `simnaut/emdash` the reply lists 8 findings and links a temporary file with all 120, and only the reply is scored. So compare the number of findings without that pull request.
+- **Run 19:** used Astra at high instead of the Sol at xhigh default in `90932897`. Repeats run 8 on a newer kit and a newer Codex, and needed no second attempt.
+- **Run 18:** switched from Sol to Astra and kept the xhigh effort set in `90932897`. In `simnaut/emdash` the reply lists 8 findings and links a temporary file with all 120, and only the reply is scored. So compare the number of findings without that pull request.
 - **Run 17:** first run on Codex after #164. The last two reviews, `sdsykes/fastimage` and `wirechat/wirechat`, ran on `90932897` (#174), because the installed kit changed before they ended. #174 changes only `orchestrators.md`, which none of the 25 reviews opened. 4 of the 29 attempts did not count: 2 for the changed kit, and 2 were stopped by hand. Like run 10, this run wrote a finding per file for one defect in `PaulStSmith/figlet-comment-generator`, which gives it five more high or medium problems than one finding for all.
 - **Run 16:** first run with `-n 3` on Claude Code. `simnaut/emdash` got 15 reviewers and 239 findings, and cost $59 of the $221. The judging of that review was stopped early and resumed by hand in the same session.
 - **Run 15:** first run after #164, which changed the review rules. The kit is the merged #171. Of the other changes since #161, only small ones touch files that a review reads.
@@ -45,7 +45,7 @@ The averages and what they mean are on the [first page](./README.md). `runs.json
 - **Run 13:** repeats run 12, to see whether its gap to run 10 was chance.
 - **Run 12:** first run on Codex after #161. It scored 4 points lower than run 10, and 9 lower on high or medium severity. Run 13 did not show that gap.
 - **Run 10:** five of its high or medium problems are one defect in six files of `PaulStSmith/figlet-comment-generator`. This run wrote a finding per file, and runs 4, 7, 12 and 13 wrote one for all.
-- **Run 8:** another model and effort than the kit pins. 15 of its 40 attempts did not count and used 3.1M more tokens, because reviewers thought that the kit's own files were blocked.
+- **Run 8:** used Astra at high instead of the Sol at xhigh default in `971c9598`. 15 of its 40 attempts did not count and used 3.1M more tokens, because reviewers thought that the kit's own files were blocked.
 - **Run 7:** 7 of its 32 attempts did not count, because the model stopped before it had seen any code.
 - **Run 5:** lower effort than the kit pins.
 - **Run 3:** made with earlier scripts, which also chose a file for findings that name none. That is worth less than 2 points.
