@@ -296,7 +296,7 @@
       "judgingUsd": 106.46,
       "minutes": 238,
       "longest": 25.2,
-      "notes": "first run with `-n 3` on Claude Code. `simnaut/emdash` got 15 reviewers and 239 findings, and cost $59 of the $221. Its judging was interrupted after 223 of 235 findings and continued in the same session, so no finding was judged twice.",
+      "notes": "first run with `-n 3` on Claude Code. `simnaut/emdash` got 15 reviewers and 239 findings, and cost $59 of the $221. The judging of that review was stopped early and resumed by hand in the same session.",
       "counts": [[6,5,3,9,12],[3,1,0,11,14],[3,2,2,13,16],[4,3,1,17,18],[8,4,0,20,20],[5,3,0,11,14],[15,12,5,78,82],[20,12,1,73,81],[10,6,0,42,46],[5,3,1,12,14],[7,5,1,13,13],[2,2,0,8,8],[3,0,0,25,27],[12,6,1,25,28],[1,1,0,19,24],[3,1,1,19,22],[3,2,0,8,9],[5,3,1,17,21],[9,7,0,33,37],[6,2,0,14,17],[2,1,1,218,239],[11,5,0,33,35],[8,6,0,12,19],[6,2,1,37,40],[8,3,0,25,26]]
     }
   ]
