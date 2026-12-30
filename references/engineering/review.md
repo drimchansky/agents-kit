@@ -1,6 +1,6 @@
 # Code Review
 
-Lenses, calibration, and discipline for any code review. Orchestration lives in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and three branch-and-range rules: the base-tip read of § *Impact on Existing Code*, § *Pre-existing findings*, and § *Approval Bar*.
+Orchestration lives in `skills/review-code/SKILL.md`. Everything below holds across a diff, a range, and a path set, except § *Reviewing a path set* and three branch-and-range rules: the base-tip read of § *Impact on Existing Code*, § *Pre-existing findings*, and § *Approval Bar*.
 
 Per-surface checklists sit beside this file (`accessibility.md`, `backend.md`, `css.md`, `security.md`, `react.md`, …); consult the ones the reviewed set's domains trigger.
 
@@ -14,11 +14,11 @@ When the review names a base tip, read what the base tip changed since the merge
 
 ### Problem Verification
 
-Does each bug fix address the root cause, with a test that catches the regression? Search the tree for copies it missed and report them at the fix. For each Critical or Major defect found, search the reviewed object and its blast radius for the same pattern. Report every match, because authors fix only what you name. Check the code each fix commit adds for defects.
+Does each bug fix address the root cause, with a test that catches the regression? Search the tree for copies it missed and report them at the fix. For each Critical or Major defect found, search the reviewed object and its blast radius for the same pattern. Report every match, because authors fix only what you name. Check each fix commit's new code and changed outcomes, newly skipped cases included.
 
 ### Touched Comments
 
-Applies to every diff. Comments the diff adds or edits are held to `code-style.md` → Comments; one that discipline prohibits is a finding on its own. Pre-existing comments adjacent to the change are flagged only when the change makes them materially misleading.
+Comments the diff adds or edits are held to `code-style.md` → Comments; one that discipline prohibits is a finding on its own. Pre-existing comments adjacent to the change are flagged only when the change makes them materially misleading.
 
 ### Abstraction Justification
 

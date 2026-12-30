@@ -17,7 +17,7 @@ Read any per-surface checklist the step touches (`backend.md`, `react.md`, `secu
 
 ## Prove-It pattern (bug-fix steps)
 
-Prove each bug fix with a test you watch fail first, new only if none catches the bug. Before writing the fix, list the states and side effects it adds, then check each. The reproduction test joins the step's verify criterion as a permanent regression guard; a test written after the fix tests the implementation rather than the bug.
+Prove each bug fix with a test you watch fail first, new only if none catches the bug. Keep it in the step's verify criterion as a permanent regression guard. Before writing the fix, list the states and side effects it adds, outcomes it changes and cases that lose a safeguard, then check each.
 
 ## Splitting a step that's too big
 
