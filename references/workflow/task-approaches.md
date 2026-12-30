@@ -18,13 +18,13 @@ Include no raw probe transcripts, acceptance goals, or execution steps. Omit emp
 
 `choose-approach` owns comparison and selection writes. A recommendation or researcher consensus leaves the decision pending until the engineer explicitly chooses.
 
-Save pending research before asking for a choice. That pending save records the recommended option and its reasons. When selected, the current decision cites `## Decision — YYYY-MM-DD: <unique topic>`. Record the engineer's answer, selected option, rejected alternatives and reasons, and selection evidence there. Quote the answer; mark unavailable reasons as unstated rather than inventing them.
+Save pending research before asking for a choice. That pending save records the recommended option and its reasons. When selected, the current decision cites `## Decision — YYYY-MM-DD: <unique topic>`. Quote the engineer's answer there. Record the selected option, rejected alternatives and reasons, and selection evidence. Mark unavailable reasons as unstated rather than inventing them.
 
 Later research may refresh the current comparison. Preserve every dated decision, reopen, and decline record at its original anchor. Keep each decision's cited option descriptions, rejected alternatives, and supporting evidence there too. Append a new, uniquely anchored decision for a superseding choice and link the prior decision. Keep prior evidence in dated sections before replacing current option descriptions.
 
-When the engineer reopens a selection, append `## Reopen — YYYY-MM-DD: <unique topic>`. Record the engineer's answer and its source there, and link the prior decision. Mark the current decision pending and cite that reopen record.
+When the engineer reopens a selection, append `## Reopen — YYYY-MM-DD: <unique topic>`. Quote the engineer's answer there with its source, and link the prior decision. Mark the current decision pending and cite that reopen record.
 
-When the engineer declines an approach-wait entry presented for confirmation, append `## Decline — YYYY-MM-DD: <unique topic>`. Name the entry's decision and its source there, and record the engineer's answer. A decline record changes no current decision.
+When the engineer declines an approach-wait entry presented for confirmation, append `## Decline — YYYY-MM-DD: <unique topic>`. Name the entry's decision and its source there, and quote the engineer's answer. A decline record changes no current decision.
 
 ## Approach-wait entries
 
