@@ -1,6 +1,6 @@
 # Sessions Under an Orchestrator
 
-An orchestrator is a program, such as Orca, that starts sessions and carries messages between them. Its own guide gives the commands.
+An orchestrator is a program, such as Orca, that starts sessions and carries messages between them. Its guide gives the commands.
 
 - **Coordinator:** a session the user told to coordinate, for example with "you are my orchestrator", until they say otherwise.
 - **Worker:** a session whose task came from another session instead of from the user. That other session is its coordinator.
@@ -8,7 +8,7 @@ An orchestrator is a program, such as Orca, that starts sessions and carries mes
 
 Other kit files use "coordinator" for a session that launches its own executors, reviewers, testers, verifiers, or probes. Those agents are not workers.
 
-When the user asks an ordinary session to hand off one piece of work, or to run `review-pr-loop` on several PRs, write each piece a brief and relay its questions as below. Everything else in that session runs as usual.
+When the user asks an ordinary session to hand off one piece of work, or to run `review-pr-loop` on several PRs, write each piece a brief and relay its questions as below. Everything else runs as usual, and saved worker models do not apply.
 
 ## Coordinator
 
@@ -60,7 +60,7 @@ The worker cannot see this chat, so its brief names this file and gives:
 - **Agents:** whether the skill's own agents may run. A typed command, or the user's yes to a proposal that names them, allows them.
 - **Workspace:** its path, branch, and base, and whether the orchestrator made it for this task.
 - **Settled choices and limits**, so that the worker neither asks again nor goes too far.
-- **Report:** what to send back at the end.
+- **Report:** what to send back.
 
 ## Worker
 
