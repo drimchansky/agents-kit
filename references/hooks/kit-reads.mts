@@ -6,7 +6,7 @@ const READ_COMMANDS = new Set(["cat", "bat", "batcat", "less", "more", "head", "
 const HARMLESS_COMMANDS = new Set(["pwd", "true", "false"]);
 const SHELLS = new Set(["bash", "zsh", "sh"]);
 const CONNECTORS = new Set(["&&", "||", "|&", "|", ";", "&", "\n"]);
-const SUBSTITUTION = /[$<]\(|`/;
+const EXPANSION = /[$`*?[{]|<\(/;
 
 export function shellSegments(command: string): string[][] {
   const segments: string[][] = [[]];
@@ -22,18 +22,20 @@ export function shellReads(segments: string[][], workdir: string | undefined): s
   let cwd = workdir;
   for (const [program, ...operands] of segments) {
     if (program === undefined) continue;
-    if (operands.some((operand) => SUBSTITUTION.test(operand))) return undefined;
     const command = basename(program);
+    if (SHELLS.has(command) && /^-l?c$/.test(operands[0] ?? "")) {
+      const nested = shellReads(shellSegments(operands[1] ?? ""), cwd);
+      if (nested === undefined) return undefined;
+      reads.push(...nested);
+      continue;
+    }
+    if (operands.some((operand) => EXPANSION.test(operand))) return undefined;
     const paths = operands
       .filter((operand) => !operand.startsWith("-"))
       .flatMap((operand) => (isAbsolute(operand) ? [resolve(operand)] : cwd ? [resolve(cwd, operand)] : []));
     if (command === "cd") cwd = paths[0];
     else if (READ_COMMANDS.has(command)) reads.push(...paths);
-    else if (SHELLS.has(command) && /^-l?c$/.test(operands[0] ?? "")) {
-      const nested = shellReads(shellSegments(operands[1] ?? ""), cwd);
-      if (nested === undefined) return undefined;
-      reads.push(...nested);
-    } else if (!HARMLESS_COMMANDS.has(command)) return undefined;
+    else if (!HARMLESS_COMMANDS.has(command)) return undefined;
   }
   return reads;
 }
@@ -77,20 +79,14 @@ export function shownKitFiles(opened: string[], output: string, host: string): s
     positions.set(line, index);
     positions.set(line.replace(/^\s*\d+[\t ]/, ""), index);
   });
-  const headed = new Set<string>();
-  const owners = new Map<string, string | null>();
-  for (const path of new Set(paths)) {
-    const lines = fileLines(path);
-    if (lines.length && positions.has(lines[0])) headed.add(path);
-    for (const line of new Set(lines)) {
-      if (positions.has(line)) owners.set(line, owners.has(line) ? null : path);
-    }
-  }
+  const files = new Map(paths.map((path) => [path, new Set(fileLines(path))]));
   const latest = new Map<string, number>();
-  for (const [line, path] of owners) {
-    if (path !== null) latest.set(path, Math.max(latest.get(path) ?? 0, positions.get(line) ?? 0));
+  for (const path of installed) {
+    const others = [...files].filter(([other]) => other !== path);
+    const lines = [...(files.get(path) ?? [])];
+    const unique = lines.filter((line) => !others.some(([, other]) => other.has(line)));
+    const start = lines.slice(0, lines.indexOf(unique[0]) + 1);
+    if (start.length && start.every((line) => positions.has(line))) latest.set(path, Math.max(...unique.map((line) => positions.get(line) ?? 0)));
   }
-  return [...new Set(installed)]
-    .filter((path) => headed.has(path) && latest.has(path))
-    .sort((first, second) => (latest.get(first) ?? 0) - (latest.get(second) ?? 0));
+  return [...latest.keys()].sort((first, second) => (latest.get(first) ?? 0) - (latest.get(second) ?? 0));
 }

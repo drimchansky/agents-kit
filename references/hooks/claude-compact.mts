@@ -31,7 +31,7 @@ interface TranscriptRecord {
 
 interface Sighting {
   name: string;
-  otherSource: boolean;
+  source: "use" | "reattached" | "other";
 }
 
 const claudeHome = join(homedir(), ".claude");
@@ -40,13 +40,13 @@ const page = coordinatorPage(claudeHome);
 
 function sightingsOf({ type, isMeta, message, attachment }: TranscriptRecord): Sighting[] {
   if (type === "attachment" && attachment?.type === "invoked_skills" && Array.isArray(attachment.skills)) {
-    return [...attachment.skills].reverse().map(({ name, path }) => ({ name, otherSource: typeof path === "string" && !path.startsWith("userSettings:") }));
+    return attachment.skills.map(({ name, path }) => ({ name, source: typeof path === "string" && !path.startsWith("userSettings:") ? "other" : "reattached" }));
   }
   const content = message?.content;
   if (type !== "user" || isMeta !== true || !Array.isArray(content)) return [];
   return content.flatMap((block) => {
     const directory = block.type === "text" && typeof block.text === "string" ? /^Base directory for this skill: ([^\n]+)/.exec(block.text)?.[1] : undefined;
-    return directory !== undefined && directory === join(skillsRoot, basename(directory)) ? [{ name: basename(directory), otherSource: false }] : [];
+    return directory !== undefined && directory === join(skillsRoot, basename(directory)) ? [{ name: basename(directory), source: "use" }] : [];
   });
 }
 
@@ -61,7 +61,7 @@ function filesOpened({ type, cwd, message }: TranscriptRecord, calls: Map<unknow
   return message.content.flatMap((block) => {
     if (type === "assistant" && block.type === "tool_use") calls.set(block.id, pathsOpened(block, cwd));
     if (type !== "user" || block.type !== "tool_result" || block.is_error === true || typeof block.content !== "string") return [];
-    return shownKitFiles(calls.get(block.tool_use_id) ?? [], block.content, claudeHome).map((path) => ({ name: path === page ? page : basename(dirname(path)), otherSource: false }));
+    return shownKitFiles(calls.get(block.tool_use_id) ?? [], block.content, claudeHome).map((path) => ({ name: path === page ? page : basename(dirname(path)), source: "use" }));
   });
 }
 
@@ -135,14 +135,20 @@ async function main(): Promise<void> {
   }
   const live = leaf === undefined ? undefined : liveBranch(parents, prompts, leaf);
   const names = new Set<string>();
+  const reattached = new Set<string>();
   for (const { uuid, found } of sightings) {
     if (live && uuid !== undefined && !live.has(uuid)) continue;
-    for (const { name, otherSource } of found) {
+    for (const { name, source } of found) {
+      if (source === "reattached") {
+        reattached.add(name);
+        continue;
+      }
       names.delete(name);
-      if (!otherSource) names.add(name);
+      if (source === "use") names.add(name);
+      else reattached.delete(name);
     }
   }
-  const skills = [...names].reverse().flatMap(installedKitSkill);
+  const skills = [...new Set([...[...names].reverse(), ...reattached])].flatMap(installedKitSkill);
   if (skills.length) {
     console.log("Compaction may have cut or dropped the kit skills this session used.");
     console.log("Kit skills this session invoked, newest first:");
