@@ -96,7 +96,7 @@ The fence is a sanctioned copy per `references/maintenance/repository.md` § *Co
 
 ## Separate checks call
 
-When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./shell-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's message write and its full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. Run the rest of commit §4 from `d=` through the final line, including ordinary landed-tree verification.
+When the checks may run past the host's maximum tool timeout, launch this call in background mode under `./shell-waiting.md` § *Shell commands*. Collect its output and exit status before classifying its ending. Use commit §4's scan line, message write and full check block, including the `errexit` save and restore and any reuse `if` block. Keep the redirects and `COMMIT-STOP` markers unchanged. An exit 0 with no marker continues to the guarded command; any other ending takes § *Stop classification*. Run the rest of commit §4 from `d=` through the final line, including ordinary landed-tree verification.
 
 ## Stop classification
 
@@ -104,6 +104,7 @@ Check first for a successful ordinary `git commit`, including `COMMIT-LANDED`, `
 
 Otherwise classify by the marker or, when absent, by the call that stopped.
 
+- **`COMMIT-STOP scan not clean`**: report the unsettled matches or the failed scan, and stop with HEAD and the index unchanged.
 - **`COMMIT-STOP message write failed`**: report the failure and stop with HEAD and the index unchanged. Name the message file's path, since it may hold a partial message, and say they can delete it.
 - **`COMMIT-STOP check failed`**: map the printed label to its command from your record. Report that command and its printed tail, and stop. Keep the message file and the log, and name the log's path.
 - **`COMMIT-STOP staged set moved`**: report both digests and stop. Do not commit, print the hand-over block, or take a new snapshot.
