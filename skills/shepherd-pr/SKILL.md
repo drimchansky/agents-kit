@@ -35,7 +35,7 @@ gh event listen --resource="$url" --timeout="$remaining" --event=com.github.pull
 3. **Ask** the user about conflicting requests, scope or user-visible changes, questions code cannot answer and approval remarks.
 4. **Fix** confirmed, undeclined findings and the user's instructions with `../fix-findings/SKILL.md`. Then rebase an unstacked PR as Loop does, but an approved one only for a fix, conflict or `BEHIND`, to keep its approval.
 5. **Review** new work and fix blockers as Loop's later reviews do. A clean rebase keeps the last review valid. Stop if a third review blocks.
-6. **Push** once as Loop does.
+6. **Push** once as Loop's first round does.
 7. **Reply** once to each verified request still open, in its thread or a linking PR comment, with the pushed fix, user's decision or deciding code. End with anything unchecked, your model and this skill's name.
 8. **Ask again**, after a push or reply, each earlier human reviewer without current approval, on GitHub and once in the named channel. Never remind. Return to Wait.
 

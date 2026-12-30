@@ -1,6 +1,6 @@
 ---
 name: prepare-pr
-description: Use when asked to get your own PR ready to merge or review. Repeats rebase, push, verified review and fixes until nothing blocks, up to five times. Then rewrites the description and reports readiness. Opens a missing PR as a draft. Never merges.
+description: Use when asked to get your own PR ready to merge or review. Repeats rebase, verified review and fixes until nothing blocks, up to five times, pushing at the start and the end. Then rewrites the description and reports readiness. Opens a missing PR as a draft. Never merges.
 argument-hint: '[-n N (full-review passes, default 2)] [-x [N] (cross-vendor full reviews)] [--ask | -a (as in fix-findings)]'
 ---
 
@@ -27,7 +27,7 @@ When this repository's plan lists the branch under `## PR slices`, or lists seve
    (cd -- '<worktree>' && test "$(git symbolic-ref -q HEAD)" = 'refs/heads/<branch>' && git branch '<unused backup>' 'refs/heads/<branch>' && git switch --no-overwrite-ignore -C '<branch>' <full tip SHA>)
    ```
 
-   Then run `../rebase/SKILL.md` onto the PR's base, else the task's, else the default branch. Push, by force only with `--force-with-lease=<branch>:<tip>`. A refused push stops the run. With no open PR, open a draft on that base (`../../CORE_RULES.md` § *Workflow*).
+   Then run `../rebase/SKILL.md` onto the PR's base, else the task's, else the default branch. Push in the first round only, because each push restarts CI, and by force only with `--force-with-lease=<branch>:<tip>`. A refused push stops the run. With no open PR, open a draft on that base (`../../CORE_RULES.md` § *Workflow*). While pushes are on hold, do neither and go on with the local commits.
 2. **Review.** Run `../review-code-triage-verify/SKILL.md` without a PR argument. The first review takes `-n` (default 2) and any `-x`. So does one after a rebase that resolved conflicts, because older commits changed too. Every other review takes only `-i`, with the SHA of `HEAD~<k>` as `<prev-head>` and the Critical and Major blockers fixed since the last review as earlier findings. `<k>` counts the commits made since the last reviewed head, because a rebase changes their hashes.
 3. **Decide.** Print its **Rounds** line. A finding blocks when it is Critical or Major, or a Minor marked `cited by N/N` (none at `-n 1`). Withdrawn findings, `Pre-existing` ones and those the user declined in this run never block.
    - Go to Finish when nothing blocks, or after the fifth review, as no review would check its fixes.
@@ -35,7 +35,7 @@ When this repository's plan lists the branch under `## PR slices`, or lists seve
 
 ## Finish
 
-Push landed fixes unless a step stopped early. Run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, read the checks per `./references/engineering/review.md` § *Verification Scripts*. While any is pending, reread them for up to 30 minutes per `./references/workflow/delegated-waiting.md`, as an unapproved check never ends.
+Unless a step stopped early or pushes are on hold, push what the PR lacks, by force only with Loop's lease, without waiting for checks on the commit it replaces. Run `../update-pr-description/SKILL.md` on `#<n>`, if any. If the review finished and nothing blocks, read the checks per `./references/engineering/review.md` § *Verification Scripts*. While any is pending, reread them for up to 30 minutes per `./references/workflow/delegated-waiting.md`, as an unapproved check never ends.
 
 ## Output
 
