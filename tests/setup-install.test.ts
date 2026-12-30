@@ -975,6 +975,49 @@ function ageScripts(sharedRoot: string): void {
   writeFileSync(join(folder, "retired", "retired.ts"), "retired script\n");
 }
 
+const agentExtension = (scenario: Scenario, home: string): string => (home === scenario.codex ? "toml" : "md");
+
+function ageInstall(scenario: Scenario): void {
+  for (const root of sharedRoots(scenario)) {
+    ageScripts(root);
+    appendFileSync(join(root, "references", "workflow", "executor-contract.md"), "\n");
+    mkdirSync(join(root, "references", "retired"));
+    writeFileSync(join(root, "references", "retired", "retired.md"), "retired reference\n");
+  }
+  for (const home of hostHomes(scenario)) {
+    const extension = agentExtension(scenario, home);
+    appendFileSync(join(home, "skills", "translate", "SKILL.md"), "\n");
+    writeUserFile(join(home, "skills", RETIRED_SKILL, "nested", "retired.md"));
+    writeFileSync(join(home, "skills", RETIRED_SKILL, MARKER), "");
+    appendFileSync(join(home, "agents", `executor.${extension}`), "\n");
+    writeFileSync(join(home, "agents", `retired.${extension}`), "retired agent\n");
+    writeFileSync(join(home, "agents", `${AGENT_MARKER_PREFIX}retired`), "");
+  }
+}
+
+function kitAgentFiles(scenario: Scenario, home: string): string[] {
+  const extension = agentExtension(scenario, home);
+  return agentSources(extension, home === scenario.antigravity ? ANTIGRAVITY_AGENTS_DIR : AGENTS_DIR)
+    .flatMap((name) => [`${AGENT_MARKER_PREFIX}${basename(name, `.${extension}`)}`, name])
+    .sort();
+}
+
+function freshInstallProblems(scenario: Scenario): string[] {
+  return [
+    ...allSharedPayloadProblems(scenario),
+    ...agentProblems(scenario.claude, "md"),
+    ...agentProblems(scenario.codex, "toml"),
+    ...agentProblems(scenario.antigravity, "md", ANTIGRAVITY_AGENTS_DIR),
+    ...hostHomes(scenario).flatMap((home) => [
+      ...unchangedListProblems(join(home, "skills"), skillNames()),
+      ...unchangedListProblems(join(home, "agents"), kitAgentFiles(scenario, home)),
+    ]),
+    ...sharedRoots(scenario).flatMap((root) =>
+      readdirSync(root).filter((name) => name.startsWith(REFERENCES_STAGING_PREFIX)).map((name) => `left a staging folder: ${join(root, name)}`),
+    ),
+  ];
+}
+
 function treeSnapshot(root: string): string[] {
   return entryList(root).map((entry) => {
     const path = join(root, entry);
@@ -1364,6 +1407,23 @@ async function observeUnreadableFolder(scenario: Scenario, name: string): Promis
   };
 }
 
+async function observeUnreadableReferencesLink(scenario: Scenario): Promise<string[]> {
+  await runSetup(scenario.home);
+  const userFolder = writeUserFolder(join(scenario.root, "user"));
+  const links = hostHomes(scenario).map((home) => join(home, "skills", "implement", "references"));
+  for (const link of links) {
+    rmSync(link);
+    symlinkSync(userFolder, link);
+  }
+  chmodSync(userFolder, 0o000);
+  const run = await spawnSetup(scenario.home).finally(() => chmodSync(userFolder, 0o700));
+  return [
+    ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.log}`]),
+    ...freshInstallProblems(scenario),
+    ...contentProblems(join(userFolder, "user.txt"), USER_TEXT),
+  ];
+}
+
 interface SetupChange {
   readonly name: string;
   readonly paths: readonly string[];
@@ -1371,11 +1431,21 @@ interface SetupChange {
 }
 
 function requiredFiles(scenario: Scenario): string[] {
-  return sharedRoots(scenario).flatMap((root) =>
-    SCRIPTS_SOURCES.flatMap((source) =>
-      readdirSync(join(REPO_DIR, source)).filter((name) => !name.startsWith(".")).map((name) => join(root, SCRIPTS_DIR, source, name)),
-    ),
-  );
+  const references = entryList(join(REPO_DIR, "references")).filter((name) => pathKind(join(REPO_DIR, "references", name)) === "file");
+  return [
+    ...sharedRoots(scenario).flatMap((root) => [
+      ...SCRIPTS_SOURCES.flatMap((source) =>
+        readdirSync(join(REPO_DIR, source)).filter((name) => !name.startsWith(".")).map((name) => join(root, SCRIPTS_DIR, source, name)),
+      ),
+      ...[MARKER, ...references].map((name) => join(root, "references", name)),
+      join(root, "CORE_RULES.md"),
+      join(root, CORE_RULES_MARKER),
+    ]),
+    ...hostHomes(scenario).flatMap((home) => [
+      ...skillNames().flatMap((name) => [MARKER, "SKILL.md"].map((file) => join(home, "skills", name, file))),
+      ...kitAgentFiles(scenario, home).map((name) => join(home, "agents", name)),
+    ]),
+  ];
 }
 
 interface SetupEvents {
@@ -1423,14 +1493,14 @@ function referenceRerun(): Promise<WatchedRerun> {
     const scenario = scenarioPaths("scripts-reference-rerun");
     mkdirSync(scenario.home, { recursive: true });
     await runSetup(scenario.home);
-    sharedRoots(scenario).forEach(ageScripts);
+    ageInstall(scenario);
     const { run, changes } = await watchedSetup(scenario);
     return frozen({
       changes,
       problems: [
         ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.diagnostic}`]),
         ...missingProblems(changes),
-        ...sharedRoots(scenario).flatMap(scriptsFolderProblems),
+        ...freshInstallProblems(scenario),
       ],
     });
   })();
@@ -1439,6 +1509,13 @@ function referenceRerun(): Promise<WatchedRerun> {
 
 const isStagingChange = ({ paths }: SetupChange): boolean => basename(paths[0]).startsWith(SCRIPTS_STAGING_PREFIX);
 const isRename = ({ name }: SetupChange): boolean => name === "renameSync";
+const isIn = (prefix: string) => ({ paths }: SetupChange): boolean => paths[0].split(sep).some((part) => part.startsWith(prefix));
+
+function middleRename(changes: readonly SetupChange[], prefix: string): number {
+  const renames = changes.flatMap((change, index) => (isRename(change) && isIn(prefix)(change) ? [index] : []));
+  return renames[Math.floor(renames.length / 6)] ?? -1;
+}
+
 const KILL_STAGES = {
   "the staging folder is made": (changes) => changes.findIndex(isStagingChange),
   "the staging marker is written": (changes) => changes.findIndex(({ paths }) => basename(paths[0]) === MARKER),
@@ -1446,6 +1523,10 @@ const KILL_STAGES = {
   "half the files are replaced": (changes) => Math.floor((changes.findIndex(isRename) + changes.findIndex(isStagingRemoval)) / 2),
   "one retired file is deleted": (changes) => changes.findIndex((change, index) => change.name === "rmSync" && isRename(changes[index - 1])),
   "the staging marker is deleted": (changes) => changes.findIndex(isStagingRemoval) - 1,
+  "a dropped skill lost its marker": (changes) =>
+    changes.findIndex((change) => change.name === "rmSync" && basename(change.paths[0]) === MARKER && isIn(SKILL_STAGING_PREFIX)(change)),
+  "half the skills of a home are replaced": (changes) => middleRename(changes, SKILL_STAGING_PREFIX),
+  "half the references of a home are replaced": (changes) => middleRename(changes, REFERENCES_STAGING_PREFIX),
 } satisfies Record<string, (changes: readonly SetupChange[]) => number>;
 
 function isStagingRemoval(change: SetupChange): boolean {
@@ -1456,7 +1537,7 @@ async function observeInterruptedRerun(scenario: Scenario, stage: keyof typeof K
   const { changes: rehearsal } = await referenceRerun();
   const index = KILL_STAGES[stage](rehearsal);
   await runSetup(scenario.home);
-  sharedRoots(scenario).forEach(ageScripts);
+  ageInstall(scenario);
   const { run, changes } = await watchedSetup(scenario, { killAfter: index + 1 });
   const wasKilled = run.status === null && changes.length === index + 1 && changes[index].name === rehearsal[index].name;
   const problems = [
@@ -1465,20 +1546,20 @@ async function observeInterruptedRerun(scenario: Scenario, stage: keyof typeof K
     ...(await taskStateProblems(scenario, scenario.claude, writeTask(scenario))),
   ];
   await runSetup(scenario.home);
-  return [...problems, ...sharedRoots(scenario).flatMap(scriptsFolderProblems)];
+  return [...problems, ...freshInstallProblems(scenario)];
 }
 
 const OVERLAP_STAGES = {
   scripts: KILL_STAGES["the first part is staged"],
   references: (changes) => changes.findIndex(({ paths }) => basename(dirname(paths[0])).startsWith(REFERENCES_STAGING_PREFIX)),
-  skills: (changes) => changes.findIndex((change) => isRename(change) && basename(change.paths[0]).startsWith(SKILL_STAGING_PREFIX)),
+  skills: (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && basename(paths[1]).startsWith(SKILL_STAGING_PREFIX)),
 } satisfies Record<string, (changes: readonly SetupChange[]) => number>;
 
 async function overlappedRerun(scenario: Scenario, staged: keyof typeof OVERLAP_STAGES, overlapWith = SETUP) {
   const stage = OVERLAP_STAGES[staged];
   const { changes: rehearsal } = await referenceRerun();
   await runSetup(scenario.home);
-  sharedRoots(scenario).forEach(ageScripts);
+  ageInstall(scenario);
   const { run, changes } = await watchedSetup(scenario, { overlapAfter: stage(rehearsal) + 1, overlapWith });
   const overlapped = changes.findIndex(({ name }) => name === "overlap") === stage(changes) + 1;
   return { run, changes, problems: overlapped ? [] : [`no second setup ran while the first staged its ${staged}`] };
@@ -1490,7 +1571,7 @@ async function observeOverlappingReruns(scenario: Scenario, staged: keyof typeof
     ...problems,
     ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.diagnostic}`]),
     ...missingProblems(changes),
-    ...sharedRoots(scenario).flatMap((root) => [...scriptsFolderProblems(root), ...markerProblems(join(root, "references", MARKER))]),
+    ...freshInstallProblems(scenario),
   ];
 }
 
@@ -2765,14 +2846,22 @@ describe("an unreadable folder of the user's in one home", { skip: process.getui
   });
 });
 
-describe("a rerun over older scripts", () => {
+describe("an installed skill whose references link leads to an unreadable folder", { skip: process.getuid?.() === 0 && "root reads a folder whose bits deny it" }, () => {
+  const scenario = useScenario("unreadable-references-link");
+
+  test("a rerun installs the skill and leaves the folder alone", async () => {
+    assertNoProblems(await observeUnreadableReferencesLink(scenario), "setup must replace the link without following it");
+  });
+});
+
+describe("a rerun over an older install", () => {
   let rerun: WatchedRerun;
   before(async () => {
     rerun = await referenceRerun();
   });
 
-  test("every script, role file and hook exists after each file change", () => {
-    assertNoProblems(rerun.problems, "a call during a rerun must find the old or the new file");
+  test("every script, skill, agent and reference that both versions have exists after each file change", () => {
+    assertNoProblems(rerun.problems, "a session during a rerun must find the old or the new file");
   });
 });
 
@@ -2784,13 +2873,13 @@ for (const [index, stage] of (Object.keys(KILL_STAGES) as (keyof typeof KILL_STA
       problems = frozen(await observeInterruptedRerun(scenario, stage));
     });
 
-    test(`a rerun killed once ${stage} leaves working scripts, and the next run repairs the folder`, () => {
-      assertNoProblems(problems, "an interrupted rerun must lose no script and leave nothing behind for good");
+    test(`a rerun killed once ${stage} loses nothing, and the next run completes the update`, () => {
+      assertNoProblems(problems, "an interrupted rerun must lose no file and leave nothing behind for good");
     });
   });
 }
 
-for (const staged of ["scripts", "references"] as const) {
+for (const staged of ["scripts", "references", "skills"] as const) {
   describe(`a rerun that starts while another stages its ${staged}`, () => {
     const scenario = useScenario(`overlapping-reruns-${staged}`);
     let problems: readonly string[];

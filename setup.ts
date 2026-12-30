@@ -227,7 +227,7 @@ function refuseConflicts(homeDir: string, sharedRoot: string): boolean {
 function reclaimLegacyAntigravityPayload(homeDir: string): void {
   sweepStaging(homeDir, REFERENCES_STAGING_PREFIX);
   const legacyReferences = join(homeDir, "references");
-  if (isKitFolder(legacyReferences)) rmSync(legacyReferences, { recursive: true, force: true });
+  if (isKitFolder(legacyReferences)) dropKitFolder(legacyReferences, REFERENCES_STAGING_PREFIX);
   const legacyCoreRules = join(homeDir, "CORE_RULES.md");
   const legacyCoreRulesMarker = join(homeDir, CORE_RULES_MARKER);
   if (isKitFile(legacyCoreRules, legacyCoreRulesMarker)) {
@@ -250,13 +250,6 @@ function reclaimSkillsLink(homeDir: string, skillsDir: string): boolean {
   return false;
 }
 
-function removeKitSkills(skillsDir: string): void {
-  for (const name of childDirectoryNames(skillsDir)) {
-    const target = join(skillsDir, name);
-    if (isKitFolder(target)) rmSync(target, { recursive: true, force: true });
-  }
-}
-
 function isKitFolder(path: string): boolean {
   if (!isRealDirectory(path)) return false;
   try {
@@ -276,6 +269,12 @@ function removeKitFolder(path: string): void {
   }
   rmSync(join(path, MARKER));
   rmdirSync(path);
+}
+
+function dropKitFolder(path: string, prefix: string): void {
+  const dropped = tempPath(dirname(path), prefix);
+  renameSync(path, dropped);
+  removeKitFolder(dropped);
 }
 
 function removeEmptyFolder(path: string): void {
@@ -305,12 +304,6 @@ function sweepStaging(parent: string, prefix: string): void {
   }
 }
 
-function makeStagingFolder(parent: string, prefix: string): string {
-  const staging = tempPath(parent, prefix);
-  mkdirSync(staging);
-  writeFileSync(join(staging, MARKER), "", { flag: "wx" });
-  return staging;
-}
 
 function adoptSpelling(dir: string, name: string): void {
   const installed = readdirSync(dir);
@@ -342,20 +335,34 @@ function removeExtras(dir: string, kept: ReadonlySet<string>, rel = ""): void {
   }
 }
 
-function installScripts(sharedRoot: string): void {
-  const staging = makeStagingFolder(sharedRoot, SCRIPTS_STAGING_PREFIX);
-  for (const source of SCRIPTS_SOURCES) {
-    cpSync(join(REPO_DIR, source), join(staging, source), { recursive: true, dereference: true });
-  }
-  const target = join(sharedRoot, SCRIPTS_DIR);
+function entriesUnder(dir: string, rel = ""): string[] {
+  return readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((entry) => {
+    const path = join(rel, entry.name);
+    return entry.isDirectory() ? [path, ...entriesUnder(dir, path)] : [path];
+  });
+}
+
+function installFolder(target: string, prefix: string, fill: (staging: string) => void): void {
+  const staging = tempPath(dirname(target), prefix);
+  mkdirSync(staging);
+  writeFileSync(join(staging, MARKER), "", { flag: "wx" });
+  fill(staging);
   if (isKitFolder(target)) {
-    const kept = new Set(readdirSync(staging, { recursive: true, encoding: "utf8" }));
+    const kept = new Set(entriesUnder(staging));
     replaceTree(staging, target);
     removeExtras(target, kept);
     removeKitFolder(staging);
   } else {
     renameSync(staging, target);
   }
+}
+
+function installScripts(sharedRoot: string): void {
+  installFolder(join(sharedRoot, SCRIPTS_DIR), SCRIPTS_STAGING_PREFIX, (staging) => {
+    for (const source of SCRIPTS_SOURCES) {
+      cpSync(join(REPO_DIR, source), join(staging, source), { recursive: true, dereference: true });
+    }
+  });
   console.log(`  ${SCRIPTS_DIR}`);
 }
 
@@ -378,33 +385,33 @@ function checkScripts(homeDir: string): void {
 
 function installSkills(skillsDir: string, referencesRoot?: string): void {
   const physicalSkillsDir = realpathSync.native(skillsDir);
-  for (const name of childDirectoryNames(join(REPO_DIR, "skills"))) {
+  const names = childDirectoryNames(join(REPO_DIR, "skills"));
+  for (const name of childDirectoryNames(skillsDir)) {
+    const path = join(skillsDir, name);
+    if (!names.includes(name) && isKitFolder(path)) dropKitFolder(path, SKILL_STAGING_PREFIX);
+  }
+  for (const name of names) {
     const target = join(skillsDir, name);
-    if (isPresent(target)) {
+    if (isPresent(target) && !isKitFolder(target)) {
       console.log(`  skipped (not kit-managed): ${name}`);
       continue;
     }
-    const staging = makeStagingFolder(skillsDir, SKILL_STAGING_PREFIX);
-    cpSync(join(REPO_DIR, "skills", name), staging, { recursive: true, verbatimSymlinks: true });
-    if (referencesRoot !== undefined) {
+    installFolder(target, SKILL_STAGING_PREFIX, (staging) => {
+      cpSync(join(REPO_DIR, "skills", name), staging, { recursive: true, verbatimSymlinks: true });
       const refLink = join(staging, "references");
-      if (isSymlink(refLink) && readlinkSync(refLink) === REPO_REFERENCES_TARGET) {
+      if (referencesRoot !== undefined && isSymlink(refLink) && readlinkSync(refLink) === REPO_REFERENCES_TARGET) {
         unlinkSync(refLink);
         symlinkSync(relative(join(physicalSkillsDir, name), referencesRoot), refLink);
       }
-    }
-    renameSync(staging, target);
+    });
     console.log(`  ${name}`);
   }
 }
 
-function installReferences(homeDir: string): void {
-  const references = join(homeDir, "references");
-  const refStaging = makeStagingFolder(homeDir, REFERENCES_STAGING_PREFIX);
-  cpSync(join(REPO_DIR, "references"), refStaging, { recursive: true, dereference: true });
-
-  if (isKitFolder(references)) rmSync(references, { recursive: true, force: true });
-  renameSync(refStaging, references);
+function installReferences(sharedRoot: string): void {
+  installFolder(join(sharedRoot, "references"), REFERENCES_STAGING_PREFIX, (staging) => {
+    cpSync(join(REPO_DIR, "references"), staging, { recursive: true, dereference: true });
+  });
   console.log("  references");
 }
 
@@ -731,28 +738,25 @@ function installAgents(homeDir: string): void {
   if (spec === undefined) return;
   const agentsDir = join(homeDir, "agents");
   mkdirSync(agentsDir, { recursive: true });
-  const markerNames = readdirSync(agentsDir).filter((name) => name.startsWith(AGENT_MARKER_PREFIX));
-  for (const markerName of markerNames) {
-    const marker = join(agentsDir, markerName);
-    const definition = join(agentsDir, `${markerName.slice(AGENT_MARKER_PREFIX.length)}.${spec.extension}`);
-    if (!isKitFile(definition, marker)) continue;
-    rmSync(definition, { force: true });
-    rmSync(marker, { force: true });
-  }
   const sourceNames = readdirSync(spec.dir)
-    .filter((name) => !name.startsWith(".") && name.endsWith(`.${spec.extension}`))
+    .filter((name) => !name.startsWith(".") && name.endsWith(`.${spec.extension}`) && isFile(join(spec.dir, name)))
     .sort();
+  for (const markerName of readdirSync(agentsDir).filter((name) => name.startsWith(AGENT_MARKER_PREFIX))) {
+    const definition = `${markerName.slice(AGENT_MARKER_PREFIX.length)}.${spec.extension}`;
+    if (sourceNames.includes(definition) || !isKitFile(join(agentsDir, definition), join(agentsDir, markerName))) continue;
+    rmSync(join(agentsDir, definition), { force: true });
+    rmSync(join(agentsDir, markerName), { force: true });
+  }
   for (const sourceName of sourceNames) {
-    const source = join(spec.dir, sourceName);
-    if (!isFile(source)) continue;
     const name = basename(sourceName, `.${spec.extension}`);
     const target = join(agentsDir, sourceName);
-    if (isPresent(target)) {
+    const marker = join(agentsDir, `${AGENT_MARKER_PREFIX}${name}`);
+    if (isPresent(target) && !isKitFile(target, marker)) {
       console.log(`  skipped (not kit-managed): agents/${name}`);
       continue;
     }
-    putFile(join(agentsDir, `${AGENT_MARKER_PREFIX}${name}`), "");
-    putFile(target, readFileSync(source));
+    putFile(marker, "");
+    putFile(target, readFileSync(join(spec.dir, sourceName)));
     console.log(`  agents/${name}`);
   }
 }
@@ -771,7 +775,6 @@ function installHome(homeDir: string): boolean {
   sweepStaging(sharedRoot, REFERENCES_STAGING_PREFIX);
   sweepStaging(skillsDir, SKILL_STAGING_PREFIX);
   installScripts(sharedRoot);
-  removeKitSkills(skillsDir);
   installSkills(skillsDir, homeDir === ANTIGRAVITY_HOME ? join(realpathSync.native(sharedRoot), "references") : undefined);
   installReferences(sharedRoot);
   installCoreRules(sharedRoot);
