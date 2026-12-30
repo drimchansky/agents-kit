@@ -2,7 +2,7 @@ import { createReadStream, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { shellReads, shellSegments, shownKitFiles } from "./kit-reads.mts";
+import { coordinatorPage, coordinatorReminder, shellReads, shellSegments, shownKitFiles } from "./kit-reads.mts";
 
 interface ContentBlock {
   type: string;
@@ -36,6 +36,7 @@ interface Sighting {
 
 const claudeHome = join(homedir(), ".claude");
 const skillsRoot = join(claudeHome, "skills");
+const page = coordinatorPage(claudeHome);
 
 function sightingsOf({ type, isMeta, message, attachment }: TranscriptRecord): Sighting[] {
   if (type === "attachment" && attachment?.type === "invoked_skills" && Array.isArray(attachment.skills)) {
@@ -60,7 +61,7 @@ function filesOpened({ type, cwd, message }: TranscriptRecord, calls: Map<unknow
   return message.content.flatMap((block) => {
     if (type === "assistant" && block.type === "tool_use") calls.set(block.id, pathsOpened(block, cwd));
     if (type !== "user" || block.type !== "tool_result" || block.is_error === true || typeof block.content !== "string") return [];
-    return shownKitFiles(calls.get(block.tool_use_id) ?? [], block.content, claudeHome).map((path) => ({ name: basename(dirname(path)), otherSource: false }));
+    return shownKitFiles(calls.get(block.tool_use_id) ?? [], block.content, claudeHome).map((path) => ({ name: path === page ? page : basename(dirname(path)), otherSource: false }));
   });
 }
 
@@ -142,15 +143,17 @@ async function main(): Promise<void> {
     }
   }
   const skills = [...names].reverse().flatMap(installedKitSkill);
-  if (!skills.length) return;
-  console.log("Compaction may have cut or dropped the kit skills this session used.");
-  console.log("Kit skills this session invoked, newest first:");
-  console.log(skills.join("\n"));
-  console.log("Before your next step, read in full each one you are still running whose text is cut or missing.");
+  if (skills.length) {
+    console.log("Compaction may have cut or dropped the kit skills this session used.");
+    console.log("Kit skills this session invoked, newest first:");
+    console.log(skills.join("\n"));
+    console.log("Before your next step, read in full each one you are still running whose text is cut or missing.");
+  }
   if (skills.length > 1) {
     console.log("That includes an outer skill that invoked a newer one.");
     console.log("Read any other in full again before you return to it.");
   }
+  if (names.has(page)) console.log(coordinatorReminder(claudeHome));
 }
 
 process.stdout.on("error", () => {});

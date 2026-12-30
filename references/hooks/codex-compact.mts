@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { isSkillFile, shellReads, shownKitFiles } from "./kit-reads.mts";
+import { coordinatorPage, coordinatorReminder, isSkillFile, shellReads, shownKitFiles } from "./kit-reads.mts";
 
 interface RolloutRecord {
   type: string;
@@ -263,8 +263,8 @@ function choiceHistories(thread: unknown): string[] {
   }
 }
 
-async function rolloutSkills(path: unknown): Promise<{ files: string[]; isIncomplete: boolean }> {
-  const empty = { files: [], isIncomplete: false };
+async function rolloutSkills(path: unknown): Promise<{ files: string[]; openedPage: boolean; isIncomplete: boolean }> {
+  const empty = { files: [], openedPage: false, isIncomplete: false };
   const state: RolloutState = { skills: new Map(), turns: [], aliases: new Map(), pending: new Map(), visited: new Set(), isIncomplete: false };
   try {
     if (typeof path !== "string" || !statSync(path).isFile()) return empty;
@@ -279,13 +279,13 @@ async function rolloutSkills(path: unknown): Promise<{ files: string[]; isIncomp
     named.add(name);
     files.push(file);
   }
-  return { files, isIncomplete: state.isIncomplete };
+  return { files, openedPage: state.skills.has(coordinatorPage(CODEX)), isIncomplete: state.isIncomplete };
 }
 
 async function main(): Promise<void> {
   const { transcript_path, session_id } = jsonObject(readFileSync(0, "utf8"));
   const histories = choiceHistories(session_id);
-  const { files, isIncomplete } = await rolloutSkills(transcript_path);
+  const { files, openedPage, isIncomplete } = await rolloutSkills(transcript_path);
   if (files.length || isIncomplete) process.stdout.write("Compaction dropped the text of the kit skills this session used.\n");
   if (files.length) {
     console.log("Kit skills this session invoked, newest first:");
@@ -296,6 +296,7 @@ async function main(): Promise<void> {
     console.log("That includes an outer skill that invoked a newer one.");
     console.log("Read any other in full again before you return to it.");
   }
+  if (openedPage) console.log(coordinatorReminder(CODEX));
   if (histories.length) {
     process.stdout.write("If resuming fix-findings, read its Choice history rules even without a task. Verify the exact invocation and authorization before using any candidate.\n");
     process.stdout.write(histories.join("\n") + "\n");

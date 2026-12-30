@@ -69,6 +69,9 @@ const PRE_COMPACT_EVENT = "PreCompact";
 const SESSION_EVENT = "SessionStart";
 const COMPACTION_TRIGGERS: readonly string[] = ["manual", "auto"];
 const SUMMARY_REFERENCE = join("references", "workflow", "compaction-summary.md");
+const COORDINATOR_PAGE = join("references", "workflow", "orchestrators.md");
+const coordinatorReminder = (hostHome: string): string =>
+  `If another session tasked you, or the user has you orchestrate or task other sessions, read ${join(hostHome, COORDINATOR_PAGE)} in full again before your next step, even if the summary says you read it.`;
 const HOOK_SKIP = "Skipping the kit hooks: ";
 const SPLIT_HOOKS_NOTICE = "config.toml also declares hooks";
 const MOVED_HOOKS_NOTICE = "Setup moved ";
@@ -2777,6 +2780,40 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     }));
   });
 
+  test("a session that opened the coordinator page gets its reminder, alone or after today's skill notice", async () => {
+    const page = join(scenario.claude, COORDINATOR_PAGE);
+    const reminder = coordinatorReminder(scenario.claude) + "\n";
+    await Promise.all([
+      read(page),
+      bash("cat ~/.claude/references/workflow/orchestrators.md", readFileSync(page, "utf8")),
+      read(join(skillsDir, "ask-me", COORDINATOR_PAGE)),
+    ].map(async (opened) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, opened)), reminder, JSON.stringify(opened[0]));
+    }));
+    const path = transcriptFile(scenario, [...read(page), ...typed("commit")]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit") + reminder);
+  });
+
+  test("an undone read of the coordinator page, another reference page and a sub-agent's compaction give no reminder", async () => {
+    const page = join(scenario.claude, COORDINATOR_PAGE);
+    const [planCommand, planExpansion] = typed("plan-task");
+    const [pageCall, pageResult] = read(page);
+    const undone = transcriptFile(scenario, [
+      node("a", null, planCommand),
+      node("b", "a", planExpansion),
+      node("c", "b", reply),
+      node("d", "c", user("coordinate this")),
+      node("e", "d", pageCall),
+      node("f", "e", pageResult),
+      node("g", "c", user("a different request")),
+      node("h", "g", reply),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, undone), notice("plan-task"));
+    const other = transcriptFile(scenario, read(join(scenario.claude, "references", "workflow", "asking-questions.md")));
+    assert.strictEqual(await sessionOutput(scenario.home, command, other), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, read(page)), { agent_id: "agent-1", agent_type: "general-purpose" }), "");
+  });
+
   test("an empty transcript, unrelated records, a command without an expansion and a non-meta expansion line produce no notice", async () => {
     assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, [])), "");
     const path = transcriptFile(scenario, [
@@ -3346,6 +3383,22 @@ describe("the installed Codex SessionStart command after compaction", () => {
     }));
   });
 
+  test("a session that opened the coordinator page gets its reminder, unless the read was undone or named another page", async () => {
+    const open = (name: string) => {
+      const file = join(scenario.codex, "references", "workflow", name);
+      return shellRead(`cat ${file}`, scenario.root, 0, "completed", readFileSync(file, "utf8"));
+    };
+    const reminder = coordinatorReminder(scenario.codex) + "\n";
+    await Promise.all([
+      [[open("orchestrators.md")], reminder],
+      [[open("orchestrators.md"), ...invoke("commit")], notice("commit") + reminder],
+      [[...invoke("plan-task"), message("coordinate this"), open("orchestrators.md"), rollback(1)], notice("plan-task")],
+      [[open("asking-questions.md")], ""],
+    ].map(async ([records, expected]) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records as unknown[])), expected);
+    }));
+  });
+
   test("a skipped || fallback leaves the skill shown last first in the list, while a later reread moves the first back to the head", async () => {
     const shown = (...names: string[]) => names.map((name) => readFileSync(skill(name), "utf8")).join("\n");
     const read = (cmd: string, output: string) => sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", output)]));
@@ -3703,6 +3756,12 @@ describe("the installed Codex SessionStart command after compaction", () => {
       const path = transcriptFile(scenario, [missingBase, ...invoke("commit")]);
       writeFileSync(path, "{", { flag: "a" });
       assert.strictEqual(await output(path), [historyPrompt, pointer, ""].join("\n"));
+    });
+
+    test("the coordinator reminder stands between the skills and the candidate, with the earlier-rollout warning last", async () => {
+      const page = join(scenario.codex, COORDINATOR_PAGE);
+      const path = transcriptFile(scenario, [missingBase, ...invoke("commit"), shellRead(`cat ${page}`, scenario.root, 0, "completed", readFileSync(page, "utf8"))]);
+      assert.strictEqual(await output(path), [...noticeLines("commit"), coordinatorReminder(scenario.codex), historyPrompt, pointer, earlierMissing, ""].join("\n"));
     });
 
     test("a missing earlier rollout leaves its warning after the skills and candidate", async () => {

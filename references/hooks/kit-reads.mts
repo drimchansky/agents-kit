@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -42,6 +42,22 @@ export function isSkillFile(path: string, host: string): boolean {
   return basename(path) === "SKILL.md" && dirname(dirname(path)) === join(host, "skills") && /^[\w-]+$/.test(basename(dirname(path)));
 }
 
+export function coordinatorPage(host: string): string {
+  return join(host, "references", "workflow", "orchestrators.md");
+}
+
+export function coordinatorReminder(host: string): string {
+  return `If another session tasked you, or the user has you orchestrate or task other sessions, read ${coordinatorPage(host)} in full again before your next step, even if the summary says you read it.`;
+}
+
+function isSameFile(path: string, target: string): boolean {
+  try {
+    return basename(path) === basename(target) && realpathSync(path) === realpathSync(target);
+  } catch {
+    return false;
+  }
+}
+
 function fileLines(path: string): string[] {
   try {
     if (!statSync(path).isFile()) return [];
@@ -51,8 +67,10 @@ function fileLines(path: string): string[] {
   }
 }
 
-export function shownKitFiles(paths: string[], output: string, host: string): string[] {
-  const installed = paths.filter((path) => isSkillFile(path, host));
+export function shownKitFiles(opened: string[], output: string, host: string): string[] {
+  const page = coordinatorPage(host);
+  const paths = opened.map((path) => (isSameFile(path, page) ? page : path));
+  const installed = paths.filter((path) => path === page || isSkillFile(path, host));
   if (!installed.length) return [];
   const positions = new Map<string, number>();
   output.split(/\r?\n/).forEach((line, index) => {
