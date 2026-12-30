@@ -37,6 +37,7 @@ const HEALTH_CHECK = join(REPO_DIR, "scripts", "health-check.ts");
 const SCRIPTS_DIR = "agents-kit";
 const SCRIPTS_SOURCES: readonly string[] = ["agents", join("references", "hooks"), "scripts"];
 const SCRIPTS_STAGING_PREFIX = ".agents-kit-scripts.staging.";
+const REFERENCES_STAGING_PREFIX = ".agents-kit-references.staging.";
 const CHANGES_FIXTURE = join(TESTS_DIR, "fixtures", "setup-install", "changes.ts");
 const AGENTS_DIR = join(REPO_DIR, "agents");
 const ANTIGRAVITY_AGENTS_DIR = join(REPO_DIR, "antigravity", "agents");
@@ -1177,7 +1178,15 @@ function requiredFiles(scenario: Scenario): string[] {
   );
 }
 
-async function watchedSetup(scenario: Scenario, killAfter = 0): Promise<{ readonly run: SpawnOutput; readonly changes: readonly SetupChange[] }> {
+interface SetupEvents {
+  readonly killAfter?: number;
+  readonly overlapAfter?: number;
+}
+
+async function watchedSetup(
+  scenario: Scenario,
+  { killAfter = 0, overlapAfter = 0 }: SetupEvents = {},
+): Promise<{ readonly run: SpawnOutput; readonly changes: readonly SetupChange[] }> {
   assertIsolatedHome(scenario.home);
   const log = join(scenario.root, "changes.jsonl");
   rmSync(log, { force: true });
@@ -1187,6 +1196,7 @@ async function watchedSetup(scenario: Scenario, killAfter = 0): Promise<{ readon
       HOME: scenario.home,
       SETUP_CHANGE_LOG: log,
       SETUP_KILL_AFTER: String(killAfter),
+      SETUP_OVERLAP_AFTER: String(overlapAfter),
       SETUP_REQUIRED_FILES: JSON.stringify(requiredFiles(scenario)),
     },
   });
@@ -1244,7 +1254,7 @@ async function observeInterruptedRerun(scenario: Scenario, stage: keyof typeof K
   const index = KILL_STAGES[stage](rehearsal);
   await runSetup(scenario.home);
   sharedRoots(scenario).forEach(ageScripts);
-  const { run, changes } = await watchedSetup(scenario, index + 1);
+  const { run, changes } = await watchedSetup(scenario, { killAfter: index + 1 });
   const wasKilled = run.status === null && changes.length === index + 1 && changes[index].name === rehearsal[index].name;
   const problems = [
     ...(wasKilled ? [] : [`setup.ts was not killed at the chosen change (exit ${run.status} after ${changes.length} changes)`]),
@@ -1253,6 +1263,23 @@ async function observeInterruptedRerun(scenario: Scenario, stage: keyof typeof K
   ];
   await runSetup(scenario.home);
   return [...problems, ...sharedRoots(scenario).flatMap(scriptsFolderProblems)];
+}
+
+const OVERLAP_STAGES = {
+  scripts: KILL_STAGES["the first part is staged"],
+  references: (changes) => changes.findIndex(({ paths }) => basename(dirname(paths[0])).startsWith(REFERENCES_STAGING_PREFIX)),
+} satisfies Record<string, (changes: readonly SetupChange[]) => number>;
+
+async function observeOverlappingReruns(scenario: Scenario, staged: keyof typeof OVERLAP_STAGES): Promise<readonly string[]> {
+  const { changes: rehearsal } = await referenceRerun();
+  await runSetup(scenario.home);
+  sharedRoots(scenario).forEach(ageScripts);
+  const { run, changes } = await watchedSetup(scenario, { overlapAfter: OVERLAP_STAGES[staged](rehearsal) + 1 });
+  return [
+    ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.diagnostic}`]),
+    ...missingProblems(changes),
+    ...sharedRoots(scenario).flatMap((root) => [...scriptsFolderProblems(root), ...markerProblems(join(root, "references", MARKER))]),
+  ];
 }
 
 interface QueuedRun {
@@ -2469,6 +2496,20 @@ for (const [index, stage] of (Object.keys(KILL_STAGES) as (keyof typeof KILL_STA
 
     test(`a rerun killed once ${stage} leaves working scripts, and the next run repairs the folder`, () => {
       assertNoProblems(problems, "an interrupted rerun must lose no script and leave nothing behind for good");
+    });
+  });
+}
+
+for (const staged of Object.keys(OVERLAP_STAGES) as (keyof typeof OVERLAP_STAGES)[]) {
+  describe(`a rerun that starts while another stages its ${staged}`, () => {
+    const scenario = useScenario(`overlapping-reruns-${staged}`);
+    let problems: readonly string[];
+    before(async () => {
+      problems = frozen(await observeOverlappingReruns(scenario, staged));
+    });
+
+    test(`both reruns succeed and the installed ${staged} stay whole`, () => {
+      assertNoProblems(problems, "setup must not sweep the staging folder of a running setup");
     });
   });
 }

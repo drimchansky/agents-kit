@@ -254,7 +254,7 @@ function reclaimSkillsLink(homeDir: string, skillsDir: string): boolean {
 function sweepStaging(homeDir: string, skillsDir: string): void {
   const stale = [
     ...stagingDirs(skillsDir, SKILL_STAGING_PREFIX),
-    ...stagingDirs(homeDir, REFERENCES_STAGING_PREFIX),
+    ...stagingDirs(homeDir, REFERENCES_STAGING_PREFIX).filter((path) => !isStagedByRunningSetup(path, REFERENCES_STAGING_PREFIX)),
   ];
   for (const path of stale) rmSync(path, { recursive: true, force: true });
   for (const name of childDirectoryNames(skillsDir)) {
@@ -289,8 +289,20 @@ function removeEmptyFolder(path: string): void {
   }
 }
 
+function isStagedByRunningSetup(path: string, prefix: string): boolean {
+  const pid = Number(basename(path).slice(prefix.length).split(".")[0]);
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
 function sweepScriptsStaging(sharedRoot: string): void {
   for (const path of stagingDirs(sharedRoot, SCRIPTS_STAGING_PREFIX)) {
+    if (isStagedByRunningSetup(path, SCRIPTS_STAGING_PREFIX)) continue;
     if (isKitFolder(path)) removeKitFolder(path);
     else removeEmptyFolder(path);
   }
@@ -328,7 +340,7 @@ function removeExtras(dir: string, kept: ReadonlySet<string>, rel = ""): void {
 
 function installScripts(sharedRoot: string): void {
   sweepScriptsStaging(sharedRoot);
-  const staging = join(sharedRoot, `${SCRIPTS_STAGING_PREFIX}${randomUUID()}`);
+  const staging = join(sharedRoot, `${SCRIPTS_STAGING_PREFIX}${process.pid}.${randomUUID()}`);
   mkdirSync(staging);
   touchMarker(join(staging, MARKER));
   for (const source of SCRIPTS_SOURCES) {
