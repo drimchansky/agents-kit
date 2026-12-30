@@ -26,7 +26,7 @@ Record both paths with the operation before launch. Exclude other writers and li
 `apply` exits 2 before writes if `--receipt` or its `.pending` path falls inside either tree or crosses an unresolvable symlink.
 `apply` exits 1 before incorporation if either path exists. It creates evidence exclusively.
 `apply` creates the receipt's parent directory if absent and exits 2 before incorporation unless that parent is a writable directory.
-`apply` writes a receipt only after rereading every copied path and verifying it against the worktree.
+After copying, `apply` measures the worktree again. It writes a receipt only if nothing differs from the first measurement and every copied path matches. It cannot see a later change, so nobody may write there until cleanup is done.
 If the receipt write fails, `apply` prints the delta, shared paths, and verified `landed` paths on stdout.
 It exits 1 with `incorporation verified, receipt not written` and the filesystem error on stderr.
 Failed incorporation earns no receipt. `remove` requires a verified one. Resolve **Pending displacement** before discard or retry.
@@ -90,7 +90,7 @@ An ignored worktree path inside the surface differing from the shared tree is `i
 
 A manifest records its baseline's prunes in `prunes`: root-relative, `/`-separated, trailing slash stripped. Every later `check` applies them as stored alongside its own normalized `--prune` paths.
 
-**What an entry is.** Every measured filename is a literal own key, including `__proto__` and `constructor`, across saved manifests and reloads. Record symlink targets without following them. Directories are not entries; empty directories carry no delta. File-to-directory changes therefore delete the original file. Before any writes, refuse destinations beneath symlinks or other non-directories unless `apply` will delete the blocking ancestor. A deletion handed off through `--shared` leaves that ancestor in place. Apply deletions before writes and clear a destination before copying its replacement.
+**What an entry is.** Every measured filename is a literal own key, including `__proto__` and `constructor`, across saved manifests and reloads. Record symlink targets without following them. Exit 2 before writes, naming the path, when a measured link target or any name outside `.git`, `node_modules` and prunes is not valid UTF-8. A copy would change the target or omit the entry. Directories are not entries; empty directories carry no delta. File-to-directory changes therefore delete the original file. Before any writes, refuse destinations beneath symlinks or other non-directories unless `apply` will delete the blocking ancestor. A deletion handed off through `--shared` leaves that ancestor in place. Apply deletions before writes and clear a destination before copying its replacement.
 
 Repoint absolute links at each physical entry into the transient worktree, including through outside aliases or alternate spellings.
 Keep the traversal after the last entry under the shared root, even if another symlink leads outside.
