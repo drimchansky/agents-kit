@@ -22,7 +22,7 @@ Exports that only the same package's own code and tests import are internal stru
 ## Before presenting changes
 
 - Prove current health for the final changed surface under `./verification.md` § *Two verification tiers*. Run at declared boundaries (`../workflow/execution-loop.md` § *Health boundaries*), or presentation when no consumer declares them. Never narrow that file's scope.
-- If changing public APIs, exports or shared code, grep all consumers and verify compatibility
+- If changing public APIs, exports or shared code, find all consumers and verify compatibility
 - Rewritten user-facing messages keep every still-valid fact and warning
 - Clean runs and empty searches rule out only defects the same check has caught
 - Remove debug artifacts (console.log, commented-out code, temporary variables)

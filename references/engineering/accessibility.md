@@ -14,7 +14,7 @@ Check every UI change for names and roles, keyboard operation, focus order and v
 
 - [ ] Custom buttons fire Enter on keydown, Space on keyup.
 - [ ] Align DOM and visual order; no positive tabindex.
-- [ ] A changed focus call loses no typed character, even in a focused field or cross-origin frame. Builders test by typing, not `document.activeElement`.
+- [ ] A changed focus move loses no typed character, even in a focused field or cross-origin frame. Builders test by typing, not `document.activeElement`.
 
 ## Targets
 
