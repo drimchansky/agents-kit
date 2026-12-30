@@ -196,6 +196,6 @@ For each run, resolve `review.ignoredChecks` in this order:
 2. Without such an instruction, a valid stored `review.ignoredChecks` applies. An instruction about the run's tier (§ *Published tier*) does not change how it resolves.
 3. Otherwise no check is ignored.
 
-Then leave out any check that carries a command this change leaves to CI, because nothing else ran it.
+Never ignore or offer to ignore checks carrying commands this change leaves to CI, because nothing else ran them.
 
 A stored value outside its registry entry is invalid. A run that finds an invalid stored `review.ignoredChecks` names the key and the value. It does not apply that value. The run takes its instruction, else ignores no check.

@@ -32,7 +32,7 @@ gh event listen --resource="$url" --timeout="$remaining" --event=com.github.pull
 
 1. **Sync** as `../prepare-pr/SKILL.md` § *Loop* does, up to the fast-forward. Stop if HEAD differs from `<tip>` or a stacked PR needs GitHub's rebase.
 2. **Verify** open requests with `../triage-findings-verify/SKILL.md`, then undecided ones and failed checks with `../verify-issue/SKILL.md`.
-3. **Decide.** While a person's approval stands, leave confirmed findings below Major (`./references/engineering/review.md` § *Calibrate Severity*) as they are, because a push can cancel it, except failed checks and what a reviewer who has not approved asks for. On the rest, ask the user about conflicting requests, scope or user-visible changes and questions code cannot answer.
+3. **Decide.** While a person's approval stands, leave confirmed findings below Major (`./references/engineering/review.md` § *Calibrate Severity*) as they are, because a push can cancel it, except failed checks and what a person who has not approved asks for. On the rest, ask the user about conflicting requests, scope or user-visible changes and questions code cannot answer.
 4. **Fix** the other confirmed, undeclined findings and the user's instructions with `../fix-findings/SKILL.md`. Then rebase an unstacked PR as Loop does, but an approved one only for a fix, conflict or `BEHIND`, to keep its approval.
 5. **Review** new work and fix blockers as Loop's later reviews do. A clean rebase keeps the last review valid. Stop if a third review blocks.
 6. **Push** once as Loop's first round does. Stop if commits stay unpushed.
