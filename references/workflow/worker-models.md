@@ -15,8 +15,6 @@ A saved choice counts as the user naming that agent and model.
 
 Pass run instructions to areas. Tell builders what reviewers will need and give reviewers that evidence. If a builder cannot provide it, ask before that review.
 
-A plan review needs the user's request or a `/plan-task` Handoff recommending `/review-task`. Either triggers review before implementation.
-
 A worker's job includes answers, corrections and repairs of its findings; reviews are new jobs.
 
 For every start, authorized retry or new job, including area coordinators:
