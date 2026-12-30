@@ -2177,6 +2177,7 @@ function assertNoProblems(problems: readonly string[], message: string): void {
 function assertRefusal(refused: SetupRun, diagnostic: string, message: string): void {
   assert.strictEqual(refused.status, 1, `setup.ts must exit 1 when ${message}:\n${refused.log}`);
   assert.ok(refused.stderr.includes(diagnostic), `stderr must name the refused file:\n${refused.log}`);
+  assert.doesNotMatch(refused.stderr, /not this kit's/, "a refusal must not count as a script mismatch");
 }
 
 before(assertTestRootIsolated);
