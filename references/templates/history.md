@@ -4,7 +4,7 @@
 **Options:** <options considered>
 **Chosen:** <settled choice>
 **Basis:** <reason for the choice>
-**Source:** <evidence or user decision>
+**Source:** <evidence or the user's words>
 **Was:** <file, section, and prior wording when required>
 **Now:** <new wording when required>
 
