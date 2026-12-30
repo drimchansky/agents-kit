@@ -145,7 +145,7 @@ On any uncertainty, stop and preserve the worktree, captures, record and displac
    Accept `held` only under that parent in a new private `.worktree-merge-` directory with six alphanumeric suffix characters.
    If present, require its recorded identity and no contents except the optional original basename. Never trust record paths alone.
 3. If held, verify the entry's identity, type, bytes and mode or literal link target. Require `original` and any non-null `replacement` vacant.
-   Record restoration intent. Restore exclusively with `linkSync(held, original)` for files or `symlinkSync(readlinkSync(held, "buffer"), original)` for links.
+   Record restoration intent. Restore exclusively with `linkSync(held, original)` for files or `symlinkSync(readlinkSync(held), original)` for links.
    Verify exact spelling and restored data before unlinking the unchanged held entry. Never replace an occupant.
    If both entries exist, finish only a proven interrupted restoration with matching identities and data. Otherwise hold both.
 4. Without a held entry, verify an intact original or a proven restoration.
