@@ -6,8 +6,15 @@ const log = process.env.SETUP_CHANGE_LOG!;
 const required: readonly string[] = JSON.parse(process.env.SETUP_REQUIRED_FILES!);
 const killAfter = Number(process.env.SETUP_KILL_AFTER);
 const overlapAfter = Number(process.env.SETUP_OVERLAP_AFTER);
+const overlapWith = process.env.SETUP_OVERLAP_WITH!;
 let count = 0;
 let isLogging = false;
+
+function record(entry: object): void {
+  isLogging = true;
+  fs.appendFileSync(log, `${JSON.stringify(entry)}\n`);
+  isLogging = false;
+}
 
 for (const name of [
   "chmodSync", "copyFileSync", "cpSync", "mkdirSync", "openSync", "renameSync",
@@ -18,14 +25,13 @@ for (const name of [
     [name]: (...args: unknown[]) => {
       const result = real(...args);
       if (isLogging) return result;
-      isLogging = true;
       const missing = required.filter((path) => !fs.lstatSync(path, { throwIfNoEntry: false })?.isFile());
-      fs.appendFileSync(log, `${JSON.stringify({ name, paths: args.filter((arg) => typeof arg === "string"), missing })}\n`);
-      isLogging = false;
+      record({ name, paths: args.filter((arg) => typeof arg === "string"), missing });
       if (++count === killAfter) process.kill(process.pid, "SIGKILL");
       if (count === overlapAfter) {
-        const { status, stderr } = spawnSync(process.execPath, [process.argv[1]], { encoding: "utf8" });
+        const { status, stderr } = spawnSync(process.execPath, [overlapWith], { encoding: "utf8" });
         if (status !== 0) throw new Error(`the overlapping setup exited ${status}: ${stderr}`);
+        record({ name: "overlap", paths: [overlapWith], missing: [] });
       }
       return result;
     },

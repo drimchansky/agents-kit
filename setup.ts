@@ -6,6 +6,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  globSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -356,6 +357,23 @@ function installScripts(sharedRoot: string): void {
     renameSync(staging, target);
   }
   console.log(`  ${SCRIPTS_DIR}`);
+}
+
+function textAt(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function checkScripts(homeDir: string): void {
+  const installed = join(sharedRootFor(homeDir), SCRIPTS_DIR);
+  const patterns = SCRIPTS_SOURCES.map((source) => join(source, "**"));
+  const names = new Set([REPO_DIR, installed].flatMap((cwd) => globSync(patterns, { cwd })));
+  const wrong = [...names].filter((name) => textAt(join(REPO_DIR, name)) !== textAt(join(installed, name)));
+  if (wrong.length === 0) return;
+  reportSkipped(`${homeDir}: files in ${installed} are missing or not this kit's: ${wrong.sort().join(", ")}. Run node setup.ts again to repair them.`);
 }
 
 function installSkills(skillsDir: string, referencesRoot?: string): void {
@@ -748,11 +766,11 @@ function installAgents(homeDir: string): void {
   }
 }
 
-function installHome(homeDir: string): void {
+function installHome(homeDir: string): boolean {
   const sharedRoot = sharedRootFor(homeDir);
-  if (refuseConflicts(homeDir, sharedRoot)) return;
+  if (refuseConflicts(homeDir, sharedRoot)) return false;
   const skillsDir = join(homeDir, "skills");
-  if (!reclaimSkillsLink(homeDir, skillsDir)) return;
+  if (!reclaimSkillsLink(homeDir, skillsDir)) return false;
   mkdirSync(skillsDir, { recursive: true });
   if (sharedRoot !== homeDir) mkdirSync(sharedRoot, { recursive: true });
 
@@ -775,6 +793,7 @@ function installHome(homeDir: string): void {
     if (codexHooks) printCodexHookNotices(homeDir, codexHooks);
   }
   if (homeDir === ANTIGRAVITY_HOME) installRuleFile(homeDir, ANTIGRAVITY_RULE_FRONTMATTER);
+  return true;
 }
 
 function isDirectRun(): boolean {
@@ -791,7 +810,7 @@ if (isDirectRun() && process.argv.length > 2) {
   console.error("usage: node setup.ts");
   process.exitCode = 2;
 } else if (isDirectRun()) {
-  for (const home of HOMES) installHome(home);
+  HOMES.filter(installHome).forEach(checkScripts);
   if (skippedItems) {
     console.error("Done, but skipped homes or files were left uninstalled (see above).");
     process.exitCode = 1;

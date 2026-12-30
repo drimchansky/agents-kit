@@ -38,6 +38,7 @@ const SCRIPTS_DIR = "agents-kit";
 const SCRIPTS_SOURCES: readonly string[] = ["agents", join("references", "hooks"), "scripts"];
 const SCRIPTS_STAGING_PREFIX = ".agents-kit-scripts.staging.";
 const REFERENCES_STAGING_PREFIX = ".agents-kit-references.staging.";
+const SKILL_STAGING_PREFIX = ".agents-kit-staging.";
 const CHANGES_FIXTURE = join(TESTS_DIR, "fixtures", "setup-install", "changes.ts");
 const AGENTS_DIR = join(REPO_DIR, "agents");
 const ANTIGRAVITY_AGENTS_DIR = join(REPO_DIR, "antigravity", "agents");
@@ -996,12 +997,17 @@ async function taskStateProblems(scenario: Scenario, sharedRoot: string, task: s
   return run.status === 0 && run.stdout.includes('"status":"to-do"') ? [] : [`${script} exited ${run.status}: ${run.diagnostic}`];
 }
 
-async function observeHiddenSource(scenario: Scenario): Promise<string[]> {
-  assertIsolatedHome(scenario.home);
+function copyCheckout(scenario: Scenario): string {
   const checkout = join(scenario.root, "checkout");
   for (const name of ["setup.ts", "CORE_RULES.md", "agents", "antigravity", "references", "scripts", "skills"]) {
     cpSync(join(REPO_DIR, name), join(checkout, name), { recursive: true, verbatimSymlinks: true });
   }
+  return checkout;
+}
+
+async function observeHiddenSource(scenario: Scenario): Promise<string[]> {
+  assertIsolatedHome(scenario.home);
+  const checkout = copyCheckout(scenario);
   const run = await spawnCollect(process.execPath, [join(checkout, "setup.ts")], { env: { ...process.env, HOME: scenario.home } });
   if (run.status !== 0) return [`setup.ts exited ${run.status}: ${run.diagnostic}`];
   rmSync(checkout, { recursive: true });
@@ -1181,11 +1187,12 @@ function requiredFiles(scenario: Scenario): string[] {
 interface SetupEvents {
   readonly killAfter?: number;
   readonly overlapAfter?: number;
+  readonly overlapWith?: string;
 }
 
 async function watchedSetup(
   scenario: Scenario,
-  { killAfter = 0, overlapAfter = 0 }: SetupEvents = {},
+  { killAfter = 0, overlapAfter = 0, overlapWith = SETUP }: SetupEvents = {},
 ): Promise<{ readonly run: SpawnOutput; readonly changes: readonly SetupChange[] }> {
   assertIsolatedHome(scenario.home);
   const log = join(scenario.root, "changes.jsonl");
@@ -1197,6 +1204,7 @@ async function watchedSetup(
       SETUP_CHANGE_LOG: log,
       SETUP_KILL_AFTER: String(killAfter),
       SETUP_OVERLAP_AFTER: String(overlapAfter),
+      SETUP_OVERLAP_WITH: overlapWith,
       SETUP_REQUIRED_FILES: JSON.stringify(requiredFiles(scenario)),
     },
   });
@@ -1239,7 +1247,7 @@ const isStagingChange = ({ paths }: SetupChange): boolean => basename(paths[0]).
 const isRename = ({ name }: SetupChange): boolean => name === "renameSync";
 const KILL_STAGES = {
   "the staging folder is made": (changes) => changes.findIndex(isStagingChange),
-  "the first part is staged": (changes) => changes.findIndex(({ name }) => name === "cpSync"),
+  "the first part is staged": (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && basename(dirname(paths[1])).startsWith(SCRIPTS_STAGING_PREFIX)),
   "half the files are replaced": (changes) => Math.floor((changes.findIndex(isRename) + changes.findIndex(isStagingRemoval)) / 2),
   "one retired file is deleted": (changes) => changes.findIndex((change, index) => change.name === "rmSync" && isRename(changes[index - 1])),
   "the staging marker is deleted": (changes) => changes.findIndex(isStagingRemoval) - 1,
@@ -1268,18 +1276,42 @@ async function observeInterruptedRerun(scenario: Scenario, stage: keyof typeof K
 const OVERLAP_STAGES = {
   scripts: KILL_STAGES["the first part is staged"],
   references: (changes) => changes.findIndex(({ paths }) => basename(dirname(paths[0])).startsWith(REFERENCES_STAGING_PREFIX)),
+  skills: (changes) => changes.findIndex((change) => isRename(change) && basename(change.paths[0]).startsWith(SKILL_STAGING_PREFIX)),
 } satisfies Record<string, (changes: readonly SetupChange[]) => number>;
 
-async function observeOverlappingReruns(scenario: Scenario, staged: keyof typeof OVERLAP_STAGES): Promise<readonly string[]> {
+async function overlappedRerun(scenario: Scenario, staged: keyof typeof OVERLAP_STAGES, overlapWith = SETUP) {
+  const stage = OVERLAP_STAGES[staged];
   const { changes: rehearsal } = await referenceRerun();
   await runSetup(scenario.home);
   sharedRoots(scenario).forEach(ageScripts);
-  const { run, changes } = await watchedSetup(scenario, { overlapAfter: OVERLAP_STAGES[staged](rehearsal) + 1 });
+  const { run, changes } = await watchedSetup(scenario, { overlapAfter: stage(rehearsal) + 1, overlapWith });
+  const overlapped = changes.findIndex(({ name }) => name === "overlap") === stage(changes) + 1;
+  return { run, changes, problems: overlapped ? [] : [`no second setup ran while the first staged its ${staged}`] };
+}
+
+async function observeOverlappingReruns(scenario: Scenario, staged: keyof typeof OVERLAP_STAGES): Promise<readonly string[]> {
+  const { run, changes, problems } = await overlappedRerun(scenario, staged);
   return [
+    ...problems,
     ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.diagnostic}`]),
     ...missingProblems(changes),
     ...sharedRoots(scenario).flatMap((root) => [...scriptsFolderProblems(root), ...markerProblems(join(root, "references", MARKER))]),
   ];
+}
+
+async function observeOverlapByAnotherVersion(scenario: Scenario): Promise<unknown> {
+  const other = copyCheckout(scenario);
+  rmSync(join(other, "scripts", "queue-report.ts"));
+  appendFileSync(join(other, "scripts", "task-state.ts"), "\n");
+  writeFileSync(join(other, "scripts", "retired.ts"), "retired script\n");
+  const { run, problems } = await overlappedRerun(scenario, "skills", join(other, "setup.ts"));
+  await runSetup(scenario.home);
+  return {
+    problems: [...problems, ...sharedRoots(scenario).flatMap(scriptsFolderProblems)],
+    status: run.status,
+    stderr: run.diagnostic.trim().split("\n"),
+    isDone: run.stdout.includes("Done."),
+  };
 }
 
 interface QueuedRun {
@@ -2500,7 +2532,7 @@ for (const [index, stage] of (Object.keys(KILL_STAGES) as (keyof typeof KILL_STA
   });
 }
 
-for (const staged of Object.keys(OVERLAP_STAGES) as (keyof typeof OVERLAP_STAGES)[]) {
+for (const staged of ["scripts", "references"] as const) {
   describe(`a rerun that starts while another stages its ${staged}`, () => {
     const scenario = useScenario(`overlapping-reruns-${staged}`);
     let problems: readonly string[];
@@ -2513,6 +2545,27 @@ for (const staged of Object.keys(OVERLAP_STAGES) as (keyof typeof OVERLAP_STAGES
     });
   });
 }
+
+describe("a rerun overlapped by a setup from another kit version", () => {
+  const scenario = useScenario("overlapped-by-another-version");
+  let outcome: unknown;
+  before(async () => {
+    outcome = frozen(await observeOverlapByAnotherVersion(scenario));
+  });
+
+  test("it fails, naming the home and each wrong script, and the next run repairs them", () => {
+    const wrong = ["queue-report.ts", "retired.ts", "task-state.ts"].map((name) => join("scripts", name)).join(", ");
+    assert.deepStrictEqual(outcome, {
+      problems: [],
+      status: 1,
+      stderr: [
+        `${scenario.claude}: files in ${join(scenario.claude, SCRIPTS_DIR)} are missing or not this kit's: ${wrong}. Run node setup.ts again to repair them.`,
+        "Done, but skipped homes or files were left uninstalled (see above).",
+      ],
+      isDone: false,
+    });
+  });
+});
 
 describe("commands waiting in the queue while setup runs again", () => {
   const scenario = useScenario("scripts-queued-rerun");
