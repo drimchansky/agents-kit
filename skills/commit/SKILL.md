@@ -122,6 +122,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 4. **Run one guarded command**, after any **Separate checks call** from step 3. Give each foreground call an explicit tool timeout that covers all checks it could run, including checks after failed reuse. Use up to the host's maximum, such as 600000 ms for Claude Code's Bash tool. Fill in this form:
 
     ```
+    node <kit-root>/scripts/commit-scan.ts --require-clean >/dev/null || { echo 'COMMIT-STOP scan not clean'; exit 1; }
     cat >| "<file>" <<'<DELIMITER>' || { echo 'COMMIT-STOP message write failed'; exit 1; }
     <message>
     <DELIMITER>
@@ -170,6 +171,8 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     echo "COMMIT-VERIFIED $landed"
     rm "<file>" && rm -f "<log>" && git show --diff-merges=first-parent --name-status "$landed"
     ```
+
+    Leave out the scan line only after step 2 finished in an earlier call.
 
     `<file>` and `<log>` are absolute scratch paths outside the repository. Quote a delimiter that cannot occur in the message.
 

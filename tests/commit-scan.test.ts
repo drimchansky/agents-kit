@@ -10,6 +10,8 @@ import { NODE_COMPILE_CACHE } from "./fixtures/compile-cache.ts";
 const SKILL = readFileSync(new URL("../skills/commit/SKILL.md", import.meta.url), "utf8");
 const HELPER_PATH = SKILL.match(/Run `node <kit-root>\/(scripts\/[^ `]+)` at the root/)?.[1] ?? "";
 assert.ok(HELPER_PATH, "step 2's helper command is present");
+const SCAN_LINE = SKILL.match(/\n {4}(node <kit-root>\/scripts\/\S+ --require-clean [^\n]+)\n/)?.[1] ?? "";
+assert.ok(SCAN_LINE.startsWith(`node <kit-root>/${HELPER_PATH} `), "step 4's scan line runs step 2's helper");
 const SCRIPT = fileURLToPath(new URL(`../${HELPER_PATH}`, import.meta.url));
 const EDGES = readFileSync(new URL("../references/workflow/commit-edges.md", import.meta.url), "utf8");
 const FALLBACK = EDGES.match(/\n## Inline scan\n(?:(?!\n## )[\s\S])*?\n```sh\n([\s\S]*?)\n```\n/)?.[1] ?? "";
@@ -372,7 +374,13 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
   });
 
   test("with an argument", () => {
-    assertFailed(runScan({ files, command: [...HELPER, "--all"] }), /usage: node scripts\/commit-scan\.ts$/);
+    assertFailed(runScan({ files, command: [...HELPER, "--all"] }), /usage: node scripts\/commit-scan\.ts \[--require-clean\]$/);
+  });
+
+  test("with --require-clean, for a failed scan and for a further argument", () => {
+    const command = [...HELPER, "--require-clean"];
+    assertFailed(withTools({ awk: null }, (path) => runScan({ files, command, extraEnv: { PATH: path } })), /scan failed with status 1$/);
+    assertFailed(runScan({ files, command: [...command, "--all"] }), /usage: node scripts\/commit-scan\.ts \[--require-clean\]$/);
   });
 
   test("when stdout refuses the write", () => {
@@ -393,6 +401,31 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
   for (const [label, replaced, reason] of TOOL_FAILURES) {
     test(label, () => {
       assertFailed(withTools(replaced, (path) => runScan({ files, extraEnv: { PATH: path } })), reason);
+    });
+  }
+});
+
+describe("step 4's scan line before the commit", () => {
+  const command = [
+    "bash",
+    "--norc",
+    "-c",
+    `${SCAN_LINE.replace(`node <kit-root>/${HELPER_PATH}`, '"$@"')}\necho COMMITTED`,
+    "bash",
+    ...HELPER,
+  ];
+  const CASES: readonly (readonly [string, string, Readonly<Record<string, string | null>>, readonly [number, string]])[] = [
+    ["a clean scan reaches the commit", "const answer = 1;", {}, [0, "COMMITTED\n"]],
+    ["a harmless match stops before the commit", "// wait for a new answer", {}, [1, "COMMIT-STOP scan not clean\n"]],
+    ["a secret stops before the commit", `${["TOKEN", "="].join("")}fixture-value`, {}, [1, "COMMIT-STOP scan not clean\n"]],
+    ["a failed scan stops before the commit", "const answer = 1;", { awk: "exit 1" }, [1, "COMMIT-STOP scan not clean\n"]],
+  ];
+  for (const [label, line, replaced, expected] of CASES) {
+    test(label, () => {
+      const { status, stdout } = withTools(replaced, (path) =>
+        runScan({ files: [["code/answer.js", `${line}\n`]], command, extraEnv: { PATH: path } }),
+      );
+      assert.deepEqual([status, stdout], expected);
     });
   }
 });
@@ -498,6 +531,10 @@ describe("the step 2 scan over staged fixtures", () => {
 
   test("the inline fallback gives the same result", () => {
     assert.deepEqual(runScan({ files: FILES, command: INLINE_FALLBACK }), result);
+  });
+
+  test("--require-clean changes only the exit status, to 1", () => {
+    assert.deepEqual(runScan({ files: FILES, command: [...HELPER, "--require-clean"] }), { ...result, status: 1 });
   });
 
   for (const [key, value] of DIFF_CONFIGS) {

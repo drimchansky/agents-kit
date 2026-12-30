@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { fstatSync, writeSync } from "node:fs";
 
-const USAGE = "usage: node scripts/commit-scan.ts";
+const USAGE = "usage: node scripts/commit-scan.ts [--require-clean]";
 
 const SCAN_PROGRAM = String.raw`(
   set -o pipefail || exit 1
@@ -78,8 +78,12 @@ process.stdout.on("error", (err: NodeJS.ErrnoException) => {
 });
 
 try {
-  if (process.argv.length > 2) throw new Error(USAGE);
-  writeOutput(scan());
+  const args = process.argv.slice(2);
+  const requireClean = args[0] === "--require-clean";
+  if (args.length > (requireClean ? 1 : 0)) throw new Error(USAGE);
+  const output = scan();
+  writeOutput(output);
+  if (requireClean && /^(?!coverage )./m.test(output.toString("latin1"))) process.exitCode = 1;
 } catch (err) {
   fail(err);
 }
