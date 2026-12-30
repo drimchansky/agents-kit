@@ -6,7 +6,7 @@ An object at `secretary.duties["heavy-runs"]` enables queue reports. An absent e
 
 Require a positive safe integer. Reject invalid values without coercion. A malformed entry makes this duty unavailable. Changed settings apply at the next secretary start.
 
-Take the helper from config's `kitRoot`, the path that [heavy commands](../workflow/heavy-runs.md) launch through, as `<kitRoot>/scripts/queue-report.ts`. Expand a leading `~/`. Without `kitRoot`, this duty is unavailable. Never substitute a plugin install root or ask for a checkout path.
+The helper is `queue-report.ts` in `scripts/` under [`<kit-root>`](../workflow/task-store.md#resolving-kit-root). Without it, this duty is unavailable.
 
 ## Watch
 

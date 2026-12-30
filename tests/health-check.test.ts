@@ -46,6 +46,8 @@ const MARKER = ".agents-kit";
 const CORE_RULES_MARKER = ".agents-kit-core-rules";
 const AGENT_MARKER_PREFIX = ".agents-kit-";
 const STAGING_PREFIX = ".agents-kit-staging.";
+const SCRIPTS_DIR = "agents-kit";
+const SCRIPTS_SOURCES = ["scripts", "agents", join("references", "hooks")];
 const RULE_FILE = join("rules", "agents-kit-core-rules.md");
 const RULE_MARKER = join("rules", CORE_RULES_MARKER);
 const ANTIGRAVITY_RULE_FRONTMATTER =
@@ -404,6 +406,12 @@ function antigravitySharedRoot(home: string): string {
   return join(dirname(dirname(home)), ".local", "share", "agents-kit");
 }
 
+function writeScripts(sharedRoot: string): void {
+  const folder = join(sharedRoot, SCRIPTS_DIR);
+  for (const source of SCRIPTS_SOURCES) copyFixture(join(KIT, source), join(folder, source));
+  writeFileSync(join(folder, MARKER), "");
+}
+
 function writeCleanHome(home: string, antigravityReferencesTarget = ANTIGRAVITY_REFERENCES_TARGET): void {
   const isAntigravity = basename(home) === "config" && basename(dirname(home)) === ".gemini";
   const isClaude = basename(home) === ".claude";
@@ -428,6 +436,7 @@ function writeCleanHome(home: string, antigravityReferencesTarget = ANTIGRAVITY_
   writeFileSync(join(sharedRoot, "references", MARKER), "");
   copyFileSync(join(KIT, "CORE_RULES.md"), join(sharedRoot, "CORE_RULES.md"));
   writeFileSync(join(sharedRoot, CORE_RULES_MARKER), "");
+  writeScripts(sharedRoot);
   mkdirSync(join(home, "agents"));
   for (const file of readdirSync(kitAgentsDir).filter((name) => name.endsWith(`.${extension}`))) {
     copyFileSync(join(kitAgentsDir, file), join(home, "agents", file));
@@ -1859,7 +1868,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
     const { report, stderr } = installsRun;
     assert.strictEqual(stderr, "", "readable install fixtures must produce no warnings");
     assert.strictEqual(report.scanned, 5, "scanned count of marker-owned items");
-    assert.strictEqual(findingCount(report, "install-drift"), 33, "install-drift finding count");
+    assert.strictEqual(findingCount(report, "install-drift"), 45, "install-drift finding count");
     assert.deepStrictEqual(
       [
         findingDetail(report, "install-drift", ".claude/rules/agents-kit-core-rules.md"),
@@ -2645,7 +2654,7 @@ test("a linked ~/.gemini/config compares skill references links against the targ
   const clean = runCheck(["--installs", KIT, home]);
   assert.strictEqual(clean.stderr, "", "a clean install through a linked config must produce no warnings");
   assert.deepStrictEqual(clean.report.findings, [], "links that resolve from the linked config's real depth must not read as drift");
-  assert.strictEqual(clean.report.scanned, 7, "a linked config compares the same seven Antigravity items");
+  assert.strictEqual(clean.report.scanned, 8, "a linked config compares the same eight Antigravity items");
 
   unlinkSync(refLink);
   symlinkSync(ANTIGRAVITY_REFERENCES_TARGET, refLink);
@@ -2662,7 +2671,124 @@ test("a clean install reports no drift in all three homes, their core-rules deli
   assert.strictEqual(stderr, "", "a clean install must produce no warnings");
   assert.deepStrictEqual(report.findings, [], "user hooks, user lines, and key order must not read as drift");
   assert.strictEqual(report.unreadable, 0, "a clean install leaves nothing unread");
-  assert.strictEqual(report.scanned, 21, "eight Claude Code items, six Codex items, and seven Antigravity items");
+  assert.strictEqual(report.scanned, 24, "nine Claude Code items, seven Codex items, and eight Antigravity items");
+});
+
+describe("the scripts folder of all three homes", () => {
+  const CHANGED_FILES = [join("agents", "kept-agent.md"), join("references", "hooks", "sample.mts"), join("scripts", "sample.ts")];
+  const KIT_FILES = [
+    join("agents", "kept-agent.md"), join("agents", "kept-agent.toml"), join("agents", "never-deployed.md"),
+    join("references", "hooks", "sample.mts"), join("scripts", "sample.ts"),
+  ];
+  const EXTRA_FILES = [
+    join("agents", "extra.md"), join("references", "extra.md"), join("references", "hooks", "extra.mts"),
+    join("retired", "deep", "extra.md"), join("scripts", "extra.ts"),
+  ];
+  const NOT_OWNED = "present but not kit-owned — kit skills run their scripts from it; move it aside and rerun setup.ts";
+
+  function sharedRoots(name: string): { homes: string[]; folders: string[] } {
+    const root = join(DELIVERY, `scripts-${name}`);
+    const homes = [join(root, ".claude"), join(root, ".codex"), join(root, ".gemini", "config")];
+    return { homes, folders: [homes[0], homes[1], antigravitySharedRoot(homes[2])].map((shared) => join(shared, SCRIPTS_DIR)) };
+  }
+
+  const DISPLAY = [join(".claude", SCRIPTS_DIR), join(".codex", SCRIPTS_DIR), join(".local", "share", "agents-kit", SCRIPTS_DIR)];
+
+  function scriptsReport(name: string, change: (folder: string) => void): Report {
+    const { homes, folders } = sharedRoots(name);
+    for (const home of homes) writeCleanHome(home);
+    for (const folder of folders) change(folder);
+    const { report, stderr } = runCheck(["--installs", KIT, ...homes]);
+    assert.strictEqual(stderr, "", `${name}: the run must produce no warnings`);
+    assert.strictEqual(report.unreadable, 0, `${name}: no path may be reported unreadable`);
+    return report;
+  }
+
+  function assertDrift(report: Report, files: readonly string[], detail: string): void {
+    assert.deepStrictEqual(
+      report.findings.map((finding) => `${finding.path}: ${finding.detail}`).sort(),
+      DISPLAY.flatMap((display) => files.map((file) => `${join(display, file)}: ${detail}`)).sort(),
+    );
+  }
+
+  test("a changed script, role file and hook are each named", () => {
+    const report = scriptsReport("changed", (folder) => CHANGED_FILES.forEach((file) => writeFileSync(join(folder, file), "stale\n")));
+    assertDrift(report, CHANGED_FILES, "differs from kit source");
+  });
+
+  test("a missing script, role file and hook are each named", () => {
+    const report = scriptsReport("missing", (folder) => CHANGED_FILES.forEach((file) => rmSync(join(folder, file))));
+    assertDrift(report, CHANGED_FILES, "missing in install");
+  });
+
+  test("a missing references folder names only the hooks the kit installs there", () => {
+    const report = scriptsReport("no-references", (folder) => rmSync(join(folder, "references"), { recursive: true }));
+    assertDrift(report, [join("references", "hooks", "sample.mts")], "missing in install");
+  });
+
+  test("an extra file is named at every level, inside a retired folder too", () => {
+    const report = scriptsReport("extra", (folder) => EXTRA_FILES.forEach((file) => {
+      mkdirSync(dirname(join(folder, file)), { recursive: true });
+      writeFileSync(join(folder, file), "old\n");
+    }));
+    assertDrift(report, EXTRA_FILES, "extra in install");
+  });
+
+  test("a wholly missing folder names every file it should hold", () => {
+    const report = scriptsReport("absent", (folder) => rmSync(folder, { recursive: true }));
+    assertDrift(report, KIT_FILES, "missing in install");
+    assert.strictEqual(report.scanned, 21, "an absent folder is not an installed item");
+  });
+
+  test("a link inside the folder is named and not followed", () => {
+    const report = scriptsReport("linked", (folder) => {
+      renameSync(join(folder, "references"), `${folder}-user`);
+      symlinkSync(`${folder}-user`, join(folder, "references"));
+    });
+    assertDrift(report, ["references"], "kit path replaced by a symlink");
+  });
+
+  const owners: readonly [string, (folder: string) => void][] = [
+    ["file", (folder) => {
+      rmSync(folder, { recursive: true });
+      writeFileSync(folder, "mine\n");
+    }],
+    ["marked folder behind a link", (folder) => {
+      renameSync(folder, `${folder}-user`);
+      symlinkSync(`${folder}-user`, folder);
+    }],
+    ["dangling link", (folder) => {
+      rmSync(folder, { recursive: true });
+      symlinkSync(`${folder}-absent`, folder);
+    }],
+    ["unmarked folder", (folder) => rmSync(join(folder, MARKER))],
+    ["folder with a linked marker", (folder) => {
+      renameSync(join(folder, MARKER), `${folder}-marker`);
+      symlinkSync(`${folder}-marker`, join(folder, MARKER));
+    }],
+  ];
+  for (const [name, change] of owners) {
+    test(`a user's ${name} is one finding, and nothing inside it is compared`, () => {
+      const report = scriptsReport(name, (folder) => {
+        writeFileSync(join(folder, "scripts", "sample.ts"), "mine\n");
+        change(folder);
+      });
+      assertDrift(report, [""], NOT_OWNED);
+      assert.strictEqual(report.scanned, 21, "a user's folder is not an installed item");
+    });
+  }
+
+  test("a user's folder in a never-installed home rides on its one line", () => {
+    const { homes, folders } = sharedRoots("fresh");
+    for (const path of [...homes, ...folders]) mkdirSync(path, { recursive: true });
+    const { report } = runCheck(["--installs", KIT, ...homes]);
+    assert.deepStrictEqual(
+      report.findings.map((finding) => `${finding.path}: ${finding.detail}`),
+      [[".claude", SCRIPTS_DIR], [".codex", SCRIPTS_DIR], [join(".gemini", "config"), DISPLAY[2]]].map(([home, folder]) =>
+        `${home}: no kit markers — never installed; ${folder} present but not kit-owned — move aside and rerun setup.ts`),
+    );
+    assert.strictEqual(report.scanned, 0);
+  });
 });
 
 test("an empty or whitespace-only AGENTS.override.md hides nothing", () => {

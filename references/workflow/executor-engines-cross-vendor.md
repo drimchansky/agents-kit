@@ -5,13 +5,13 @@ Select only a route admitted by that routing contract.
 
 ## Prepare and collect
 
-Resolve `<kit-root>` through [the helper-root rules](./task-store.md#resolving-kit-root); a `setup.ts`-installed home cannot supply the helper.
+Resolve `<kit-root>` through [the helper-root rules](./task-store.md#resolving-kit-root).
 Use [the launcher contract](../scripts/executor-run.md) to write a launch request. Executor packets follow [Launch packet](./executor-contract.md#launch-packet). Selected testing sets `role: tester` and follows [tester inputs](./tester-contract.md#launch-packet).
 Write both files inside the executor's [assigned scratch directory](./agent-scratch.md#assignment), and set `outputDir` to `<assigned directory>/output`.
 Create `<assigned directory>/work` and use it as the child scratch directory only when the selected policy permits writing there. An external Codex workspace-write root does not automatically include the coordinator's scratch directory. For a tester without writable scratch, supply `none (<reason>)` and use [case design before inspection](./tester-contract.md#case-design-before-inspection); keep launch artifacts in the coordinator's assigned directory.
 Keep the request, packet, and `outputDir` outside `work`.
 Keep the effective root and placement chosen by the coordinator; apply [parallel placement](./parallel-batch.md) where required.
-Pass the coordinator's [install root](./reviewer-session.md#adapter-defaults) as `contractRoot`, even when the helper comes from another source checkout or plugin.
+Pass the coordinator's [install root](./reviewer-session.md#adapter-defaults) as `contractRoot`, never an installed home's `<kit-root>`, which holds no contracts.
 
 For testing, use the selected engine's installed tester adapter in place of the executor adapter below.
 Take the model and effort from the run's selection when it names them (`./executor-routing.md` § *Selection*). Resolve the rest from the selected engine's installed executor adapter. For `codex` that adapter is `~/.codex/agents/executor.toml`; for `claude` it is `agents/executor.md` under the Claude install root.

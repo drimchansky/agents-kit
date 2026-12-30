@@ -81,8 +81,8 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
 2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run `node <kit-root>/scripts/commit-scan.ts` at the root with no pipe, because a cut-off list can look complete. Only exit 0 with a `coverage` line for every staged path, after decoding Git's quoting, completes the scan.
 
-    `<kit-root>` is `kitRoot` in `~/.config/agents-kit/config.json`, with a leading `~/` expanded, else a Claude Code plugin install's root, else an agents-kit checkout path the user gave this session.
-    With none, or when the helper cannot start, run the fenced scan in `./references/workflow/commit-edges.md` § *Inline scan* the same way. <!-- cold -->
+    `<kit-root>` is `~/.claude/agents-kit`, `~/.codex/agents-kit` or, on Antigravity, `~/.local/share/agents-kit/agents-kit`. In a Claude Code plugin or a source checkout it is the root that holds this skill's `references/`.
+    When the helper is missing or cannot start, run the fenced scan in `./references/workflow/commit-edges.md` § *Inline scan* the same way. <!-- cold -->
     On any other incomplete scan, stop. Its CLI contract explains why: `./references/scripts/commit-scan.md`. <!-- cold -->
 
     **Binary paths.** Before reading any path's diff or hunk, check whether it is binary. A path is binary when its blob holds a NUL byte in its first 8000 bytes, whatever its diff attributes say. Judge a staged path by its staged blob, `<object>` being `:0:<path>`, and a deletion by its `HEAD` blob, `<object>` being `HEAD:<path>`. For a path in both `HEAD` and the index, check both blobs, since staged text can replace a binary one. Fill in `<path>` as for step 1's path command. When `git cat-file -t <object>` prints `blob`, count with `git cat-file blob <object> | head -c 8000 | LC_ALL=C tr -cd '\000' | wc -c`; a nonzero count means binary. Never read a binary path's diff or hunks. For a binary blob or no blob, first read `./references/workflow/commit-edges.md` § *Binary paths*, which also decides what counts as a hit. <!-- cold -->

@@ -18,16 +18,16 @@ const DOWNLOADS_AT_ONCE = 6;
 const REVIEWS_AT_ONCE = 4;
 const REVIEW_MINUTES = 60;
 const WEEKLY_LIMIT_PERCENT = 85;
-const INSTALLED_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents", "references", ":(exclude)references/maintenance"];
+const INSTALLED_PATHS = ["CORE_RULES.md", "skills", "agents", "antigravity/agents", "references", "scripts", ":(exclude)references/maintenance"];
 const OLD_LOG_FOLDER = "references/maintenance";
 const INSTALL_MARKERS = ["skills/review-code/.agents-kit", "agents/.agents-kit-reviewer"];
 const CREDENTIAL_PATHS = [".ssh", ".aws", ".config/gh", ".docker", ".netrc", ".npmrc"];
 const PASSED_VARIABLES = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TERM|TZ|(HTTPS?|NO|ALL)_PROXY|SSL_CERT_(FILE|DIR)|NODE_EXTRA_CA_CERTS)$/i;
 const CLAUDE_READABLE = new Set([
-  "agents", "CLAUDE.md", "commands", "CORE_RULES.md", "hooks", "output-styles", "plugins", "projects", "references", "rm-guard", "rules",
+  "agents", "agents-kit", "CLAUDE.md", "commands", "CORE_RULES.md", "hooks", "output-styles", "plugins", "projects", "references", "rm-guard", "rules",
   "session-env", "settings.json", "settings.local.json", "shell-snapshots", "skills",
 ]);
-const CODEX_READABLE = ["agents", "AGENTS.md", "CORE_RULES.md", "packages", "references", "skills"];
+const CODEX_READABLE = ["agents", "agents-kit", "AGENTS.md", "CORE_RULES.md", "packages", "references", "skills"];
 const PASSES = Number(process.env.BENCH_PASSES ?? 1);
 const CODEX_THREADS = PASSES > 1 ? 20 : 8;
 const CODEX_FEATURES_OFF = ["apps", "browser_use", "browser_use_external", "computer_use", "image_generation", "in_app_browser", "memories", "plugins"];
