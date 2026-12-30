@@ -60,7 +60,7 @@ The reviewer:
 
 ## The return
 
-Return evidence only, without final verdict or audience-facing artifact. Include every heading; empty fields use `None`, subject to the four required substantive fields after this list:
+Return evidence only, without final verdict or audience-facing artifact. Send no unsolicited progress message before it, because on Codex each one ends the session's wait. Include every heading; empty fields use `None`, subject to the four required substantive fields after this list:
 
 - `Summary`: changes, intent, and assessment (approve/request changes/needs discussion). For a slice, cover the assigned slice. For paths, explain the set and give its health assessment (`../engineering/review.md` § *Reviewing a path set*).
 - `Findings`: `../engineering/review.md` § *Findings output shape*, with file:line evidence and a one-line excerpt. Mark a finding left for the verify route `not reproduced (<reason>)`, because the settle checks it before adopting it.

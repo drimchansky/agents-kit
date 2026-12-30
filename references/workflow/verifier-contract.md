@@ -43,7 +43,7 @@ Investigate each supplied finding separately. Preserve its number. Cite the comm
 
 ## The return
 
-As a launched verifier, open every return with `Contract: <path>`, including a packet-gap or `Safety blocked` return. Give the absolute path of the `verifier-contract.md` you read, with `~` expanded.
+As a launched verifier, open every return with `Contract: <path>`, including a packet-gap or `Safety blocked` return. Give the absolute path of the `verifier-contract.md` you read, with `~` expanded. Before the return, send no unsolicited progress message, because it ends the session's wait on Codex.
 
 Return one numbered verdict per assigned finding under § *Method*. For `verify-issue`, return the full evidence and options.
 
