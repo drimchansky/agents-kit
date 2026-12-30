@@ -54,7 +54,7 @@ Preserve unknown keys under `review`. Apply the malformed-container repair gate 
 For worker setup, read `./references/workflow/worker-models.md` § *Configuration*. <!-- cold -->
 Change only the requested parts of `workers`. Ask for each missing required value, such as an agent's reserve, and suggest none. Never add an omitted effort.
 When `choices` change and no entry covers everything else, ask for one; the user may decline. Keep it last, because the first match wins.
-Where the host lists agents and models, check each exact choice and ask about any missing one. Otherwise mark choices unchecked.
+Where an orchestrator lists agents and models, check each exact choice and ask about any missing one. Otherwise mark choices unchecked.
 Removing an entry or all of `workers` requires the user's explicit choice. Apply the malformed-container repair gate above to `workers`.
 
 Only task-root or kit-checkout setup, or a request that names no setting, runs the discovery below. Other requests preserve those entries and probe no path they do not set.
