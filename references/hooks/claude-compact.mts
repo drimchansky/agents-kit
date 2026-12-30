@@ -1,7 +1,19 @@
 import { createReadStream, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { shellReads, shellSegments, shownKitFiles } from "./kit-reads.mts";
+
+interface ContentBlock {
+  type: string;
+  text?: string;
+  id?: unknown;
+  name?: unknown;
+  input?: { file_path?: unknown; command?: unknown };
+  tool_use_id?: unknown;
+  is_error?: unknown;
+  content?: unknown;
+}
 
 interface TranscriptRecord {
   type: string;
@@ -12,7 +24,8 @@ interface TranscriptRecord {
   compactMetadata?: { preservedSegment?: { tailUuid?: unknown } };
   isMeta?: boolean;
   isCompactSummary?: boolean;
-  message?: { content?: string | { type: string; text?: string }[] };
+  cwd?: unknown;
+  message?: { content?: string | ContentBlock[] };
   attachment?: { type: string; skills?: { name: string; path?: unknown }[] };
 }
 
@@ -21,7 +34,8 @@ interface Sighting {
   otherSource: boolean;
 }
 
-const skillsRoot = join(homedir(), ".claude", "skills");
+const claudeHome = join(homedir(), ".claude");
+const skillsRoot = join(claudeHome, "skills");
 
 function sightingsOf({ type, isMeta, message, attachment }: TranscriptRecord): Sighting[] {
   if (type === "attachment" && attachment?.type === "invoked_skills" && Array.isArray(attachment.skills)) {
@@ -32,6 +46,21 @@ function sightingsOf({ type, isMeta, message, attachment }: TranscriptRecord): S
   return content.flatMap((block) => {
     const directory = block.type === "text" && typeof block.text === "string" ? /^Base directory for this skill: ([^\n]+)/.exec(block.text)?.[1] : undefined;
     return directory !== undefined && directory === join(skillsRoot, basename(directory)) ? [{ name: basename(directory), otherSource: false }] : [];
+  });
+}
+
+function pathsOpened({ name, input }: ContentBlock, cwd: unknown): string[] {
+  if (name === "Read" && typeof input?.file_path === "string") return [resolve(input.file_path)];
+  if (name !== "Bash" || typeof input?.command !== "string") return [];
+  return shellReads(shellSegments(input.command), typeof cwd === "string" ? cwd : undefined) ?? [];
+}
+
+function filesOpened({ type, cwd, message }: TranscriptRecord, calls: Map<unknown, string[]>): Sighting[] {
+  if (!Array.isArray(message?.content)) return [];
+  return message.content.flatMap((block) => {
+    if (type === "assistant" && block.type === "tool_use") calls.set(block.id, pathsOpened(block, cwd));
+    if (type !== "user" || block.type !== "tool_result" || block.is_error === true || typeof block.content !== "string") return [];
+    return shownKitFiles(calls.get(block.tool_use_id) ?? [], block.content, claudeHome).map((path) => ({ name: basename(dirname(path)), otherSource: false }));
   });
 }
 
@@ -83,6 +112,7 @@ async function main(): Promise<void> {
   if (typeof path !== "string" || !statSync(path).isFile()) return;
   const parents = new Map<string, string | undefined>();
   const prompts = new Set<string>();
+  const calls = new Map<unknown, string[]>();
   const sightings: { uuid: string | undefined; found: Sighting[] }[] = [];
   let leaf: string | undefined;
   const input = createReadStream(path);
@@ -96,7 +126,7 @@ async function main(): Promise<void> {
         if (startsPrompt(record)) prompts.add(uuid);
         leaf = uuid;
       }
-      const found = sightingsOf(record);
+      const found = [...sightingsOf(record), ...filesOpened(record, calls)];
       if (found.length) sightings.push({ uuid, found });
     }
   } finally {

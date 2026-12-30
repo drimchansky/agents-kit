@@ -2365,6 +2365,17 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     return [request(skill, id), result(id, false), expansion(skill, directory)];
   };
   const reply = { type: "assistant", message: { content: [{ type: "text", text: "done" }] } };
+  const skillText = (name: string) => readFileSync(skill(name), "utf8");
+  const numbered = (text: string, first = 1) => text.split("\n").map((line, index) => `${index + first}\t${line}`).join("\n");
+  const toolCall = (name: string, input: object, content: string, is_error?: boolean) => {
+    const id = `toolu_${++calls}`;
+    return [
+      { type: "assistant", cwd: scenario.root, message: { content: [{ type: "tool_use", id, name, input }] } },
+      user([{ type: "tool_result", tool_use_id: id, is_error, content }]),
+    ];
+  };
+  const read = (path: string, content = numbered(readFileSync(path, "utf8")), is_error?: boolean) => toolCall("Read", { file_path: path }, content, is_error);
+  const bash = (cmd: string, content: string) => toolCall("Bash", { command: cmd }, content, false);
   const node = (uuid: string, parentUuid: string | null, record: object) => ({ ...record, uuid, parentUuid });
   const boundary = (uuid: string, logicalParentUuid: string, tailUuid: string) => ({
     ...node(uuid, null, {
@@ -2722,6 +2733,48 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       result("toolu_unmatched", false),
     ]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
+  });
+
+  test("a skill opened by path with Read, cat or sed is named ahead of the typed skill that opened it", async () => {
+    const inner = skill("triage-findings");
+    const text = skillText("triage-findings");
+    await Promise.all([
+      read(inner),
+      bash(`cat ${inner}`, text),
+      bash("cat ~/.claude/skills/triage-findings/SKILL.md", text),
+      bash("cd ~/.claude/skills/triage-findings && cat SKILL.md", text),
+      bash(`sed -n '1,20p' ${inner}`, text.split("\n").slice(0, 20).join("\n")),
+      bash(`cat ${inner}`, `<persisted-output>\nOutput too large (37.7KB). Full output saved to: /tmp/output.txt\n\nPreview (first 2KB):\n${text.slice(0, 2000)}\n...\n</persisted-output>`),
+    ].map(async (opened) => {
+      const path = transcriptFile(scenario, [...typed("prepare-pr"), ...opened]);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("triage-findings", "prepare-pr"), JSON.stringify(opened[0]));
+    }));
+  });
+
+  test("opened skills are listed in the order their results arrive, each once", async () => {
+    const [firstCall, firstResult] = read(skill("triage-findings"));
+    const [secondCall, secondResult] = read(skill("rebase"));
+    const path = transcriptFile(scenario, [...read(skill("rebase")), ...typed("prepare-pr"), firstCall, secondCall, secondResult, firstResult]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("triage-findings", "rebase", "prepare-pr"));
+  });
+
+  test("a failed Read, a later part of a skill, the repository's copy and text another command may have printed name nothing", async () => {
+    const inner = skill("triage-findings");
+    const text = skillText("triage-findings");
+    const copy = join(REPO_DIR, "skills", "triage-findings", "SKILL.md");
+    await Promise.all([
+      read(inner, undefined, true),
+      read(inner, numbered(text.split("\n").slice(9).join("\n"), 10)),
+      read(copy),
+      bash(`cat ${copy}`, text),
+      bash(`echo "cat ${inner}"`, text),
+      bash(`git show HEAD:skills/triage-findings/SKILL.md || cat ${inner}`, text),
+      bash(`cat "$(git rev-parse --show-toplevel)/skills/triage-findings/SKILL.md" || cat ${inner}`, text),
+      bash(`printf 'name: triage-findings\\n'; sed -n '10,20p' ${inner}`, `name: triage-findings\n${text.split("\n").slice(9, 20).join("\n")}`),
+    ].map(async (opened) => {
+      const path = transcriptFile(scenario, [...typed("prepare-pr"), ...opened]);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("prepare-pr"), JSON.stringify(opened[0]));
+    }));
   });
 
   test("an empty transcript, unrelated records, a command without an expansion and a non-meta expansion line produce no notice", async () => {
@@ -3271,6 +3324,22 @@ describe("the installed Codex SessionStart command after compaction", () => {
       ["true || cat ~/.codex/skills/commit/SKILL.md", ""],
       ["cat SKILL.md 2>/dev/null || cat ~/.codex/skills/commit/SKILL.md", "local copy\n"],
       [`sed -n '40,60p' ${skill("commit")}`, "a later section\n"],
+    ].map(async ([cmd, output]) => {
+      const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd, scenario.root, 0, "completed", output)]);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"), cmd);
+    }));
+  });
+
+  test("a call holding any command that does not read files names nothing, whatever its output shows", async () => {
+    const text = readFileSync(skill("triage-findings"), "utf8");
+    const copy = join(scenario.root, "copied-skill.md");
+    writeFileSync(copy, text);
+    await Promise.all([
+      [`git show HEAD:skills/triage-findings/SKILL.md || cat ${skill("triage-findings")}`, text],
+      [`bash -lc 'git show HEAD:skills/triage-findings/SKILL.md' || cat ${skill("triage-findings")}`, text],
+      [`cat "$(git rev-parse --show-toplevel)/skills/triage-findings/SKILL.md" || cat ${skill("triage-findings")}`, text],
+      [`cat ${copy} || cat ${skill("triage-findings")}`, text],
+      [`printf 'name: triage-findings\\n'; sed -n '10,20p' ${skill("triage-findings")}`, `name: triage-findings\n${text.split("\n").slice(9, 20).join("\n")}`],
     ].map(async ([cmd, output]) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd, scenario.root, 0, "completed", output)]);
       assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"), cmd);

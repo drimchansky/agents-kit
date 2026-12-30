@@ -1,8 +1,9 @@
 import { accessSync, constants, createReadStream, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { isSkillFile, shellReads, shownKitFiles } from "./kit-reads.mts";
 
 interface RolloutRecord {
   type: string;
@@ -53,10 +54,6 @@ interface SkillRead {
 }
 
 const CODEX = join(homedir(), ".codex");
-const SKILLS = join(CODEX, "skills");
-const READ_COMMANDS = new Set(["cat", "bat", "batcat", "less", "more", "head", "tail", "nl", "sed", "awk"]);
-const SHELLS = new Set(["bash", "zsh", "sh"]);
-const CONNECTORS = new Set(["&&", "||", "|&", "|", ";", "&", "\n"]);
 
 function startsUserTurn({ type, payload }: RolloutRecord): boolean {
   if (type !== "response_item" || payload?.type !== "message" || payload.role !== "user") return false;
@@ -116,30 +113,6 @@ function jsonObject(text: string): Record<string, unknown> {
   }
 }
 
-function shellSegments(command: string): string[][] {
-  const segments: string[][] = [[]];
-  for (const word of command.replace(/\\\r?\n/g, "").match(/(?:"[^"]*"|'[^']*'|[<>]&|&>|>\||[^\s"';&|])+|&&|\|\||\|&|[|;&\n]/g) ?? []) {
-    if (CONNECTORS.has(word)) segments.push([]);
-    else segments.at(-1)?.push(word.replace(/^~(?=\/|$)/, homedir()).replace(/^("?)\$(?:HOME|\{HOME\})(?=[/"]|$)/, (_, quote: string) => quote + homedir()).replace(/"([^"]*)"|'([^']*)'/g, "$1$2"));
-  }
-  return segments;
-}
-
-function shellReads(segments: string[][], workdir: string | undefined): string[] {
-  const reads: string[] = [];
-  let cwd = workdir;
-  for (const [program = "", ...operands] of segments) {
-    const command = basename(program);
-    const paths = operands
-      .filter((operand) => !operand.startsWith("-"))
-      .flatMap((operand) => (isAbsolute(operand) ? [resolve(operand)] : cwd ? [resolve(cwd, operand)] : []));
-    if (command === "cd") cwd = paths[0];
-    else if (READ_COMMANDS.has(command)) reads.push(...paths);
-    else if (SHELLS.has(command) && /^-l?c$/.test(operands[0] ?? "")) reads.push(...shellReads(shellSegments(operands[1] ?? ""), cwd));
-  }
-  return reads;
-}
-
 function skillsRead(args: Record<string, unknown>, aliases: Map<string, string>): SkillRead | undefined {
   if (typeof args.package !== "string" || args.cursor != null) return undefined;
   const [, alias = "", suffix = ""] = /^(\w+)(\/.+)$/.exec(args.package) ?? [];
@@ -149,7 +122,7 @@ function skillsRead(args: Record<string, unknown>, aliases: Map<string, string>)
   if (args.resource != null && args.resource !== resource) return undefined;
   const directory = /^skill:\/\/[^/]+(\/.+)$/.exec(locator)?.[1];
   const path = directory === undefined ? undefined : join(directory, "SKILL.md");
-  return path !== undefined && isSkillFile(path) ? { path, resource } : undefined;
+  return path !== undefined && isSkillFile(path, CODEX) ? { path, resource } : undefined;
 }
 
 function readSucceeded(output: unknown, { resource }: SkillRead): boolean {
@@ -166,51 +139,11 @@ function fileDirectory(url: unknown): string | undefined {
   }
 }
 
-function isSkillFile(path: string): boolean {
-  return basename(path) === "SKILL.md" && dirname(dirname(path)) === SKILLS && /^[\w-]+$/.test(basename(dirname(path)));
-}
-
-function skillLines(path: string): string[] {
-  try {
-    if (!statSync(path).isFile()) return [];
-    return readFileSync(path, "utf8").split(/\r?\n/).filter((line) => line.trim() !== "" && line.trim() !== "---");
-  } catch {
-    return [];
-  }
-}
-
-function shownSkills(paths: string[], output: string): string[] {
-  const installed = paths.filter(isSkillFile);
-  if (!installed.length) return [];
-  const positions = new Map<string, number>();
-  output.split(/\r?\n/).forEach((line, index) => {
-    positions.set(line, index);
-    positions.set(line.replace(/^\s*\d+[\t ]/, ""), index);
-  });
-  const headed = new Set<string>();
-  const owners = new Map<string, string | null>();
-  for (const path of new Set(paths)) {
-    if (basename(path) !== "SKILL.md") continue;
-    const lines = skillLines(path);
-    if (lines.length && positions.has(lines[0])) headed.add(path);
-    for (const line of new Set(lines)) {
-      if (positions.has(line)) owners.set(line, owners.has(line) ? null : path);
-    }
-  }
-  const latest = new Map<string, number>();
-  for (const [line, path] of owners) {
-    if (path !== null) latest.set(path, Math.max(latest.get(path) ?? 0, positions.get(line) ?? 0));
-  }
-  return [...new Set(installed)]
-    .filter((path) => headed.has(path) && latest.has(path))
-    .sort((first, second) => (latest.get(first) ?? 0) - (latest.get(second) ?? 0));
-}
-
 function commandReads(item: CommandItem | undefined): string[] {
   if (item?.type !== "CommandExecution" || item.status !== "completed" || item.exit_code !== 0) return [];
   const { command: argv, aggregated_output: output } = item;
   if (typeof output !== "string" || !Array.isArray(argv) || !argv.every((word) => typeof word === "string")) return [];
-  return shownSkills(shellReads([argv], fileDirectory(item.cwd)), output);
+  return shownKitFiles(shellReads([argv], fileDirectory(item.cwd)) ?? [], output, CODEX);
 }
 
 function collectToolReads({ type, payload }: RolloutRecord, state: RolloutState): void {
