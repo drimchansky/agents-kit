@@ -1309,6 +1309,155 @@ test("check reports and apply refuses a git-ignored path that differs inside the
   );
 });
 
+async function ignoredFolderPair() {
+  const { dir, path } = newCase();
+  const shared = path("shared");
+  const worktree = path("worktree");
+  write(join(shared, ".gitignore"), "gen\n");
+  write(join(shared, "src/app.ts"), "export const app = 1;\n");
+  write(join(shared, "src/util.ts"), "export const util = 1;\n");
+  write(join(shared, "src/old/item.ts"), "export const item = 1;\n");
+  write(join(shared, "src/gen/forced.txt"), "tracked\n");
+  await git(shared, "init", "-q");
+  await git(shared, "add", "-A");
+  await git(shared, "add", "-f", "src/gen/forced.txt");
+  await commit(shared, "-qm", "seed");
+  await git(shared, "worktree", "add", "-q", worktree, "HEAD");
+  for (const root of [shared, worktree]) write(join(root, "src/gen/cache.txt"), "ignored\n");
+  const manifest = await baseline(dir, shared);
+  return { dir, path, shared, worktree, manifest };
+}
+
+function sources(root: string): unknown[] {
+  return readdirSync(join(root, "src"), { recursive: true }).map(String).sort().map((name) => {
+    const full = join(root, "src", name);
+    const stat = lstatSync(full);
+    const bytes = stat.isSymbolicLink() ? readlinkSync(full, "hex") : stat.isFile() ? readFileSync(full, "hex") : "";
+    return [name, stat.mode, bytes];
+  });
+}
+
+for (const [place, bad, unitTarget] of [
+  ["in the worktree", "worktree/src/link", "app.ts"],
+  ["in the shared tree", "shared/src/link", "app.ts"],
+  ["on the way of an absolute target", "outside/hop", undefined],
+] as const) {
+  test(`apply refuses a link target outside UTF-8 ${place} before writing`, async () => {
+    const { dir, path } = newCase();
+    const { shared, worktree } = seededPair(dir);
+    for (const root of [shared, worktree]) symlinkSync("\ufffd", join(root, "src/link"));
+    const manifest = await baseline(dir, shared);
+    write(join(worktree, "src/app.ts"), "changed\n");
+    unlinkSync(join(worktree, "src/link"));
+    symlinkSync(unitTarget ?? path("outside/hop/value"), join(worktree, "src/link"));
+    mkdirSync(path("outside"));
+    rmSync(path(bad), { force: true });
+    symlinkSync(Buffer.from([0xff]), path(bad));
+    const before = [sources(shared), sources(worktree)];
+
+    const receipt = path("receipt.json");
+    const refused = await run(2, applyArgs(worktree, manifest, shared, receipt));
+    assert.strictEqual(refused.stderr, `cannot measure ${path(bad)}: its link target is not valid UTF-8\n`);
+    assert.deepStrictEqual([sources(shared), sources(worktree)], before);
+    assert.ok(!existsSync(receipt));
+  });
+}
+
+for (const [place, folder] of [
+  ["beside the name it decodes to", "worktree/src"],
+  ["beside a force-added file in an ignored folder", "worktree/src/gen"],
+  ["in a folder that a file replaces", "shared/src/old"],
+] as const) {
+  test(`apply refuses a name outside UTF-8 ${place} before writing`, async () => {
+    const { dir, path, shared, worktree, manifest } = await ignoredFolderPair();
+    write(join(worktree, "src/\ufffd.js"), "twin\n");
+    rmSync(join(worktree, "src/old"), { recursive: true });
+    write(join(worktree, "src/old"), "file\n");
+    const before = [sources(shared), sources(worktree)];
+    const undecoded = withFilesystemHook(dir, `
+const { readdirSync } = fs;
+const invalid = Buffer.from([0xff, 0x2e, 0x6a, 0x73]);
+fs.readdirSync = (dir, options) => {
+  const names = readdirSync(dir, options);
+  if (dir !== ${JSON.stringify(path(folder))}) return names;
+  return [...names, options?.encoding === "buffer" ? invalid : invalid.toString()];
+};
+`);
+
+    const receipt = path("receipt.json");
+    const refused = await run(2, applyArgs(worktree, manifest, shared, receipt), undecoded);
+    assert.strictEqual(refused.stderr, `cannot measure ${path(folder)}/\ufffd.js: its name is not valid UTF-8\n`);
+    assert.deepStrictEqual([sources(shared), sources(worktree)], before);
+    assert.ok(!existsSync(receipt));
+  });
+}
+
+function duringCopy(dir: string, action: string): NodeJS.ProcessEnv {
+  return withFilesystemHook(dir, `
+const { openSync } = fs;
+let pending = true;
+fs.openSync = (file, ...args) => {
+  if (pending && file === ${JSON.stringify(join(dir, "shared/src/app.ts"))}) {
+    pending = false;
+    ${action}
+  }
+  return openSync(file, ...args);
+};
+`);
+}
+
+for (const [kind, changed, action] of [
+  ["an unchanged file is saved", "src/util.ts", "save"],
+  ["a deleted file is saved", "src/old/item.ts", "save"],
+  ["a new ignored file is saved", "src/gen/new.txt", "save"],
+  ["an existing ignored file is saved", "src/gen/cache.txt", "save"],
+  ["an ignored file is deleted", "src/gen/cache.txt", "delete"],
+] as const) {
+  test(`apply withholds the receipt when ${kind} in the worktree during the copy`, async () => {
+    const { dir, path, shared, worktree, manifest } = await ignoredFolderPair();
+    write(join(worktree, "src/app.ts"), "changed\n");
+    unlinkSync(join(worktree, "src/old/item.ts"));
+    const target = join(worktree, changed);
+    const race = duringCopy(dir, action === "save"
+      ? `fs.writeFileSync(${JSON.stringify(target)}, "saved late\\n");`
+      : `fs.unlinkSync(${JSON.stringify(target)});`);
+
+    const receipt = path("receipt.json");
+    const refused = await run(1, applyArgs(worktree, manifest, shared, receipt), race);
+    assert.ok(refused.stderr.includes(`(the worktree changed during the copy: ${changed}), no receipt written`), refused.stderr);
+    assert.ok(!existsSync(receipt));
+    assert.match((await run(1, ["remove", worktree, "--receipt", receipt])).stderr, /no readable receipt/);
+    if (action === "save") assert.strictEqual(readFileSync(target, "utf8"), "saved late\n");
+  });
+}
+
+test("apply verifies when only an ignored file of the shared tree changes during the copy", async () => {
+  const { dir, path, shared, worktree, manifest } = await ignoredFolderPair();
+  write(join(worktree, "src/app.ts"), "changed\n");
+  const cache = join(shared, "src/gen/cache.txt");
+  const race = duringCopy(dir, `fs.writeFileSync(${JSON.stringify(cache)}, "rebuilt\\n");`);
+
+  const applied = await run(0, applyArgs(worktree, manifest, shared, path("receipt.json")), race);
+  assert.match(applied.stdout, /^applied 1 · verified$/m);
+  assert.strictEqual(readFileSync(cache, "utf8"), "rebuilt\n");
+});
+
+test("apply copies names and link targets in any script beside unchanged ignored files", async () => {
+  const { path, shared, worktree, manifest } = await ignoredFolderPair();
+  const names = ["\ufffd", "é", "日本"];
+  for (const name of names) {
+    write(join(worktree, "src", name), `${name}\n`);
+    symlinkSync(name, join(worktree, "src", `link-${name}`));
+  }
+
+  const receipt = path("receipt.json");
+  const applied = await run(0, applyArgs(worktree, manifest, shared, receipt));
+  assert.match(applied.stdout, /^applied 6 · verified$/m);
+  assert.deepStrictEqual(sources(shared), sources(worktree));
+  await run(0, ["remove", worktree, "--receipt", receipt]);
+  assert.ok(!existsSync(worktree));
+});
+
 test("baseline tolerates an unreadable directory the repository ignores, and refuses one it does not", { skip: process.getuid?.() === 0 && "root ignores directory modes" }, async () => {
   const { dir, path } = newCase();
   const shared = path("shared");
@@ -2255,7 +2404,7 @@ test("apply refuses a replacement symlink aliasing a planned parent before delet
 const src = ${JSON.stringify(join(worktree, "src"))};
 const { readdirSync, lstatSync, readlinkSync } = fs;
 const source = file => file === src + "/Demo" ? src + "/link" : file;
-fs.readdirSync = (dir, ...args) => readdirSync(dir, ...args).map(name => dir === src && name === "link" ? "Demo" : name);
+fs.readdirSync = (dir, ...args) => readdirSync(dir, ...args).map(name => dir === src && String(name) === "link" ? Buffer.from("Demo") : name);
 fs.lstatSync = (file, ...args) => lstatSync(source(file), ...args);
 fs.readlinkSync = (file, ...args) => readlinkSync(source(file), ...args);
 `);
@@ -2284,7 +2433,7 @@ for (const operation of ["added", "modified"]) {
 const src = ${JSON.stringify(join(worktree, "src"))};
 const { readdirSync, lstatSync, readFileSync } = fs;
 const resolve = file => file === src + "/Demo" ? src + "/replacement" : file;
-fs.readdirSync = (dir, ...args) => readdirSync(dir, ...args).map(name => dir === src && name === "replacement" ? "Demo" : name);
+fs.readdirSync = (dir, ...args) => readdirSync(dir, ...args).map(name => dir === src && String(name) === "replacement" ? Buffer.from("Demo") : name);
 fs.lstatSync = (file, ...args) => lstatSync(resolve(file), ...args);
 fs.readFileSync = (file, ...args) => readFileSync(resolve(file), ...args);
 `) : undefined;
@@ -2570,6 +2719,38 @@ fs.renameSync = (file, ...args) => {
       assert.ok(!existsSync(receipt + ".pending"));
     });
   }
+}
+
+for (const moment of ["before", "after"] as const) {
+  test(`apply keeps a shared link outside UTF-8 landing ${moment} the move and still reports what landed`, async () => {
+    const { dir, path } = newCase();
+    const { shared, worktree } = seededPair(dir);
+    const link = join(shared, "src/link");
+    for (const root of [shared, worktree]) symlinkSync("app.ts", join(root, "src/link"));
+    const manifest = await baseline(dir, shared);
+    unlinkSync(join(worktree, "src/link"));
+    symlinkSync("util.ts", join(worktree, "src/link"));
+    const race = withRenameHook(dir, `
+const land = () => {
+  fs.rmSync(src + "/link", { force: true });
+  fs.symlinkSync(Buffer.from([0xff]), src + "/link");
+};
+fs.renameSync = (file, target) => {
+  if (file !== src + "/link") return renameSync(file, target);
+  if (${JSON.stringify(moment)} === "before") land();
+  renameSync(file, target);
+  if (${JSON.stringify(moment)} === "after") land();
+};
+`);
+
+    const receipt = path("receipt.json");
+    const refused = await run(1, applyArgs(worktree, manifest, shared, receipt), race);
+    assert.match(refused.stderr, /no receipt written; landed 0, did not land 1: src\/link$/m);
+    const kept = moment === "after" ? link : join(shared, JSON.parse(readFileSync(receipt + ".pending", "utf8")).held);
+    assert.strictEqual(refused.stderr.includes(`preserved at ${kept}`), moment === "before");
+    assert.strictEqual(readlinkSync(kept, "hex"), "ff");
+    assert.ok(!existsSync(receipt));
+  });
 }
 
 test("apply displaces nested files and symlinks without leaving holding directories or a pending record", async () => {
@@ -4880,6 +5061,21 @@ for (const [change, expected, edit] of [
     assert.strictEqual(refused.stderr, `paths the manifest omits changed since ${supplement}: ${expected.length}\n`);
   });
 }
+
+test("index refuses a link target outside UTF-8 that decodes to the measured one", async () => {
+  const { dir, path } = newCase();
+  const tree = path("tree");
+  const link = join(tree, "link");
+  write(join(tree, "app.ts"), "a\n");
+  symlinkSync("\ufffd", link);
+  await git(tree, "init", "-q");
+  const manifest = await baseline(dir, tree);
+  unlinkSync(link);
+  symlinkSync(Buffer.from([0xff]), link);
+  await git(tree, "add", "-A");
+  const refused = await run(2, ["index", tree, "--baseline", manifest]);
+  assert.strictEqual(refused.stderr, `cannot measure ${link}: its link target is not valid UTF-8\n`);
+});
 
 test("verify refuses an ignored symlink target that differs only in bytes outside UTF-8", async () => {
   const { tree, manifest, supplement, verify } = await supplementCase();

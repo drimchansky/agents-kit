@@ -243,8 +243,24 @@ function fileEntry(bytes: Buffer, mode: number): FileEntry {
   return { t: "f", h: createHash("sha256").update(bytes).digest("hex"), mode: mode & PERMISSION_MASK };
 }
 
+function linkTarget(path: string): string {
+  const bytes = readlinkSync(path, { encoding: "buffer" });
+  if (!isUtf8(bytes)) unrunnable(`cannot measure ${path}: its link target is not valid UTF-8`);
+  return bytes.toString();
+}
+
+function nameIn(dir: string, bytes: Buffer): string {
+  const name = bytes.toString();
+  if (!isUtf8(bytes)) unrunnable(`cannot measure ${join(dir, name)}: its name is not valid UTF-8`);
+  return name;
+}
+
+function listNames(dir: string): string[] {
+  return readdirSync(dir, { encoding: "buffer" }).map((bytes) => nameIn(dir, bytes));
+}
+
 function entryFor(path: string, stat: ReturnType<typeof lstatSync>): Entry {
-  if (stat.isSymbolicLink()) return { t: "l", d: readlinkSync(path) };
+  if (stat.isSymbolicLink()) return { t: "l", d: linkTarget(path) };
   return fileEntry(readFileSync(path), stat.mode);
 }
 
@@ -306,8 +322,9 @@ function walk(
   const visit = (dir: string): void => {
     let names: string[];
     try {
-      names = readdirSync(dir).sort();
+      names = listNames(dir).sort();
     } catch (error) {
+      if (error instanceof Unrunnable) throw error;
       if (dir === root) unrunnable(`cannot read ${dir}: ${(error as Error).message}`);
       unreadable.push({ path: relative(root, dir).split(sep).join("/"), dir, reason: (error as Error).message });
       return;
@@ -476,10 +493,14 @@ function cmdBaseline(tree: string, out: string, rawPrunes: readonly string[]): s
   return [`baseline ${root} -> ${out}`, `paths ${Object.keys(entries).length}`];
 }
 
-interface Checked {
-  readonly root: string;
+interface Measured {
   readonly current: Record<string, Entry>;
+  readonly ignored: Record<string, Entry>;
   readonly ignoredKept: readonly string[];
+}
+
+interface Checked extends Measured {
+  readonly root: string;
   readonly changes: readonly Change[];
   readonly divergentIgnored: readonly string[];
   readonly escapes: readonly Change[];
@@ -489,20 +510,28 @@ interface Checked {
   readonly surfaces: readonly string[];
 }
 
-function divergentIgnored(
+function entriesAt(root: string, paths: readonly string[]): Record<string, Entry> {
+  const entries = entryDictionary([]);
+  for (const path of paths) {
+    const entry = treeEntryAt(root, path);
+    if (entry) entries[path] = entry;
+  }
+  return entries;
+}
+
+function measureWorktree(
   root: string,
   manifest: Manifest,
-  dropped: readonly string[],
-  surfaces: readonly string[],
-): string[] {
-  if (root === manifest.root) return [];
-  return dropped.filter((path) => {
-    if (!inSurface(path, surfaces)) return false;
-    const here = treeEntryAt(root, path);
-    const there = treeEntryAt(manifest.root, path);
-    if (here === undefined || there === undefined) return here !== there;
-    return !sameEntry(here, there);
-  });
+  { surfaces, prunes }: Pick<Checked, "surfaces" | "prunes">,
+): Measured {
+  const { entries: current, ignoredDropped, ignoredKept } = walk(
+    root,
+    prunes,
+    manifest.gitignore ? "required" : "off",
+    new Set(Object.keys(manifest.entries)),
+  );
+  const compared = root === manifest.root ? [] : ignoredDropped.filter((path) => inSurface(path, surfaces));
+  return { current, ignored: entriesAt(root, compared), ignoredKept };
 }
 
 function checkWorktree(
@@ -512,24 +541,19 @@ function checkWorktree(
   prunes: readonly string[],
 ): Checked {
   const allPrunes = [...manifest.prunes, ...prunes.map((prune) => normalizePrune(prune, manifest.root))];
-  const { entries: current, ignoredDropped, ignoredKept } = walk(
-    root,
-    allPrunes,
-    manifest.gitignore ? "required" : "off",
-    new Set(Object.keys(manifest.entries)),
-  );
+  const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
+  const measured = measureWorktree(root, manifest, { surfaces: normalized, prunes: allPrunes });
+  const { current, ignored } = measured;
   const baseline = entryDictionary(
     Object.entries(manifest.entries).filter(([path]) => !isPruned(path, allPrunes)),
   );
   const changes = delta(baseline, current, sameEntry);
-  const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
-  const divergent = divergentIgnored(root, manifest, ignoredDropped, normalized);
+  const divergent = delta(entriesAt(manifest.root, Object.keys(ignored)), ignored, sameEntry).map(({ path }) => path);
   const escapes = changes.filter((change) => !inSurface(change.path, normalized));
   const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}${inSurface(change.path, normalized) ? "" : "  ESCAPE"}`);
   return {
+    ...measured,
     root,
-    current,
-    ignoredKept,
     changes,
     divergentIgnored: divergent,
     escapes,
@@ -622,10 +646,9 @@ function omittedEntries(root: string, manifest: Manifest, excludes: readonly str
   const list = (dir: string): Buffer[] => readdirSync(dir, { encoding: "buffer" }).sort();
   const visit = (dir: string, names: readonly Buffer[], prefix: string): void => {
     for (const bytes of names) {
-      const name = bytes.toString();
+      const name = nameIn(dir, bytes);
       const path = prefix + name;
       const full = join(dir, name);
-      if (!isUtf8(bytes)) unrunnable(`cannot measure ${full}: its name is not valid UTF-8`);
       if (inSurface(path, excludes)) continue;
       const found = readIfPresent(full, () => {
         const stat = lstatSync(full);
@@ -775,7 +798,7 @@ function replacementContents(root: string, path: string) {
   const subdirectories: string[] = [];
   const visit = (rel: string): void => {
     const start = leaves.length;
-    for (const name of readdirSync(join(root, rel))) {
+    for (const name of listNames(join(root, rel))) {
       const child = `${rel}/${name}`;
       const stat = lstatSync(join(root, child), { throwIfNoEntry: false });
       if (!stat) continue;
@@ -921,7 +944,7 @@ function expandLink(walk: LinkWalk, path: string): string | undefined {
     decided(`cannot resolve ${walk.target} within ${SYMLINK_EXPANSION_LIMIT} symlink expansions`);
   }
   walk.expanding.push({ key, remaining: walk.pending.length, mirrored: walk.mirrored });
-  const next = readlinkSync(path);
+  const next = linkTarget(path);
   if (walk.inside && isAbsolute(next)) walk.seekingDepth = walk.expanding.length;
   else if (walk.seekingDepth > 0 && !isAncestorStep(walk, path)) walk.seekingDepth = 0;
   if (isAbsolute(next)) {
@@ -1159,7 +1182,7 @@ function restoreHeld({ original, held, conflict, preserved }: Holding, pending: 
   try {
     pending.verify();
     if (lstatOrAbsent(original())) throw new Error(conflict);
-    if (lstatSync(held()).isSymbolicLink()) symlinkSync(readlinkSync(held()), original());
+    if (lstatSync(held()).isSymbolicLink()) symlinkSync(linkTarget(held()), original());
     else linkSync(held(), original());
   } catch (error) {
     throw new Error(`restoration failed: ${(error as Error).message}, ${preserved}`);
@@ -1290,7 +1313,7 @@ function incorporate(
         }
       }
       if (stat.isSymbolicLink()) {
-        symlinkSync(mirrorLinkTarget(readlinkSync(source), checked.root, shared), target());
+        symlinkSync(mirrorLinkTarget(linkTarget(source), checked.root, shared), target());
         continue;
       }
       const mode = stat.mode & PERMISSION_MASK;
@@ -1309,15 +1332,20 @@ function incorporate(
   return undefined;
 }
 
-function splitVerified(from: string, shared: string, checked: Checked): { landed: Change[]; missed: Change[] } {
+interface Verified {
+  readonly landed: readonly Change[];
+  readonly missed: readonly Change[];
+  readonly drifted: readonly string[];
+}
+
+function splitVerified({ from, shared }: ApplyTargets, checked: Checked, manifest: Manifest): Verified {
   const landed: Change[] = [];
   const missed: Change[] = [];
-  const { entries: worktreeEntries } = walk(
-    from,
-    checked.prunes,
-    checked.gitignore ? "required" : "off",
-    new Set(checked.changes.map((change) => change.path)),
-  );
+  const { current: worktreeEntries, ignored } = measureWorktree(from, manifest, checked);
+  const drifted = [
+    ...delta(checked.current, worktreeEntries, sameEntry),
+    ...delta(checked.ignored, ignored, sameEntry),
+  ].map(({ path }) => path);
   const listings: Listings = new Map();
   for (const change of checked.changes) {
     const leaf = exactLeafAt(shared, change.path, listings);
@@ -1325,13 +1353,15 @@ function splitVerified(from: string, shared: string, checked: Checked): { landed
       (leaf ? missed : landed).push(change);
       continue;
     }
-    const actual = leaf && entryFor(join(shared, change.path), leaf);
+    const full = join(shared, change.path);
+    const undecodable = leaf?.isSymbolicLink() && !isUtf8(readlinkSync(full, { encoding: "buffer" }));
+    const actual = leaf && !undecodable ? entryFor(full, leaf) : undefined;
     const written = ownEntry(worktreeEntries, change.path);
     const expected: Entry | undefined =
       written?.t === "l" ? { t: "l", d: mirrorLinkTarget(written.d, from, shared) } : written;
     (expected && actual && sameEntry(expected, actual) ? landed : missed).push(change);
   }
-  return { landed, missed };
+  return { landed, missed, drifted };
 }
 
 function reportLanded(lines: readonly string[], landed: readonly Change[]): void {
@@ -1377,7 +1407,7 @@ function assertOutsideTrees(path: string, treeIds: readonly string[], label: str
       const key = identity(current);
       if (seen.has(key)) return;
       seen.add(key);
-      current = resolve(realpathSync.native(dirname(current)), readlinkSync(current));
+      current = resolve(realpathSync.native(dirname(current)), linkTarget(current));
     }
   }
 }
@@ -1420,12 +1450,13 @@ function assertReceiptUnclaimed(receiptPath: string, treeIds: readonly string[])
 function verifiedLanding(
   checked: Checked,
   copyFailure: Error | undefined,
-  { from, shared }: ApplyTargets,
-): Change[] {
-  let split: { landed: Change[]; missed: Change[] } | undefined;
+  targets: ApplyTargets,
+  manifest: Manifest,
+): readonly Change[] {
+  let split: Verified | undefined;
   let verifyFailure: string | undefined;
   try {
-    split = splitVerified(from, shared, checked);
+    split = splitVerified(targets, checked, manifest);
   } catch (error) {
     verifyFailure = `cannot verify the incorporation: ${(error as Error).message}`;
   }
@@ -1437,15 +1468,17 @@ function verifiedLanding(
         "restore the shared tree from the pre-unit capture in full",
     );
   }
-  const { landed, missed } = split;
-  if (missed.length === 0 && copyFailure instanceof CleanupRefused) {
+  const { landed, missed, drifted } = split;
+  if (missed.length === 0 && drifted.length === 0 && copyFailure instanceof CleanupRefused) {
     reportLanded(checked.lines, landed);
     decided(`cleanup refused at ${copyFailure.dir} (unsafe parent), no receipt written; landed ${landed.length}`);
   }
-  if (missed.length > 0 || copyFailure !== undefined) {
+  const failures = copyFailure === undefined ? [] : [copyFailure.message];
+  if (drifted.length > 0) failures.push(`the worktree changed during the copy: ${drifted.join(", ")}`);
+  if (missed.length > 0 || failures.length > 0) {
     reportLanded(checked.lines, landed);
     decided(
-      `incorporation did not verify${copyFailure === undefined ? "" : ` (${copyFailure.message})`}, ` +
+      `incorporation did not verify${failures.length === 0 ? "" : ` (${failures.join("; ")})`}, ` +
         `no receipt written; landed ${landed.length}, did not land ${missed.length}: ` +
         missed.map((change) => change.path).join(", "),
     );
@@ -1521,7 +1554,7 @@ function cmdApply({ worktree, manifestFile, into, surfaces, receiptFile, prunes,
     baseline: createHash("sha256").update(JSON.stringify(manifest)).digest("hex"),
   };
   const copyFailure = incorporate(checked, manifest, { shared, physicalRoot, owner }, replacements);
-  const landed = verifiedLanding(checked, copyFailure, targets);
+  const landed = verifiedLanding(checked, copyFailure, targets, manifest);
   return writeReceipt(checked, { landed, handed }, targets);
 }
 
@@ -1683,7 +1716,7 @@ function cmdIndex(tree: string, manifestFile: string, bases: readonly string[]):
         problems.push(`index path missing from the tree: ${path}`);
         continue;
       }
-      const bytes = stat.isSymbolicLink() ? readlinkSync(full, { encoding: "buffer" }) : readFileSync(full);
+      const bytes = stat.isSymbolicLink() ? Buffer.from(linkTarget(full)) : readFileSync(full);
       const here: Entry = stat.isSymbolicLink() ? { t: "l", d: bytes.toString("utf8") } : fileEntry(bytes, stat.mode);
       const hereMode = here.t === "l" ? "120000" : here.mode & OWNER_EXEC ? "100755" : "100644";
       if (!sameEntry(here, measured)) problems.push(`tree changed since the manifest: ${path}`);
