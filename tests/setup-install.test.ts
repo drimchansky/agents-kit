@@ -69,6 +69,9 @@ const PRE_COMPACT_EVENT = "PreCompact";
 const SESSION_EVENT = "SessionStart";
 const COMPACTION_TRIGGERS: readonly string[] = ["manual", "auto"];
 const SUMMARY_REFERENCE = join("references", "workflow", "compaction-summary.md");
+const COORDINATOR_PAGE = join("references", "workflow", "orchestrators.md");
+const coordinatorReminder = (hostHome: string): string =>
+  `If another session tasked you, or the user has you orchestrate or task other sessions, read ${join(hostHome, COORDINATOR_PAGE)} in full again before your next step, even if the summary says you read it.`;
 const HOOK_SKIP = "Skipping the kit hooks: ";
 const SPLIT_HOOKS_NOTICE = "config.toml also declares hooks";
 const MOVED_HOOKS_NOTICE = "Setup moved ";
@@ -2365,6 +2368,17 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     return [request(skill, id), result(id, false), expansion(skill, directory)];
   };
   const reply = { type: "assistant", message: { content: [{ type: "text", text: "done" }] } };
+  const skillText = (name: string) => readFileSync(skill(name), "utf8");
+  const numbered = (text: string, first = 1) => text.split("\n").map((line, index) => `${index + first}\t${line}`).join("\n");
+  const toolCall = (name: string, input: object, content: string, is_error?: boolean) => {
+    const id = `toolu_${++calls}`;
+    return [
+      { type: "assistant", cwd: scenario.root, message: { content: [{ type: "tool_use", id, name, input }] } },
+      user([{ type: "tool_result", tool_use_id: id, is_error, content }]),
+    ];
+  };
+  const read = (path: string, content = numbered(readFileSync(path, "utf8")), is_error?: boolean) => toolCall("Read", { file_path: path }, content, is_error);
+  const bash = (cmd: string, content: string) => toolCall("Bash", { command: cmd }, content, false);
   const node = (uuid: string, parentUuid: string | null, record: object) => ({ ...record, uuid, parentUuid });
   const boundary = (uuid: string, logicalParentUuid: string, tailUuid: string) => ({
     ...node(uuid, null, {
@@ -2456,7 +2470,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(name));
   });
 
-  test("the first kit entry in an attachment can move to the head of the list", async () => {
+  test("an attachment moves no listed skill and adds the skills it alone records last", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
       ...invoke("plan-task"),
@@ -2466,7 +2480,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
         { name: "review-task", path: "userSettings:review-task", content: "short" },
       ] } },
     ]);
-    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "review-task", "plan-task"));
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit", "review-task"));
   });
 
   test("a skill an attachment credits to another source is left out, with its typed sightings", async () => {
@@ -2484,9 +2498,9 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     const credit = (source: string) => ({ type: "attachment", attachment: { type: "invoked_skills", skills: [
       { name: "commit", path: `${source}:commit`, content: "short" },
     ] } });
-    await Promise.all([typed("commit"), [credit("userSettings")]].map(async (later) => {
+    await Promise.all(([[typed("commit"), ["commit", "plan-task"]], [[credit("userSettings")], ["plan-task", "commit"]]] as const).map(async ([later, listed]) => {
       const path = transcriptFile(scenario, [...invoke("plan-task"), credit("projectSettings"), ...later]);
-      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit", "plan-task"));
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice(...listed));
     }));
   });
 
@@ -2722,6 +2736,93 @@ describe("the installed Claude SessionStart command after compaction", { concurr
       result("toolu_unmatched", false),
     ]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task", "commit"));
+  });
+
+  test("a skill opened by path with Read, cat or sed is named ahead of the typed skill that opened it", async () => {
+    const inner = skill("triage-findings");
+    const text = skillText("triage-findings");
+    await Promise.all([
+      read(inner),
+      bash(`cat ${inner}`, text),
+      bash("cat ~/.claude/skills/triage-findings/SKILL.md", text),
+      bash("cd ~/.claude/skills/triage-findings && cat SKILL.md", text),
+      bash(`sed -n '1,20p' ${inner}`, text.split("\n").slice(0, 20).join("\n")),
+      bash(`cat ${inner}`, `<persisted-output>\nOutput too large (37.7KB). Full output saved to: /tmp/output.txt\n\nPreview (first 2KB):\n${text.slice(0, 2000)}\n...\n</persisted-output>`),
+    ].map(async (opened) => {
+      const path = transcriptFile(scenario, [...typed("prepare-pr"), ...opened]);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("triage-findings", "prepare-pr"), JSON.stringify(opened[0]));
+    }));
+  });
+
+  test("opened skills are listed in the order their results arrive, each once", async () => {
+    const [firstCall, firstResult] = read(skill("triage-findings"));
+    const [secondCall, secondResult] = read(skill("rebase"));
+    const path = transcriptFile(scenario, [...read(skill("rebase")), ...typed("prepare-pr"), firstCall, secondCall, secondResult, firstResult]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("triage-findings", "rebase", "prepare-pr"));
+  });
+
+  test("a skill opened by path stays ahead of an older skill that a compaction reattached", async () => {
+    const path = transcriptFile(scenario, [
+      ...typed("prepare-pr"),
+      ...read(skill("triage-findings")),
+      { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } },
+      { type: "attachment", attachment: { type: "invoked_skills", skills: [{ name: "prepare-pr", path: "userSettings:prepare-pr", content: "short" }] } },
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("triage-findings", "prepare-pr"));
+  });
+
+  test("a failed Read, a later part of a skill, the repository's copy and text another command may have printed name nothing", async () => {
+    const inner = skill("triage-findings");
+    const text = skillText("triage-findings");
+    const copy = join(REPO_DIR, "skills", "triage-findings", "SKILL.md");
+    await Promise.all([
+      read(inner, undefined, true),
+      read(inner, numbered(text.split("\n").slice(9).join("\n"), 10)),
+      read(copy),
+      bash(`cat ${copy}`, text),
+      bash(`echo "cat ${inner}"`, text),
+      bash(`git show HEAD:skills/triage-findings/SKILL.md || cat ${inner}`, text),
+      bash(`cat "$(git rev-parse --show-toplevel)/skills/triage-findings/SKILL.md" || cat ${inner}`, text),
+      bash(`cat "$KIT/skills/triage-findings/SKILL.md" || cat ${inner}`, text),
+      bash(`printf 'name: triage-findings\\n'; sed -n '10,20p' ${inner}`, `name: triage-findings\n${text.split("\n").slice(9, 20).join("\n")}`),
+    ].map(async (opened) => {
+      const path = transcriptFile(scenario, [...typed("prepare-pr"), ...opened]);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("prepare-pr"), JSON.stringify(opened[0]));
+    }));
+  });
+
+  test("a session that opened the coordinator page gets its reminder, alone or after the skill notice", async () => {
+    const page = join(scenario.claude, COORDINATOR_PAGE);
+    const reminder = coordinatorReminder(scenario.claude) + "\n";
+    await Promise.all([
+      read(page),
+      bash("cat ~/.claude/references/workflow/orchestrators.md", readFileSync(page, "utf8")),
+      read(join(skillsDir, "ask-me", COORDINATOR_PAGE)),
+    ].map(async (opened) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, opened)), reminder, JSON.stringify(opened[0]));
+    }));
+    const path = transcriptFile(scenario, [...read(page), ...typed("commit")]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("commit") + reminder);
+  });
+
+  test("an undone read of the coordinator page, the repository's copy, another reference page and a sub-agent's compaction give no reminder", async () => {
+    const page = join(scenario.claude, COORDINATOR_PAGE);
+    const [planCommand, planExpansion] = typed("plan-task");
+    const [pageCall, pageResult] = read(page);
+    const undone = transcriptFile(scenario, [
+      node("a", null, planCommand),
+      node("b", "a", planExpansion),
+      node("c", "b", reply),
+      node("d", "c", user("coordinate this")),
+      node("e", "d", pageCall),
+      node("f", "e", pageResult),
+      node("g", "c", user("a different request")),
+      node("h", "g", reply),
+    ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, undone), notice("plan-task"));
+    const other = transcriptFile(scenario, [...read(join(scenario.claude, "references", "workflow", "asking-questions.md")), ...read(join(REPO_DIR, COORDINATOR_PAGE))]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, other), "");
+    assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, read(page)), { agent_id: "agent-1", agent_type: "general-purpose" }), "");
   });
 
   test("an empty transcript, unrelated records, a command without an expansion and a non-meta expansion line produce no notice", async () => {
@@ -3277,6 +3378,44 @@ describe("the installed Codex SessionStart command after compaction", () => {
     }));
   });
 
+  test("a call names nothing when a command, an unknown path or another copy may have printed the start of the skill", async () => {
+    const text = readFileSync(skill("triage-findings"), "utf8");
+    const copy = join(scenario.root, "copied-skill.md");
+    writeFileSync(copy, text);
+    const older = join(scenario.root, "older-skill.md");
+    const lines = text.split("\n");
+    writeFileSync(older, lines.with(20, "an older line").join("\n"));
+    await Promise.all([
+      [`git show HEAD:skills/triage-findings/SKILL.md || cat ${skill("triage-findings")}`, text],
+      [`bash -lc 'git show HEAD:skills/triage-findings/SKILL.md' || cat ${skill("triage-findings")}`, text],
+      [`cat "$(git rev-parse --show-toplevel)/skills/triage-findings/SKILL.md" || cat ${skill("triage-findings")}`, text],
+      [`cat "$KIT/skills/triage-findings/SKILL.md" || cat ${skill("triage-findings")}`, text],
+      [`cat skills/triage-f*/SKILL.md || cat ${skill("triage-findings")}`, text],
+      [`cat ${copy} || cat ${skill("triage-findings")}`, text],
+      [`head -5 ${older}; sed -n '16,30p' ${skill("triage-findings")}`, [...lines.slice(0, 5), ...lines.slice(15, 30)].join("\n")],
+      [`printf 'name: triage-findings\\n'; sed -n '10,20p' ${skill("triage-findings")}`, `name: triage-findings\n${text.split("\n").slice(9, 20).join("\n")}`],
+    ].map(async ([cmd, output]) => {
+      const path = transcriptFile(scenario, [...invoke("plan-task"), shellRead(cmd, scenario.root, 0, "completed", output)]);
+      assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"), cmd);
+    }));
+  });
+
+  test("a session that opened the coordinator page gets its reminder, unless the read was undone or named another page", async () => {
+    const open = (name: string) => {
+      const file = join(scenario.codex, "references", "workflow", name);
+      return shellRead(`cat ${file}`, scenario.root, 0, "completed", readFileSync(file, "utf8"));
+    };
+    const reminder = coordinatorReminder(scenario.codex) + "\n";
+    await Promise.all([
+      [[open("orchestrators.md")], reminder],
+      [[open("orchestrators.md"), ...invoke("commit")], notice("commit") + reminder],
+      [[...invoke("plan-task"), message("coordinate this"), open("orchestrators.md"), rollback(1)], notice("plan-task")],
+      [[open("asking-questions.md")], ""],
+    ].map(async ([records, expected]) => {
+      assert.strictEqual(await sessionOutput(scenario.home, command, transcriptFile(scenario, records as unknown[])), expected);
+    }));
+  });
+
   test("a skipped || fallback leaves the skill shown last first in the list, while a later reread moves the first back to the head", async () => {
     const shown = (...names: string[]) => names.map((name) => readFileSync(skill(name), "utf8")).join("\n");
     const read = (cmd: string, output: string) => sessionOutput(scenario.home, command, transcriptFile(scenario, [shellRead(cmd, scenario.root, 0, "completed", output)]));
@@ -3634,6 +3773,12 @@ describe("the installed Codex SessionStart command after compaction", () => {
       const path = transcriptFile(scenario, [missingBase, ...invoke("commit")]);
       writeFileSync(path, "{", { flag: "a" });
       assert.strictEqual(await output(path), [historyPrompt, pointer, ""].join("\n"));
+    });
+
+    test("the coordinator reminder stands between the skills and the candidate, with the earlier-rollout warning last", async () => {
+      const page = join(scenario.codex, COORDINATOR_PAGE);
+      const path = transcriptFile(scenario, [missingBase, ...invoke("commit"), shellRead(`cat ${page}`, scenario.root, 0, "completed", readFileSync(page, "utf8"))]);
+      assert.strictEqual(await output(path), [...noticeLines("commit"), coordinatorReminder(scenario.codex), historyPrompt, pointer, earlierMissing, ""].join("\n"));
     });
 
     test("a missing earlier rollout leaves its warning after the skills and candidate", async () => {
