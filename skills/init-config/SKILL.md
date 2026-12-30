@@ -1,7 +1,7 @@
 ---
 name: init-config
-description: 'Use when asked to create, update, or repair agents-kit config: task roots, runbook, meeting folder, secretary intervals, or review defaults. Turns on heavy-run reporting, an opt-in secretary duty. Writes `~/.config/agents-kit/config.json` only after you confirm. Never drops a hand-authored entry unasked.'
-argument-hint: '[search directories — defaults to the usual project parents; or runbook, meeting-folder, duty, or review-defaults (ignored checks) setup]'
+description: 'Use when asked to create, update, or repair agents-kit config: task roots, runbook, meeting folder, secretary intervals, review defaults, or worker models. Turns on heavy-run reporting, an opt-in secretary duty. Writes `~/.config/agents-kit/config.json` only after you confirm. Never drops a hand-authored entry unasked.'
+argument-hint: '[search directories — defaults to the usual project parents; or runbook, meeting-folder, duty, review-defaults (ignored checks), or worker-models setup]'
 ---
 
 ## Core Rules
@@ -14,7 +14,7 @@ Writes only `~/.config/agents-kit/config.json`, after confirmation of its comple
 
 ## When to Use
 
-Use for machine config setup, refresh, repair, task-root registration, runbook-directory or meeting-folder configuration, secretary-duty cadence, turning on heavy-run reporting as an opt-in secretary duty, or review defaults. Root semantics belong to `./references/workflow/task-layout.md`; task creation/discovery belongs to `plan-task` or `refine-idea`.
+Use for machine config setup, refresh, repair, task-root registration, runbook-directory or meeting-folder configuration, secretary-duty cadence, heavy-run reporting, review defaults, or worker preferences. Root semantics belong to `./references/workflow/task-layout.md`; task creation/discovery belongs to `plan-task` or `refine-idea`.
 
 ## Process
 
@@ -24,25 +24,25 @@ Read `./references/workflow/task-store.md` § *The root registry* for the schema
 
 ### 2. Select setup and inspect inputs
 
-A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) first proposes the run as one question: the directories it will search, the runbook path or duty settings it will inspect, the review defaults it will set, as the request needs, and `~/.config/agents-kit/config.json` as the file it writes. For review defaults, the question also says that stored check names apply in every repository on this machine. It adds that an ignored check that fails no longer blocks approval. When runbook or meeting setup lacks a path, or review-defaults setup lacks a value, ask for it in the same question. It walks nothing before the answer; a user-invoked run has passed it.
+A model-invoked run (`./references/workflow/skill-conventions.md` § *The invocation gate*) first proposes the run as one question: the directories it will search, the runbook path or duty settings it will inspect, the review defaults or worker preferences it will set, as the request needs, and `~/.config/agents-kit/config.json` as the file it writes. For review defaults, the question also says that stored check names apply in every repository on this machine. It adds that an ignored check that fails no longer blocks approval. When runbook or meeting setup lacks a path, or review-defaults or worker setup lacks a value, ask for it in the same question. It walks nothing before the answer; a user-invoked run has passed it.
 
-Inspect a runbook directory only when runbook setup is requested. Use the supplied path or ask for it; do not search for one. Apply the registry's path contract and confirm directory identity and readability without reading entries. Report invalid, missing, or unreadable paths. Do not propose an invalid supplied path; ask for an absolute or `~/...` path instead. Create no runbook directories or notes. Otherwise preserve existing `runbookRoot` unchanged without probing it.
+Inspect a runbook directory only when runbook setup is requested. Use the supplied path or ask for it; do not search for one. Apply the registry's path contract and confirm directory identity and readability without reading entries. Report invalid, missing, or unreadable paths. Do not propose an invalid supplied path; ask for an absolute or `~/...` path instead. Create no runbook directories or notes. Otherwise preserve existing `runbookRoot` without probing it.
 
-For runbook-only or duty-only requests, skip task-root and kit-checkout discovery and preserve their configured entries. A cadence-only request also preserves `runbookRoot` without probing it or requiring a path. Without that key the duty stays disabled; setting an interval starts no review. Combined task-root setup continues with discovery below.
+A runbook cadence-only request requires no path. Without `runbookRoot` the duty stays disabled; setting an interval starts no review.
 
 For requested runbook duty setup, read `./references/secretary/runbook-maintenance.md` § *Configuration*. Configure only `secretary.duties["runbook-maintenance"].intervalMinutes`; add no enablement flag. An omitted interval preserves an existing value; without one, leave the key omitted and report the effective default. An explicit request to restore the default removes only that leaf. Preserve unknown nested keys and future duties when changing or removing it.
 
 Validate the proposed interval before preview under the duty's configuration rules and `./references/scripts/secretary-state.md` § *Status* wake calculation. Use one captured clock in a read-only calculation; open no secretary records and start no job or wake. Reject nonnumeric, fractional, nonpositive, unsafe, or unrepresentable values without coercion. Show a malformed known container's current value and obtain the user's explicit repair choice before replacing it.
 
-For heavy-run setup, read `./references/secretary/heavy-runs.md` § *Configuration*. Enable it by adding an empty duty object when absent. Setting its interval also enables the duty; include this change in the preview. Preserve an existing object's unknown fields. An omitted interval keeps its current value. Restoring the default removes only `intervalMinutes`. Disable only on the user's explicit request to remove the duty entry; show the entire entry that removal would delete. Apply the interval validation and malformed-container repair gate above. Skip path and checkout discovery for this duty alone.
+For heavy-run setup, read `./references/secretary/heavy-runs.md` § *Configuration*. Enable it by adding an empty duty object when absent. Setting its interval also enables the duty; include this change in the preview. Preserve an existing object's unknown fields. An omitted interval keeps its current value. Restoring the default removes only `intervalMinutes`. Disable only on the user's explicit request to remove the duty entry; show the entire entry that removal would delete. Apply the interval validation and malformed-container repair gate above.
 
 For meeting setup, read `./references/secretary/meeting-sync.md` § *Configuration*. Change only the requested `secretary.duties["meeting-sync"].folder` and `.intervalMinutes` fields.
 Inspect only a supplied meeting folder's directory identity and readability; read no notes and create no directory.
-Ask for a missing requested folder; reject invalid paths before preview. A cadence-only request preserves the folder without probing it.
+Ask for a missing requested folder; reject invalid paths before preview. A cadence-only request keeps the folder.
 An omitted folder disables this duty; setting its interval alone enables nothing. An omitted interval preserves the existing value.
 Without an existing interval, omit the key and show the 60-minute default. Restoring the default removes only the interval leaf.
 Removing or changing an existing folder requires the user's explicit choice. Preserve unknown nested keys and future duties.
-Meeting-only setup skips task-root and kit-checkout discovery. Apply the same interval validation and malformed-container repair gate above.
+Apply the same interval validation and malformed-container repair gate above.
 
 For review-defaults setup, change only `review.ignoredChecks` under the registry's `review` entries. It is the only stored review default.
 A request to store any other review setting writes nothing. Say that the user's instruction for each run makes that choice.
@@ -50,7 +50,14 @@ Ask for the check names when the request lacks them. Validate every requested va
 Store each check name exactly as given. Reject an empty or non-string name, write nothing, and name the rule that every name is a nonempty string.
 Changing or removing an existing value requires the user's explicit choice, including dropping a stored check name. Removal deletes only that leaf.
 Preserve unknown keys under `review`. Apply the malformed-container repair gate above to `review`.
-Review-defaults-only setup skips task-root and kit-checkout discovery and probes no runbook path or meeting folder.
+
+For worker setup, read `./references/workflow/worker-models.md` § *Configuration*. <!-- cold -->
+Change only the requested parts of `workers`. Ask for each invalid or missing required value, such as an agent's reserve; suggest none. Never add an omitted effort.
+When `choices` change and no entry covers everything else, ask for one; the user may decline. Keep it last, because the first match wins.
+Where an orchestrator lists agents and models, check each exact choice and ask about any missing one. Otherwise mark choices unchecked.
+Removing an entry or all of `workers` requires the user's explicit choice. Apply the malformed-container repair gate above to `workers`.
+
+Only task-root or kit-checkout setup, or a request that names no setting, runs the discovery below. Other requests preserve those entries and probe no path they do not set.
 
 Search invocation directories, or existing `~/Documents`, `~/Developer`, `~/Projects`, `~/repos`, `~/src`, `~/Work`, plus the current project. Full-home search requires an explicit `~` argument because it is expensive.
 
@@ -85,6 +92,8 @@ For runbook duty setup, show the current and proposed interval, its effective de
 
 For review-defaults setup, show each requested key's current and proposed value. Say that stored check names apply in every repository on this machine. Say that an ignored check that fails no longer blocks approval.
 
+For worker setup, show each changed part's current and proposed value, and each unchecked choice.
+
 Build the proposal from the existing parsed file, changing only the requested fields. Preserve unrelated values, including unknown nested entries, `taskRoots`, `kitRoot`, and an unchanged `runbookRoot`. Preview changed entries and the complete final JSON.
 
 ### 4. Gate the write
@@ -97,21 +106,21 @@ Re-read, parse, and compare the written file against approval. Report an unparse
 
 For task-root setup, count tasks under each resolvable root; name zero-task roots and confirm absent roots appear as skips. Report *N roots, M task folders, K skipped, U unreadable*. Nonzero unreadable counts make discovered totals lower bounds.
 
-For requested runbook setup, recheck the approved directory's identity and readability. Report missing or unreadable sources rather than claiming verified access. For requested meeting setup, recheck the approved folder's identity and readability the same way, reading no notes. Runbook-only, duty-only, and review-defaults-only requests walk no task roots. Verify an approved duty setting against the same cadence rules without starting the secretary or reading its records. Verify approved ignored checks in the written file against the same check-name rule.
+For requested runbook setup, recheck the approved directory's identity and readability. Report missing or unreadable sources rather than claiming verified access. For requested meeting setup, recheck the approved folder's identity and readability the same way, reading no notes. Requests that skip discovery walk no task roots. Verify an approved duty setting against the same cadence rules without starting the secretary or reading its records. Verify approved ignored checks and worker preferences in the written file against their rules.
 
 ## Output
 
 Use lists:
 
 - **Contract**: config path and governing section.
-- **Discovered**: each proposed root's path, label, task count, then kitRoot; requested runbook path and availability; requested meeting folder and availability; requested duty interval and activation state; requested review defaults.
+- **Discovered**: each proposed root's path, label, task count, then kitRoot; requested runbook path and availability; requested meeting folder and availability; requested duty interval and activation state; requested review defaults or worker preferences.
 - **Delta**: populated §3 classes.
 - **Excluded** and **Unreadable**: paths and reasons; omit empty classes.
 - **Written**: `wrote <path>` or `declined (nothing written)`.
-- **Verified**: task-discovery totals and zero-task roots when checked; requested runbook-directory, meeting-folder, duty-setting, or review-default checks and any unavailable source.
+- **Verified**: task-discovery totals and zero-task roots when checked; requested runbook-directory, meeting-folder, duty-setting, review-default, or worker-preference checks and any unavailable source.
 
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
 - **Done:** the config written or declined, pointing at **Written** and **Delta**.
-- **Know:** absent roots kept, an omitted kitRoot, which keeps a requested heavy-run duty unavailable until `kitRoot` is set, unreadable task counts that make totals lower bounds, unavailable requested runbook paths or meeting folders, and secretary settings that take effect after stop and restart.
+- **Know:** absent roots kept, an omitted kitRoot, which keeps a requested heavy-run duty unavailable until `kitRoot` is set, unreadable task counts that make totals lower bounds, unavailable requested runbook paths or meeting folders, unchecked worker choices, and secretary settings that take effect after stop and restart.
 - **Next:** `/maintain` when the write added a task root.
