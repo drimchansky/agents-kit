@@ -1392,36 +1392,55 @@ fs.readdirSync = (dir, options) => {
   });
 }
 
-for (const [kind, saved] of [
-  ["an unchanged file", "src/util.ts"],
-  ["a deleted file", "src/old/item.ts"],
-  ["a new ignored file", "src/gen/new.txt"],
-  ["an existing ignored file", "src/gen/cache.txt"],
-] as const) {
-  test(`apply withholds the receipt when ${kind} is saved in the worktree during the copy`, async () => {
-    const { dir, path, shared, worktree, manifest } = await ignoredFolderPair();
-    write(join(worktree, "src/app.ts"), "changed\n");
-    unlinkSync(join(worktree, "src/old/item.ts"));
-    const save = withFilesystemHook(dir, `
-const { openSync, writeFileSync } = fs;
+function duringCopy(dir: string, action: string): NodeJS.ProcessEnv {
+  return withFilesystemHook(dir, `
+const { openSync } = fs;
 let pending = true;
 fs.openSync = (file, ...args) => {
-  if (pending && file === ${JSON.stringify(join(shared, "src/app.ts"))}) {
+  if (pending && file === ${JSON.stringify(join(dir, "shared/src/app.ts"))}) {
     pending = false;
-    writeFileSync(${JSON.stringify(join(worktree, saved))}, "saved late\\n");
+    ${action}
   }
   return openSync(file, ...args);
 };
 `);
+}
+
+for (const [kind, changed, action] of [
+  ["an unchanged file is saved", "src/util.ts", "save"],
+  ["a deleted file is saved", "src/old/item.ts", "save"],
+  ["a new ignored file is saved", "src/gen/new.txt", "save"],
+  ["an existing ignored file is saved", "src/gen/cache.txt", "save"],
+  ["an ignored file is deleted", "src/gen/cache.txt", "delete"],
+] as const) {
+  test(`apply withholds the receipt when ${kind} in the worktree during the copy`, async () => {
+    const { dir, path, shared, worktree, manifest } = await ignoredFolderPair();
+    write(join(worktree, "src/app.ts"), "changed\n");
+    unlinkSync(join(worktree, "src/old/item.ts"));
+    const target = join(worktree, changed);
+    const race = duringCopy(dir, action === "save"
+      ? `fs.writeFileSync(${JSON.stringify(target)}, "saved late\\n");`
+      : `fs.unlinkSync(${JSON.stringify(target)});`);
 
     const receipt = path("receipt.json");
-    const refused = await run(1, applyArgs(worktree, manifest, shared, receipt), save);
-    assert.ok(refused.stderr.includes(`(the worktree changed during the copy: ${saved}), no receipt written`), refused.stderr);
+    const refused = await run(1, applyArgs(worktree, manifest, shared, receipt), race);
+    assert.ok(refused.stderr.includes(`(the worktree changed during the copy: ${changed}), no receipt written`), refused.stderr);
     assert.ok(!existsSync(receipt));
     assert.match((await run(1, ["remove", worktree, "--receipt", receipt])).stderr, /no readable receipt/);
-    assert.strictEqual(readFileSync(join(worktree, saved), "utf8"), "saved late\n");
+    if (action === "save") assert.strictEqual(readFileSync(target, "utf8"), "saved late\n");
   });
 }
+
+test("apply verifies when only an ignored file of the shared tree changes during the copy", async () => {
+  const { dir, path, shared, worktree, manifest } = await ignoredFolderPair();
+  write(join(worktree, "src/app.ts"), "changed\n");
+  const cache = join(shared, "src/gen/cache.txt");
+  const race = duringCopy(dir, `fs.writeFileSync(${JSON.stringify(cache)}, "rebuilt\\n");`);
+
+  const applied = await run(0, applyArgs(worktree, manifest, shared, path("receipt.json")), race);
+  assert.match(applied.stdout, /^applied 1 · verified$/m);
+  assert.strictEqual(readFileSync(cache, "utf8"), "rebuilt\n");
+});
 
 test("apply copies names and link targets in any script beside unchanged ignored files", async () => {
   const { path, shared, worktree, manifest } = await ignoredFolderPair();

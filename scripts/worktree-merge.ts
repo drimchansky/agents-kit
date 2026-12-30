@@ -493,10 +493,14 @@ function cmdBaseline(tree: string, out: string, rawPrunes: readonly string[]): s
   return [`baseline ${root} -> ${out}`, `paths ${Object.keys(entries).length}`];
 }
 
-interface Checked {
-  readonly root: string;
+interface Measured {
   readonly current: Record<string, Entry>;
+  readonly ignored: Record<string, Entry>;
   readonly ignoredKept: readonly string[];
+}
+
+interface Checked extends Measured {
+  readonly root: string;
   readonly changes: readonly Change[];
   readonly divergentIgnored: readonly string[];
   readonly escapes: readonly Change[];
@@ -506,20 +510,28 @@ interface Checked {
   readonly surfaces: readonly string[];
 }
 
-function divergentIgnored(
+function entriesAt(root: string, paths: readonly string[]): Record<string, Entry> {
+  const entries = entryDictionary([]);
+  for (const path of paths) {
+    const entry = treeEntryAt(root, path);
+    if (entry) entries[path] = entry;
+  }
+  return entries;
+}
+
+function measureWorktree(
   root: string,
   manifest: Manifest,
-  dropped: readonly string[],
-  surfaces: readonly string[],
-): string[] {
-  if (root === manifest.root) return [];
-  return dropped.filter((path) => {
-    if (!inSurface(path, surfaces)) return false;
-    const here = treeEntryAt(root, path);
-    const there = treeEntryAt(manifest.root, path);
-    if (here === undefined || there === undefined) return here !== there;
-    return !sameEntry(here, there);
-  });
+  { surfaces, prunes }: Pick<Checked, "surfaces" | "prunes">,
+): Measured {
+  const { entries: current, ignoredDropped, ignoredKept } = walk(
+    root,
+    prunes,
+    manifest.gitignore ? "required" : "off",
+    new Set(Object.keys(manifest.entries)),
+  );
+  const compared = root === manifest.root ? [] : ignoredDropped.filter((path) => inSurface(path, surfaces));
+  return { current, ignored: entriesAt(root, compared), ignoredKept };
 }
 
 function checkWorktree(
@@ -529,24 +541,19 @@ function checkWorktree(
   prunes: readonly string[],
 ): Checked {
   const allPrunes = [...manifest.prunes, ...prunes.map((prune) => normalizePrune(prune, manifest.root))];
-  const { entries: current, ignoredDropped, ignoredKept } = walk(
-    root,
-    allPrunes,
-    manifest.gitignore ? "required" : "off",
-    new Set(Object.keys(manifest.entries)),
-  );
+  const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
+  const measured = measureWorktree(root, manifest, { surfaces: normalized, prunes: allPrunes });
+  const { current, ignored } = measured;
   const baseline = entryDictionary(
     Object.entries(manifest.entries).filter(([path]) => !isPruned(path, allPrunes)),
   );
   const changes = delta(baseline, current, sameEntry);
-  const normalized = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
-  const divergent = divergentIgnored(root, manifest, ignoredDropped, normalized);
+  const divergent = delta(entriesAt(manifest.root, Object.keys(ignored)), ignored, sameEntry).map(({ path }) => path);
   const escapes = changes.filter((change) => !inSurface(change.path, normalized));
   const lines = changes.map((change) => `${change.op.padEnd(8)} ${change.path}${inSurface(change.path, normalized) ? "" : "  ESCAPE"}`);
   return {
+    ...measured,
     root,
-    current,
-    ignoredKept,
     changes,
     divergentIgnored: divergent,
     escapes,
@@ -1331,11 +1338,14 @@ interface Verified {
   readonly drifted: readonly string[];
 }
 
-function splitVerified({ from, shared }: ApplyTargets, checked: Checked, remeasure: () => Checked): Verified {
+function splitVerified({ from, shared }: ApplyTargets, checked: Checked, manifest: Manifest): Verified {
   const landed: Change[] = [];
   const missed: Change[] = [];
-  const { current: worktreeEntries, divergentIgnored: divergent } = remeasure();
-  const drifted = [...delta(checked.current, worktreeEntries, sameEntry).map((change) => change.path), ...divergent];
+  const { current: worktreeEntries, ignored } = measureWorktree(from, manifest, checked);
+  const drifted = [
+    ...delta(checked.current, worktreeEntries, sameEntry),
+    ...delta(checked.ignored, ignored, sameEntry),
+  ].map(({ path }) => path);
   const listings: Listings = new Map();
   for (const change of checked.changes) {
     const leaf = exactLeafAt(shared, change.path, listings);
@@ -1439,12 +1449,12 @@ function verifiedLanding(
   checked: Checked,
   copyFailure: Error | undefined,
   targets: ApplyTargets,
-  remeasure: () => Checked,
+  manifest: Manifest,
 ): readonly Change[] {
   let split: Verified | undefined;
   let verifyFailure: string | undefined;
   try {
-    split = splitVerified(targets, checked, remeasure);
+    split = splitVerified(targets, checked, manifest);
   } catch (error) {
     verifyFailure = `cannot verify the incorporation: ${(error as Error).message}`;
   }
@@ -1514,10 +1524,7 @@ function cmdApply({ worktree, manifestFile, into, surfaces, receiptFile, prunes,
     }),
   );
 
-  const area = surfaces.map((surface) => normalizeSurface(surface, manifest.root));
-  const skipped = prunes.map((prune) => normalizePrune(prune, manifest.root));
-  const measure = () => checkWorktree(from, manifest, area, skipped);
-  const measured = measure();
+  const measured = checkWorktree(from, manifest, surfaces, prunes);
   if (measured.escapes.length > 0) {
     process.stdout.write(`${measured.lines.join("\n")}\n`);
     decided(`surface escape, nothing applied: ${measured.escapes.map((change) => change.path).join(", ")}`);
@@ -1545,7 +1552,7 @@ function cmdApply({ worktree, manifestFile, into, surfaces, receiptFile, prunes,
     baseline: createHash("sha256").update(JSON.stringify(manifest)).digest("hex"),
   };
   const copyFailure = incorporate(checked, manifest, { shared, physicalRoot, owner }, replacements);
-  const landed = verifiedLanding(checked, copyFailure, targets, measure);
+  const landed = verifiedLanding(checked, copyFailure, targets, manifest);
   return writeReceipt(checked, { landed, handed }, targets);
 }
 
