@@ -31,7 +31,7 @@ A task store groups folders under a directory tree. Detect optional files by exi
 - Group task prompts by `label`. Labels are display grouping, not selectors or filtering syntax.
 - Walk each registered root recursively to unbounded depth. Prune `node_modules`, dotted entries except `.agents`, and non-real directories, including symlinks. Test Archive/Backlog containers case-insensitively before task recognition: descend through them regardless of misplaced role files. Then recognize folders under `./task-layout.md` § *One task, one flat folder* and stop at each recognized task. Descend through other directories. An inner registered root is searched independently even when the outer root's prunes hide it.
 - Keep configuration apart from run state. `~/.config/agents-kit/` holds config; derived markers and findings belong in `~/.local/state/agents-kit/`.
-- `kitRoot` identifies a source checkout holding `setup.ts`, `CORE_RULES.md`, and `references/`, not an installed agent home.
+- `kitRoot` identifies a source checkout holding `setup.ts`, `CORE_RULES.md`, and `references/`, not an installed agent home. Only work on the kit itself uses it, such as `/maintain`.
 - `runbookRoot` identifies one dedicated private runbook directory, separate from task-discovery roots. When present, it must be a nonempty string containing an absolute or `~/...` path; other relative paths and non-string values are invalid. Expand tilde and resolve directory identity before use. Entry and lookup behavior belongs to `./runbook.md`.
 - Absent `runbookRoot` opts out silently. When runbook context is needed, report malformed configuration or a missing or unreadable configured source. Do not infer its path from task roots.
 - `openStore` in `scripts/secretary-state.ts` preserves these `runbookRoot` rules, a sanctioned copy per `references/maintenance/repository.md` § *Consumer lists*.
@@ -106,8 +106,7 @@ Read files from disk on every invocation; introduce no cache, manifest, CLI, or 
 
 ## Resolving `<kit-root>`
 
-For `node <kit-root>/scripts/<name>.ts`, use the source checkout from config's `kitRoot`, expanding tilde before joining the path. Without that key, a Claude Code plugin install root (`./reviewer-session.md` § *Adapter defaults*) serves, since the plugin ships `scripts/`. A `setup.ts` home cannot substitute: it contains no scripts directory.
+`<kit-root>` holds the scripts that match the `references/` you read. In an installed home it is `~/.claude/agents-kit`, `~/.codex/agents-kit` or, on Antigravity, `~/.local/share/agents-kit/agents-kit`. In a source checkout it is the top folder. When the session loads the kit as a Claude Code plugin, it is always the plugin's top folder. Expand `~` before use.
 
-- Missing config or key outside a plugin install: ask for the checkout path, rather than infer one from the installation.
-- No available checkout: report the helper unavailable and use only the citing skill's stated fallback; otherwise stop.
+- Missing script: report it unavailable and, in an installed home, name `node setup.ts` as the repair. Take no script from another copy. Use only the citing skill's stated fallback; otherwise stop.
 - Read `references/scripts/<name>.md` for CLI/stdout contracts. Skills cite `./references/scripts/<name>.md`; references cite `../scripts/<name>.md`. Maintainer rationale: `references/maintenance/scripts.md` § *`scripts/<name>.ts`* (maintainers only).

@@ -278,7 +278,7 @@ function claudeRole(request: Request & { engine: "claude" }) {
   const source = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), `agents/${selectedRole}.md`);
   let text: string;
   try { text = readFileSync(source, "utf8"); }
-  catch (error: any) { throw new Error(`cannot read ${selectedRole} role at ${source}; restore the source/plugin role definition: ${error.message}`); }
+  catch (error: any) { throw new Error(`cannot read ${selectedRole} role at ${source}; restore that file, or rerun node setup.ts for an installed copy: ${error.message}`); }
   const parts = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]+)$/.exec(text);
   const description = parts?.[1].match(/^description: (.+)$/m)?.[1];
   if (!parts || !new RegExp(`^name: ${selectedRole}\\r?$`, "m").test(parts[1]) || !description || !/^Install root: .+$/m.test(parts[2])) {

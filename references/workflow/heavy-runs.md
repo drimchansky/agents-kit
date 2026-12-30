@@ -10,9 +10,9 @@ Wrap each queued command from its original working directory. Preserve the execu
 
 ## Launcher preflight
 
-Read `kitRoot` from `~/.config/agents-kit/config.json` and expand a leading `~/` against the user's home. For a queued command, verify that `scripts/heavy-launch.sh` exists under `kitRoot`. That launcher runs the queue's remaining checks itself.
+Resolve [`<kit-root>`](./task-store.md#resolving-kit-root). For a queued command, verify that `scripts/heavy-launch.sh` exists there. That launcher runs the queue's remaining checks itself.
 
-Before you start the [direct launcher](../scripts/direct-run.md) or pass `--managed-fallback`, verify `scripts/direct-run.ts` and each kit module it loads, resolved against `kitRoot`. It loads `scripts/heavy-run.ts`, `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/watchdog-recovery.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
+Before you start the [direct launcher](../scripts/direct-run.md) or pass `--managed-fallback`, verify `scripts/direct-run.ts` and each kit module it loads, resolved against `<kit-root>`. It loads `scripts/heavy-run.ts`, `scripts/watchdog.ts`, `scripts/watchdog-events.ts`, `scripts/watchdog-recovery.ts`, `scripts/silence-watch.ts` and `references/hooks/watchdog.mts`. In the command's original directory and environment, require `env -u NODE_OPTIONS -u NODE_V8_COVERAGE node -p process.features.typescript` to print `strip` or `transform`.
 
 Where [managed checks](./shell-waiting.md#managed-background-checks) apply, also confirm before launch that the launcher can write its notice store. Run this probe in the same environment.
 
@@ -33,9 +33,6 @@ Keep the returned path and use a fresh `receipt.json` inside it.
 
 If queue preflight or preparation fails, run the original command directly once. Apply [the direct check procedure](./shell-waiting.md#managed-background-checks) where available. Beside that run in your reply include exactly `heavy-run queue unavailable: <reason>`. Fill in the applicable reason.
 
-- Missing config or key — `no kitRoot configured`
-- Unreadable file — `config unreadable: <error>`
-- Invalid JSON object or `kitRoot` other than a nonempty string — `config malformed`
 - Missing launcher file — `helper missing at <path>` with its absolute path
 - Directory failure — the `mktemp` error or assigned scratch refusal reason
 

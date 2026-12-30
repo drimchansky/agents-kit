@@ -143,6 +143,8 @@ const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
 const BLOCK_END = "<!-- agents-kit:core-rules:end -->";
 const OS_ARTIFACTS = new Set<string>([".DS_Store", ".localized", "Thumbs.db"]);
 const STAGING_PREFIX = ".agents-kit-staging.";
+const SCRIPTS_DIR = "agents-kit";
+const SCRIPTS_SOURCES: readonly string[] = ["scripts", "agents", join("references", "hooks")];
 const skipInInstalls = (name: string): boolean => name === MARKER || OS_ARTIFACTS.has(name) || name.startsWith("._");
 
 type TaskCheck =
@@ -1138,13 +1140,39 @@ function comparePath(
   drift(display, "differs from kit source");
 }
 
-function sharedPayloadConflict(home: string, display: string, rel: string): InstallFinding | null {
+function ownsScripts(folder: string, display: string): boolean {
+  const kind = kindOf(folder, display);
+  if (kind !== "dir") return kind === "unreadable";
+  const marker = kindOf(join(folder, MARKER), join(display, MARKER));
+  return marker === "file" || marker === "unreadable";
+}
+
+function compareScripts(kitRoot: string, folder: string, display: string, out: InstallFinding[], rel = ""): void {
+  const installPath = join(folder, rel);
+  const shown = join(display, rel);
+  const installKind = kindOf(installPath, shown);
+  if (SCRIPTS_SOURCES.includes(rel) || (installKind !== "dir" && installKind !== "missing")) {
+    comparePath(join(kitRoot, rel), installPath, shown, out);
+    return;
+  }
+  const names = new Set(
+    SCRIPTS_SOURCES.filter((source) => rel === "" || source.startsWith(`${rel}${sep}`))
+      .map((source) => relative(rel, source).split(sep)[0]),
+  );
+  for (const name of names) compareScripts(kitRoot, folder, display, out, join(rel, name));
+  if (installKind === "missing") return;
+  for (const entry of listEntries(installPath, shown)) {
+    if (names.has(entry.name) || skipInInstalls(entry.name)) continue;
+    const kind = entry.isDirectory() ? "dir" : "file";
+    for (const path of filesUnder(join(installPath, entry.name), join(shown, entry.name), kind)) {
+      out.push(installDrift(path, "extra in install"));
+    }
+  }
+}
+
+function sharedPayloadConflict(home: string, display: string, rel: string, use = "skills using shared rules resolve into it"): InstallFinding | null {
   if (kindOf(join(home, rel), join(display, rel)) === "missing") return null;
-  return {
-    check: "install-drift",
-    path: join(display, rel),
-    detail: "present but not kit-owned — skills using shared rules resolve into it; move it aside and rerun setup.ts",
-  };
+  return installDrift(join(display, rel), `present but not kit-owned — ${use}; move it aside and rerun setup.ts`);
 }
 
 type JsonObject = { [key: string]: unknown };
@@ -1453,6 +1481,8 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
   const kind = homeKind(home);
   const display = kind === "antigravity" ? ANTIGRAVITY_DISPLAY_NAME : (basename(home) || homeArg);
   const shared = sharedRootFor(home, display, kind);
+  const scripts = join(shared.root, SCRIPTS_DIR);
+  const scriptsDisplay = join(shared.display, SCRIPTS_DIR);
   const findings: InstallFinding[] = [];
   let items = 0;
 
@@ -1511,6 +1541,15 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
       compared.add("CORE_RULES.md");
       comparePath(join(kitRoot, "CORE_RULES.md"), join(shared.root, "CORE_RULES.md"), join(shared.display, "CORE_RULES.md"), findings);
     }
+
+    if (ownsScripts(scripts, scriptsDisplay)) {
+      items++;
+      compared.add(SCRIPTS_DIR);
+      compareScripts(kitRoot, scripts, scriptsDisplay, findings);
+    } else {
+      const conflict = sharedPayloadConflict(shared.root, shared.display, SCRIPTS_DIR, "kit skills run their scripts from it");
+      if (conflict) conflicts.push(conflict);
+    }
   }
 
   const markers = listEntriesIfPresent(join(home, "agents"), join(display, "agents"))
@@ -1559,6 +1598,7 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
     if (absentIn(shared.root, shared.display, "references")) {
       kitOnly.push({ kitPath: join(kitRoot, "references"), displayPath: join(shared.display, "references") });
     }
+    if (absentIn(shared.root, shared.display, SCRIPTS_DIR)) compareScripts(kitRoot, scripts, scriptsDisplay, findings);
   }
   const kitSkills = join(kitRoot, "skills");
   for (const entry of listEntriesIfPresent(kitSkills, kitSkills)) {

@@ -75,10 +75,10 @@ The helper appends read-only `Read(//<path>/references/**)` and `Read(//<path>/C
 A Claude `contractRoot` containing `*`, `?`, `[`, `]`, `!`, `\`, `(`, or `)` is refused.
 `network: "inherit"` records existing Claude and host network controls; it adds no network restriction.
 
-The helper reads the selected `agents/executor.md` or `agents/tester.md` beside its own source/plugin root and builds a [session-local agent](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope) named `agents-kit-<role>-<12 hex digits>`, new on each run.
+The helper reads the selected `agents/executor.md` or `agents/tester.md` under its own `<kit-root>` and builds a [session-local agent](https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope) named `agents-kit-<role>-<12 hex digits>`, new on each run.
 It retargets that role's install-root paragraph to `contractRoot`, then supplies the requested model, effort, and permission mode.
 `contractRoot` needs the shared references, not the other host's native agent format.
-A missing or incompatible source role refuses launch and names the source path.
+A missing or incompatible source role refuses launch and names the source path. For an installed copy, rerun `node setup.ts`.
 The per-run name prevents same-named managed, project, or user definitions from replacing the selected role. Only the adapter's description is forwarded from its frontmatter. User agent definitions remain untouched.
 
 Codex stdin contains the generated bootstrap followed by the packet bytes. Claude stdin contains only the packet bytes.

@@ -84,7 +84,7 @@ Without config, every discovered root is new. For task-root setup, explain disco
 
 When runbook setup was requested, include its current and proposed path and availability in the delta. Preserve unrelated entries, including `taskRoots` and `kitRoot` during runbook-only setup. Changing or removing an existing runbook path requires the user's explicit choice.
 
-For heavy-run setup, show current and proposed enablement, interval, effective default, whether `kitRoot` is set, and when a restart will apply the change. Without `kitRoot`, say the duty stays unavailable until `kitRoot` is set.
+For heavy-run setup, show current and proposed enablement, interval, effective default, and when a restart will apply the change.
 
 For meeting setup, show the current and proposed folder, its availability, and the meeting duty activation state.
 
@@ -122,5 +122,5 @@ Use lists:
 Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
 
 - **Done:** the config written or declined, pointing at **Written** and **Delta**.
-- **Know:** absent roots kept, an omitted kitRoot, which keeps a requested heavy-run duty unavailable until `kitRoot` is set, unreadable task counts that make totals lower bounds, unavailable requested runbook paths or meeting folders, unchecked worker choices, and secretary settings that take effect after stop and restart.
+- **Know:** absent roots kept, an omitted kitRoot, unreadable task counts that make totals lower bounds, unavailable requested runbook paths or meeting folders, unchecked worker choices, and secretary settings that take effect after stop and restart.
 - **Next:** `/maintain` when the write added a task root.

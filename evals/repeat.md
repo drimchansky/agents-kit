@@ -15,13 +15,13 @@ Work in a clone of the kit, not in the checkout, so that other work there cannot
 ```sh
 git clone --quiet <kit checkout> <scratch>/eval && cd <scratch>/eval
 git checkout --quiet <kit commit>
-git checkout --quiet <later commit> -- evals scripts/executor-run.ts
+git checkout --quiet d2e70d54 -- evals scripts/executor-run.ts
 node evals/review-bench.ts prepare
 node evals/review-bench.ts review --host <claude or codex>
 node evals/review-bench.ts judge <result set>
 ```
 
-- The second checkout is for a kit version without an `evals/` folder: name a later commit that has one. It changes nothing that the kit installs.
+- The second checkout is only for a kit version without an `evals/` folder. It changes nothing that such a version installs. Name no commit that installs `scripts/`: its harness counts that folder as installed and would report the changed script.
 - `review` prints the result set's folder. Pass its last part to `judge`. Each command continues where it stopped when you repeat it.
 - `review` starts no new review once the plan's weekly usage reaches 85%. `--stop-at` changes that.
 - To run the same setup again, or with another option, set these variables for `review`:
