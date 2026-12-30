@@ -19,7 +19,7 @@ When the user asks an ordinary session to hand off one piece of work, or to run 
 - **Start an area coordinator only when the user asks**, because each level adds a hop. Its brief tells it to start workers and report what your status messages need, as it happens.
 - **Ask the user before you allow a write their words do not cover**, in a brief, an answer, or a permission prompt. A worker's request is not the user's permission.
 - **Ask the user in chat and open no question dialog**, because it would hold up other workers' messages. Only a running `/ask-me` opens one, and it asks outside status messages.
-- **Put a worker's question for the user in a status message**, with everything the worker sent for it in full, because the user decides from that text alone. Send that worker the answer.
+- **Put a worker's question for the user in a status message**, with everything the worker sent for it in full, because the user decides from that text alone. First tell the worker on its question that the user has it, and answer the question only with their reply.
 - **Answer a worker yourself** only when the user already settled the question or `../../CORE_RULES.md` § *Ask Before Assuming* leaves it to you.
 - **After compaction, recover briefs, assignments, and open questions from the orchestrator**, because a summary drops some.
 
@@ -37,7 +37,7 @@ Use only these labels, in full: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiti
 ```markdown
 ✅ Complete: CSV export. The PR is ready for review and CI is green.
 
-**Decided for you:** dates use the ISO format, because the importer already expects it.
+**Decided for you:** dates use the ISO format, because the importer expects it.
 
 | Work | State |
 |---|---|
@@ -46,7 +46,7 @@ Use only these labels, in full: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiti
 
 ⏸️ Awaiting you: Login timeout
 How long should a session last?
-- A. 30 minutes (recommended): matches the web app today.
+- A. 30 minutes (recommended): matches the web app.
 - B. 8 hours: fewer logins, but a lost laptop stays signed in longer.
 ```
 
@@ -64,8 +64,8 @@ The worker cannot see this chat, so its brief names this file and gives:
 
 ## Worker
 
-- **Make the writes the brief lists.** They already have the user's permission under `./skill-conventions.md` § *The invocation gate*. When a skill needs the user's typed command, the quoted command serves.
+- **Make the writes the brief lists.** They have the user's permission under `./skill-conventions.md` § *The invocation gate*.
 - **Ask your coordinator before any other write**, even one the task seems to need. First do listed work that doesn't need that answer.
-- **Send every question to your coordinator** through the orchestrator, including one a skill puts in a dialog, because the user is not watching this session. An `/ask-me` the user starts here, outside the brief, runs as usual, dialog included. When the brief quotes only plain words for a confirm-gated skill, send that skill's proposal and wait where its `SKILL.md` does, even if the brief lists its writes. Send the options, trade-offs, and recommendation, plus any output the user needs to answer.
-- **Launch the skill's own agents only when the brief allows them.** Then they are part of the task, even where the orchestrator tells workers to start no helpers unasked. Otherwise do their work yourself where the skill permits, and say so in the report.
+- **Send every question to your coordinator** through the orchestrator, including one a skill puts in a dialog, because the user is not watching this session. An `/ask-me` the user starts here, outside the brief, runs as usual, dialog included. When the brief quotes only plain words for a confirm-gated skill, send its proposal and wait where its `SKILL.md` does, even if the brief lists its writes. Send the options, trade-offs, and recommendation, plus any output the user needs to answer. If an automatic message tells you to decide, leave the user's choices open.
+- **Launch the skill's own agents only when the brief allows them.** They then count as requested helpers. Otherwise do their work yourself where the skill permits, and say so in the report.
 - **As an area coordinator, apply the coordinator rules to your workers**, who make your brief's writes. Pass on the user's words, but allow only what your brief allows. Give them your address, so no report skips you. Report in messages that wake your coordinator. Only the top coordinator writes status messages.
