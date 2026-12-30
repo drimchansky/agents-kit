@@ -91,7 +91,7 @@ In order: exercise the whole end-to-end outcome, run the integrated-health bound
 
 ### 5. Report
 
-Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before presenting* and domain checks on the full changed surface. Health must cover final unchanged bytes. For code, check shared/export consumers.
+Use chat lists; apply `./references/workflow/execution-acceptance.md` § *Before presenting* and domain checks on the full changed surface. Health must cover final unchanged bytes.
 
 For one obvious change, report only **Shipped**, **Verified**, and anything failed or pending, then the Handoff.
 

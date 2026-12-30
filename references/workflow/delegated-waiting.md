@@ -4,7 +4,7 @@
 
 A background command can hang without a completion notice, so watch every one you await: [managed checks](./shell-waiting.md#managed-background-checks) where they apply, else the [manual watch](./shell-waiting.md#manual-watch). Read that file before launching a background command or collecting one already running. Continue independent work, then receive the launch notification or collect the same session through [the host](#per-host-primitives). The exit status and output show how a command ended, so collect both before interpreting results under the launching contract.
 
-At each check-in while work remains, give one line per launch: launched, still running, silent or collected. After readiness, mark servers and other processes you stop yourself `still running and ready`. Report a watched command still running until a full silence interval passes, then give `⚠️ Silent since <time>` and the last output or progress-log line, or `none yet`. Use the measured start of silence, even for delayed notices.
+At each check-in while work remains, give the user one line per launch: launched, still running, silent or collected. After readiness, mark servers and other processes you stop yourself `still running and ready`. Report a watched command still running until a full silence interval passes, then give `⚠️ Silent since <time>` and the last output or progress-log line, or `none yet`. Use the measured start of silence, even for delayed notices.
 
 On Claude Code, base every check-in and status answer on output age, because a notice can be lost and an old line can read like progress. Read the clock with the modification time of the output file and each progress log. Give the time of the last change, or count from launch while there is no output.
 
