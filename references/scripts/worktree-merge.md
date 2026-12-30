@@ -90,7 +90,7 @@ An ignored worktree path inside the surface differing from the shared tree is `i
 
 A manifest records its baseline's prunes in `prunes`: root-relative, `/`-separated, trailing slash stripped. Every later `check` applies them as stored alongside its own normalized `--prune` paths.
 
-**What an entry is.** Every measured filename is a literal own key, including `__proto__` and `constructor`, across saved manifests and reloads. Record symlink targets without following them. Exit 2 before writes, naming the path, when a measured link target or any name outside `.git`, `node_modules` and prunes is not valid UTF-8. A copy would change the target or omit the entry. Directories are not entries; empty directories carry no delta. File-to-directory changes therefore delete the original file. Before any writes, refuse destinations beneath symlinks or other non-directories unless `apply` will delete the blocking ancestor. A deletion handed off through `--shared` leaves that ancestor in place. Apply deletions before writes and clear a destination before copying its replacement.
+**What an entry is.** Every measured filename is a literal own key, including `__proto__` and `constructor`, across saved manifests and reloads. Record symlink targets without following them. Exit 2 before writes, naming the path, when a measured link target or any listed name, even an ignored one, is not valid UTF-8. A copy would change the target or omit the entry. `apply` checks the worktree and the shared paths it touches; `baseline` checks the rest. Directories are not entries; empty directories carry no delta. File-to-directory changes therefore delete the original file. Before any writes, refuse destinations beneath symlinks or other non-directories unless `apply` will delete the blocking ancestor. A deletion handed off through `--shared` leaves that ancestor in place. Apply deletions before writes and clear a destination before copying its replacement.
 
 Repoint absolute links at each physical entry into the transient worktree, including through outside aliases or alternate spellings.
 Keep the traversal after the last entry under the shared root, even if another symlink leads outside.
@@ -145,7 +145,7 @@ On any uncertainty, stop and preserve the worktree, captures, record and displac
    Accept `held` only under that parent in a new private `.worktree-merge-` directory with six alphanumeric suffix characters.
    If present, require its recorded identity and no contents except the optional original basename. Never trust record paths alone.
 3. If held, verify the entry's identity, type, bytes and mode or literal link target. Require `original` and any non-null `replacement` vacant.
-   Record restoration intent. Restore exclusively with `linkSync(held, original)` for files or `symlinkSync(readlinkSync(held), original)` for links.
+   Record restoration intent. Restore exclusively with `linkSync(held, original)` for files or `symlinkSync(readlinkSync(held, "buffer"), original)` for links.
    Verify exact spelling and restored data before unlinking the unchanged held entry. Never replace an occupant.
    If both entries exist, finish only a proven interrupted restoration with matching identities and data. Otherwise hold both.
 4. Without a held entry, verify an intact original or a proven restoration.

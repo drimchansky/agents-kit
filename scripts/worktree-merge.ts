@@ -1353,7 +1353,9 @@ function splitVerified({ from, shared }: ApplyTargets, checked: Checked, manifes
       (leaf ? missed : landed).push(change);
       continue;
     }
-    const actual = leaf && entryFor(join(shared, change.path), leaf);
+    const full = join(shared, change.path);
+    const undecodable = leaf?.isSymbolicLink() && !isUtf8(readlinkSync(full, { encoding: "buffer" }));
+    const actual = leaf && !undecodable ? entryFor(full, leaf) : undefined;
     const written = ownEntry(worktreeEntries, change.path);
     const expected: Entry | undefined =
       written?.t === "l" ? { t: "l", d: mirrorLinkTarget(written.d, from, shared) } : written;

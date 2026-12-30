@@ -2721,6 +2721,38 @@ fs.renameSync = (file, ...args) => {
   }
 }
 
+for (const moment of ["before", "after"] as const) {
+  test(`apply keeps a shared link outside UTF-8 landing ${moment} the move and still reports what landed`, async () => {
+    const { dir, path } = newCase();
+    const { shared, worktree } = seededPair(dir);
+    const link = join(shared, "src/link");
+    for (const root of [shared, worktree]) symlinkSync("app.ts", join(root, "src/link"));
+    const manifest = await baseline(dir, shared);
+    unlinkSync(join(worktree, "src/link"));
+    symlinkSync("util.ts", join(worktree, "src/link"));
+    const race = withRenameHook(dir, `
+const land = () => {
+  fs.rmSync(src + "/link", { force: true });
+  fs.symlinkSync(Buffer.from([0xff]), src + "/link");
+};
+fs.renameSync = (file, target) => {
+  if (file !== src + "/link") return renameSync(file, target);
+  if (${JSON.stringify(moment)} === "before") land();
+  renameSync(file, target);
+  if (${JSON.stringify(moment)} === "after") land();
+};
+`);
+
+    const receipt = path("receipt.json");
+    const refused = await run(1, applyArgs(worktree, manifest, shared, receipt), race);
+    assert.match(refused.stderr, /no receipt written; landed 0, did not land 1: src\/link$/m);
+    const kept = moment === "after" ? link : join(shared, JSON.parse(readFileSync(receipt + ".pending", "utf8")).held);
+    assert.strictEqual(refused.stderr.includes(`preserved at ${kept}`), moment === "before");
+    assert.strictEqual(readlinkSync(kept, "hex"), "ff");
+    assert.ok(!existsSync(receipt));
+  });
+}
+
 test("apply displaces nested files and symlinks without leaving holding directories or a pending record", async () => {
   const { dir, path } = newCase();
   const { shared, worktree } = seededPair(dir);
