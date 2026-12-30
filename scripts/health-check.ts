@@ -244,7 +244,7 @@ type MarkerState = "owned" | "unowned" | "unreadable";
 
 function markerState(markerPath: string, display: string): MarkerState {
   try {
-    return statSync(markerPath).isFile() ? "owned" : "unowned";
+    return lstatSync(markerPath).isFile() ? "owned" : "unowned";
   } catch (err) {
     if (err.code === "ENOENT") return "unowned";
     unreachable("marker", markerPath, display, err);
@@ -1140,11 +1140,15 @@ function comparePath(
   drift(display, "differs from kit source");
 }
 
-function ownsScripts(folder: string, display: string): boolean {
+function ownsFolder(folder: string, display: string): boolean {
   const kind = kindOf(folder, display);
   if (kind !== "dir") return kind === "unreadable";
-  const marker = kindOf(join(folder, MARKER), join(display, MARKER));
-  return marker === "file" || marker === "unreadable";
+  return markerState(join(folder, MARKER), join(display, MARKER)) !== "unowned";
+}
+
+function ownsFile(root: string, display: string, file: string, marker: string): boolean {
+  if (markerState(join(root, marker), join(display, marker)) === "unowned") return false;
+  return ["file", "missing", "unreadable"].includes(kindOf(join(root, file), join(display, file)));
 }
 
 function compareScripts(kitRoot: string, folder: string, display: string, out: InstallFinding[], rel = ""): void {
@@ -1524,25 +1528,25 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
   }
 
   if (probeShared) {
-    if (markerState(join(shared.root, "references", MARKER), join(shared.display, "references", MARKER)) === "unowned") {
-      const conflict = sharedPayloadConflict(shared.root, shared.display, "references");
-      if (conflict) conflicts.push(conflict);
-    } else {
+    if (ownsFolder(join(shared.root, "references"), join(shared.display, "references"))) {
       items++;
       compared.add("references");
       comparePath(join(kitRoot, "references"), join(shared.root, "references"), join(shared.display, "references"), findings);
+    } else {
+      const conflict = sharedPayloadConflict(shared.root, shared.display, "references");
+      if (conflict) conflicts.push(conflict);
     }
 
-    if (markerState(join(shared.root, CORE_RULES_MARKER), join(shared.display, CORE_RULES_MARKER)) === "unowned") {
-      const conflict = sharedPayloadConflict(shared.root, shared.display, "CORE_RULES.md");
-      if (conflict) conflicts.push(conflict);
-    } else {
+    if (ownsFile(shared.root, shared.display, "CORE_RULES.md", CORE_RULES_MARKER)) {
       items++;
       compared.add("CORE_RULES.md");
       comparePath(join(kitRoot, "CORE_RULES.md"), join(shared.root, "CORE_RULES.md"), join(shared.display, "CORE_RULES.md"), findings);
+    } else {
+      const conflict = sharedPayloadConflict(shared.root, shared.display, "CORE_RULES.md");
+      if (conflict) conflicts.push(conflict);
     }
 
-    if (ownsScripts(scripts, scriptsDisplay)) {
+    if (ownsFolder(scripts, scriptsDisplay)) {
       items++;
       compared.add(SCRIPTS_DIR);
       compareScripts(kitRoot, scripts, scriptsDisplay, findings);
@@ -1561,6 +1565,7 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
     const kitAgents = join(kitRoot, ...agentSpec.dir);
     for (const marker of markers) {
       const file = `${marker.name.slice(AGENT_MARKER_PREFIX.length)}.${agentSpec.extension}`;
+      if (!ownsFile(join(home, "agents"), join(display, "agents"), file, marker.name)) continue;
       items++;
       compared.add(join("agents", file));
       comparePath(join(kitAgents, file), join(home, "agents", file), join(display, "agents", file), findings);
@@ -1586,7 +1591,7 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
     findings.push({ check: "install-drift", path: display, detail });
     return { findings, items };
   }
-  findings.push(...conflicts);
+  findings.unshift(...conflicts);
 
   const absentIn = (root: string, rootDisplay: string, rel: string) =>
     !compared.has(rel) && kindOf(join(root, rel), join(rootDisplay, rel)) === "missing";

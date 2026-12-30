@@ -78,9 +78,11 @@ The innermost walked root owns the target. If that root is itself a task in an o
 
 If `.local/share/agents-kit` is a symlink or exists as a non-directory, `setup.ts` refuses `.gemini/config`. Health-check then emits one user-action `install-drift` finding on `.local/share/agents-kit`, skips probing its children, and excludes them from `scanned`. On a markerless `.gemini/config`, that conflict rides on the single `never installed` line. If `.local/share/agents-kit` cannot be `lstat`ed, health-check records the coverage gap and skips probing its children.
 
-`agents-kit/` beside each installed `references/` is compared with the kit's `scripts/`, `agents/` and `references/hooks/` and counts as one item. It is the kit's only as a real folder with a regular marker file. Anything else there is one finding, and nothing inside it is compared.
+`agents-kit/` beside each installed `references/` is compared with the kit's `scripts/`, `agents/` and `references/hooks/` and counts as one item.
 
-A detail naming a user action marks drift that `setup.ts` cannot clear. Every other install-drift detail is cleared by a rerun.
+Ownership is decided as `setup.ts` does, without following links. A skill, `references/` or `agents-kit/` is the kit's only as a real folder with a regular marker file. `CORE_RULES.md` or an agent definition is the kit's only beside a regular marker file, as a regular file or missing. Anything else at `references/`, `CORE_RULES.md` or `agents-kit/` is one finding that asks the user to move it aside, and nothing inside it is compared. It comes before the home's other findings, because `setup.ts` refuses the home until then. Any other skill or agent is the user's and no finding.
+
+A detail naming a user action marks drift that `setup.ts` cannot clear. Every other install-drift detail is cleared by a rerun, once nothing of the user's makes `setup.ts` refuse that home.
 
 Once any kit marker shows `setup.ts` ran, the home's name selects its core-rules and hook checks. A markerless home keeps its one `never installed` line instead. Each check reports `install-drift`:
 

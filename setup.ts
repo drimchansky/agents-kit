@@ -118,7 +118,7 @@ const AGENT_SPECS = new Map<string, AgentSourceSpec>([
   [ANTIGRAVITY_HOME, { dir: join(REPO_DIR, "antigravity", "agents"), extension: "md" }],
 ]);
 const SHOWN_PATHS = 5;
-const installed = new Map<string, ReadonlyMap<string, string>>();
+const installedContents = new Map<string, ReadonlyMap<string, string>>();
 let skippedItems = false;
 
 type JsonObject = { [key: string]: unknown };
@@ -161,7 +161,7 @@ const fileContent = (data: Buffer): string => `file ${data.toString("latin1")}`;
 
 function installFile(path: string, data: Buffer): void {
   putFile(path, data);
-  installed.set(path, new Map([["", fileContent(data)]]));
+  installedContents.set(path, new Map([["", fileContent(data)]]));
 }
 
 function replaceFile(path: string, text: string): void {
@@ -312,7 +312,6 @@ function sweepStaging(parent: string, prefix: string): void {
   }
 }
 
-
 function adoptSpelling(dir: string, name: string): void {
   const installed = readdirSync(dir);
   if (installed.includes(name) || !lstatSync(join(dir, name), { throwIfNoEntry: false })) return;
@@ -367,7 +366,7 @@ function installFolder(target: string, prefix: string, fill: (staging: string) =
   } else {
     renameSync(staging, target);
   }
-  installed.set(target, contents);
+  installedContents.set(target, contents);
 }
 
 function wrongPaths(root: string, expected: ReadonlyMap<string, string>): string[] {
@@ -381,7 +380,7 @@ function wrongPaths(root: string, expected: ReadonlyMap<string, string>): string
 }
 
 function checkInstalled(): void {
-  const wrong = [...installed].flatMap(([root, contents]) => wrongPaths(root, contents)).sort();
+  const wrong = [...installedContents].flatMap(([root, contents]) => wrongPaths(root, contents)).sort();
   if (wrong.length === 0) return;
   const rest = wrong.length > SHOWN_PATHS ? ` and ${wrong.length - SHOWN_PATHS} more` : "";
   reportSkipped(`Missing or not this kit's: ${wrong.slice(0, SHOWN_PATHS).join(", ")}${rest}. Run node setup.ts again to repair them.`);

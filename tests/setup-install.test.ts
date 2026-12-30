@@ -823,6 +823,24 @@ async function unreadableSummaryProblems(scenario: Scenario, entry: HookEntry | 
   return results.flat();
 }
 
+async function driftAroundUserReferences(scenario: Scenario): Promise<Readonly<Record<string, readonly string[]>>> {
+  await runSetup(scenario.home);
+  const references = join(scenario.claude, "references");
+  rmSync(join(references, MARKER));
+  appendFileSync(join(scenario.claude, SCRIPTS_DIR, "scripts", "corpus.ts"), "\n");
+  const reported = await settingsDriftProblems(scenario);
+  const refused = await spawnSetup(scenario.home);
+  const afterRefusal = await settingsDriftProblems(scenario);
+  renameSync(references, join(scenario.root, "moved"));
+  const cleared = await spawnSetup(scenario.home);
+  return {
+    reported,
+    afterRefusal,
+    statuses: [String(refused.status), String(cleared.status)],
+    afterMove: await settingsDriftProblems(scenario),
+  };
+}
+
 async function settingsDriftProblems(scenario: Scenario): Promise<string[]> {
   assertIsolatedHome(scenario.home);
   const run = await spawnCollect(process.execPath, [HEALTH_CHECK, "--installs", REPO_DIR, scenario.claude, scenario.codex], {
@@ -1185,8 +1203,14 @@ async function observeCaseRenames(scenario: Scenario): Promise<string[]> {
     renameSync(join(folder, "scripts", "corpus.ts"), join(folder, "scripts", "Corpus.ts"));
     renameSync(join(folder, "agents"), join(folder, "Agents"));
   }
+  for (const home of hostHomes(scenario)) {
+    const extension = agentExtension(scenario, home);
+    renameSync(join(home, "skills", "translate"), join(home, "skills", "Translate"));
+    renameSync(join(home, "agents", `executor.${extension}`), join(home, "agents", `Executor.${extension}`));
+    renameSync(join(home, "agents", `${AGENT_MARKER_PREFIX}executor`), join(home, "agents", `${AGENT_MARKER_PREFIX}Executor`));
+  }
   await runSetup(scenario.home);
-  return sharedRoots(scenario).flatMap(scriptsFolderProblems);
+  return freshInstallProblems(scenario);
 }
 
 const USER_TEXT = "user-owned text\n";
@@ -2767,14 +2791,14 @@ describe("an installed scripts folder holding links and entries of the wrong kin
   });
 });
 
-describe("an installed scripts folder whose names differ from the checkout only in letter case", () => {
+describe("an install whose names differ from the checkout only in letter case", () => {
   const scenario = useScenario("scripts-case-renames");
   let problems: readonly string[];
   before(async () => {
     problems = frozen(await observeCaseRenames(scenario));
   });
 
-  test("a rerun installs the renamed script and folder", () => {
+  test("a rerun installs the renamed script, folder, skill and agent", () => {
     assertNoProblems(problems, "deleting an old spelling must not delete the file that replaced it");
   });
 });
@@ -3065,6 +3089,20 @@ describe("a home holding user-owned shared roots", () => {
       assert.ok(conflict.log.includes(`Skipping ${home}`), `the refusal must name ${home}:\n${conflict.log}`);
     }
     assertNoProblems(conflict.problems, "a refused install must leave both native homes exactly as it found them");
+  });
+});
+
+describe("the drift report on a home with the user's references/ and a changed script", () => {
+  const scenario = useScenario("drift-around-user-references");
+
+  test("it names references/ first, and setup clears the script only once references/ is moved aside", async () => {
+    const drift = [
+      "health-check reports .claude/references: present but not kit-owned — skills using shared rules resolve into it; move it aside and rerun setup.ts",
+      `health-check reports ${join(".claude", SCRIPTS_DIR, "scripts", "corpus.ts")}: differs from kit source`,
+    ];
+    assert.deepStrictEqual(await driftAroundUserReferences(scenario), {
+      reported: drift, afterRefusal: drift, statuses: ["1", "0"], afterMove: [],
+    });
   });
 });
 
