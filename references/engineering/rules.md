@@ -4,8 +4,6 @@ Apply on top of the core rules for engineering tasks and engineering-only skills
 
 ## Code & Git discipline
 
-- Don't introduce new dependencies without justification
-- Don't remove or rename public APIs without checking all consumers
 - Mutate Git only on explicit request, including staging and commits. Task lifecycle and implementation-commit sanctions: `../workflow/task-delivery.md`; fix batch commits: `skills/fix-findings/SKILL.md` § *Batch commits*.
 
 ## Significant technical impact
@@ -24,14 +22,15 @@ Exports that only the same package's own code and tests import are internal stru
 ## Before presenting changes
 
 - Prove current health for the final changed surface under `./verification.md` § *Two verification tiers*. Run at declared boundaries (`../workflow/execution-loop.md` § *Health boundaries*), or presentation when no consumer declares them. Never narrow that file's scope.
-- If changing exports or shared code, grep for all consumers and verify compatibility
+- If changing public APIs, exports or shared code, grep for all consumers and verify compatibility
+- Rewritten user-facing messages keep every still-valid fact and warning
 - Remove debug artifacts (console.log, commented-out code, temporary variables)
 
 ## Dependencies
 
-- Evaluate before adding: is it maintained? What's the bundle cost? Could you write it in <50 lines?
+- Justify before adding: is it maintained? What's the bundle cost? Could you write it in <50 lines?
 - Pin versions; use lockfiles
-- One library per concern; don't install two solutions for the same thing
+- One library per concern
 
 ## Stack defaults (when no project convention exists)
 
@@ -53,10 +52,10 @@ Load the phase recipe:
 
 Select checklists for the changed surface:
 
-- `accessibility.md`: semantics, keyboard, targets, error announcement, native dialogs and overlays, live regions, motion
+- `accessibility.md`: semantics, keyboard, focus, targets, error announcement, native dialogs and overlays, live regions, motion
 - `backend.md`: queries, loops over stored rows, locks, workers, migrations, rollout, retries, caches, external data
 - `code-style.md`: functions, parameter limits, comments, scoped validation, public-API docs.
-- `contracts.md`: status codes, error codes, response shapes, id rules, documented contract rows, client parsers
+- `contracts.md`: status codes, error codes, response shapes, id rules, documented contract rows, client parsers, forwarded values
 - `css.md`: native-first features, responsive floor, Tailwind, tokens, cascade layers, color
 - `design-to-code.md`: Figma nodes, mockups or prototypes. Other UI builds use only its § *Verify*.
 - `forms.md`: control choice, hints, autocomplete, validation timing, tap sizing, submission
