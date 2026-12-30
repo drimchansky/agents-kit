@@ -1005,6 +1005,7 @@ function ageInstall(scenario: Scenario): void {
   for (const home of hostHomes(scenario)) {
     const extension = agentExtension(scenario, home);
     appendFileSync(join(home, "skills", "translate", "SKILL.md"), "\n");
+    writeFileSync(join(home, "skills", "translate", MARKER), "a marker with text\n");
     writeUserFile(join(home, "skills", RETIRED_SKILL, "nested", "retired.md"));
     writeFileSync(join(home, "skills", RETIRED_SKILL, MARKER), "");
     appendFileSync(join(home, "agents", `executor.${extension}`), "\n");
@@ -1279,6 +1280,8 @@ async function observeLookalikes(scenario: Scenario): Promise<LookalikeRun> {
   const linkedAgent = join(scenario.codex, "agents", "tester.toml");
   rmSync(linkedAgent);
   symlinkSync(writeUserFile(join(scenario.root, "user", "tester.toml")), linkedAgent);
+  const loop = join(scenario.codex, "skills", "loop");
+  symlinkSync(loop, loop);
 
   const stagingNamed = [
     join(scenario.claude, "skills", `${SKILL_STAGING_PREFIX}user`),
@@ -1316,7 +1319,7 @@ async function observeLookalikes(scenario: Scenario): Promise<LookalikeRun> {
   const groups: Readonly<Record<string, UserItems>> = {
     linkedMarker: userItems([
       ...linkedMarkerFolders, ...linkedMarkerFiles.map(([path]) => path), ...linkedMarkers, ...linkedMarkerTargets,
-      linkedAgent, join(scenario.root, "user", "tester.toml"),
+      linkedAgent, join(scenario.root, "user", "tester.toml"), loop,
     ]),
     stagingName: userItems([...stagingNamed, emptyStagingNamed]),
     secondName: userItems(secondNames),
@@ -1545,8 +1548,8 @@ const KILL_STAGES = {
   "the staging marker is written": (changes) => changes.findIndex(({ paths }) => basename(paths[0]) === MARKER),
   "the first part is staged": (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && basename(dirname(paths[1])).startsWith(SCRIPTS_STAGING_PREFIX)),
   "half the files are replaced": (changes) => Math.floor((changes.findIndex(isRename) + changes.findIndex(isStagingRemoval)) / 2),
-  "one retired file is deleted": (changes) => changes.findIndex((change, index) => change.name === "rmSync" && isRename(changes[index - 1])),
-  "the staging marker is deleted": (changes) => changes.findIndex(isStagingRemoval) - 1,
+  "one retired file is deleted": (changes) => changes.findIndex((change, index) => change.name === "rmSync" && isStagingRemoval(changes[index - 1])),
+  "the staging marker is moved": (changes) => changes.findIndex(isStagingRemoval) - 1,
   "a dropped skill lost its marker": (changes) =>
     changes.findIndex((change) => change.name === "rmSync" && basename(change.paths[0]) === MARKER && isIn(SKILL_STAGING_PREFIX)(change)),
   "half the skills of a home are replaced": (changes) => middleRename(changes, SKILL_STAGING_PREFIX),
@@ -1577,6 +1580,7 @@ const OVERLAP_STAGES = {
   scripts: KILL_STAGES["the first part is staged"],
   references: (changes) => changes.findIndex(({ paths }) => basename(dirname(paths[0])).startsWith(REFERENCES_STAGING_PREFIX)),
   skills: (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && basename(paths[1]).startsWith(SKILL_STAGING_PREFIX)),
+  "second home": (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && paths[1].includes(`${sep}.codex${sep}`)),
 } satisfies Record<string, (changes: readonly SetupChange[]) => number>;
 
 async function overlappedRerun(scenario: Scenario, staged: keyof typeof OVERLAP_STAGES, overlapWith = SETUP) {
@@ -1599,15 +1603,13 @@ async function observeOverlappingReruns(scenario: Scenario, staged: keyof typeof
   ];
 }
 
-const DIFFERING_SKILLS: readonly string[] = ["archive-task", "commit", "translate"];
-
 async function observeOverlapByAnotherVersion(scenario: Scenario): Promise<unknown> {
   const other = copyCheckout(scenario);
   rmSync(join(other, "scripts", "queue-report.ts"));
   appendFileSync(join(other, "scripts", "task-state.ts"), "\n");
   writeFileSync(join(other, "scripts", "retired.ts"), "retired script\n");
-  for (const name of DIFFERING_SKILLS) appendFileSync(join(other, "skills", name, "SKILL.md"), "\n");
-  const { run, problems } = await overlappedRerun(scenario, "references", join(other, "setup.ts"));
+  for (const path of ["agents/executor.md", "skills/commit/SKILL.md"]) appendFileSync(join(other, path), "\n");
+  const { run, problems } = await overlappedRerun(scenario, "second home", join(other, "setup.ts"));
   await runSetup(scenario.home);
   return {
     problems: [...problems, ...freshInstallProblems(scenario)],
@@ -2810,8 +2812,8 @@ describe("items of the user's that look like the kit's, in installed homes", () 
     run = frozen(await observeLookalikes(scenario));
   });
 
-  test("a linked marker claims no skill, agent, rule file or old Antigravity file, and a linked agent stays", () => {
-    assertNoProblems(run.problems.linkedMarker, "a marker that is a link must not make an item the kit's");
+  test("a linked marker claims no skill, agent, rule file or old Antigravity file, and linked items stay", () => {
+    assertNoProblems(run.problems.linkedMarker, "a link must not make an item the kit's");
     for (const skipped of ["translate", "agents/executor", "agents/tester"]) {
       assert.strictEqual(countExactLines(run.log, `  skipped (not kit-managed): ${skipped}`), 1, run.log);
     }
@@ -2942,9 +2944,9 @@ describe("a rerun overlapped by a setup from another kit version", () => {
 
   test("it fails, naming five wrong paths and counting the sixth, and the next run repairs them", () => {
     const wrong = [
-      ...["queue-report.ts", "retired.ts", "task-state.ts"].map((name) => join(scenario.claude, SCRIPTS_DIR, "scripts", name)),
-      ...DIFFERING_SKILLS.slice(0, 2).map((name) => join(scenario.claude, "skills", name, "SKILL.md")),
-    ].join(", ");
+      ...["agents/executor.md", "scripts/queue-report.ts", "scripts/retired.ts", "scripts/task-state.ts"].map((name) => join(SCRIPTS_DIR, name)),
+      "agents/executor.md",
+    ].map((name) => join(scenario.claude, name)).join(", ");
     assert.deepStrictEqual(outcome, {
       problems: [],
       status: 1,

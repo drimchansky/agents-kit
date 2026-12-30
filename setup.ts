@@ -171,7 +171,7 @@ function replaceFile(path: string, text: string): void {
 
 function childDirectoryNames(parent: string): string[] {
   return readdirSync(parent)
-    .filter((name) => !name.startsWith(".") && isDirectory(join(parent, name)))
+    .filter((name) => !name.startsWith(".") && isRealDirectory(join(parent, name)))
     .sort();
 }
 
@@ -314,7 +314,7 @@ function sweepStaging(parent: string, prefix: string): void {
 
 function adoptSpelling(dir: string, name: string): void {
   const installed = readdirSync(dir);
-  if (installed.includes(name) || !lstatSync(join(dir, name), { throwIfNoEntry: false })) return;
+  if (installed.includes(name) || !isPresent(join(dir, name))) return;
   const previous = installed.find((entry) => entry.toLowerCase() === name.toLowerCase());
   if (previous !== undefined) renameSync(join(dir, previous), join(dir, name));
 }
@@ -323,11 +323,11 @@ function replaceTree(source: string, target: string): void {
   const sourceIsDirectory = isRealDirectory(source);
   const targetIsDirectory = isRealDirectory(target);
   if (sourceIsDirectory && targetIsDirectory) {
-    for (const name of readdirSync(source)) {
-      if (name === MARKER) continue;
+    for (const name of readdirSync(source).sort((a, b) => Number(a === MARKER) - Number(b === MARKER))) {
       adoptSpelling(target, name);
       replaceTree(join(source, name), join(target, name));
     }
+    rmdirSync(source);
     return;
   }
   if (sourceIsDirectory || targetIsDirectory) rmSync(target, { recursive: true, force: true });
@@ -362,7 +362,6 @@ function installFolder(target: string, prefix: string, fill: (staging: string) =
   if (isKitFolder(target)) {
     replaceTree(staging, target);
     removeExtras(target, contents);
-    removeKitFolder(staging);
   } else {
     renameSync(staging, target);
   }
