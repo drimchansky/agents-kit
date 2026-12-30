@@ -52,7 +52,7 @@ Changing or removing an existing value requires the user's explicit choice, incl
 Preserve unknown keys under `review`. Apply the malformed-container repair gate above to `review`.
 
 For worker setup, read `./references/workflow/worker-models.md` § *Configuration*. <!-- cold -->
-Change only the requested parts of `workers`. Ask for each missing required value, such as an agent's reserve, and suggest none. Never add an omitted effort.
+Change only the requested parts of `workers`. Ask for each invalid or missing required value, such as an agent's reserve; suggest none. Never add an omitted effort.
 When `choices` change and no entry covers everything else, ask for one; the user may decline. Keep it last, because the first match wins.
 Where an orchestrator lists agents and models, check each exact choice and ask about any missing one. Otherwise mark choices unchecked.
 Removing an entry or all of `workers` requires the user's explicit choice. Apply the malformed-container repair gate above to `workers`.
