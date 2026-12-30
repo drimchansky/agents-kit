@@ -3,10 +3,10 @@
 Scans the staged change for `commit` step 2. It reports credential file names, secret-looking lines, debug lines and every staged path. Reading and confirming each match remains with the caller; this script changes nothing.
 
 ```
-node <kit-root>/scripts/commit-scan.ts
+node <kit-root>/scripts/commit-scan.ts [--require-clean]
 ```
 
-Run it at the root of the checkout whose index it scans. It takes no argument. It needs `git`, `bash`, `awk` and `tr` on `PATH`.
+Run it at the root of the checkout whose index it scans. `--require-clean` changes only the exit status. It needs `git`, `bash`, `awk` and `tr` on `PATH`.
 
 ## Output
 
@@ -22,6 +22,7 @@ Git quotes a path that holds a double quote, a backslash or a control character 
 ## Exit status
 
 - 0: the scan completed, with or without matches. A reader that closes its pipe early, or a stdout closed before the start, loses lines without changing the status.
-- 2: the scan did not complete, or its result could not be written. Causes are an argument, a failed Git read, a missing `bash`, `git`, `awk` or `tr`, a failed scan program, or a failed or short write to stdout. stderr gives the reason on a `[commit-scan]` line. stdout stays empty, except that a short write leaves part of the result there.
+- 1: only with `--require-clean`, a completed scan with at least one match.
+- 2: the scan did not complete, or its result could not be written. Causes are any other argument, a failed Git read, a missing `bash`, `git`, `awk` or `tr`, a failed scan program, or a failed or short write to stdout. stderr gives the reason on a `[commit-scan]` line. stdout stays empty, except that a short write leaves part of the result there.
 
-There is no exit 1 from the scan itself. Node exits with its own status when it cannot load the script.
+Node exits with its own status, which can be 1, when it cannot load the script.

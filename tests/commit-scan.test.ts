@@ -372,7 +372,13 @@ describe("a scan that cannot complete exits 2 with a reason and no output", () =
   });
 
   test("with an argument", () => {
-    assertFailed(runScan({ files, command: [...HELPER, "--all"] }), /usage: node scripts\/commit-scan\.ts$/);
+    assertFailed(runScan({ files, command: [...HELPER, "--all"] }), /usage: node scripts\/commit-scan\.ts \[--require-clean\]$/);
+  });
+
+  test("with --require-clean, for a failed scan and for a further argument", () => {
+    const command = [...HELPER, "--require-clean"];
+    assertFailed(withTools({ awk: null }, (path) => runScan({ files, command, extraEnv: { PATH: path } })), /scan failed with status 1$/);
+    assertFailed(runScan({ files, command: [...command, "--all"] }), /usage: node scripts\/commit-scan\.ts \[--require-clean\]$/);
   });
 
   test("when stdout refuses the write", () => {
@@ -498,6 +504,10 @@ describe("the step 2 scan over staged fixtures", () => {
 
   test("the inline fallback gives the same result", () => {
     assert.deepEqual(runScan({ files: FILES, command: INLINE_FALLBACK }), result);
+  });
+
+  test("--require-clean changes only the exit status, to 1", () => {
+    assert.deepEqual(runScan({ files: FILES, command: [...HELPER, "--require-clean"] }), { ...result, status: 1 });
   });
 
   for (const [key, value] of DIFF_CONFIGS) {
