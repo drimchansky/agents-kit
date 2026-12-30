@@ -22,7 +22,7 @@ Exports that only the same package's own code and tests import are internal stru
 ## Before presenting changes
 
 - Prove current health for the final changed surface under `./verification.md` § *Two verification tiers*. Run at declared boundaries (`../workflow/execution-loop.md` § *Health boundaries*), or presentation when no consumer declares them. Never narrow that file's scope.
-- If changing public APIs, exports or shared code, grep for all consumers and verify compatibility
+- If changing public APIs, exports or shared code, grep all consumers and verify compatibility
 - Rewritten user-facing messages keep every still-valid fact and warning
 - A clean run or empty search rules out a defect only after catching it
 - Remove debug artifacts (console.log, commented-out code, temporary variables)
@@ -59,7 +59,7 @@ Select checklists for the changed surface:
 - `contracts.md`: status codes, error codes, response shapes, id rules, documented contract rows, client parsers, forwarded values
 - `css.md`: native-first features, responsive floor, Tailwind, tokens, cascade layers, color
 - `design-to-code.md`: Figma nodes, mockups or prototypes. Other UI builds use only its § *Verify*.
-- `forms.md`: control choice, hints, autocomplete, validation timing, tap sizing, submission
+- `forms.md`: control choice, hints, autocomplete, validation timing, tap sizing, submission, saves
 - `interactions.md`: motion, icon transitions, tactile feedback, surfaces, typography
 - `performance.md`: measuring first, main-thread yielding, LCP, CLS
 - `privacy.md`: data minimization, transparency, embeds, fingerprinting, user rights
