@@ -11,4 +11,4 @@ When a status code, error code, response shape, or id rule changes:
 
 ## Clients
 
-- [ ] Compare a client's literals, error-code sets, omitted-field handling, and parsers with the service contract.
+- [ ] Compare a client's literals, error-code sets, omitted-field handling, and parsers with the service contract, and each forwarded value with what its receiver accepts. Name unchecked values.

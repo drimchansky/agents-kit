@@ -32,5 +32,6 @@ Keep server security validation and client UX validation (`security.md`, `access
 ## Submission
 
 - [ ] AJAX forms retain a server fallback and serialize FormData(form).
+- [ ] A changed save, repeated (even unanswered) or after an account/record switch, neither overwrites a newer edit nor writes elsewhere.
 - [ ] Manage focus; announce success or failure (`accessibility.md` § *Live Regions*).
 - [ ] Multi-page forms preserve data on backward navigation and show progress with aria-current="step".
