@@ -2,14 +2,10 @@
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
-  closeSync,
-  copyFileSync,
   cpSync,
   existsSync,
-  globSync,
   lstatSync,
   mkdirSync,
-  openSync,
   readFileSync,
   readdirSync,
   readlinkSync,
@@ -121,6 +117,8 @@ const AGENT_SPECS = new Map<string, AgentSourceSpec>([
   [CODEX_HOME, { dir: join(REPO_DIR, "agents"), extension: "toml" }],
   [ANTIGRAVITY_HOME, { dir: join(REPO_DIR, "antigravity", "agents"), extension: "md" }],
 ]);
+const SHOWN_PATHS = 5;
+const installedContents = new Map<string, ReadonlyMap<string, string>>();
 let skippedItems = false;
 
 type JsonObject = { [key: string]: unknown };
@@ -132,6 +130,8 @@ const isDirectory = (path: string): boolean =>
   statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const isRealDirectory = (path: string): boolean =>
   lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const isRealFile = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+const isPresent = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 const isJsonObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value) && !JSON.isRawJSON(value);
 
@@ -140,26 +140,38 @@ function reportSkipped(message: string): void {
   skippedItems = true;
 }
 
-function touchMarker(path: string): void {
-  closeSync(openSync(path, "a"));
+const TEMP_ID = /^\d+\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function tempPath(dir: string, prefix: string): string {
+  return join(dir, `${prefix}${process.pid}.${randomUUID()}`);
 }
 
-function replaceFile(path: string, text: string): void {
-  const target = isSymlink(path) ? realpathSync(path) : path;
-  const mode = statSync(target, { throwIfNoEntry: false })?.mode;
-  const temp = join(dirname(target), `.${basename(target)}.agents-kit-tmp.${process.pid}`);
+function putFile(path: string, data: string | Buffer, mode?: number): void {
+  const temp = tempPath(dirname(path), `.${basename(path)}.agents-kit-tmp.`);
   try {
-    writeFileSync(temp, text, { flag: "wx", mode: mode === undefined ? 0o666 : mode & 0o777 });
+    writeFileSync(temp, data, { flag: "wx", mode: mode === undefined ? 0o666 : mode & 0o777 });
     if (mode !== undefined) chmodSync(temp, mode & 0o7777);
-    renameSync(temp, target);
+    renameSync(temp, path);
   } finally {
     rmSync(temp, { force: true });
   }
 }
 
+const fileContent = (data: Buffer): string => `file ${data.toString("latin1")}`;
+
+function installFile(path: string, data: Buffer): void {
+  putFile(path, data);
+  installedContents.set(path, new Map([["", fileContent(data)]]));
+}
+
+function replaceFile(path: string, text: string): void {
+  const target = isSymlink(path) ? realpathSync(path) : path;
+  putFile(target, text, statSync(target, { throwIfNoEntry: false })?.mode);
+}
+
 function childDirectoryNames(parent: string): string[] {
   return readdirSync(parent)
-    .filter((name) => !name.startsWith(".") && isDirectory(join(parent, name)))
+    .filter((name) => !name.startsWith(".") && isRealDirectory(join(parent, name)))
     .sort();
 }
 
@@ -167,7 +179,7 @@ function stagingDirs(parent: string, prefix: string): string[] {
   return readdirSync(parent)
     .filter((name) => name.startsWith(prefix))
     .map((name) => join(parent, name))
-    .filter((path) => isDirectory(path));
+    .filter(isRealDirectory);
 }
 
 function isMovedKitClone(linkTarget: string): boolean {
@@ -200,7 +212,7 @@ function refuseConflicts(homeDir: string, sharedRoot: string): boolean {
     }
   }
   const scripts = join(sharedRoot, SCRIPTS_DIR);
-  const scriptsConflict = (isSymlink(scripts) || existsSync(scripts)) && !isKitFolder(scripts);
+  const scriptsConflict = isPresent(scripts) && !isKitFolder(scripts);
   if (scriptsConflict) {
     reportSkipped(
       `Skipping ${homeDir}: ${scripts} is not kit-managed — kit skills run their scripts from it, so installing would replace your files. Move it aside and rerun.`,
@@ -209,12 +221,8 @@ function refuseConflicts(homeDir: string, sharedRoot: string): boolean {
   const conflicts: string[] = [];
   const references = join(sharedRoot, "references");
   const coreRules = join(sharedRoot, "CORE_RULES.md");
-  if (isSymlink(references) || (existsSync(references) && !isFile(join(references, MARKER)))) {
-    conflicts.push("references/");
-  }
-  if (isSymlink(coreRules) || (existsSync(coreRules) && !isFile(join(sharedRoot, CORE_RULES_MARKER)))) {
-    conflicts.push("CORE_RULES.md");
-  }
+  if (isPresent(references) && !isKitFolder(references)) conflicts.push("references/");
+  if (isPresent(coreRules) && !isKitFile(coreRules, join(sharedRoot, CORE_RULES_MARKER))) conflicts.push("CORE_RULES.md");
   if (conflicts.length === 0) return scriptsConflict;
   const where = sharedRoot === homeDir ? "" : ` in ${sharedRoot}`;
   const coreRulesScope = sharedRoot === homeDir ? "skills and references" : "installed references";
@@ -225,14 +233,12 @@ function refuseConflicts(homeDir: string, sharedRoot: string): boolean {
 }
 
 function reclaimLegacyAntigravityPayload(homeDir: string): void {
-  for (const path of stagingDirs(homeDir, REFERENCES_STAGING_PREFIX)) rmSync(path, { recursive: true, force: true });
+  sweepStaging(homeDir, REFERENCES_STAGING_PREFIX);
   const legacyReferences = join(homeDir, "references");
-  if (!isSymlink(legacyReferences) && isFile(join(legacyReferences, MARKER))) {
-    rmSync(legacyReferences, { recursive: true, force: true });
-  }
+  if (isKitFolder(legacyReferences)) dropKitFolder(legacyReferences, REFERENCES_STAGING_PREFIX);
   const legacyCoreRules = join(homeDir, "CORE_RULES.md");
   const legacyCoreRulesMarker = join(homeDir, CORE_RULES_MARKER);
-  if (!isSymlink(legacyCoreRules) && !isDirectory(legacyCoreRules) && isFile(legacyCoreRulesMarker)) {
+  if (isKitFile(legacyCoreRules, legacyCoreRulesMarker)) {
     rmSync(legacyCoreRules, { force: true });
     rmSync(legacyCoreRulesMarker, { force: true });
   }
@@ -252,19 +258,6 @@ function reclaimSkillsLink(homeDir: string, skillsDir: string): boolean {
   return false;
 }
 
-function sweepStaging(homeDir: string, skillsDir: string): void {
-  const stale = [
-    ...stagingDirs(skillsDir, SKILL_STAGING_PREFIX),
-    ...stagingDirs(homeDir, REFERENCES_STAGING_PREFIX).filter((path) => !isStagedByRunningSetup(path, REFERENCES_STAGING_PREFIX)),
-  ];
-  for (const path of stale) rmSync(path, { recursive: true, force: true });
-  for (const name of childDirectoryNames(skillsDir)) {
-    const target = join(skillsDir, name);
-    if (isSymlink(target)) continue;
-    if (isFile(join(target, MARKER))) rmSync(target, { recursive: true, force: true });
-  }
-}
-
 function isKitFolder(path: string): boolean {
   if (!isRealDirectory(path)) return false;
   try {
@@ -274,12 +267,22 @@ function isKitFolder(path: string): boolean {
   }
 }
 
+function isKitFile(path: string, marker: string): boolean {
+  return isRealFile(marker) && (isRealFile(path) || !isPresent(path));
+}
+
 function removeKitFolder(path: string): void {
   for (const name of readdirSync(path)) {
     if (name !== MARKER) rmSync(join(path, name), { recursive: true, force: true });
   }
   rmSync(join(path, MARKER));
   rmdirSync(path);
+}
+
+function dropKitFolder(path: string, prefix: string): void {
+  const dropped = tempPath(dirname(path), prefix);
+  renameSync(path, dropped);
+  removeKitFolder(dropped);
 }
 
 function removeEmptyFolder(path: string): void {
@@ -291,7 +294,7 @@ function removeEmptyFolder(path: string): void {
 }
 
 function isStagedByRunningSetup(path: string, prefix: string): boolean {
-  const pid = Number(basename(path).slice(prefix.length).split(".")[0]);
+  const pid = Number.parseInt(basename(path).slice(prefix.length), 10);
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   try {
     process.kill(pid, 0);
@@ -301,17 +304,17 @@ function isStagedByRunningSetup(path: string, prefix: string): boolean {
   }
 }
 
-function sweepScriptsStaging(sharedRoot: string): void {
-  for (const path of stagingDirs(sharedRoot, SCRIPTS_STAGING_PREFIX)) {
-    if (isStagedByRunningSetup(path, SCRIPTS_STAGING_PREFIX)) continue;
+function sweepStaging(parent: string, prefix: string): void {
+  for (const path of stagingDirs(parent, prefix)) {
+    if (isStagedByRunningSetup(path, prefix)) continue;
     if (isKitFolder(path)) removeKitFolder(path);
-    else removeEmptyFolder(path);
+    else if (TEMP_ID.test(basename(path).slice(prefix.length))) removeEmptyFolder(path);
   }
 }
 
 function adoptSpelling(dir: string, name: string): void {
   const installed = readdirSync(dir);
-  if (installed.includes(name) || !lstatSync(join(dir, name), { throwIfNoEntry: false })) return;
+  if (installed.includes(name) || !isPresent(join(dir, name))) return;
   const previous = installed.find((entry) => entry.toLowerCase() === name.toLowerCase());
   if (previous !== undefined) renameSync(join(dir, previous), join(dir, name));
 }
@@ -320,18 +323,18 @@ function replaceTree(source: string, target: string): void {
   const sourceIsDirectory = isRealDirectory(source);
   const targetIsDirectory = isRealDirectory(target);
   if (sourceIsDirectory && targetIsDirectory) {
-    for (const name of readdirSync(source)) {
-      if (name === MARKER) continue;
+    for (const name of readdirSync(source).sort((a, b) => Number(a === MARKER) - Number(b === MARKER))) {
       adoptSpelling(target, name);
       replaceTree(join(source, name), join(target, name));
     }
+    rmdirSync(source);
     return;
   }
   if (sourceIsDirectory || targetIsDirectory) rmSync(target, { recursive: true, force: true });
   renameSync(source, target);
 }
 
-function removeExtras(dir: string, kept: ReadonlySet<string>, rel = ""): void {
+function removeExtras(dir: string, kept: ReadonlyMap<string, string>, rel = ""): void {
   for (const entry of readdirSync(join(dir, rel), { withFileTypes: true })) {
     const path = join(rel, entry.name);
     if (!kept.has(path)) rmSync(join(dir, path), { recursive: true, force: true });
@@ -339,85 +342,93 @@ function removeExtras(dir: string, kept: ReadonlySet<string>, rel = ""): void {
   }
 }
 
-function installScripts(sharedRoot: string): void {
-  sweepScriptsStaging(sharedRoot);
-  const staging = join(sharedRoot, `${SCRIPTS_STAGING_PREFIX}${process.pid}.${randomUUID()}`);
+function contentsOf(root: string, rel = "", contents = new Map<string, string>()): Map<string, string> {
+  const path = join(root, rel);
+  const stats = lstatSync(path, { throwIfNoEntry: false });
+  if (stats?.isSymbolicLink()) contents.set(rel, `link ${readlinkSync(path)}`);
+  else if (stats?.isDirectory()) {
+    contents.set(rel, "folder");
+    for (const name of readdirSync(path)) contentsOf(root, join(rel, name), contents);
+  } else if (stats !== undefined) contents.set(rel, fileContent(readFileSync(path)));
+  return contents;
+}
+
+function installFolder(target: string, prefix: string, fill: (staging: string) => void): void {
+  const staging = tempPath(dirname(target), prefix);
   mkdirSync(staging);
-  touchMarker(join(staging, MARKER));
-  for (const source of SCRIPTS_SOURCES) {
-    cpSync(join(REPO_DIR, source), join(staging, source), { recursive: true, dereference: true });
-  }
-  const target = join(sharedRoot, SCRIPTS_DIR);
+  writeFileSync(join(staging, MARKER), "", { flag: "wx" });
+  fill(staging);
+  const contents = contentsOf(staging);
   if (isKitFolder(target)) {
-    const kept = new Set(readdirSync(staging, { recursive: true, encoding: "utf8" }));
     replaceTree(staging, target);
-    removeExtras(target, kept);
-    removeKitFolder(staging);
+    removeExtras(target, contents);
   } else {
     renameSync(staging, target);
   }
-  console.log(`  ${SCRIPTS_DIR}`);
+  installedContents.set(target, contents);
 }
 
-function textAt(path: string): string | undefined {
+function wrongPaths(root: string, expected: ReadonlyMap<string, string>): string[] {
   try {
-    return readFileSync(path, "utf8");
+    const found = contentsOf(root);
+    const names = new Set([...expected.keys(), ...found.keys()]);
+    return [...names].filter((name) => found.get(name) !== expected.get(name)).map((name) => join(root, name));
   } catch {
-    return undefined;
+    return [root];
   }
 }
 
-function checkScripts(homeDir: string): void {
-  const installed = join(sharedRootFor(homeDir), SCRIPTS_DIR);
-  const patterns = SCRIPTS_SOURCES.map((source) => join(source, "**"));
-  const names = new Set([REPO_DIR, installed].flatMap((cwd) => globSync(patterns, { cwd })));
-  const wrong = [...names].filter((name) => textAt(join(REPO_DIR, name)) !== textAt(join(installed, name)));
+function checkInstalled(): void {
+  const wrong = [...installedContents].flatMap(([root, contents]) => wrongPaths(root, contents)).sort();
   if (wrong.length === 0) return;
-  reportSkipped(`${homeDir}: files in ${installed} are missing or not this kit's: ${wrong.sort().join(", ")}. Run node setup.ts again to repair them.`);
+  const rest = wrong.length > SHOWN_PATHS ? ` and ${wrong.length - SHOWN_PATHS} more` : "";
+  reportSkipped(`Missing or not this kit's: ${wrong.slice(0, SHOWN_PATHS).join(", ")}${rest}. Run node setup.ts again to repair them.`);
+}
+
+function installScripts(sharedRoot: string): void {
+  installFolder(join(sharedRoot, SCRIPTS_DIR), SCRIPTS_STAGING_PREFIX, (staging) => {
+    for (const source of SCRIPTS_SOURCES) {
+      cpSync(join(REPO_DIR, source), join(staging, source), { recursive: true, dereference: true });
+    }
+  });
+  console.log(`  ${SCRIPTS_DIR}`);
 }
 
 function installSkills(skillsDir: string, referencesRoot?: string): void {
   const physicalSkillsDir = realpathSync.native(skillsDir);
-  for (const name of childDirectoryNames(join(REPO_DIR, "skills"))) {
+  const names = childDirectoryNames(join(REPO_DIR, "skills"));
+  for (const name of childDirectoryNames(skillsDir)) {
+    const path = join(skillsDir, name);
+    if (!names.includes(name) && isKitFolder(path)) dropKitFolder(path, SKILL_STAGING_PREFIX);
+  }
+  for (const name of names) {
     const target = join(skillsDir, name);
-    if (existsSync(target) || isSymlink(target)) {
+    if (isPresent(target) && !isKitFolder(target)) {
       console.log(`  skipped (not kit-managed): ${name}`);
       continue;
     }
-    const staging = join(skillsDir, `${SKILL_STAGING_PREFIX}${process.pid}-${name}`);
-    rmSync(staging, { recursive: true, force: true });
-    mkdirSync(staging);
-    touchMarker(join(staging, MARKER));
-
-    cpSync(join(REPO_DIR, "skills", name), staging, { recursive: true, verbatimSymlinks: true });
-    if (referencesRoot !== undefined) {
+    installFolder(target, SKILL_STAGING_PREFIX, (staging) => {
+      cpSync(join(REPO_DIR, "skills", name), staging, { recursive: true, verbatimSymlinks: true });
       const refLink = join(staging, "references");
-      if (isSymlink(refLink) && readlinkSync(refLink) === REPO_REFERENCES_TARGET) {
+      if (referencesRoot !== undefined && isSymlink(refLink) && readlinkSync(refLink) === REPO_REFERENCES_TARGET) {
         unlinkSync(refLink);
         symlinkSync(relative(join(physicalSkillsDir, name), referencesRoot), refLink);
       }
-    }
-    renameSync(staging, target);
+    });
     console.log(`  ${name}`);
   }
 }
 
-function installReferences(homeDir: string): void {
-  const references = join(homeDir, "references");
-  const refStaging = join(homeDir, `${REFERENCES_STAGING_PREFIX}${process.pid}`);
-  rmSync(refStaging, { recursive: true, force: true });
-  mkdirSync(refStaging);
-  touchMarker(join(refStaging, MARKER));
-  cpSync(join(REPO_DIR, "references"), refStaging, { recursive: true, dereference: true });
-
-  if (isFile(join(references, MARKER))) rmSync(references, { recursive: true, force: true });
-  renameSync(refStaging, references);
+function installReferences(sharedRoot: string): void {
+  installFolder(join(sharedRoot, "references"), REFERENCES_STAGING_PREFIX, (staging) => {
+    cpSync(join(REPO_DIR, "references"), staging, { recursive: true, dereference: true });
+  });
   console.log("  references");
 }
 
 function installCoreRules(homeDir: string): void {
-  touchMarker(join(homeDir, CORE_RULES_MARKER));
-  copyFileSync(join(REPO_DIR, "CORE_RULES.md"), join(homeDir, "CORE_RULES.md"));
+  installFile(join(homeDir, CORE_RULES_MARKER), Buffer.alloc(0));
+  installFile(join(homeDir, "CORE_RULES.md"), readFileSync(join(REPO_DIR, "CORE_RULES.md")));
   console.log("  CORE_RULES.md");
 }
 
@@ -427,15 +438,13 @@ function installRuleFile(homeDir: string, frontmatter = ""): void {
   const marker = join(rulesDir, CORE_RULES_MARKER);
   try {
     mkdirSync(rulesDir, { recursive: true });
-    if (isSymlink(target) || (existsSync(target) && !isFile(marker))) {
+    if (isPresent(target) && !isKitFile(target, marker)) {
       console.log(`  skipped (not kit-managed): rules/${RULE_FILE}`);
       reportSkipped(`Skipping the rule file: ${target} is not kit-managed. Move it aside and rerun.`);
       return;
     }
-    touchMarker(marker);
-    const source = join(REPO_DIR, "CORE_RULES.md");
-    if (frontmatter === "") copyFileSync(source, target);
-    else writeFileSync(target, Buffer.concat([Buffer.from(frontmatter, "utf8"), readFileSync(source)]));
+    installFile(marker, Buffer.alloc(0));
+    installFile(target, Buffer.concat([Buffer.from(frontmatter, "utf8"), readFileSync(join(REPO_DIR, "CORE_RULES.md"))]));
   } catch (error) {
     reportSkipped(`Skipping the rule file: ${target} could not be installed (${String(error)}). Fix the path and rerun.`);
     return;
@@ -740,44 +749,43 @@ function installAgents(homeDir: string): void {
   if (spec === undefined) return;
   const agentsDir = join(homeDir, "agents");
   mkdirSync(agentsDir, { recursive: true });
-  const markerNames = readdirSync(agentsDir)
-    .filter((name) => name.startsWith(AGENT_MARKER_PREFIX) && isFile(join(agentsDir, name)))
+  const sourceNames = readdirSync(spec.dir)
+    .filter((name) => !name.startsWith(".") && name.endsWith(`.${spec.extension}`) && isFile(join(spec.dir, name)))
     .sort();
-  for (const markerName of markerNames) {
-    const installed = `${markerName.slice(AGENT_MARKER_PREFIX.length)}.${spec.extension}`;
-    rmSync(join(agentsDir, installed), { force: true });
+  for (const markerName of readdirSync(agentsDir).filter((name) => name.startsWith(AGENT_MARKER_PREFIX))) {
+    const definition = `${markerName.slice(AGENT_MARKER_PREFIX.length)}.${spec.extension}`;
+    if (sourceNames.includes(definition) || !isKitFile(join(agentsDir, definition), join(agentsDir, markerName))) continue;
+    rmSync(join(agentsDir, definition), { force: true });
     rmSync(join(agentsDir, markerName), { force: true });
   }
-  const sourceNames = readdirSync(spec.dir)
-    .filter((name) => !name.startsWith(".") && name.endsWith(`.${spec.extension}`))
-    .sort();
   for (const sourceName of sourceNames) {
-    const source = join(spec.dir, sourceName);
-    if (!isFile(source)) continue;
     const name = basename(sourceName, `.${spec.extension}`);
     const target = join(agentsDir, sourceName);
-    if (existsSync(target) || isSymlink(target)) {
+    const marker = join(agentsDir, `${AGENT_MARKER_PREFIX}${name}`);
+    if (isPresent(target) && !isKitFile(target, marker)) {
       console.log(`  skipped (not kit-managed): agents/${name}`);
       continue;
     }
-    touchMarker(join(agentsDir, `${AGENT_MARKER_PREFIX}${name}`));
-    copyFileSync(source, target);
+    installFile(marker, Buffer.alloc(0));
+    installFile(target, readFileSync(join(spec.dir, sourceName)));
     console.log(`  agents/${name}`);
   }
 }
 
-function installHome(homeDir: string): boolean {
+function installHome(homeDir: string): void {
   const sharedRoot = sharedRootFor(homeDir);
-  if (refuseConflicts(homeDir, sharedRoot)) return false;
+  if (refuseConflicts(homeDir, sharedRoot)) return;
   const skillsDir = join(homeDir, "skills");
-  if (!reclaimSkillsLink(homeDir, skillsDir)) return false;
+  if (!reclaimSkillsLink(homeDir, skillsDir)) return;
   mkdirSync(skillsDir, { recursive: true });
   if (sharedRoot !== homeDir) mkdirSync(sharedRoot, { recursive: true });
 
   console.log(`Installing into ${homeDir}:`);
 
+  sweepStaging(sharedRoot, SCRIPTS_STAGING_PREFIX);
+  sweepStaging(sharedRoot, REFERENCES_STAGING_PREFIX);
+  sweepStaging(skillsDir, SKILL_STAGING_PREFIX);
   installScripts(sharedRoot);
-  sweepStaging(sharedRoot, skillsDir);
   installSkills(skillsDir, homeDir === ANTIGRAVITY_HOME ? join(realpathSync.native(sharedRoot), "references") : undefined);
   installReferences(sharedRoot);
   installCoreRules(sharedRoot);
@@ -793,7 +801,6 @@ function installHome(homeDir: string): boolean {
     if (codexHooks) printCodexHookNotices(homeDir, codexHooks);
   }
   if (homeDir === ANTIGRAVITY_HOME) installRuleFile(homeDir, ANTIGRAVITY_RULE_FRONTMATTER);
-  return true;
 }
 
 function isDirectRun(): boolean {
@@ -810,7 +817,14 @@ if (isDirectRun() && process.argv.length > 2) {
   console.error("usage: node setup.ts");
   process.exitCode = 2;
 } else if (isDirectRun()) {
-  HOMES.filter(installHome).forEach(checkScripts);
+  for (const homeDir of HOMES) {
+    try {
+      installHome(homeDir);
+    } catch (error) {
+      reportSkipped(`Stopped installing into ${homeDir}: ${String(error)}. Fix the path and rerun.`);
+    }
+  }
+  checkInstalled();
   if (skippedItems) {
     console.error("Done, but skipped homes or files were left uninstalled (see above).");
     process.exitCode = 1;

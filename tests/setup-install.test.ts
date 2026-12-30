@@ -1,8 +1,9 @@
 import "./fixtures/compile-cache.ts";
 import { CLAUDE_EVENTS, CLAUDE_START, CODEX_EVENTS, legacyWatchdog } from "./fixtures/watchdog/hooks.ts";
-import { createLimiter, exec } from "./fixtures/process.ts";
+import { createLimiter, deadPid, exec } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
@@ -642,9 +643,9 @@ async function spawnCollect(
   return { status: run.status, stdout: run.stdout.toString("utf8"), stdoutBuffer: run.stdout, stderr, diagnostic: stderr !== "" ? stderr : (run.error?.message ?? ""), error: run.error };
 }
 
-async function spawnSetup(isolatedHome: string, args: readonly string[] = []): Promise<SetupRun & { readonly stdout: string }> {
+async function spawnSetup(isolatedHome: string, args: readonly string[] = [], nodeArgs: readonly string[] = []): Promise<SetupRun & { readonly stdout: string }> {
   assertIsolatedHome(isolatedHome);
-  const run = await spawnCollect(process.execPath, [SETUP, ...args], {
+  const run = await spawnCollect(process.execPath, [...nodeArgs, SETUP, ...args], {
     env: { ...process.env, HOME: isolatedHome },
   });
   const stderr = run.diagnostic;
@@ -822,6 +823,24 @@ async function unreadableSummaryProblems(scenario: Scenario, entry: HookEntry | 
   return results.flat();
 }
 
+async function driftAroundUserReferences(scenario: Scenario): Promise<Readonly<Record<string, readonly string[]>>> {
+  await runSetup(scenario.home);
+  const references = join(scenario.claude, "references");
+  rmSync(join(references, MARKER));
+  appendFileSync(join(scenario.claude, SCRIPTS_DIR, "scripts", "corpus.ts"), "\n");
+  const reported = await settingsDriftProblems(scenario);
+  const refused = await spawnSetup(scenario.home);
+  const afterRefusal = await settingsDriftProblems(scenario);
+  renameSync(references, join(scenario.root, "moved"));
+  const cleared = await spawnSetup(scenario.home);
+  return {
+    reported,
+    afterRefusal,
+    statuses: [String(refused.status), String(cleared.status)],
+    afterMove: await settingsDriftProblems(scenario),
+  };
+}
+
 async function settingsDriftProblems(scenario: Scenario): Promise<string[]> {
   assertIsolatedHome(scenario.home);
   const run = await spawnCollect(process.execPath, [HEALTH_CHECK, "--installs", REPO_DIR, scenario.claude, scenario.codex], {
@@ -972,6 +991,50 @@ function ageScripts(sharedRoot: string): void {
   writeFileSync(join(folder, "agents", "retired.md"), "retired role\n");
   mkdirSync(join(folder, "retired"));
   writeFileSync(join(folder, "retired", "retired.ts"), "retired script\n");
+}
+
+const agentExtension = (scenario: Scenario, home: string): string => (home === scenario.codex ? "toml" : "md");
+
+function ageInstall(scenario: Scenario): void {
+  for (const root of sharedRoots(scenario)) {
+    ageScripts(root);
+    appendFileSync(join(root, "references", "workflow", "executor-contract.md"), "\n");
+    mkdirSync(join(root, "references", "retired"));
+    writeFileSync(join(root, "references", "retired", "retired.md"), "retired reference\n");
+  }
+  for (const home of hostHomes(scenario)) {
+    const extension = agentExtension(scenario, home);
+    appendFileSync(join(home, "skills", "translate", "SKILL.md"), "\n");
+    writeFileSync(join(home, "skills", "translate", MARKER), "a marker with text\n");
+    writeUserFile(join(home, "skills", RETIRED_SKILL, "nested", "retired.md"));
+    writeFileSync(join(home, "skills", RETIRED_SKILL, MARKER), "");
+    appendFileSync(join(home, "agents", `executor.${extension}`), "\n");
+    writeFileSync(join(home, "agents", `retired.${extension}`), "retired agent\n");
+    writeFileSync(join(home, "agents", `${AGENT_MARKER_PREFIX}retired`), "");
+  }
+}
+
+function kitAgentFiles(scenario: Scenario, home: string): string[] {
+  const extension = agentExtension(scenario, home);
+  return agentSources(extension, home === scenario.antigravity ? ANTIGRAVITY_AGENTS_DIR : AGENTS_DIR)
+    .flatMap((name) => [`${AGENT_MARKER_PREFIX}${basename(name, `.${extension}`)}`, name])
+    .sort();
+}
+
+function freshInstallProblems(scenario: Scenario): string[] {
+  return [
+    ...allSharedPayloadProblems(scenario),
+    ...agentProblems(scenario.claude, "md"),
+    ...agentProblems(scenario.codex, "toml"),
+    ...agentProblems(scenario.antigravity, "md", ANTIGRAVITY_AGENTS_DIR),
+    ...hostHomes(scenario).flatMap((home) => [
+      ...unchangedListProblems(join(home, "skills"), skillNames()),
+      ...unchangedListProblems(join(home, "agents"), kitAgentFiles(scenario, home)),
+    ]),
+    ...sharedRoots(scenario).flatMap((root) =>
+      readdirSync(root).filter((name) => name.startsWith(REFERENCES_STAGING_PREFIX)).map((name) => `left a staging folder: ${join(root, name)}`),
+    ),
+  ];
 }
 
 function treeSnapshot(root: string): string[] {
@@ -1141,8 +1204,209 @@ async function observeCaseRenames(scenario: Scenario): Promise<string[]> {
     renameSync(join(folder, "scripts", "corpus.ts"), join(folder, "scripts", "Corpus.ts"));
     renameSync(join(folder, "agents"), join(folder, "Agents"));
   }
+  for (const home of hostHomes(scenario)) {
+    const extension = agentExtension(scenario, home);
+    renameSync(join(home, "skills", "translate"), join(home, "skills", "Translate"));
+    renameSync(join(home, "agents", `executor.${extension}`), join(home, "agents", `Executor.${extension}`));
+    renameSync(join(home, "agents", `${AGENT_MARKER_PREFIX}executor`), join(home, "agents", `${AGENT_MARKER_PREFIX}Executor`));
+  }
   await runSetup(scenario.home);
-  return sharedRoots(scenario).flatMap(scriptsFolderProblems);
+  return freshInstallProblems(scenario);
+}
+
+const USER_TEXT = "user-owned text\n";
+
+function itemSnapshot(path: string): readonly string[] {
+  const kind = pathKind(path);
+  if (kind === "symlink") return [`-> ${readlinkSync(path)}`];
+  if (kind === "file") return [readFileSync(path, "utf8")];
+  return kind === "directory" ? ["folder", ...treeSnapshot(path)] : [kind];
+}
+
+type UserItems = ReadonlyMap<string, readonly string[]>;
+
+const userItems = (paths: readonly string[]): UserItems => new Map(paths.map((path) => [path, itemSnapshot(path)]));
+
+function changedItemProblems(items: UserItems): string[] {
+  return [...items].flatMap(([path, before]) => {
+    const now = itemSnapshot(path);
+    return isDeepStrictEqual(now, before) ? [] : [`${path} was ${JSON.stringify(before)} and is ${JSON.stringify(now)}`];
+  });
+}
+
+function writeUserFile(path: string): string {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, USER_TEXT);
+  return path;
+}
+
+function writeLinkedMarker(scenario: Scenario, marker: string): string {
+  const target = writeUserFile(join(scenario.root, "user", `marker-${randomUUID()}`));
+  rmSync(marker, { force: true });
+  mkdirSync(dirname(marker), { recursive: true });
+  symlinkSync(target, marker);
+  return target;
+}
+
+function writeUserFolder(path: string): string {
+  rmSync(path, { recursive: true, force: true });
+  writeUserFile(join(path, "user.txt"));
+  return path;
+}
+
+interface LookalikeRun extends SetupRun {
+  readonly problems: Readonly<Record<string, readonly string[]>>;
+}
+
+async function observeLookalikes(scenario: Scenario): Promise<LookalikeRun> {
+  await runSetup(scenario.home);
+  const linkedMarkerFolders = [
+    join(scenario.claude, "skills", "translate"),
+    join(scenario.codex, "skills", "mine"),
+    join(scenario.antigravity, "references"),
+  ].map(writeUserFolder);
+  const linkedMarkerFiles = [
+    [join(scenario.claude, "agents", "executor.md"), `${AGENT_MARKER_PREFIX}executor`],
+    [join(scenario.codex, "agents", "mine.toml"), `${AGENT_MARKER_PREFIX}mine`],
+    [claudeRuleFile(scenario), CORE_RULES_MARKER],
+    [join(scenario.antigravity, "CORE_RULES.md"), CORE_RULES_MARKER],
+  ];
+  const linkedMarkers = [
+    ...linkedMarkerFolders.map((folder) => join(folder, MARKER)),
+    ...linkedMarkerFiles.map(([path, marker]) => join(dirname(writeUserFile(path)), marker)),
+  ];
+  const linkedMarkerTargets = linkedMarkers.map((marker) => writeLinkedMarker(scenario, marker));
+
+  const linkedAgent = join(scenario.codex, "agents", "tester.toml");
+  rmSync(linkedAgent);
+  symlinkSync(writeUserFile(join(scenario.root, "user", "tester.toml")), linkedAgent);
+  const loop = join(scenario.codex, "skills", "loop");
+  symlinkSync(loop, loop);
+
+  const stagingNamed = [
+    join(scenario.claude, "skills", `${SKILL_STAGING_PREFIX}user`),
+    join(scenario.codex, `${REFERENCES_STAGING_PREFIX}user`),
+    join(scenario.antigravity, `${REFERENCES_STAGING_PREFIX}user`),
+  ].map(writeUserFolder);
+  writeLinkedMarker(scenario, join(stagingNamed[1], MARKER));
+  const emptyStagingNamed = join(scenario.claude, `${SCRIPTS_STAGING_PREFIX}user`);
+  mkdirSync(emptyStagingNamed);
+
+  const secondNames = [join(scenario.antigravityShared, "CORE_RULES.md"), antigravityRuleFile(scenario)].map((path, index) => {
+    writeFileSync(path, USER_TEXT);
+    const other = join(scenario.root, "user", `second-name-${index}`);
+    linkSync(path, other);
+    return other;
+  });
+
+  const stopped = await deadPid();
+  const stagingRoots: readonly (readonly [string, string])[] = [
+    ...hostHomes(scenario).map((home) => [join(home, "skills"), SKILL_STAGING_PREFIX] as const),
+    ...[...sharedRoots(scenario), scenario.antigravity].map((root) => [root, REFERENCES_STAGING_PREFIX] as const),
+    ...sharedRoots(scenario).map((root) => [root, SCRIPTS_STAGING_PREFIX] as const),
+  ];
+  const leftovers = stagingRoots.flatMap(([dir, prefix]) => {
+    const marked = [`${stopped}-translate`, `${stopped}`, `${stopped}.${randomUUID()}`].map((name) => join(dir, prefix + name));
+    for (const path of marked) {
+      writeUserFile(join(path, "nested", "kit.txt"));
+      writeFileSync(join(path, MARKER), "");
+    }
+    const empty = join(dir, `${prefix}${stopped}.${randomUUID()}`);
+    mkdirSync(empty);
+    return [...marked, empty];
+  });
+
+  const groups: Readonly<Record<string, UserItems>> = {
+    linkedMarker: userItems([
+      ...linkedMarkerFolders, ...linkedMarkerFiles.map(([path]) => path), ...linkedMarkers, ...linkedMarkerTargets,
+      linkedAgent, join(scenario.root, "user", "tester.toml"), loop,
+    ]),
+    stagingName: userItems([...stagingNamed, emptyStagingNamed]),
+    secondName: userItems(secondNames),
+  };
+  const run = await spawnSetup(scenario.home);
+  return {
+    ...run,
+    problems: {
+      ...Object.fromEntries(Object.entries(groups).map(([name, items]) => [name, changedItemProblems(items)])),
+      leftovers: leftovers.flatMap(absenceProblems),
+      installed: [
+        ...sharedRoots(scenario).flatMap(sharedRootPayloadProblems).filter((problem) => !problem.endsWith(emptyStagingNamed)),
+        ...ruleFileProblems(scenario.antigravity, ANTIGRAVITY_RULE_FRONTMATTER),
+      ],
+    },
+  };
+}
+
+interface RefusedLookalikes extends SetupRun {
+  readonly references: string;
+  readonly coreRules: string;
+  readonly ruleFile: string;
+  readonly problems: readonly string[];
+}
+
+async function observeRefusedLookalikes(scenario: Scenario): Promise<RefusedLookalikes> {
+  const references = writeUserFolder(join(scenario.claude, "references"));
+  const coreRules = writeUserFile(join(scenario.codex, "CORE_RULES.md"));
+  const ruleFile = writeUserFile(antigravityRuleFile(scenario));
+  const targets = [
+    join(references, MARKER), join(scenario.codex, CORE_RULES_MARKER), join(dirname(ruleFile), CORE_RULES_MARKER),
+  ].map((marker) => writeLinkedMarker(scenario, marker));
+  const items = userItems([scenario.claude, scenario.codex, ruleFile, ...targets]);
+  const run = await spawnSetup(scenario.home);
+  return { ...run, references, coreRules, ruleFile, problems: changedItemProblems(items) };
+}
+
+const OCCUPY_NAMES = `data:text/javascript,${encodeURIComponent(
+  'import { writeFileSync } from "node:fs"; for (const path of JSON.parse(process.env.OCCUPIED_NAMES)) writeFileSync(path + process.pid + (path.includes("staging.") && path.includes("skills") ? "-translate" : ""), process.env.OCCUPIED_TEXT);',
+)}`;
+
+interface OccupiedNames extends SetupRun {
+  readonly occupied: readonly string[];
+  readonly dangling: readonly string[];
+  readonly installed: readonly string[];
+}
+
+async function observeOccupiedNames(scenario: Scenario): Promise<OccupiedNames> {
+  assertIsolatedHome(scenario.home);
+  const names = [
+    join(scenario.claude, "skills", SKILL_STAGING_PREFIX),
+    join(scenario.codex, REFERENCES_STAGING_PREFIX),
+    join(scenario.claude, ".settings.json.agents-kit-tmp."),
+  ];
+  for (const name of names) mkdirSync(dirname(name), { recursive: true });
+  const markers = [
+    join(scenario.codex, CORE_RULES_MARKER),
+    join(scenario.claude, "rules", CORE_RULES_MARKER),
+    join(scenario.antigravity, "agents", `${AGENT_MARKER_PREFIX}executor`),
+  ];
+  const targets = markers.map((marker, index) => {
+    const target = join(scenario.root, `missing-${index}`);
+    mkdirSync(dirname(marker), { recursive: true });
+    symlinkSync(target, marker);
+    return target;
+  });
+  const run = await spawnCollect(process.execPath, [`--import=${OCCUPY_NAMES}`, SETUP], {
+    env: { ...process.env, HOME: scenario.home, OCCUPIED_NAMES: JSON.stringify(names), OCCUPIED_TEXT: USER_TEXT },
+  });
+  const kept = names.flatMap((name) =>
+    readdirSync(dirname(name)).filter((entry) => join(dirname(name), entry).startsWith(name)).map((entry) => join(dirname(name), entry)),
+  );
+  return {
+    status: run.status,
+    stderr: run.diagnostic,
+    log: `${run.stdout}\n${run.diagnostic}`,
+    occupied: [
+      ...(kept.length === names.length ? [] : [`of ${names.join(", ")} only ${JSON.stringify(kept)} are left`]),
+      ...kept.flatMap((path) => contentProblems(path, USER_TEXT)),
+    ],
+    dangling: targets.flatMap(absenceProblems),
+    installed: [
+      ...allSharedPayloadProblems(scenario),
+      ...ruleFileProblems(scenario.claude),
+      ...agentProblems(scenario.antigravity, "md", ANTIGRAVITY_AGENTS_DIR),
+    ],
+  };
 }
 
 interface UnreadableFolder extends SetupRun {
@@ -1170,6 +1434,23 @@ async function observeUnreadableFolder(scenario: Scenario, name: string): Promis
   };
 }
 
+async function observeUnreadableReferencesLink(scenario: Scenario): Promise<string[]> {
+  await runSetup(scenario.home);
+  const userFolder = writeUserFolder(join(scenario.root, "user"));
+  const links = hostHomes(scenario).map((home) => join(home, "skills", "implement", "references"));
+  for (const link of links) {
+    rmSync(link);
+    symlinkSync(userFolder, link);
+  }
+  chmodSync(userFolder, 0o000);
+  const run = await spawnSetup(scenario.home).finally(() => chmodSync(userFolder, 0o700));
+  return [
+    ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.log}`]),
+    ...freshInstallProblems(scenario),
+    ...contentProblems(join(userFolder, "user.txt"), USER_TEXT),
+  ];
+}
+
 interface SetupChange {
   readonly name: string;
   readonly paths: readonly string[];
@@ -1177,11 +1458,21 @@ interface SetupChange {
 }
 
 function requiredFiles(scenario: Scenario): string[] {
-  return sharedRoots(scenario).flatMap((root) =>
-    SCRIPTS_SOURCES.flatMap((source) =>
-      readdirSync(join(REPO_DIR, source)).filter((name) => !name.startsWith(".")).map((name) => join(root, SCRIPTS_DIR, source, name)),
-    ),
-  );
+  const references = entryList(join(REPO_DIR, "references")).filter((name) => pathKind(join(REPO_DIR, "references", name)) === "file");
+  return [
+    ...sharedRoots(scenario).flatMap((root) => [
+      ...SCRIPTS_SOURCES.flatMap((source) =>
+        readdirSync(join(REPO_DIR, source)).filter((name) => !name.startsWith(".")).map((name) => join(root, SCRIPTS_DIR, source, name)),
+      ),
+      ...[MARKER, ...references].map((name) => join(root, "references", name)),
+      join(root, "CORE_RULES.md"),
+      join(root, CORE_RULES_MARKER),
+    ]),
+    ...hostHomes(scenario).flatMap((home) => [
+      ...skillNames().flatMap((name) => [MARKER, "SKILL.md"].map((file) => join(home, "skills", name, file))),
+      ...kitAgentFiles(scenario, home).map((name) => join(home, "agents", name)),
+    ]),
+  ];
 }
 
 interface SetupEvents {
@@ -1229,14 +1520,14 @@ function referenceRerun(): Promise<WatchedRerun> {
     const scenario = scenarioPaths("scripts-reference-rerun");
     mkdirSync(scenario.home, { recursive: true });
     await runSetup(scenario.home);
-    sharedRoots(scenario).forEach(ageScripts);
+    ageInstall(scenario);
     const { run, changes } = await watchedSetup(scenario);
     return frozen({
       changes,
       problems: [
         ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.diagnostic}`]),
         ...missingProblems(changes),
-        ...sharedRoots(scenario).flatMap(scriptsFolderProblems),
+        ...freshInstallProblems(scenario),
       ],
     });
   })();
@@ -1245,12 +1536,24 @@ function referenceRerun(): Promise<WatchedRerun> {
 
 const isStagingChange = ({ paths }: SetupChange): boolean => basename(paths[0]).startsWith(SCRIPTS_STAGING_PREFIX);
 const isRename = ({ name }: SetupChange): boolean => name === "renameSync";
+const isIn = (prefix: string) => ({ paths }: SetupChange): boolean => paths[0].split(sep).some((part) => part.startsWith(prefix));
+
+function middleRename(changes: readonly SetupChange[], prefix: string): number {
+  const renames = changes.flatMap((change, index) => (isRename(change) && isIn(prefix)(change) ? [index] : []));
+  return renames[Math.floor(renames.length / 6)] ?? -1;
+}
+
 const KILL_STAGES = {
   "the staging folder is made": (changes) => changes.findIndex(isStagingChange),
+  "the staging marker is written": (changes) => changes.findIndex(({ paths }) => basename(paths[0]) === MARKER),
   "the first part is staged": (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && basename(dirname(paths[1])).startsWith(SCRIPTS_STAGING_PREFIX)),
   "half the files are replaced": (changes) => Math.floor((changes.findIndex(isRename) + changes.findIndex(isStagingRemoval)) / 2),
-  "one retired file is deleted": (changes) => changes.findIndex((change, index) => change.name === "rmSync" && isRename(changes[index - 1])),
-  "the staging marker is deleted": (changes) => changes.findIndex(isStagingRemoval) - 1,
+  "one retired file is deleted": (changes) => changes.findIndex((change, index) => change.name === "rmSync" && isStagingRemoval(changes[index - 1])),
+  "the staging marker is moved": (changes) => changes.findIndex(isStagingRemoval) - 1,
+  "a dropped skill lost its marker": (changes) =>
+    changes.findIndex((change) => change.name === "rmSync" && basename(change.paths[0]) === MARKER && isIn(SKILL_STAGING_PREFIX)(change)),
+  "half the skills of a home are replaced": (changes) => middleRename(changes, SKILL_STAGING_PREFIX),
+  "half the references of a home are replaced": (changes) => middleRename(changes, REFERENCES_STAGING_PREFIX),
 } satisfies Record<string, (changes: readonly SetupChange[]) => number>;
 
 function isStagingRemoval(change: SetupChange): boolean {
@@ -1261,7 +1564,7 @@ async function observeInterruptedRerun(scenario: Scenario, stage: keyof typeof K
   const { changes: rehearsal } = await referenceRerun();
   const index = KILL_STAGES[stage](rehearsal);
   await runSetup(scenario.home);
-  sharedRoots(scenario).forEach(ageScripts);
+  ageInstall(scenario);
   const { run, changes } = await watchedSetup(scenario, { killAfter: index + 1 });
   const wasKilled = run.status === null && changes.length === index + 1 && changes[index].name === rehearsal[index].name;
   const problems = [
@@ -1270,20 +1573,21 @@ async function observeInterruptedRerun(scenario: Scenario, stage: keyof typeof K
     ...(await taskStateProblems(scenario, scenario.claude, writeTask(scenario))),
   ];
   await runSetup(scenario.home);
-  return [...problems, ...sharedRoots(scenario).flatMap(scriptsFolderProblems)];
+  return [...problems, ...freshInstallProblems(scenario)];
 }
 
 const OVERLAP_STAGES = {
   scripts: KILL_STAGES["the first part is staged"],
   references: (changes) => changes.findIndex(({ paths }) => basename(dirname(paths[0])).startsWith(REFERENCES_STAGING_PREFIX)),
-  skills: (changes) => changes.findIndex((change) => isRename(change) && basename(change.paths[0]).startsWith(SKILL_STAGING_PREFIX)),
+  skills: (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && basename(paths[1]).startsWith(SKILL_STAGING_PREFIX)),
+  "second home": (changes) => changes.findIndex(({ name, paths }) => name === "cpSync" && paths[1].includes(`${sep}.codex${sep}`)),
 } satisfies Record<string, (changes: readonly SetupChange[]) => number>;
 
 async function overlappedRerun(scenario: Scenario, staged: keyof typeof OVERLAP_STAGES, overlapWith = SETUP) {
   const stage = OVERLAP_STAGES[staged];
   const { changes: rehearsal } = await referenceRerun();
   await runSetup(scenario.home);
-  sharedRoots(scenario).forEach(ageScripts);
+  ageInstall(scenario);
   const { run, changes } = await watchedSetup(scenario, { overlapAfter: stage(rehearsal) + 1, overlapWith });
   const overlapped = changes.findIndex(({ name }) => name === "overlap") === stage(changes) + 1;
   return { run, changes, problems: overlapped ? [] : [`no second setup ran while the first staged its ${staged}`] };
@@ -1295,7 +1599,7 @@ async function observeOverlappingReruns(scenario: Scenario, staged: keyof typeof
     ...problems,
     ...(run.status === 0 ? [] : [`setup.ts exited ${run.status}: ${run.diagnostic}`]),
     ...missingProblems(changes),
-    ...sharedRoots(scenario).flatMap((root) => [...scriptsFolderProblems(root), ...markerProblems(join(root, "references", MARKER))]),
+    ...freshInstallProblems(scenario),
   ];
 }
 
@@ -1304,13 +1608,27 @@ async function observeOverlapByAnotherVersion(scenario: Scenario): Promise<unkno
   rmSync(join(other, "scripts", "queue-report.ts"));
   appendFileSync(join(other, "scripts", "task-state.ts"), "\n");
   writeFileSync(join(other, "scripts", "retired.ts"), "retired script\n");
-  const { run, problems } = await overlappedRerun(scenario, "skills", join(other, "setup.ts"));
+  for (const path of ["agents/executor.md", "skills/commit/SKILL.md"]) appendFileSync(join(other, path), "\n");
+  const { run, problems } = await overlappedRerun(scenario, "second home", join(other, "setup.ts"));
   await runSetup(scenario.home);
   return {
-    problems: [...problems, ...sharedRoots(scenario).flatMap(scriptsFolderProblems)],
+    problems: [...problems, ...freshInstallProblems(scenario)],
     status: run.status,
     stderr: run.diagnostic.trim().split("\n"),
     isDone: run.stdout.includes("Done."),
+  };
+}
+
+async function observeSkillsFile(scenario: Scenario): Promise<RefusedRun> {
+  const path = writeUserFile(join(scenario.claude, "skills"));
+  const run = await spawnSetup(scenario.home);
+  return {
+    ...run,
+    problems: [
+      ...contentProblems(path, USER_TEXT),
+      ...sharedPayloadProblems(scenario.codex),
+      ...sharedPayloadProblems(scenario.antigravity, scenario.antigravityShared, antigravitySkillLinkRewrite),
+    ],
   };
 }
 
@@ -2475,15 +2793,77 @@ describe("an installed scripts folder holding links and entries of the wrong kin
   });
 });
 
-describe("an installed scripts folder whose names differ from the checkout only in letter case", () => {
+describe("an install whose names differ from the checkout only in letter case", () => {
   const scenario = useScenario("scripts-case-renames");
   let problems: readonly string[];
   before(async () => {
     problems = frozen(await observeCaseRenames(scenario));
   });
 
-  test("a rerun installs the renamed script and folder", () => {
+  test("a rerun installs the renamed script, folder, skill and agent", () => {
     assertNoProblems(problems, "deleting an old spelling must not delete the file that replaced it");
+  });
+});
+
+describe("items of the user's that look like the kit's, in installed homes", () => {
+  const scenario = useScenario("lookalikes");
+  let run: LookalikeRun;
+  before(async () => {
+    run = frozen(await observeLookalikes(scenario));
+  });
+
+  test("a linked marker claims no skill, agent, rule file or old Antigravity file, and linked items stay", () => {
+    assertNoProblems(run.problems.linkedMarker, "a link must not make an item the kit's");
+    for (const skipped of ["translate", "agents/executor", "agents/tester"]) {
+      assert.strictEqual(countExactLines(run.log, `  skipped (not kit-managed): ${skipped}`), 1, run.log);
+    }
+    assertRefusal(run, `${RULE_SKIP}${claudeRuleFile(scenario)} is not kit-managed`, "a linked marker stands beside the rule file");
+  });
+
+  test("folders that only have the prefix of a staging folder stay, the empty one too", () => {
+    assertNoProblems(run.problems.stagingName, "a name alone must not make a folder the kit's");
+  });
+
+  test("a user's second name of CORE_RULES.md or of the rule file keeps its text", () => {
+    assertNoProblems(run.problems.secondName, "setup must put a new file in place instead of writing into the old one");
+  });
+
+  test("the staging folders of stopped setups are gone, and the kit is installed beside the user's items", () => {
+    assertNoProblems(run.problems.leftovers, "a stopped setup's staging folder must not stay for good");
+    assertNoProblems(run.problems.installed, "the user's items must not keep the kit from installing");
+  });
+});
+
+describe("linked markers beside the user's references, CORE_RULES.md and Antigravity rule file", () => {
+  const scenario = useScenario("refused-lookalikes");
+  let run: RefusedLookalikes;
+  before(async () => {
+    run = frozen(await observeRefusedLookalikes(scenario));
+  });
+
+  test("setup names each item, asks to move it aside and changes none", () => {
+    assertNoProblems(run.problems, "a marker that is a link must not make an item the kit's");
+    assertRefusal(run, `Skipping ${scenario.claude}: user-owned references/ found`, "references/ is the user's");
+    assertRefusal(run, `Skipping ${scenario.codex}: user-owned CORE_RULES.md found`, "CORE_RULES.md is the user's");
+    assertRefusal(run, `${RULE_SKIP}${run.ruleFile} is not kit-managed. Move it aside and rerun.`, "the rule file is the user's");
+  });
+});
+
+describe("files of the user's at setup's temporary names, and dangling links at its marker names", () => {
+  const scenario = useScenario("occupied-names");
+  let run: OccupiedNames;
+  before(async () => {
+    run = frozen(await observeOccupiedNames(scenario));
+  });
+
+  test("the files stay", () => {
+    assertNoProblems(run.occupied, "setup must delete nothing to make room for a temporary file or folder");
+  });
+
+  test("no file appears where the links point, and every home installs", () => {
+    assertNoProblems(run.dangling, "setup must not write a marker through a link");
+    assert.strictEqual(run.status, 0, run.log);
+    assertNoProblems(run.installed, "a link at a marker name must not stop the install");
   });
 });
 
@@ -2508,14 +2888,22 @@ describe("an unreadable folder of the user's in one home", { skip: process.getui
   });
 });
 
-describe("a rerun over older scripts", () => {
+describe("an installed skill whose references link leads to an unreadable folder", { skip: process.getuid?.() === 0 && "root reads a folder whose bits deny it" }, () => {
+  const scenario = useScenario("unreadable-references-link");
+
+  test("a rerun installs the skill and leaves the folder alone", async () => {
+    assertNoProblems(await observeUnreadableReferencesLink(scenario), "setup must replace the link without following it");
+  });
+});
+
+describe("a rerun over an older install", () => {
   let rerun: WatchedRerun;
   before(async () => {
     rerun = await referenceRerun();
   });
 
-  test("every script, role file and hook exists after each file change", () => {
-    assertNoProblems(rerun.problems, "a call during a rerun must find the old or the new file");
+  test("every script, skill, agent and reference that both versions have exists after each file change", () => {
+    assertNoProblems(rerun.problems, "a session during a rerun must find the old or the new file");
   });
 });
 
@@ -2527,13 +2915,13 @@ for (const [index, stage] of (Object.keys(KILL_STAGES) as (keyof typeof KILL_STA
       problems = frozen(await observeInterruptedRerun(scenario, stage));
     });
 
-    test(`a rerun killed once ${stage} leaves working scripts, and the next run repairs the folder`, () => {
-      assertNoProblems(problems, "an interrupted rerun must lose no script and leave nothing behind for good");
+    test(`a rerun killed once ${stage} loses nothing, and the next run completes the update`, () => {
+      assertNoProblems(problems, "an interrupted rerun must lose no file and leave nothing behind for good");
     });
   });
 }
 
-for (const staged of ["scripts", "references"] as const) {
+for (const staged of ["scripts", "references", "skills"] as const) {
   describe(`a rerun that starts while another stages its ${staged}`, () => {
     const scenario = useScenario(`overlapping-reruns-${staged}`);
     let problems: readonly string[];
@@ -2554,17 +2942,33 @@ describe("a rerun overlapped by a setup from another kit version", () => {
     outcome = frozen(await observeOverlapByAnotherVersion(scenario));
   });
 
-  test("it fails, naming the home and each wrong script, and the next run repairs them", () => {
-    const wrong = ["queue-report.ts", "retired.ts", "task-state.ts"].map((name) => join("scripts", name)).join(", ");
+  test("it fails, naming five wrong paths and counting the sixth, and the next run repairs them", () => {
+    const wrong = [
+      ...["agents/executor.md", "scripts/queue-report.ts", "scripts/retired.ts", "scripts/task-state.ts"].map((name) => join(SCRIPTS_DIR, name)),
+      "agents/executor.md",
+    ].map((name) => join(scenario.claude, name)).join(", ");
     assert.deepStrictEqual(outcome, {
       problems: [],
       status: 1,
       stderr: [
-        `${scenario.claude}: files in ${join(scenario.claude, SCRIPTS_DIR)} are missing or not this kit's: ${wrong}. Run node setup.ts again to repair them.`,
+        `Missing or not this kit's: ${wrong} and 1 more. Run node setup.ts again to repair them.`,
         "Done, but skipped homes or files were left uninstalled (see above).",
       ],
       isDone: false,
     });
+  });
+});
+
+describe("a user's file where one home's skills folder belongs", () => {
+  const scenario = useScenario("skills-file");
+  let refused: RefusedRun;
+  before(async () => {
+    refused = frozen(await observeSkillsFile(scenario));
+  });
+
+  test("setup names the home and the error, installs the other homes and exits 1", () => {
+    assertRefusal(refused, `Stopped installing into ${scenario.claude}: Error: EEXIST: file already exists, mkdir '${join(scenario.claude, "skills")}'`, "a file stands where skills/ belongs");
+    assertNoProblems(refused.problems, "an error in one home must not stop the others");
   });
 });
 
@@ -2687,6 +3091,20 @@ describe("a home holding user-owned shared roots", () => {
       assert.ok(conflict.log.includes(`Skipping ${home}`), `the refusal must name ${home}:\n${conflict.log}`);
     }
     assertNoProblems(conflict.problems, "a refused install must leave both native homes exactly as it found them");
+  });
+});
+
+describe("the drift report on a home with the user's references/ and a changed script", () => {
+  const scenario = useScenario("drift-around-user-references");
+
+  test("it names references/ first, and setup clears the script only once references/ is moved aside", async () => {
+    const drift = [
+      "health-check reports .claude/references: present but not kit-owned — skills using shared rules resolve into it; move it aside and rerun setup.ts",
+      `health-check reports ${join(".claude", SCRIPTS_DIR, "scripts", "corpus.ts")}: differs from kit source`,
+    ];
+    assert.deepStrictEqual(await driftAroundUserReferences(scenario), {
+      reported: drift, afterRefusal: drift, statuses: ["1", "0"], afterMove: [],
+    });
   });
 });
 

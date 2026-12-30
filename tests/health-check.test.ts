@@ -2778,6 +2778,52 @@ describe("the scripts folder of all three homes", () => {
     });
   }
 
+  const linkMarker = (marker: string) => {
+    renameSync(marker, `${marker}-user`);
+    symlinkSync(`${marker}-user`, marker);
+  };
+  const replaceWith = (path: string, write: (path: string) => void) => {
+    rmSync(path, { recursive: true });
+    write(path);
+  };
+  const sharedOwners: readonly [string, string, (root: string) => void][] = [
+    ["file", "references", (root) => replaceWith(join(root, "references"), (path) => writeFileSync(path, "mine\n"))],
+    ["link", "references", (root) => linkMarker(join(root, "references"))],
+    ["folder with a linked marker", "references", (root) => linkMarker(join(root, "references", MARKER))],
+    ["link", "CORE_RULES.md", (root) => linkMarker(join(root, "CORE_RULES.md"))],
+    ["file with a linked marker", "CORE_RULES.md", (root) => linkMarker(join(root, CORE_RULES_MARKER))],
+    ["folder beside a marker", "CORE_RULES.md", (root) => replaceWith(join(root, "CORE_RULES.md"), (path) => mkdirSync(path))],
+  ];
+  for (const [name, item, change] of sharedOwners) {
+    test(`a user's ${name} at ${item} is one finding, named before the drift that a rerun clears`, () => {
+      const report = scriptsReport(`${item}-${name}`, (folder) => {
+        writeFileSync(join(folder, "scripts", "sample.ts"), "stale\n");
+        change(dirname(folder));
+      });
+      assert.deepStrictEqual(
+        report.findings.map((finding) => `${finding.path}: ${finding.detail}`),
+        DISPLAY.flatMap((display) => [
+          `${join(dirname(display), item)}: present but not kit-owned — skills using shared rules resolve into it; move it aside and rerun setup.ts`,
+          `${join(display, "scripts", "sample.ts")}: differs from kit source`,
+        ]),
+      );
+    });
+  }
+
+  test("a user's skill with a linked marker and a linked agent definition give no finding", () => {
+    const report = scriptsReport("user-items", (folder) => {
+      if (basename(dirname(folder)) === "agents-kit") return;
+      const home = dirname(folder);
+      const skill = join(home, "skills", "kept-skill");
+      writeFileSync(join(skill, "SKILL.md"), "mine\n");
+      linkMarker(join(skill, MARKER));
+      const agent = join(home, "agents", `kept-agent.${basename(home) === ".codex" ? "toml" : "md"}`);
+      writeFileSync(agent, "mine\n");
+      linkMarker(agent);
+    });
+    assert.deepStrictEqual(report.findings, []);
+  });
+
   test("a user's folder in a never-installed home rides on its one line", () => {
     const { homes, folders } = sharedRoots("fresh");
     for (const path of [...homes, ...folders]) mkdirSync(path, { recursive: true });
