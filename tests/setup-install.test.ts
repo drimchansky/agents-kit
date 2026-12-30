@@ -1,9 +1,10 @@
 import "./fixtures/compile-cache.ts";
 import { CLAUDE_EVENTS, CLAUDE_START, CODEX_EVENTS, legacyWatchdog } from "./fixtures/watchdog/hooks.ts";
-import { createLimiter, deadPid, exec } from "./fixtures/process.ts";
+import { createLimiter, deadPid, exec, testAlive } from "./fixtures/process.ts";
 import assert from "node:assert";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import {
   appendFileSync,
   chmodSync,
@@ -80,6 +81,7 @@ const HOOK_TOKEN = "agents-kit-core-rules";
 const HOOK_CONTEXT_LIMIT = 10_000;
 const PRE_COMPACT_EVENT = "PreCompact";
 const SESSION_EVENT = "SessionStart";
+const LISTINGS_EVENT = "PreToolUse";
 const COMPACTION_TRIGGERS: readonly string[] = ["manual", "auto"];
 const SUMMARY_REFERENCE = join("references", "workflow", "compaction-summary.md");
 const COORDINATOR_PAGE = join("references", "workflow", "orchestrators.md");
@@ -137,11 +139,12 @@ const USER_SUMMARY_READER_ENTRY = commandEntry(USER_SUMMARY_READER);
 const USER_COMPACT_HOOK: HookCommand = { type: "command", command: "echo user-compact" };
 const USER_START = commandEntry("echo user-start", "startup");
 const USER_RESUME = commandEntry("echo user-resume", "resume");
+const USER_PRE_TOOL_ENTRY = commandEntry("echo user-pre-tool", "Bash");
 const USER_SETTINGS: ClaudeSettings = {
   model: "opus",
   permissions: { allow: ["Bash(git status)"], deny: [] },
   hooks: {
-    PreToolUse: [commandEntry("echo user-pre-tool", "Bash")],
+    PreToolUse: [USER_PRE_TOOL_ENTRY],
     SubagentStart: [USER_SUBAGENT_ENTRY, USER_PLAN_ENTRY],
     PreCompact: [USER_MANUAL_COMPACT_ENTRY],
     Stop: [commandEntry("echo user-stop")],
@@ -2245,6 +2248,7 @@ async function observeHookMerge(scenario: Scenario): Promise<SettingsMerge> {
     ],
     [SESSION_EVENT]: [USER_START, session, CLAUDE_START, { ...USER_RESUME, matcher: "clear" }],
     ...CLAUDE_EVENTS,
+    [LISTINGS_EVENT]: [USER_PRE_TOOL_ENTRY, ...CLAUDE_EVENTS.PreToolUse],
   });
   const expectedCodex = orcaHooks([first, codexSession, shared, USER_RESUME], {
     ...CODEX_EVENTS, UserPromptSubmit: [prompt, userPrompt],
@@ -2300,6 +2304,7 @@ async function observeAppendedHooks(scenario: Scenario): Promise<SettingsMerge> 
     [PRE_COMPACT_EVENT]: [...userPreCompact, preCompact],
     [SESSION_EVENT]: [USER_START, USER_RESUME, session, CLAUDE_START],
     ...CLAUDE_EVENTS,
+    [LISTINGS_EVENT]: [USER_PRE_TOOL_ENTRY, ...CLAUDE_EVENTS.PreToolUse],
   });
   return {
     merged: [...contentProblems(settings, settingsText(expected)), ...contentProblems(hooks, orcaHooks([...userStarts, codexSession], CODEX_EVENTS))],
@@ -3941,6 +3946,95 @@ describe("the installed Claude SessionStart command after compaction", { concurr
   });
 });
 
+describe("the installed Claude PreToolUse command", () => {
+  const scenario = useScenario("claude-listings");
+  const kitCommand = CLAUDE_EVENTS.PreToolUse[0].hooks[0].command;
+  const PROCESS_COMMANDS = ["pgrep -f '<text>'", "ps -o pid=,etime=,ucomm= -p <IDs>"];
+  const NAMES_COMMAND = "awk 'BEGIN{for (k in ENVIRON) print k}'";
+  const shell = (home: string, command: string, input: string, env: NodeJS.ProcessEnv = {}) => {
+    assertIsolatedHome(home);
+    return limitSession(() => spawnCollect("sh", ["-c", command], {
+      env: { ...process.env, NODE_OPTIONS, HOME: home, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`, ...env },
+      input,
+    }));
+  };
+  const check = async (command: string, home = scenario.home, input = JSON.stringify({ hook_event_name: LISTINGS_EVENT, tool_name: "Bash", tool_input: { command } })) => {
+    const run = await shell(home, kitCommand, input);
+    assert.deepStrictEqual([run.status, run.stderr], [0, ""], command);
+    return run.stdout;
+  };
+  const refusal = async (command: string): Promise<string> => {
+    const output = await check(command);
+    assert.notStrictEqual(output, "", `not refused: ${command}`);
+    const { permissionDecisionReason, ...decision } = JSON.parse(output).hookSpecificOutput;
+    assert.deepStrictEqual(decision, { hookEventName: LISTINGS_EVENT, permissionDecision: "deny" }, command);
+    return permissionDecisionReason;
+  };
+  before(async () => {
+    await runSetup(scenario.home);
+  });
+
+  test("it refuses each listing of processes with their environment, alone, in a chain and at both ends of a pipe", async () => {
+    await Promise.all([
+      "pgrep -fl node", "pgrep -lf node", "pgrep -f -l node", "pgrep -l -u me -f node",
+      "ps eww", "ps eww -p 1", "ps auxe", "ps -E", "ps -p 1 -wwE", "LC_ALL=C ps -E -p 1",
+      "cd /tmp && pgrep -fl node", "true; ps eww", "pwd\nps -E", "pgrep -fl node | wc -l", "echo node | ps eww",
+    ].map(async (command) => {
+      const reason = await refusal(command);
+      assert.deepStrictEqual([...PROCESS_COMMANDS, NAMES_COMMAND].map((named) => reason.includes(named)), [true, true, false], command);
+    }));
+  });
+
+  test("it refuses env and printenv without a name, alone, in a chain, at both ends of a pipe and redirected", async () => {
+    await Promise.all([
+      "env", "printenv", "env -0", "NAME=value env", "cd /tmp && env", "printenv; true", "env | wc -l", "true | printenv",
+      "env 2>/dev/null | grep NAME", "env 2>&1 | head", "env > /tmp/listing",
+    ].map(async (command) => {
+      const reason = await refusal(command);
+      assert.deepStrictEqual([...PROCESS_COMMANDS, NAMES_COMMAND].map((named) => reason.includes(named)), [false, false, true], command);
+    }));
+  });
+
+  test("it prints nothing for other listings, a named variable, a program run by env and a quoted mention", async () => {
+    await Promise.all([
+      "ps -ef", "ps aux", "ps axo pid,etime,command", "ps -p 1 -o etime=", "ps -p $(pgrep -f node)", "ps $(pgrep -f node)",
+      "pgrep -f node", "pgrep -l node", "pgrep -f -- '-l node'",
+      "env NAME=value node --version", "env -u NAME node --version", "printenv NAME", "printenv NAME 2>/dev/null",
+      "git commit -m 'Refuse env, ps eww and pgrep -fl'", "git commit -m \"Refuse listings\n\nenv\n\"",
+      ...PROCESS_COMMANDS, NAMES_COMMAND,
+    ].map(async (command) => {
+      assert.strictEqual(await check(command), "", command);
+    }));
+  });
+
+  test("a missing hook file and unreadable input print nothing and exit 0", async () => {
+    const emptyHome = join(scenario.root, "empty-home");
+    mkdirSync(emptyHome);
+    assert.strictEqual(await check("env", emptyHome), "");
+    for (const input of ["", "{", "null", "{}", '{"tool_input":{"command":1}}']) assert.strictEqual(await check("env", scenario.home, input), "", input);
+  });
+
+  test("the replacements it names print no value from the arguments or the environment of a running process", async (t) => {
+    const [argument, variable] = [`argument-${randomUUID()}`, `variable-${randomUUID()}`];
+    const child = spawn(process.execPath, ["-e", `process.stdout.write("up");setInterval(()=>{if(!${testAlive})process.exit()},1000)`, argument], {
+      env: { MADE_UP: variable }, stdio: ["ignore", "pipe", "ignore"],
+    });
+    t.after(() => child.kill("SIGKILL"));
+    await once(child.stdout, "data");
+    const run = async (command: string) => (await shell(scenario.home, command, "", { MADE_UP: variable })).stdout;
+    const refused = await run(`ps eww -p ${child.pid}`);
+    assert.ok(refused.includes(argument) && refused.includes(variable), "the refused listing shows both values");
+    const ids = (await run(PROCESS_COMMANDS[0].replace("<text>", argument))).trim().split("\n");
+    assert.ok(ids.includes(String(child.pid)), "the first replacement finds the process");
+    const processes = await run(PROCESS_COMMANDS[1].replace("<IDs>", String(child.pid)));
+    assert.match(processes, new RegExp(`^\\s*${child.pid}\\s+\\S+\\s+\\S`));
+    const names = await run(NAMES_COMMAND);
+    assert.ok(names.split("\n").includes("MADE_UP"));
+    const reasons = await Promise.all([refusal(`MADE_UP=${variable} env`), refusal(`pgrep -fl ${argument}`)]);
+    for (const text of [ids.join(), processes, names, ...reasons]) assert.ok(!text.includes(argument) && !text.includes(variable));
+  });
+});
+
 describe("the installed Codex SessionStart command after compaction", () => {
   const scenario = useScenario("codex-compaction");
   const skill = (name: string) => join(scenario.codex, "skills", name, "SKILL.md");
@@ -4861,7 +4955,7 @@ describe("a disabled Codex handler sharing the kit group", () => {
   });
 });
 
-describe("user settings holding only their own SubagentStart, PreCompact and SessionStart hooks", () => {
+describe("user settings holding only their own SubagentStart, PreCompact, SessionStart and PreToolUse hooks", () => {
   const scenario = useScenario("hook-append");
   let appended: SettingsMerge;
   before(async () => {

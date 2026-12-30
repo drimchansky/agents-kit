@@ -146,6 +146,8 @@ const SESSION_NONLIST_HOME = join(DELIVERY, "session-nonlist", ".claude");
 const CLAUDE_WATCHDOG_HOME = join(DELIVERY, "watchdog", ".claude");
 const CODEX_WATCHDOG_HOME = join(DELIVERY, "watchdog", ".codex");
 const WATCH_LIST_HOME = join(DELIVERY, "watch-list", ".claude");
+const LISTINGS_MISSING_HOME = join(DELIVERY, "listings-missing", ".claude");
+const LISTINGS_DIFFERS_HOME = join(DELIVERY, "listings-differs", ".claude");
 const SETTINGS_INVALID_HOME = join(DELIVERY, "settings-invalid", ".claude");
 const SETTINGS_REPEATED_KEY_HOME = join(DELIVERY, "settings-repeated-key", ".claude");
 const SETTINGS_NONLIST_HOME = join(DELIVERY, "settings-nonlist", ".claude");
@@ -501,6 +503,8 @@ function writeDeliveryFixtures(): void {
     CLAUDE_WATCHDOG_HOME,
     CODEX_WATCHDOG_HOME,
     WATCH_LIST_HOME,
+    LISTINGS_MISSING_HOME,
+    LISTINGS_DIFFERS_HOME,
     SETTINGS_INVALID_HOME,
     SETTINGS_REPEATED_KEY_HOME,
     SETTINGS_NONLIST_HOME,
@@ -573,6 +577,9 @@ function writeDeliveryFixtures(): void {
     CwdChanged: [...CLAUDE_EVENTS.CwdChanged, { hooks: [{ type: "command", command: "direnv export json" }] }],
     FileChanged: [...CLAUDE_EVENTS.FileChanged, hookEntry("echo user-env", ".envrc")],
   });
+  const [listings] = CLAUDE_EVENTS.PreToolUse;
+  writeSettings(LISTINGS_MISSING_HOME, { PreToolUse: [hookEntry("echo user-pre-tool", "Bash")] });
+  writeSettings(LISTINGS_DIFFERS_HOME, { PreToolUse: [{ ...listings, hooks: listings.hooks.slice(1) }] });
   writeFileSync(join(SETTINGS_INVALID_HOME, "settings.json"), '{\n  "hooks": {\n');
   writeFileSync(join(SETTINGS_REPEATED_KEY_HOME, "settings.json"), '{"model": "first", "model": "second", "hooks": {}}');
   writeFileSync(join(SETTINGS_NONLIST_HOME, "settings.json"), JSON.stringify({ hooks: { [HOOK_EVENT]: {} } }));
@@ -1868,7 +1875,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
     const { report, stderr } = installsRun;
     assert.strictEqual(stderr, "", "readable install fixtures must produce no warnings");
     assert.strictEqual(report.scanned, 5, "scanned count of marker-owned items");
-    assert.strictEqual(findingCount(report, "install-drift"), 45, "install-drift finding count");
+    assert.strictEqual(findingCount(report, "install-drift"), 46, "install-drift finding count");
     assert.deepStrictEqual(
       [
         findingDetail(report, "install-drift", ".claude/rules/agents-kit-core-rules.md"),
@@ -1885,6 +1892,7 @@ describe("the pre-delivery Claude Code and Codex homes, compared once", () => {
         "CwdChanged hook entry missing in install",
         "FileChanged hook entry missing in install",
         "SessionEnd hook entry missing in install",
+        "PreToolUse hook entry missing in install",
         "core-rules block missing in install",
         `${SESSION_EVENT} hook entry missing in install`,
         "UserPromptSubmit hook entry missing in install",
@@ -2048,7 +2056,7 @@ describe("each single-home --installs fixture, compared once", () => {
     FRESH_HOME, ABSENT_HOME, RULE_MISSING_HOME, RULE_DIFFERS_HOME,
     HOOK_MISSING_HOME, SETTINGS_MISSING_HOME, HOOK_DIFFERS_HOME,
     HOOK_DOUBLED_HOME, PRE_COMPACT_MISSING_HOME, PRE_COMPACT_DIFFERS_HOME, PRE_COMPACT_NULL_HOME,
-    SESSION_MISSING_HOME, SESSION_DIFFERS_HOME, CLAUDE_WATCHDOG_HOME, CODEX_WATCHDOG_HOME,
+    SESSION_MISSING_HOME, SESSION_DIFFERS_HOME, CLAUDE_WATCHDOG_HOME, CODEX_WATCHDOG_HOME, LISTINGS_MISSING_HOME, LISTINGS_DIFFERS_HOME,
     CODEX_SESSION_MISSING, CODEX_SESSION_DIFFERS, CODEX_SESSION_DOUBLED, CODEX_SESSION_NULL, CODEX_HOOKS_EXACT_NUMBER,
     BLOCK_MISSING_HOME, BLOCK_DIFFERS_HOME, BLOCK_NOTELESS_HOME, BLOCK_NOTE_DIFFERS_HOME,
     AGY_RULE_MISSING_HOME, AGY_RULE_DIFFERS_HOME, AGY_AGENT_DIFFERS_HOME,
@@ -2251,7 +2259,7 @@ describe("each single-home --installs fixture, compared once", () => {
   test("a missing settings.json reports each kit hook entry missing", () => {
     assertHookDrift(
       SETTINGS_MISSING_HOME,
-      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT, "SessionStart watchdog", "CwdChanged", "FileChanged", "SessionEnd"].map((event) => `${event} hook entry missing in install`),
+      [HOOK_EVENT, PRE_COMPACT_EVENT, SESSION_EVENT, "SessionStart watchdog", "CwdChanged", "FileChanged", "SessionEnd", "PreToolUse"].map((event) => `${event} hook entry missing in install`),
       "no settings.json holds no kit entry",
     );
   });
@@ -2282,6 +2290,11 @@ describe("each single-home --installs fixture, compared once", () => {
     assertHookDrift(WATCH_LIST_HOME, [
       "hooks.FileChanged[1] is not a kit entry — it can return watchPaths, which replace the watchdog's watch list and silently stop managed-check wakes; remove it or use the manual watch",
     ], "user watch-list hooks");
+  });
+
+  test("a missing or changed Claude PreToolUse entry reports one finding, and a user PreToolUse entry is none", () => {
+    assertOnlyDrift(LISTINGS_MISSING_HOME, ".claude/settings.json", "PreToolUse hook entry missing in install", "a user entry does not stand in for the kit entry");
+    assertOnlyDrift(LISTINGS_DIFFERS_HOME, ".claude/settings.json", "PreToolUse hook entry differs from the entry setup.ts writes", "one filter is gone");
   });
 
   test("settings without the kit PreCompact entry report it missing while user PreCompact hooks stay", () => {
