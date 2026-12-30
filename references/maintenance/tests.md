@@ -55,7 +55,7 @@ The suite takes the helper's path from step 2. At test time it also extracts the
 - From step 2's **Binary paths**: the type and count commands and the staged object `:0:<path>`.
 - From step 1: the path command, with its `<path spec>` and `<descendant spec>` forms.
 - From `references/workflow/commit-edges.md` § *Binary paths*: the staged-blob read, the UTF-16 check, and the parts of the path command that a gitlink read omits.
-- From step 4: the scan line, which three cases run before an `echo` that stands in for the commit.
+- From step 4: the scan line, run before an `echo` that stands in for the commit.
 
 A missing helper path, scan line, fallback fence, type or count command, staged object, path command or omitted part fails the whole suite at load. A missing staged read or UTF-16 check fails only the case that uses it. Rewording those sentences can break the suite, so keep the extracted phrases or update its patterns with them. Each run uses a temporary directory, a temporary `HOME`, and `GIT_CONFIG_NOSYSTEM=1`. It also turns off Node's experimental warnings, because older supported versions print one for type stripping and some cases require an empty stderr. Locally the system `awk` is macOS's BWK awk; in CI it is the ubuntu-24.04 runner's. The suite therefore pins no one awk's behavior. Its no-interval assertion keeps the scan portable to awks without `{n}` interval support, such as older mawk releases, which would otherwise let fixed-length token patterns pass unmatched. Fixture values are split in the source so the scan does not flag the suite itself.
 

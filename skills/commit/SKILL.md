@@ -172,7 +172,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
     rm "<file>" && rm -f "<log>" && git show --diff-merges=first-parent --name-status "$landed"
     ```
 
-    Leave out the scan line only when step 2, in an earlier call, settled every match or used the inline scan.
+    Leave out the scan line only after step 2 finished in an earlier call.
 
     `<file>` and `<log>` are absolute scratch paths outside the repository. Quote a delimiter that cannot occur in the message.
 

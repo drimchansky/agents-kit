@@ -416,7 +416,8 @@ describe("step 4's scan line before the commit", () => {
   ];
   const CASES: readonly (readonly [string, string, Readonly<Record<string, string | null>>, readonly [number, string]])[] = [
     ["a clean scan reaches the commit", "const answer = 1;", {}, [0, "COMMITTED\n"]],
-    ["a match stops before the commit", "// wait for a new answer", {}, [1, "COMMIT-STOP scan not clean\n"]],
+    ["a harmless match stops before the commit", "// wait for a new answer", {}, [1, "COMMIT-STOP scan not clean\n"]],
+    ["a secret stops before the commit", `${["TOKEN", "="].join("")}fixture-value`, {}, [1, "COMMIT-STOP scan not clean\n"]],
     ["a failed scan stops before the commit", "const answer = 1;", { awk: "exit 1" }, [1, "COMMIT-STOP scan not clean\n"]],
   ];
   for (const [label, line, replaced, expected] of CASES) {

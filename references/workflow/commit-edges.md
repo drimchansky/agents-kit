@@ -104,7 +104,7 @@ Check first for a successful ordinary `git commit`, including `COMMIT-LANDED`, `
 
 Otherwise classify by the marker or, when absent, by the call that stopped.
 
-- **`COMMIT-STOP scan not clean`**: report the unsettled matches or the failed scan, and stop with HEAD and the index unchanged.
+- **`COMMIT-STOP scan not clean`**: finish commit §2 in its own call, then rerun without the scan line.
 - **`COMMIT-STOP message write failed`**: report the failure and stop with HEAD and the index unchanged. Name the message file's path, since it may hold a partial message, and say they can delete it.
 - **`COMMIT-STOP check failed`**: map the printed label to its command from your record. Report that command and its printed tail, and stop. Keep the message file and the log, and name the log's path.
 - **`COMMIT-STOP staged set moved`**: report both digests and stop. Do not commit, print the hand-over block, or take a new snapshot.
