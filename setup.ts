@@ -4,7 +4,6 @@ import {
   chmodSync,
   cpSync,
   existsSync,
-  globSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -118,6 +117,8 @@ const AGENT_SPECS = new Map<string, AgentSourceSpec>([
   [CODEX_HOME, { dir: join(REPO_DIR, "agents"), extension: "toml" }],
   [ANTIGRAVITY_HOME, { dir: join(REPO_DIR, "antigravity", "agents"), extension: "md" }],
 ]);
+const SHOWN_PATHS = 5;
+const installed = new Map<string, ReadonlyMap<string, string>>();
 let skippedItems = false;
 
 type JsonObject = { [key: string]: unknown };
@@ -154,6 +155,13 @@ function putFile(path: string, data: string | Buffer, mode?: number): void {
   } finally {
     rmSync(temp, { force: true });
   }
+}
+
+const fileContent = (data: Buffer): string => `file ${data.toString("latin1")}`;
+
+function installFile(path: string, data: Buffer): void {
+  putFile(path, data);
+  installed.set(path, new Map([["", fileContent(data)]]));
 }
 
 function replaceFile(path: string, text: string): void {
@@ -327,7 +335,7 @@ function replaceTree(source: string, target: string): void {
   renameSync(source, target);
 }
 
-function removeExtras(dir: string, kept: ReadonlySet<string>, rel = ""): void {
+function removeExtras(dir: string, kept: ReadonlyMap<string, string>, rel = ""): void {
   for (const entry of readdirSync(join(dir, rel), { withFileTypes: true })) {
     const path = join(rel, entry.name);
     if (!kept.has(path)) rmSync(join(dir, path), { recursive: true, force: true });
@@ -335,11 +343,15 @@ function removeExtras(dir: string, kept: ReadonlySet<string>, rel = ""): void {
   }
 }
 
-function entriesUnder(dir: string, rel = ""): string[] {
-  return readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((entry) => {
-    const path = join(rel, entry.name);
-    return entry.isDirectory() ? [path, ...entriesUnder(dir, path)] : [path];
-  });
+function contentsOf(root: string, rel = "", contents = new Map<string, string>()): Map<string, string> {
+  const path = join(root, rel);
+  const stats = lstatSync(path, { throwIfNoEntry: false });
+  if (stats?.isSymbolicLink()) contents.set(rel, `link ${readlinkSync(path)}`);
+  else if (stats?.isDirectory()) {
+    contents.set(rel, "folder");
+    for (const name of readdirSync(path)) contentsOf(root, join(rel, name), contents);
+  } else if (stats !== undefined) contents.set(rel, fileContent(readFileSync(path)));
+  return contents;
 }
 
 function installFolder(target: string, prefix: string, fill: (staging: string) => void): void {
@@ -347,14 +359,32 @@ function installFolder(target: string, prefix: string, fill: (staging: string) =
   mkdirSync(staging);
   writeFileSync(join(staging, MARKER), "", { flag: "wx" });
   fill(staging);
+  const contents = contentsOf(staging);
   if (isKitFolder(target)) {
-    const kept = new Set(entriesUnder(staging));
     replaceTree(staging, target);
-    removeExtras(target, kept);
+    removeExtras(target, contents);
     removeKitFolder(staging);
   } else {
     renameSync(staging, target);
   }
+  installed.set(target, contents);
+}
+
+function wrongPaths(root: string, expected: ReadonlyMap<string, string>): string[] {
+  try {
+    const found = contentsOf(root);
+    const names = new Set([...expected.keys(), ...found.keys()]);
+    return [...names].filter((name) => found.get(name) !== expected.get(name)).map((name) => join(root, name));
+  } catch {
+    return [root];
+  }
+}
+
+function checkInstalled(): void {
+  const wrong = [...installed].flatMap(([root, contents]) => wrongPaths(root, contents)).sort();
+  if (wrong.length === 0) return;
+  const rest = wrong.length > SHOWN_PATHS ? ` and ${wrong.length - SHOWN_PATHS} more` : "";
+  reportSkipped(`Missing or not this kit's: ${wrong.slice(0, SHOWN_PATHS).join(", ")}${rest}. Run node setup.ts again to repair them.`);
 }
 
 function installScripts(sharedRoot: string): void {
@@ -364,23 +394,6 @@ function installScripts(sharedRoot: string): void {
     }
   });
   console.log(`  ${SCRIPTS_DIR}`);
-}
-
-function textAt(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
-function checkScripts(homeDir: string): void {
-  const installed = join(sharedRootFor(homeDir), SCRIPTS_DIR);
-  const patterns = SCRIPTS_SOURCES.map((source) => join(source, "**"));
-  const names = new Set([REPO_DIR, installed].flatMap((cwd) => globSync(patterns, { cwd })));
-  const wrong = [...names].filter((name) => textAt(join(REPO_DIR, name)) !== textAt(join(installed, name)));
-  if (wrong.length === 0) return;
-  reportSkipped(`${homeDir}: files in ${installed} are missing or not this kit's: ${wrong.sort().join(", ")}. Run node setup.ts again to repair them.`);
 }
 
 function installSkills(skillsDir: string, referencesRoot?: string): void {
@@ -416,8 +429,8 @@ function installReferences(sharedRoot: string): void {
 }
 
 function installCoreRules(homeDir: string): void {
-  putFile(join(homeDir, CORE_RULES_MARKER), "");
-  putFile(join(homeDir, "CORE_RULES.md"), readFileSync(join(REPO_DIR, "CORE_RULES.md")));
+  installFile(join(homeDir, CORE_RULES_MARKER), Buffer.alloc(0));
+  installFile(join(homeDir, "CORE_RULES.md"), readFileSync(join(REPO_DIR, "CORE_RULES.md")));
   console.log("  CORE_RULES.md");
 }
 
@@ -432,8 +445,8 @@ function installRuleFile(homeDir: string, frontmatter = ""): void {
       reportSkipped(`Skipping the rule file: ${target} is not kit-managed. Move it aside and rerun.`);
       return;
     }
-    putFile(marker, "");
-    putFile(target, Buffer.concat([Buffer.from(frontmatter, "utf8"), readFileSync(join(REPO_DIR, "CORE_RULES.md"))]));
+    installFile(marker, Buffer.alloc(0));
+    installFile(target, Buffer.concat([Buffer.from(frontmatter, "utf8"), readFileSync(join(REPO_DIR, "CORE_RULES.md"))]));
   } catch (error) {
     reportSkipped(`Skipping the rule file: ${target} could not be installed (${String(error)}). Fix the path and rerun.`);
     return;
@@ -755,17 +768,17 @@ function installAgents(homeDir: string): void {
       console.log(`  skipped (not kit-managed): agents/${name}`);
       continue;
     }
-    putFile(marker, "");
-    putFile(target, readFileSync(join(spec.dir, sourceName)));
+    installFile(marker, Buffer.alloc(0));
+    installFile(target, readFileSync(join(spec.dir, sourceName)));
     console.log(`  agents/${name}`);
   }
 }
 
-function installHome(homeDir: string): boolean {
+function installHome(homeDir: string): void {
   const sharedRoot = sharedRootFor(homeDir);
-  if (refuseConflicts(homeDir, sharedRoot)) return false;
+  if (refuseConflicts(homeDir, sharedRoot)) return;
   const skillsDir = join(homeDir, "skills");
-  if (!reclaimSkillsLink(homeDir, skillsDir)) return false;
+  if (!reclaimSkillsLink(homeDir, skillsDir)) return;
   mkdirSync(skillsDir, { recursive: true });
   if (sharedRoot !== homeDir) mkdirSync(sharedRoot, { recursive: true });
 
@@ -790,7 +803,6 @@ function installHome(homeDir: string): boolean {
     if (codexHooks) printCodexHookNotices(homeDir, codexHooks);
   }
   if (homeDir === ANTIGRAVITY_HOME) installRuleFile(homeDir, ANTIGRAVITY_RULE_FRONTMATTER);
-  return true;
 }
 
 function isDirectRun(): boolean {
@@ -807,7 +819,14 @@ if (isDirectRun() && process.argv.length > 2) {
   console.error("usage: node setup.ts");
   process.exitCode = 2;
 } else if (isDirectRun()) {
-  HOMES.filter(installHome).forEach(checkScripts);
+  for (const homeDir of HOMES) {
+    try {
+      installHome(homeDir);
+    } catch (error) {
+      reportSkipped(`Stopped installing into ${homeDir}: ${String(error)}. Fix the path and rerun.`);
+    }
+  }
+  checkInstalled();
   if (skippedItems) {
     console.error("Done, but skipped homes or files were left uninstalled (see above).");
     process.exitCode = 1;

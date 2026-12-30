@@ -1575,18 +1575,34 @@ async function observeOverlappingReruns(scenario: Scenario, staged: keyof typeof
   ];
 }
 
+const DIFFERING_SKILLS: readonly string[] = ["archive-task", "commit", "translate"];
+
 async function observeOverlapByAnotherVersion(scenario: Scenario): Promise<unknown> {
   const other = copyCheckout(scenario);
   rmSync(join(other, "scripts", "queue-report.ts"));
   appendFileSync(join(other, "scripts", "task-state.ts"), "\n");
   writeFileSync(join(other, "scripts", "retired.ts"), "retired script\n");
-  const { run, problems } = await overlappedRerun(scenario, "skills", join(other, "setup.ts"));
+  for (const name of DIFFERING_SKILLS) appendFileSync(join(other, "skills", name, "SKILL.md"), "\n");
+  const { run, problems } = await overlappedRerun(scenario, "references", join(other, "setup.ts"));
   await runSetup(scenario.home);
   return {
-    problems: [...problems, ...sharedRoots(scenario).flatMap(scriptsFolderProblems)],
+    problems: [...problems, ...freshInstallProblems(scenario)],
     status: run.status,
     stderr: run.diagnostic.trim().split("\n"),
     isDone: run.stdout.includes("Done."),
+  };
+}
+
+async function observeSkillsFile(scenario: Scenario): Promise<RefusedRun> {
+  const path = writeUserFile(join(scenario.claude, "skills"));
+  const run = await spawnSetup(scenario.home);
+  return {
+    ...run,
+    problems: [
+      ...contentProblems(path, USER_TEXT),
+      ...sharedPayloadProblems(scenario.codex),
+      ...sharedPayloadProblems(scenario.antigravity, scenario.antigravityShared, antigravitySkillLinkRewrite),
+    ],
   };
 }
 
@@ -2900,17 +2916,33 @@ describe("a rerun overlapped by a setup from another kit version", () => {
     outcome = frozen(await observeOverlapByAnotherVersion(scenario));
   });
 
-  test("it fails, naming the home and each wrong script, and the next run repairs them", () => {
-    const wrong = ["queue-report.ts", "retired.ts", "task-state.ts"].map((name) => join("scripts", name)).join(", ");
+  test("it fails, naming five wrong paths and counting the sixth, and the next run repairs them", () => {
+    const wrong = [
+      ...["queue-report.ts", "retired.ts", "task-state.ts"].map((name) => join(scenario.claude, SCRIPTS_DIR, "scripts", name)),
+      ...DIFFERING_SKILLS.slice(0, 2).map((name) => join(scenario.claude, "skills", name, "SKILL.md")),
+    ].join(", ");
     assert.deepStrictEqual(outcome, {
       problems: [],
       status: 1,
       stderr: [
-        `${scenario.claude}: files in ${join(scenario.claude, SCRIPTS_DIR)} are missing or not this kit's: ${wrong}. Run node setup.ts again to repair them.`,
+        `Missing or not this kit's: ${wrong} and 1 more. Run node setup.ts again to repair them.`,
         "Done, but skipped homes or files were left uninstalled (see above).",
       ],
       isDone: false,
     });
+  });
+});
+
+describe("a user's file where one home's skills folder belongs", () => {
+  const scenario = useScenario("skills-file");
+  let refused: RefusedRun;
+  before(async () => {
+    refused = frozen(await observeSkillsFile(scenario));
+  });
+
+  test("setup names the home and the error, installs the other homes and exits 1", () => {
+    assertRefusal(refused, `Stopped installing into ${scenario.claude}: Error: EEXIST: file already exists, mkdir '${join(scenario.claude, "skills")}'`, "a file stands where skills/ belongs");
+    assertNoProblems(refused.problems, "an error in one home must not stop the others");
   });
 });
 
