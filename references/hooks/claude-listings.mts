@@ -3,7 +3,8 @@ import { shellSegments } from "./kit-reads.mts";
 
 const PROCESSES = "This listing can print secrets from the environment of other processes, and the session log keeps them. Find the IDs with pgrep -f '<text>', then run ps -o pid=,etime=,ucomm= -p <IDs>.";
 const VARIABLES = "This listing prints the value of every variable, and the session log keeps them. For the names alone, run awk 'BEGIN{for (k in ENVIRON) print k}'.";
-const NAMELESS_OPERANDS = /(?:^| )(?:(?:\d*|&)[<>]+\|?&? ?\S+|-0|--null)(?= |$)/g;
+const NAMELESS_OPERANDS = /(?:^| )(?:(?:\d*|&)[<>]+\|?&? ?\S+|-0|--(?:null)?|-u ?\S+|--unset[= ]\S+|\w+=[^\s(`]*)(?= |$)/g;
+const ENVIRONMENTS = /^[^\W\doOptU]*e\w*(?= |$)|(?:^| )(?:-[^\WoOptuUgG]*E|[auxw]*e[auxw]*(?= |$))|^[a-z].* -[^\WoOptuUgG]*e/;
 
 function refusal(segment: string[]): string[] {
   const [program, ...operands] = segment.slice(segment.findIndex((word) => !/^\w+=/.test(word)));
@@ -13,7 +14,7 @@ function refusal(segment: string[]): string[] {
       return flags.includes("f") && flags.includes("l") ? [PROCESSES] : [];
     }
     case "ps":
-      return /^[^\W\doOptU]*e\w*$/.test(operands[0] ?? "") || operands.some((operand) => /^-[^\WoOptuUgG]*E/.test(operand)) ? [PROCESSES] : [];
+      return ENVIRONMENTS.test(operands.join(" ")) ? [PROCESSES] : [];
     case "env":
     case "printenv":
       return operands.join(" ").replace(NAMELESS_OPERANDS, "") === "" ? [VARIABLES] : [];

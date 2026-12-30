@@ -3984,6 +3984,7 @@ describe("the installed Claude PreToolUse command", () => {
     await Promise.all([
       "pgrep -fl node", "pgrep -lf node", "pgrep -f -l node", "pgrep -l -u me -f node",
       "ps eww", "ps eww -p 1", "ps auxe", "ps -E", "ps -p 1 -wwE", "LC_ALL=C ps -E -p 1",
+      "ps aux e", "ps -p 1 eww", "ps aux -e",
       "cd /tmp && pgrep -fl node", "true; ps eww", "pwd\nps -E", "pgrep -fl node | wc -l", "echo node | ps eww",
     ].map(async (command) => {
       const reason = await refusal(command);
@@ -3995,6 +3996,7 @@ describe("the installed Claude PreToolUse command", () => {
     await Promise.all([
       "env", "printenv", "env -0", "NAME=value env", "cd /tmp && env", "printenv; true", "env | wc -l", "true | printenv",
       "env 2>/dev/null | grep NAME", "env 2>&1 | head", "env > /tmp/listing",
+      "env -u NAME", "env --unset=NAME OTHER=value | sort", "env --",
     ].map(async (command) => {
       const reason = await refusal(command);
       assert.deepStrictEqual([...PROCESS_COMMANDS, NAMES_COMMAND].map((named) => reason.includes(named)), [false, false, true], command);
@@ -4004,8 +4006,9 @@ describe("the installed Claude PreToolUse command", () => {
   test("it prints nothing for other listings, a named variable, a program run by env and a quoted mention", async () => {
     await Promise.all([
       "ps -ef", "ps aux", "ps axo pid,etime,command", "ps -p 1 -o etime=", "ps -p $(pgrep -f node)", "ps $(pgrep -f node)",
+      "ps -ww -e -p 1", "ps aux -u steve", "ps -C node",
       "pgrep -f node", "pgrep -l node", "pgrep -f -- '-l node'",
-      "env NAME=value node --version", "env -u NAME node --version", "printenv NAME", "printenv NAME 2>/dev/null",
+      "env NAME=value node --version", "env -u NAME node --version", "env NOW=$(date | tr -d x) node --version", "printenv NAME", "printenv NAME 2>/dev/null",
       "git commit -m 'Refuse env, ps eww and pgrep -fl'", "git commit -m \"Refuse listings\n\nenv\n\"",
       ...PROCESS_COMMANDS, NAMES_COMMAND,
     ].map(async (command) => {
