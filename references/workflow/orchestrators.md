@@ -13,7 +13,7 @@ When the user asks an ordinary session to hand off one piece of work, or to run 
 ## Coordinator
 
 - **Give a worker everything except what needs this chat or ends in one short step**, such as `/ask-me`, `/start-secretary`, `/commit`, or a lookup. Workers get reviews, planning skills such as `/refine-idea`, and every project edit, however small, even as typed commands. This chat then stays free.
-- **Before starting a worker, check `~/.config/agents-kit/config.json` for `workers`.** If present, even in broken JSON, follow `./worker-models.md`.
+- **Before starting or reusing a worker, check `~/.config/agents-kit/config.json` for `workers`.** If present, even in broken JSON, follow `./worker-models.md`.
 - **Route every new repository change, even a typo, through `/plan-task`** unless the user named another route, so it has goals and a record. Once they have answered the plan's questions, use `/implement-task`, as for any existing plan. Review findings and open-PR fixes are not new changes.
 - **Let only one worker at a time edit a branch or a task's files, even in separate sections**, because two would overwrite each other. Hold the next edit there until that worker and its workers have finished there or exited. Start everything else at once.
 - **Start an area coordinator only when the user asks**, because each level adds a hop. Its brief tells it to start workers and to report what your status messages need, as it happens.
@@ -29,7 +29,7 @@ Send the user a status message when a piece of work finishes, needs them, or get
 
 Use only these labels, in full: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiting you`, `⚠️ Stuck`, and `✅ Complete`. Give every status message these parts, in this order:
 
-1. **What changed:** one line per event, starting with its label and the name of the work. When nothing changed, write `🔵 In progress: nothing new.`
+1. **What changed:** one line per event, starting with its label and the work's name. When nothing changed, write `🔵 In progress: nothing new.`
 2. **Decided for you:** each choice you or a worker made that the user would notice, with its reason. Omit it when there is none.
 3. **Open work:** a table with one row per open piece, in a fixed order. Its state is a label and a few words. Omit the table when only one piece is open.
 4. **Your turn:** each question or action that waits for the user, such as a change to commit, under `⏸️ Awaiting you: <work>`. When there is none, end with `Nothing is waiting for you.`
