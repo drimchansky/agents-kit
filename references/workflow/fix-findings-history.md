@@ -48,7 +48,7 @@ Before invoking `commit` for a PR-bound batch, append, flush and verify a pendin
 
 On interruption, match the entry to the authorized batch and original inputs in session evidence. Collect any running call's result first. Reconcile read-only before comparing HEAD to the old pin:
 
-- **Proven uncommitted:** recheck the original target. Resume an unissued step only with proof it never ran. For a failed call, apply its stop without retry.
+- **Proven uncommitted:** recheck the original target. Resume an unissued step only with proof it never ran. For a failed call, apply its stop.
 - **Success:** require this guarded command's exit 0 and matching `COMMIT-LANDED` and `COMMIT-VERIFIED` SHAs. Recheck that SHA's tree against the recorded digest using `../../skills/commit/SKILL.md` § *Process* step 4. Complete any missing step 5 report. Follow `fix-findings` § *Batch commits* from landed verification, never staging or committing again.
 - **Post-commit stop:** preserve any failure or missing proof under `./commit-edges.md` § *Stop classification* and `fix-findings` § *Batch commits*. Never advance on partial success.
 
