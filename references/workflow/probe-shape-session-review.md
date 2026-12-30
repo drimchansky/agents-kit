@@ -75,7 +75,7 @@ Transcripts, parent first:
 <absolute member paths, one per line>
 Scout marks to check. They are hypotheses:
 <the conversation's mark lines>
-Kit source, for the rule behind a kit finding: <config's `kitRoot` as an absolute path, or `none`>.
+Kit source, for the rule behind a kit finding: <config's `kitRoot`, else the installed `skills/` and `references/`, as absolute paths>.
 Scratch directory: <absolute assigned directory | none (reason)>.
 Keep created files inside that directory; with none create no files. Create nothing in a worktree.
 Do not open, search, or cite a history.md or observations.md directly inside a task folder

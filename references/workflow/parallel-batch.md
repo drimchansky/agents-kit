@@ -38,7 +38,7 @@ Before the first potential health match, even an early prerequisite, resolve bou
 
 For each `implement-task` serial chain fallback or relaunch, skip worktree apply and merge. Apply **Integrated generation** below before each step's proof.
 
-Run gates with `node <kit-root>/scripts/worktree-merge.ts`; resolve the root through `./task-store.md` § *Resolving `<kit-root>`*. Read CLI and exit contracts in `../scripts/worktree-merge.md` before invocation. Without a kit root, perform these same gates manually. Manifests contain hashes; the coordinator separately captures restoration bytes.
+Run gates with `node <kit-root>/scripts/worktree-merge.ts`; resolve the root through `./task-store.md` § *Resolving `<kit-root>`*. Read CLI and exit contracts in `../scripts/worktree-merge.md` before invocation. Without the script, perform these same gates manually. Manifests contain hashes; the coordinator separately captures restoration bytes.
 
 1. **Returned-worktree surface check (`check`).** Compare the entire change set against the declared surface. An outside-surface change discards that worktree and enters serial fallback.
 2. **Capture, incorporate, or fall back.** At the unit's ordered position, capture the full shared tree with a pre-unit manifest and restoration copies. Preserve presence, entry type, mode, and file bytes or symlink target. Add the identities and holding-directory inventory that `../scripts/worktree-merge.md` → **Displacement** requires. For `implement` and `fix-findings`, save all of these and the checked delta in the unit's batch subdirectory. Include the initial capture for `./executor-coordinator.md` § *Inline surface check* → **Permission comparison**.

@@ -21,7 +21,7 @@ node evals/review-bench.ts review --host <claude or codex>
 node evals/review-bench.ts judge <result set>
 ```
 
-- The second checkout is only for a kit version without an `evals/` folder. It changes nothing that such a version installs. Name no commit after `d2e70d54`: from the next one on, the harness counts `scripts/` as installed and would report the changed script.
+- The second checkout is only for a kit version without an `evals/` folder. It changes nothing that such a version installs. Name no commit that installs `scripts/`: its harness counts that folder as installed and would report the changed script.
 - `review` prints the result set's folder. Pass its last part to `judge`. Each command continues where it stopped when you repeat it.
 - `review` starts no new review once the plan's weekly usage reaches 85%. `--stop-at` changes that.
 - To run the same setup again, or with another option, set these variables for `review`:

@@ -106,7 +106,7 @@ Read files from disk on every invocation; introduce no cache, manifest, CLI, or 
 
 ## Resolving `<kit-root>`
 
-`<kit-root>` holds the scripts that match the `references/` you read. In an installed home it is `~/.claude/agents-kit`, `~/.codex/agents-kit` or, on Antigravity, `~/.local/share/agents-kit/agents-kit`. In a Claude Code plugin or a source checkout it is the root that holds `references/`. Expand `~` before use.
+`<kit-root>` holds the scripts that match the `references/` you read. In an installed home it is `~/.claude/agents-kit`, `~/.codex/agents-kit` or, on Antigravity, `~/.local/share/agents-kit/agents-kit`. In a source checkout it is the top folder. When the session loads the kit as a Claude Code plugin, it is always the plugin's top folder. Expand `~` before use.
 
 - Missing script: report it unavailable and, in an installed home, name `node setup.ts` as the repair. Take no script from another copy. Use only the citing skill's stated fallback; otherwise stop.
 - Read `references/scripts/<name>.md` for CLI/stdout contracts. Skills cite `./references/scripts/<name>.md`; references cite `../scripts/<name>.md`. Maintainer rationale: `references/maintenance/scripts.md` § *`scripts/<name>.ts`* (maintainers only).

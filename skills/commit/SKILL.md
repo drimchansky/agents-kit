@@ -81,7 +81,7 @@ Require a bare hex digest (40 characters in a SHA-1 repo, 64 in a SHA-256 one). 
 
 2. **Scan for secrets, debug artifacts and unaccounted paths only.** Run `node <kit-root>/scripts/commit-scan.ts` at the root with no pipe, because a cut-off list can look complete. Only exit 0 with a `coverage` line for every staged path, after decoding Git's quoting, completes the scan.
 
-    `<kit-root>` is `~/.claude/agents-kit`, `~/.codex/agents-kit` or, on Antigravity, `~/.local/share/agents-kit/agents-kit`. In a Claude Code plugin or a source checkout it is the root that holds this skill's `references/`.
+    `<kit-root>` is `~/.claude/agents-kit`, `~/.codex/agents-kit` or, on Antigravity, `~/.local/share/agents-kit/agents-kit`. With the kit loaded as a Claude Code plugin it is the plugin's top folder, and in a source checkout the checkout's.
     When the helper is missing or cannot start, run the fenced scan in `./references/workflow/commit-edges.md` § *Inline scan* the same way. <!-- cold -->
     On any other incomplete scan, stop. Its CLI contract explains why: `./references/scripts/commit-scan.md`. <!-- cold -->
 

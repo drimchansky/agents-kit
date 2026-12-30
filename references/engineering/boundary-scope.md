@@ -25,7 +25,7 @@ A runner's cache hit is a result: the check ran on these exact bytes, replayed a
 
 ## Reference and delta
 
-Immediately before launching a boundary's commands, write the manifest wherever a kit root resolves. Save its `git -C <tree> hash-object <manifest>` id before launch. A green boundary's manifest is the next boundary's reference. A unit manifest proves individual results only.
+Immediately before launching a boundary's commands, write the manifest unless `worktree-merge.ts` is missing. Save its `git -C <tree> hash-object <manifest>` id before launch. A green boundary's manifest is the next boundary's reference. A unit manifest proves individual results only.
 
 **Omitted-path proof.** The manifest omits ignored and pruned paths, and some permissions, that a check can read. Write its supplement with the helper after the manifest and before launch. Without it, neither `commit` nor a later boundary can reuse this boundary's results. CLI contract: `../scripts/worktree-merge.md`.
 
@@ -74,7 +74,7 @@ A dirty checkout, different tree or missing proof allows no reuse from that sour
 
 **The prune set** is the project's build, coverage, and cache output (`dist/`, `coverage/`, `.nx/`, `.turbo/`, `.eslintcache`, `playwright-report/`, `test-results/`) restricted to paths the project neither tracks nor git-ignores; on a Git checkout the walk already drops ignored untracked paths on both sides, so the set is usually empty. Name what remains, and every output directory on a tree outside a checkout, or it reads as a delta at every later boundary. Never prune a tracked output directory: that drops a real change before § *Widening* can see it (`../scripts/worktree-merge.md` owns both guards).
 
-Without a kit root, record `reference skipped: no kit root`. No manifest is available. A diff against HEAD alone cannot replace the missing reference.
+Without the helper, record `reference skipped: helper missing`. No manifest is available. A diff against HEAD alone cannot replace the missing reference.
 
 **A helper exit 2 does not stop the boundary.** `<reason>` is the helper's first stderr line. A delta `check` exiting 2 yields no delta and no manifest: write the manifest with `baseline` and record `reference skipped: helper failed: <reason>`. When `supplement` exits 2 before launch at or under a path **Omitted-path proof** lets you exclude, exclude that path and rerun. On any other exit 2 from `baseline`, `supplement`, or the post-run `check` or `verify`, record `none: helper failed: <reason>` as the manifest written on green. The next boundary then uses its fallback path source and records `previous boundary wrote no manifest`.
 
@@ -139,7 +139,7 @@ Apply § *Per check class* and § *Widening* to the resulting paths, independent
 
 If the merge base or a listing is unavailable, or **Unchecked paths** reads `too many to list`, record the gap and cover all potentially affected targets. Do the same on the base branch or when `git merge-base --is-ancestor HEAD <base>` succeeds. Only for an ancestor on a separate branch, check its reflog for proof of no commits since creation. Require the oldest entry to say `branch: Created from` and `git rev-list --count <creation-sha>..HEAD` to print zero. With that proof and complete listings, use only local changes and untracked paths. Never take this exception at the `in-review → done` finalization (`../workflow/implement-task-edges.md` § *Reaching done from in-review*). When the task records merged PRs there, select from the listings above plus those PRs' files, even on the base branch or at an ancestor HEAD. Branch commits can miss an earlier merged PR. List them with `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | [.status, .filename, (.previous_filename // empty)]'`. Cover all potentially affected targets when that list reaches GitHub's 3,000-file limit, when the tree lacks a listed `filename` not marked `removed`, which the merge may have moved, or when task work landed outside those PRs' files. Outside Git, use recorded work-product changes, covering all potentially affected targets when those records are incomplete.
 
-The start manifest's delta is the exception. When only that listing is unavailable, such as without a kit root or after a `baseline` exit 2, record the gap and use the other listings. Cover all potentially affected targets then only for commands ineligible under § *CI-green start* → **Input eligibility**.
+The start manifest's delta is the exception. When only that listing is unavailable, such as without the helper or after a `baseline` exit 2, record the gap and use the other listings. Cover all potentially affected targets then only for commands ineligible under § *CI-green start* → **Input eligibility**.
 
 ## Infra-bound commands
 
