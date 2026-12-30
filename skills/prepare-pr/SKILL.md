@@ -43,4 +43,4 @@ Push landed fixes unless a step stopped early. Run `../update-pr-description/SKI
 - **Rounds:** a line per review: head, what it read (the whole PR or its last `<k>` commits), counts by severity, blockers.
 - **Open:** remaining and declined findings, each Major a review left out as decided, choices the run picked, and uncommitted or unpushed work.
 
-Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from every review's and fix run's. For a ready draft, **Next** gives `gh pr ready <n>`.
+Close with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*). **Done** lists the fix commits. **Know** carries what still holds from every review's and fix run's, and each changed test file that is `not run` or `unknown`. For a ready draft, **Next** gives `gh pr ready <n>`.
