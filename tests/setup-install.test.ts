@@ -3456,7 +3456,7 @@ describe("the installed Claude SessionStart command after compaction", { concurr
     ].join("\n"));
   });
 
-  test("repeated typed, tool and attachment invocations move each skill forward and retain attachment-only skills", async () => {
+  test("repeated typed and tool invocations move each skill forward, and attachment-only skills stay listed", async () => {
     const path = transcriptFile(scenario, [
       ...invoke("commit"),
       ...typed("review-task"),
@@ -3517,6 +3517,12 @@ describe("the installed Claude SessionStart command after compaction", { concurr
         { name: "commit", path: "policySettings:commit", content: "short" },
       ] } },
     ]);
+    assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
+  });
+
+  test("a skill that only attachments record is left out once a later attachment credits it to another source", async () => {
+    const attached = (path: string) => ({ type: "attachment", attachment: { type: "invoked_skills", skills: [{ name: "commit", path, content: "short" }] } });
+    const path = transcriptFile(scenario, [...invoke("plan-task"), attached("userSettings:commit"), attached("projectSettings:commit")]);
     assert.strictEqual(await sessionOutput(scenario.home, command, path), notice("plan-task"));
   });
 
@@ -4497,6 +4503,7 @@ describe("the installed Codex SessionStart command after compaction", () => {
     const text = readFileSync(skill("triage-findings"), "utf8");
     const copy = join(scenario.root, "copied-skill.md");
     writeFileSync(copy, text);
+    writeFileSync(join(scenario.home, "home-skill.md"), text);
     const older = join(scenario.root, "older-skill.md");
     const lines = text.split("\n");
     writeFileSync(older, lines.with(20, "an older line").join("\n"));
@@ -4507,6 +4514,8 @@ describe("the installed Codex SessionStart command after compaction", () => {
       [`cat "$KIT/skills/triage-findings/SKILL.md" || cat ${skill("triage-findings")}`, text],
       [`cat skills/triage-f*/SKILL.md || cat ${skill("triage-findings")}`, text],
       [`cat ${copy} || cat ${skill("triage-findings")}`, text],
+      [`cd /tmp; cd -; cat copied-skill.md || cat ${skill("triage-findings")}`, text],
+      [`cd; cat home-skill.md || cat ${skill("triage-findings")}`, text],
       [`head -5 ${older}; sed -n '16,30p' ${skill("triage-findings")}`, [...lines.slice(0, 5), ...lines.slice(15, 30)].join("\n")],
       [`printf 'name: triage-findings\\n'; sed -n '10,20p' ${skill("triage-findings")}`, `name: triage-findings\n${text.split("\n").slice(9, 20).join("\n")}`],
     ].map(async ([cmd, output]) => {

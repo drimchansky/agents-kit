@@ -33,8 +33,10 @@ export function shellReads(segments: string[][], workdir: string | undefined): s
     const paths = operands
       .filter((operand) => !operand.startsWith("-"))
       .flatMap((operand) => (isAbsolute(operand) ? [resolve(operand)] : cwd ? [resolve(cwd, operand)] : []));
-    if (command === "cd") cwd = paths[0];
-    else if (READ_COMMANDS.has(command)) reads.push(...paths);
+    if (command === "cd") {
+      cwd = operands.length ? paths[0] : homedir();
+      if (cwd === undefined) return undefined;
+    } else if (READ_COMMANDS.has(command)) reads.push(...paths);
     else if (!HARMLESS_COMMANDS.has(command)) return undefined;
   }
   return reads;
