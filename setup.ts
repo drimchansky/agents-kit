@@ -44,6 +44,7 @@ interface HookCommand {
   readonly command: string;
   readonly asyncRewake?: boolean;
   readonly timeout?: number;
+  readonly if?: string;
 }
 interface KitHook {
   readonly event: string;
@@ -56,7 +57,7 @@ interface HookFile {
 
 const WATCHDOG_ENV = "env -u NODE_OPTIONS -u NODE_V8_COVERAGE ";
 
-function moduleHook(host: "claude" | "codex", name: "compact" | "watchdog"): HookCommand {
+function moduleHook(host: "claude" | "codex", name: "compact" | "watchdog" | "listings"): HookCommand {
   const command = `node -e 'try{require(require("path").join(require("os").homedir(),".${host}","references","hooks","${host}-${name}.mts"))}catch{}'`;
   return { type: "command", command: name === "watchdog" ? WATCHDOG_ENV + command : command };
 }
@@ -70,6 +71,11 @@ function sessionStartHook(host: "claude" | "codex"): KitHook {
 
 const CLAUDE_WATCHDOG = moduleHook("claude", "watchdog");
 const CODEX_WATCHDOG = { ...moduleHook("codex", "watchdog"), timeout: 3 };
+const CLAUDE_LISTINGS = ["pgrep", "ps", "env", "printenv"].map((program) => ({
+  ...moduleHook("claude", "listings"),
+  timeout: 5,
+  if: `Bash(${program} *)`,
+}));
 const KIT_HOOKS = {
   claude: {
     file: "settings.json",
@@ -84,6 +90,7 @@ const KIT_HOOKS = {
       { event: "CwdChanged", entry: { hooks: [CLAUDE_WATCHDOG] } },
       { event: "FileChanged", entry: { hooks: [{ ...CLAUDE_WATCHDOG, asyncRewake: true }] } },
       { event: "SessionEnd", entry: { hooks: [CLAUDE_WATCHDOG] } },
+      { event: "PreToolUse", entry: { matcher: "Bash", hooks: CLAUDE_LISTINGS } },
     ],
   },
   codex: {

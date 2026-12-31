@@ -9,16 +9,16 @@
 
 ## Connect
 
-- Prefer Chrome DevTools MCP: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work (§ *Server registration*).
+- Prefer Chrome DevTools MCP, unless § *Host notes* names another tool: the `chrome-devtools` server for the user's session and `chrome-devtools-isolated` for isolated work (§ *Server registration*).
 - Recognize its tools by name, such as `list_pages` and `take_snapshot`. § *Host notes* gives each host's prefix or call form.
 - Discover the host's browser tools, including deferred ones, before choosing another integration or reporting a browser unavailable.
 - Check each integration's connection separately. One failure does not establish another's unavailability.
 - Report a connection failure with its integration name and exact error.
-- Before acting, confirm the page list shows the user's open tabs in their session, or none of them in isolated work. A server's saved options can select another browser.
+- With Chrome DevTools MCP, confirm the page list shows the user's open tabs in their session, or none of them in isolated work. A server's saved options can select another browser.
 
 ## Act and verify
 
-- List open pages, match the requested URL, and inspect that page before acting.
+- Match the requested URL and inspect that page before acting.
 - Locate elements from the page's accessibility snapshot. Use screenshots to judge visual state.
 - Verify the resulting page state after each action.
 - Resolve permitted side effects and cleanup from the request and established authorization before acting.
@@ -53,7 +53,7 @@ When the server the task needs is missing, report it and ask the user to start a
 
 - MCP tools appear as `mcp__<server>__<tool>`, such as `mcp__chrome-devtools__list_pages`.
 - MCP tools can be deferred. Load them through tool search before reporting them unavailable.
-- When Chrome DevTools MCP cannot attach to the user's session, fall back to Claude in Chrome (`mcp__claude-in-chrome__*`).
+- For the user's session, use Claude in Chrome (`mcp__claude-in-chrome__*`), because Chrome DevTools MCP prints the address of every open tab. The user can drag an open tab into its group. Fall back to Chrome DevTools MCP when it is not connected or lacks a needed function.
 - The desktop app's built-in browser is not an isolated context.
 
 ### Codex
