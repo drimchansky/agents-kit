@@ -27,7 +27,7 @@ When the user asks an ordinary session to hand off one piece of work, or to run 
 
 Send the user a status message when a piece of work finishes, newly needs them, or gets stuck, and in reply to anything they send about the work. Combine events that arrive together. Other events, such as another internal round or a crashed worker's replacement, get one plain line.
 
-Call a PR ready only when a review valid for its current commit left no blocker, its checks passed or were skipped, and the user answered every question about it. Otherwise they may merge without answering. Name the review, its verdict and commit, skipped checks, tests that ran nowhere and other gaps.
+Call a PR ready only when a review valid for its current commit left no blocker, its checks passed or were skipped, and no question about it awaits the user, because they could merge without answering. Name the review, its verdict and commit, skipped checks, tests that ran nowhere and other gaps.
 
 Use only these labels, in full: `🔵 In progress`, `⏳ Queued`, `⏸️ Awaiting you`, `⚠️ Stuck`, and `✅ Complete`. Every status message has these parts, in order:
 
