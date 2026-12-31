@@ -110,6 +110,7 @@ function hookName({ event, entry }: KitHook): string {
 const BLOCK_START = "<!-- agents-kit:core-rules:start -->";
 const BLOCK_END = "<!-- agents-kit:core-rules:end -->";
 const AGENT_MARKER_PREFIX = ".agents-kit-";
+const SKILL_NAME = /^[\w-]+$/;
 const SKILL_STAGING_PREFIX = ".agents-kit-staging.";
 const REFERENCES_STAGING_PREFIX = ".agents-kit-references.staging.";
 const SCRIPTS_STAGING_PREFIX = ".agents-kit-scripts.staging.";
@@ -274,6 +275,16 @@ function isKitFolder(path: string): boolean {
   }
 }
 
+function isKitSkill(path: string): boolean {
+  if (!isKitFolder(path)) return false;
+  try {
+    const name = readFileSync(join(path, MARKER), "utf8").trim();
+    return name === basename(realpathSync.native(path)) || !SKILL_NAME.test(name);
+  } catch {
+    return false;
+  }
+}
+
 function isKitFile(path: string, marker: string): boolean {
   return isRealFile(marker) && (isRealFile(path) || !isPresent(path));
 }
@@ -363,7 +374,7 @@ function contentsOf(root: string, rel = "", contents = new Map<string, string>()
 function installFolder(target: string, prefix: string, fill: (staging: string) => void): void {
   const staging = tempPath(dirname(target), prefix);
   mkdirSync(staging);
-  writeFileSync(join(staging, MARKER), "", { flag: "wx" });
+  writeFileSync(join(staging, MARKER), basename(target), { flag: "wx" });
   fill(staging);
   const contents = contentsOf(staging);
   if (isKitFolder(target)) {
@@ -406,11 +417,11 @@ function installSkills(skillsDir: string, referencesRoot?: string): void {
   const names = childDirectoryNames(join(REPO_DIR, "skills"));
   for (const name of childDirectoryNames(skillsDir)) {
     const path = join(skillsDir, name);
-    if (!names.includes(name) && isKitFolder(path)) dropKitFolder(path, SKILL_STAGING_PREFIX);
+    if (!names.includes(name) && isKitSkill(path)) dropKitFolder(path, SKILL_STAGING_PREFIX);
   }
   for (const name of names) {
     const target = join(skillsDir, name);
-    if (isPresent(target) && !isKitFolder(target)) {
+    if (isPresent(target) && !isKitSkill(target)) {
       console.log(`  skipped (not kit-managed): ${name}`);
       continue;
     }

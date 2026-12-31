@@ -48,6 +48,7 @@ const THEMATIC_BREAK = /^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3
 const MARKER = ".agents-kit";
 const CORE_RULES_MARKER = ".agents-kit-core-rules";
 const AGENT_MARKER_PREFIX = ".agents-kit-";
+const SKILL_NAME = /^[\w-]+$/;
 const CLAUDE_HOME_NAME = ".claude";
 const CODEX_HOME_NAME = ".codex";
 const ANTIGRAVITY_PARENT_NAME = ".gemini";
@@ -1153,6 +1154,12 @@ function ownsFolder(folder: string, display: string): boolean {
   return markerState(join(folder, MARKER), join(display, MARKER)) !== "unowned";
 }
 
+function ownsSkill(folder: string, display: string): boolean {
+  if (!ownsFolder(folder, display)) return false;
+  const name = bytesOf(join(folder, MARKER), join(display, MARKER))?.toString().trim() ?? "";
+  return name === basename(folder) || !SKILL_NAME.test(name);
+}
+
 function ownsFile(root: string, display: string, file: string, marker: string): boolean {
   if (markerState(join(root, marker), join(display, marker)) === "unowned") return false;
   return ["file", "missing", "unreadable"].includes(kindOf(join(root, file), join(display, file)));
@@ -1525,7 +1532,7 @@ function installFindings(kitRoot: string, homeArg: string): InstallResult {
   for (const entry of listEntriesIfPresent(join(home, "skills"), join(display, "skills"))) {
     if (!entry.isDirectory() || entry.name.startsWith(STAGING_PREFIX)) continue;
     const skillDisplay = join(display, "skills", entry.name);
-    if (markerState(join(home, "skills", entry.name, MARKER), join(skillDisplay, MARKER)) === "unowned") continue;
+    if (!ownsSkill(join(home, "skills", entry.name), skillDisplay)) continue;
     items++;
     compared.add(join("skills", entry.name));
     const skillLinkRewrite = kind === "antigravity"

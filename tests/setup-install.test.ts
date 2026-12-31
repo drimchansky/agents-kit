@@ -396,6 +396,10 @@ function markerProblems(path: string): string[] {
   return pathKind(path) === "file" ? [] : [`expected ownership marker: ${path}`];
 }
 
+function folderMarkerProblems(folder: string): string[] {
+  return contentProblems(join(folder, MARKER), basename(folder));
+}
+
 function absenceProblems(path: string): string[] {
   const kind = pathKind(path);
   return kind === "absent" ? [] : [`expected path to remain absent: ${path} (found ${kind})`];
@@ -503,7 +507,7 @@ function scriptsFolderProblems(sharedRoot: string): string[] {
   const folder = join(sharedRoot, SCRIPTS_DIR);
   if (pathKind(folder) !== "directory") return [`expected a real folder: ${folder} (found ${pathKind(folder)})`];
   return [
-    ...markerProblems(join(folder, MARKER)),
+    ...folderMarkerProblems(folder),
     ...unchangedListProblems(folder, ["agents", "references", "scripts"]),
     ...unchangedListProblems(join(folder, "references"), ["hooks"]),
     ...SCRIPTS_SOURCES.flatMap((source) => treeProblems(join(REPO_DIR, source), join(folder, source))),
@@ -527,7 +531,7 @@ function sharedRootPayloadProblems(sharedRoot: string): string[] {
     ...scriptsFolderProblems(sharedRoot),
     ...markerProblems(join(sharedRoot, CORE_RULES_MARKER)),
     ...copyProblems(join(REPO_DIR, "CORE_RULES.md"), join(sharedRoot, "CORE_RULES.md")),
-    ...markerProblems(join(sharedRoot, "references", MARKER)),
+    ...folderMarkerProblems(join(sharedRoot, "references")),
     ...symlinksUnder(join(REPO_DIR, "references")).map((path) => `references/ must stay symlink-free: ${path}`),
     ...treeProblems(join(REPO_DIR, "references"), join(sharedRoot, "references")),
   ];
@@ -544,7 +548,7 @@ function installedSkillsProblems(
     : null;
   for (const name of skillNames()) {
     const target = join(hostHome, "skills", name);
-    problems.push(...markerProblems(join(target, MARKER)), ...treeProblems(join(REPO_DIR, "skills", name), target, rewriteLink));
+    problems.push(...folderMarkerProblems(target), ...treeProblems(join(REPO_DIR, "skills", name), target, rewriteLink));
     const refLink = join(target, "references");
     if (expectedRefReal !== null && pathKind(refLink) === "symlink") {
       try {
@@ -1001,6 +1005,7 @@ const agentExtension = (scenario: Scenario, home: string): string => (home === s
 function ageInstall(scenario: Scenario): void {
   for (const root of sharedRoots(scenario)) {
     ageScripts(root);
+    for (const folder of [SCRIPTS_DIR, "references"]) writeFileSync(join(root, folder, MARKER), "");
     appendFileSync(join(root, "references", "workflow", "executor-contract.md"), "\n");
     mkdirSync(join(root, "references", "retired"));
     writeFileSync(join(root, "references", "retired", "retired.md"), "retired reference\n");
@@ -1009,6 +1014,7 @@ function ageInstall(scenario: Scenario): void {
     const extension = agentExtension(scenario, home);
     appendFileSync(join(home, "skills", "translate", "SKILL.md"), "\n");
     writeFileSync(join(home, "skills", "translate", MARKER), "a marker with text\n");
+    writeFileSync(join(home, "skills", "commit", MARKER), "");
     writeUserFile(join(home, "skills", RETIRED_SKILL, "nested", "retired.md"));
     writeFileSync(join(home, "skills", RETIRED_SKILL, MARKER), "");
     appendFileSync(join(home, "agents", `executor.${extension}`), "\n");
@@ -1210,6 +1216,7 @@ async function observeCaseRenames(scenario: Scenario): Promise<string[]> {
   for (const home of hostHomes(scenario)) {
     const extension = agentExtension(scenario, home);
     renameSync(join(home, "skills", "translate"), join(home, "skills", "Translate"));
+    writeFileSync(join(home, "skills", "Translate", MARKER), "Translate");
     renameSync(join(home, "agents", `executor.${extension}`), join(home, "agents", `Executor.${extension}`));
     renameSync(join(home, "agents", `${AGENT_MARKER_PREFIX}executor`), join(home, "agents", `${AGENT_MARKER_PREFIX}Executor`));
   }
@@ -1726,17 +1733,58 @@ async function observeManagedReinstall(scenario: Scenario): Promise<ManagedReins
 
 async function observeRetiredSkill(scenario: Scenario): Promise<string[]> {
   await runSetup(scenario.home);
+  const retired = [[RETIRED_SKILL, ""], [`${RETIRED_SKILL}-named`, `${RETIRED_SKILL}-named`]];
   for (const home of hostHomes(scenario)) {
-    const skill = join(home, "skills", RETIRED_SKILL);
-    mkdirSync(skill);
-    writeFileSync(join(skill, MARKER), "");
-    writeFileSync(join(skill, "SKILL.md"), "retired managed skill\n");
+    for (const [name, marker] of retired) {
+      const skill = join(home, "skills", name);
+      mkdirSync(skill);
+      writeFileSync(join(skill, MARKER), marker);
+      writeFileSync(join(skill, "SKILL.md"), "retired managed skill\n");
+    }
   }
   await runSetup(scenario.home);
   return [
-    ...hostHomes(scenario).flatMap((home) => absenceProblems(join(home, "skills", RETIRED_SKILL))),
+    ...hostHomes(scenario).flatMap((home) => retired.flatMap(([name]) => absenceProblems(join(home, "skills", name)))),
     ...allSharedPayloadProblems(scenario),
   ];
+}
+
+interface SkillCopies {
+  readonly skips: number;
+  readonly kept: readonly string[];
+  readonly unnamed: readonly string[];
+  readonly drift: readonly string[];
+}
+
+async function observeSkillCopies(scenario: Scenario): Promise<SkillCopies> {
+  await runSetup(scenario.home);
+  const copy = (home: string, name: string): string => {
+    const target = join(home, "skills", name);
+    rmSync(target, { recursive: true, force: true });
+    cpSync(join(home, "skills", "translate"), target, { recursive: true, verbatimSymlinks: true });
+    appendFileSync(join(target, "SKILL.md"), USER_TEXT);
+    return target;
+  };
+  const kept = userItems(hostHomes(scenario).flatMap((home) => {
+    writeFileSync(join(copy(home, "newline-translate"), MARKER), "translate\n");
+    const respelled = join(home, "skills", "Proofread");
+    renameSync(join(home, "skills", "proofread"), respelled);
+    appendFileSync(join(respelled, "SKILL.md"), USER_TEXT);
+    return [
+      join(home, "skills", "newline-translate"), respelled, ...["my-translate", "locked-translate", "commit"].map((name) => copy(home, name)),
+    ];
+  }));
+  const locked = hostHomes(scenario).map((home) => join(home, "skills", "locked-translate", MARKER));
+  const unnamed = hostHomes(scenario).map((home) => copy(home, "old-translate"));
+  for (const path of unnamed) writeFileSync(join(path, MARKER), "");
+  for (const path of locked) chmodSync(path, 0o000);
+  const log = await runSetup(scenario.home).finally(() => locked.filter((path) => pathKind(path) === "file").forEach((path) => chmodSync(path, 0o600)));
+  return {
+    skips: countExactLines(log, "  skipped (not kit-managed): commit"),
+    kept: changedItemProblems(kept),
+    unnamed: unnamed.flatMap(absenceProblems),
+    drift: await settingsDriftProblems(scenario),
+  };
 }
 
 async function observeUserOwnedSkill(scenario: Scenario): Promise<PreservedHomes> {
@@ -2003,7 +2051,7 @@ function reclaimedProblems(scenario: Scenario): string[] {
   const skills = join(scenario.claude, "skills");
   const kind = pathKind(skills);
   if (kind !== "directory") return [`expected a reclaimed skills directory, found ${kind}: ${skills}`];
-  return skillNames().flatMap((name) => markerProblems(join(skills, name, MARKER)));
+  return skillNames().flatMap((name) => folderMarkerProblems(join(skills, name)));
 }
 
 function preservedTargetProblems(target: string): string[] {
@@ -3003,6 +3051,27 @@ describe("a reinstall after a marked skill leaves the source set", () => {
 
   test("reinstall removes a marker-owned skill dropped from the source set", () => {
     assertNoProblems(retired, "a marked skill the kit no longer ships must be swept, payload intact");
+  });
+});
+
+describe("a reinstall beside edited copies of a kit skill", () => {
+  const scenario = useScenario("skill-copies");
+  let copies: SkillCopies;
+  before(async () => {
+    copies = frozen(await observeSkillCopies(scenario));
+  });
+
+  test("a renamed copy stays as it is in all three homes, whatever its marker's final newline, its mode or the letter case, and one at a kit skill's name is reported skipped", () => {
+    assertNoProblems(copies.kept, "a marker that names another skill makes the folder the user's");
+    assert.strictEqual(copies.skips, 3, "all three homes must report the copy at a kit skill's name skipped");
+  });
+
+  test("health-check reports none of the copies that setup leaves", () => {
+    assertNoProblems(copies.drift, "a rerun cannot clear a finding on a copy that setup leaves alone");
+  });
+
+  test("a renamed copy whose marker is empty is still removed", () => {
+    assertNoProblems(copies.unnamed, "an empty marker cannot tell a copy from a dropped skill");
   });
 });
 
