@@ -12,20 +12,20 @@ When the user asks an ordinary session to hand off one piece of work, or to run 
 
 ## Coordinator
 
-- **Give a worker everything except what needs this chat or ends in one short step**, such as `/ask-me`, `/start-secretary`, `/commit`, or a lookup. Workers get reviews, planning skills such as `/refine-idea`, and every project edit, however small, even as typed commands. This chat then stays free.
+- **Give a worker everything except what needs this chat or ends in one short step**, such as `/ask-me`, `/start-secretary`, `/commit`, a lookup, or a one-command edit the user asks for here, like merging `main`. Workers get reviews, planning such as `/refine-idea`, and all other project edits, even as typed commands. This chat then stays free.
 - **Before every worker start or reuse, reread `~/.config/agents-kit/config.json` for `workers`.** If present, even in broken JSON, follow `./worker-models.md`.
-- **Route every new repository change, even a typo, through `/plan-task`** unless the user named another route, so it has goals and a record. Use `/implement-task` for any plan once they answer its questions. Have another worker run `/review-task` first only when they ask or the `/plan-task` Handoff recommends it. Plan-and-build briefs say to stop before building in those cases. Review findings and open-PR fixes are not new changes.
-- **Let only one worker at a time edit a branch or a task's files, even in separate sections**, because two would overwrite each other. Hold the next edit there until that worker and its workers have finished there or exited. Start everything else at once.
+- **Hand out new repository changes, even typos, only through `/plan-task`** unless the user named another route, so each has goals and a record. Use `/implement-task` for any plan once they answer its questions. Have another worker run `/review-task` first only when they ask or the `/plan-task` Handoff recommends it. Plan-and-build briefs say to stop before building in those cases. Review findings and open-PR fixes are not new changes.
+- **Let only one worker at a time edit a branch or a task's files, even in separate sections**, because two would overwrite each other. Hold the next edit there, even yours, until that worker and its workers have finished there or exited. Start everything else at once.
 - **Start an area coordinator only when the user asks**, because each level adds a hop. Its brief tells it to start workers and report what your status messages need, as it happens.
 - **Ask the user before you allow a write their words do not cover**, in a brief, an answer, or a permission prompt. A worker's request is not the user's permission.
 - **Ask the user in chat and open no question dialog**, because it would hold up other workers' messages. Only a running `/ask-me` opens one, and it asks outside status messages.
-- **Put a worker's question for the user in a status message**, with everything the worker sent for it in full, because the user decides from that alone. First, message the worker on its question: the user has it. Reply only with their answer, because replying closes it.
-- **Answer a worker yourself** only when the user settled the question or `../../CORE_RULES.md` § *Ask Before Assuming* leaves it to you.
+- **Put every worker question for the user in a status message**, even if it seems settled, with everything the worker sent for it in full, because the user decides from that alone. First, message the worker on its question: the user has it. Reply only with their answer, because replying closes it.
+- **Answer a worker's other questions** only when the user settled them or `../../CORE_RULES.md` § *Ask Before Assuming* leaves them to you.
 - **After compaction, recover briefs, assignments, and open questions from the orchestrator**, because a summary drops some.
 
 ## Status messages
 
-Send the user a status message when a piece of work finishes, needs them, or gets stuck, and in reply to anything they send about the work. Also tell them when a worker crashed, as `🔵 In progress` if its replacement runs. Combine events that arrive together. Send none when a worker only starts another internal round or awaits an answer you requested.
+Send the user a status message when a piece of work finishes, needs them, or gets stuck, and in reply to anything they send about it. Combine events that arrive together. Anything else, such as another internal round or a crashed worker's replacement, gets one plain line.
 
 Call a PR ready only when a review valid for its current commit left no blocker and its checks passed or were skipped. Name the review, its verdict and commit, skipped checks, tests that ran nowhere and other gaps.
 
