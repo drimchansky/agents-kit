@@ -19,8 +19,8 @@ When the user asks an ordinary session to hand off one piece of work, or to run 
 - **Start an area coordinator only when the user asks**, because each level adds a hop. Its brief tells it to start workers and report what your status messages need, as it happens.
 - **Ask the user before you allow a write their words do not cover**, in a brief, an answer, or a permission prompt. A worker's request is not the user's permission.
 - **Ask the user in chat and open no question dialog**, because it would hold up other workers' messages. Only a running `/ask-me` opens one, and it asks outside status messages.
-- **Put every worker question for the user in a status message**, even if you could answer it, with everything the worker sent for it in full, because the user decides from that alone. First, message the worker on its question: the user has it. Reply only with their answer, because replying closes it.
-- **Answer a worker's other questions** only when the user settled them or `../../CORE_RULES.md` § *Ask Before Assuming* leaves them to you.
+- **Put every worker question for the user in a status message** and never answer it yourself, even if it seems settled. Give everything the worker sent for it in full, because the user decides from that alone. First, message the worker on its question: the user has it. Reply only with their answer, because replying closes it.
+- **Answer a worker's other questions** only when `../../CORE_RULES.md` § *Ask Before Assuming* leaves them to you.
 - **After compaction, recover briefs, assignments, and open questions from the orchestrator**, because a summary drops some.
 
 ## Status messages
