@@ -2702,6 +2702,7 @@ describe("skills whose marker holds a name", () => {
     for (const home of homes) {
       writeCleanHome(home);
       for (const name of ["my-skill", "kept-skill"]) writeSkill(home, name, "translate");
+      writeSkill(home, "newline-skill", "translate\n");
       writeSkill(home, "dropped-named", "dropped-named");
       writeSkill(home, "dropped-unnamed", "");
     }

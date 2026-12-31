@@ -1765,7 +1765,15 @@ async function observeSkillCopies(scenario: Scenario): Promise<SkillCopies> {
     appendFileSync(join(target, "SKILL.md"), USER_TEXT);
     return target;
   };
-  const kept = userItems(hostHomes(scenario).flatMap((home) => ["my-translate", "locked-translate", "commit"].map((name) => copy(home, name))));
+  const kept = userItems(hostHomes(scenario).flatMap((home) => {
+    writeFileSync(join(copy(home, "newline-translate"), MARKER), "translate\n");
+    const respelled = join(home, "skills", "Proofread");
+    renameSync(join(home, "skills", "proofread"), respelled);
+    appendFileSync(join(respelled, "SKILL.md"), USER_TEXT);
+    return [
+      join(home, "skills", "newline-translate"), respelled, ...["my-translate", "locked-translate", "commit"].map((name) => copy(home, name)),
+    ];
+  }));
   const locked = hostHomes(scenario).map((home) => join(home, "skills", "locked-translate", MARKER));
   const unnamed = hostHomes(scenario).map((home) => copy(home, "old-translate"));
   for (const path of unnamed) writeFileSync(join(path, MARKER), "");
@@ -3053,7 +3061,7 @@ describe("a reinstall beside edited copies of a kit skill", () => {
     copies = frozen(await observeSkillCopies(scenario));
   });
 
-  test("a renamed copy stays as it is in all three homes, with an unreadable marker too, and one at a kit skill's name is reported skipped", () => {
+  test("a renamed copy stays as it is in all three homes, whatever its marker's final newline, its mode or the letter case, and one at a kit skill's name is reported skipped", () => {
     assertNoProblems(copies.kept, "a marker that names another skill makes the folder the user's");
     assert.strictEqual(copies.skips, 3, "all three homes must report the copy at a kit skill's name skipped");
   });

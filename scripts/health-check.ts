@@ -1156,7 +1156,7 @@ function ownsFolder(folder: string, display: string): boolean {
 
 function ownsSkill(folder: string, display: string): boolean {
   if (!ownsFolder(folder, display)) return false;
-  const name = bytesOf(join(folder, MARKER), join(display, MARKER))?.toString() ?? "";
+  const name = bytesOf(join(folder, MARKER), join(display, MARKER))?.toString().trim() ?? "";
   return name === basename(folder) || !SKILL_NAME.test(name);
 }
 

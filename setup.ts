@@ -278,8 +278,8 @@ function isKitFolder(path: string): boolean {
 function isKitSkill(path: string): boolean {
   if (!isKitFolder(path)) return false;
   try {
-    const name = readFileSync(join(path, MARKER), "utf8");
-    return name === basename(path) || !SKILL_NAME.test(name);
+    const name = readFileSync(join(path, MARKER), "utf8").trim();
+    return name === basename(realpathSync.native(path)) || !SKILL_NAME.test(name);
   } catch {
     return false;
   }
