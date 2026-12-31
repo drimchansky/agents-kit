@@ -122,7 +122,7 @@ Both citation readers import `angledTargetText` from `lifecycle-constants.ts`. S
 
 **Why the scripts folder has its own comparison.** The checkout has no folder of that shape, so `compareScripts` walks the installed one by the sources that `setup.ts` copies. Of `references/` it holds only `hooks/`, so a missing `references/` there names the hooks, not the whole tree. `SCRIPTS_DIR` and `SCRIPTS_SOURCES` are copies too.
 
-**Why ownership is decided as in `setup.ts`.** A looser test would suggest a rerun for an item that setup refuses or skips every time. `ownsFolder` and `ownsFile` mirror `isKitFolder` and `isKitFile`, apart from what the report cannot read. Setup takes that for the user's, while the report counts it as unread.
+**Why ownership is decided as in `setup.ts`.** A looser test would suggest a rerun for an item that setup refuses or skips every time. `ownsFolder`, `ownsSkill` and `ownsFile` mirror `isKitFolder`, `isKitSkill` and `isKitFile`, apart from what the report cannot read. Setup takes that for the user's, while the report counts it as unread.
 
 Mirror [each installed hook](./repository.md#source-contracts) and its display name. Claude's two `SessionStart` entries share one list. Compare each command separately and report a malformed list once.
 

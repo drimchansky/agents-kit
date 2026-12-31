@@ -432,10 +432,10 @@ function writeCleanHome(home: string, antigravityReferencesTarget = ANTIGRAVITY_
         symlinkSync(antigravityReferencesTarget, refLink);
       }
     }
-    writeFileSync(join(target, MARKER), "");
+    writeFileSync(join(target, MARKER), name);
   }
   copyFixture(join(KIT, "references"), join(sharedRoot, "references"));
-  writeFileSync(join(sharedRoot, "references", MARKER), "");
+  writeFileSync(join(sharedRoot, "references", MARKER), "references");
   copyFileSync(join(KIT, "CORE_RULES.md"), join(sharedRoot, "CORE_RULES.md"));
   writeFileSync(join(sharedRoot, CORE_RULES_MARKER), "");
   writeScripts(sharedRoot);
@@ -2685,6 +2685,51 @@ test("a clean install reports no drift in all three homes, their core-rules deli
   assert.deepStrictEqual(report.findings, [], "user hooks, user lines, and key order must not read as drift");
   assert.strictEqual(report.unreadable, 0, "a clean install leaves nothing unread");
   assert.strictEqual(report.scanned, 24, "nine Claude Code items, seven Codex items, and eight Antigravity items");
+});
+
+describe("skills whose marker holds a name", () => {
+  function writeSkill(home: string, name: string, marker: string): string {
+    const skill = join(home, "skills", name);
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, MARKER), marker);
+    writeFileSync(join(skill, "SKILL.md"), "mine\n");
+    return skill;
+  }
+
+  test("a user's renamed copy gives no finding, also at a kit skill's name, and a dropped skill is extra in the install", () => {
+    const root = join(DELIVERY, "skill-copies");
+    const homes = [join(root, ".claude"), join(root, ".codex"), join(root, ".gemini", "config")];
+    for (const home of homes) {
+      writeCleanHome(home);
+      for (const name of ["my-skill", "kept-skill"]) writeSkill(home, name, "translate");
+      writeSkill(home, "dropped-named", "dropped-named");
+      writeSkill(home, "dropped-unnamed", "");
+    }
+    const { report, stderr } = runCheck(["--installs", KIT, ...homes]);
+    assert.strictEqual(stderr, "");
+    assert.deepStrictEqual(
+      report.findings.map((finding) => `${finding.path}: ${finding.detail}`),
+      [".claude", ".codex", join(".gemini", "config")].flatMap((home) =>
+        ["dropped-named", "dropped-unnamed"].map((name) => `${join(home, "skills", name, "SKILL.md")}: extra in install`)),
+    );
+    assert.strictEqual(report.scanned, 27, "each home loses one compared kit skill and gains two dropped ones");
+  });
+
+  test("a skill whose marker file cannot be read is a coverage gap and still compared", (t: TestContext) => {
+    const home = join(DELIVERY, "locked-marker", ".claude");
+    writeCleanHome(home);
+    const marker = join(writeSkill(home, "locked-skill", "translate"), MARKER);
+    chmodSync(marker, 0o000);
+    if (isReadable(marker)) {
+      t.skip("the unreadable-marker case needs a user that chmod 000 actually stops");
+      return;
+    }
+    const { report } = runCheck(["--installs", KIT, home]);
+    assert.deepStrictEqual(report.findings, [
+      { check: "install-drift", path: join(".claude", "skills", "locked-skill", "SKILL.md"), detail: "extra in install" },
+    ]);
+    assert.deepStrictEqual(report.unreadablePaths, [marker]);
+  });
 });
 
 describe("the scripts folder of all three homes", () => {

@@ -80,7 +80,7 @@ If `.local/share/agents-kit` is a symlink or exists as a non-directory, `setup.t
 
 `agents-kit/` beside each installed `references/` is compared with the kit's `scripts/`, `agents/` and `references/hooks/` and counts as one item.
 
-Ownership is decided as `setup.ts` does, without following links. A skill, `references/` or `agents-kit/` is the kit's only as a real folder with a regular marker file. `CORE_RULES.md` or an agent definition is the kit's only beside a regular marker file, as a regular file or missing. Anything else at `references/`, `CORE_RULES.md` or `agents-kit/` is one finding that asks the user to move it aside, and nothing inside it is compared. It comes before the home's other findings, because `setup.ts` refuses the home until then. Any other skill or agent is the user's and no finding.
+Ownership is decided as `setup.ts` does, without following links. A skill, `references/` or `agents-kit/` is the kit's only as a real folder with a regular marker file. A skill whose marker holds another skill's name is the user's copy. `CORE_RULES.md` or an agent definition is the kit's only beside a regular marker file, as a regular file or missing. Anything else at `references/`, `CORE_RULES.md` or `agents-kit/` is one finding that asks the user to move it aside, and nothing inside it is compared. It comes before the home's other findings, because `setup.ts` refuses the home until then. Any other skill or agent is the user's and no finding.
 
 A detail naming a user action marks drift that `setup.ts` cannot clear. Every other install-drift detail is cleared by a rerun, once nothing of the user's makes `setup.ts` refuse that home.
 
