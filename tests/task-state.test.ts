@@ -80,7 +80,7 @@ async function checkout(name: string): Promise<string> {
 
 async function historicalRepairFolder(name: string, nested = false): Promise<string> {
   const root = await checkout(name);
-  const dir = nested ? join(root, "Tasks", "Hub", "feature") : root;
+  const dir = nested ? join(root, "Tasks", "Fruit", "feature") : root;
   if (nested) mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "goals.md"), "## Goals\n- G1 — first\n- G9 — retired\n");
   await git(dir, ["add", "goals.md"]);
@@ -1357,7 +1357,7 @@ test("a normalization that would open a scope-partition gap writes nothing", asy
 test("repair uses the retired historical maximum and updates all proven task references", async () => {
   const dir = await historicalRepairFolder("repair-historical", true);
   assert.match(await git(dir, ["ls-files", "--error-unmatch", "--", "goals.md"]), /goals\.md/);
-  assert.match(await git(resolve(dir, "../../.."), ["log", "--all", "--follow", "--format=", "--patch", "--", "Tasks/Hub/feature/goals.md"]), /^new file mode /m);
+  assert.match(await git(resolve(dir, "../../.."), ["log", "--all", "--follow", "--format=", "--patch", "--", "Tasks/Fruit/feature/goals.md"]), /^new file mode /m);
   const before = await report(dir);
   assert.strictEqual(before.structure.reliable, false);
   const result = await run(["--repair", dir]);
