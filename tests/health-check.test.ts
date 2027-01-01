@@ -1553,7 +1553,7 @@ describe("the citation fixtures, scanned once", () => {
           "the target lies outside the store root",
         "citations/cross-root — CONTEXT.md: cross-folder link ../../citations-second/Area/deep-task/adr.md — " +
           "the target lies outside the store root",
-        "citations/cross-root — CONTEXT.md: cross-folder link ../../citations-second/Hub/DECISIONS.md — " +
+        "citations/cross-root — CONTEXT.md: cross-folder link ../../citations-second/Fruit/DECISIONS.md — " +
           "the target lies outside the store root",
         "citations/dead-link — CONTEXT.md: cross-folder link ../gone/adr.md — cite the folder path gone/adr.md",
         "citations/root-absolute — CONTEXT.md: store-level doc link /Area/DECISIONS.md — " +
@@ -1667,12 +1667,12 @@ describe("the citation fixtures, scanned once", () => {
     const { report } = citationsRun;
     const details = findingDetails(report, "dead-citation", "citations/store-level").join("\n");
     assert.ok(
-      !details.includes("Management"),
+      !details.includes("Plums"),
       "the run widens across a space whenever the wider candidate resolves, so the live " +
         `spaced path is read whole and resolves: ${details}`,
     );
     assert.ok(
-      !details.includes("Platform"),
+      !details.includes("Cherries"),
       "a group name carrying two spaces widens as far as it resolves, rather than stopping at the " +
         `first word whose predecessor carries no slash: ${details}`,
     );
@@ -1823,8 +1823,8 @@ test("a slug citation across two walked roots is named from the root that holds 
         "`target-task` by its bare slug (adr.md)",
       "CONTEXT.md: cross-folder link ../../citations-second/Area/deep-task/adr.md — cite the " +
         `folder path Area/deep-task/adr.md in the root ${CITATIONS_SECOND}`,
-      "CONTEXT.md: cross-folder link ../../citations-second/Hub/DECISIONS.md — cite " +
-        `Hub/DECISIONS.md as plain text in the root ${CITATIONS_SECOND}`,
+      "CONTEXT.md: cross-folder link ../../citations-second/Fruit/DECISIONS.md — cite " +
+        `Fruit/DECISIONS.md as plain text in the root ${CITATIONS_SECOND}`,
     ],
     "the depth test belongs to the holder's own root, so a uniquely-slugged task in the second " +
       "root is citable by slug rather than reported as outside the store root, and a target no " +

@@ -2350,7 +2350,7 @@ test("dependsOn keeps the plan's own steps and drops a cited sibling task and th
     ["02-history-upload-api (PR #509)", []],
     ["`02-history-upload-api` (merged 2026-11-13)", []],
     ["2, 01-schema (PR #509)", ["2"]],
-    ["01-schema Step 2, LAM-5414", []],
+    ["01-schema Step 2, ABC-1234", []],
     ["01-schema's Step 3", ["3"]],
     ["Step 1; `04-sync-group-sources` Step 2", ["1"]],
     ["3, after 02-history-upload-api lands", ["3"]],
