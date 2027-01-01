@@ -115,6 +115,7 @@ Name cross-project, registered-root, or installed-state sweep scope in the propo
 - `sync-meeting-notes` — a filing write with no preview of its own; the proposal is its § *Resolve the folder*.
 - `maintain` — a sweep beyond the current project; the proposal is its § *Setup — resolve targets*.
 - `review-sessions` — a sweep beyond the current project; the proposal is its § *Setup*.
+- `prepare-retrospective` — a sweep beyond the current project; the proposal is its § *Setup*.
 - `init-config` — a sweep beyond the current project; the proposal is its § *2. Select setup and inspect inputs*.
 - `start-secretary` — a sweep beyond the current project for runbook maintenance, and filing writes with no preview of their own for meeting sync; the proposal is its § *Setup*.
 
