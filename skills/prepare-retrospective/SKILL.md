@@ -16,9 +16,9 @@ Default to the last full week, with the user as reader. Use the user's timezone.
 
 A retrospective is personal or work, never both. The user's own projects are personal by default. Infer an unstated kind only when all named sources share it, otherwise ask. From mixed sources take only what fits. Never ask about the other kind or list it as missing.
 
-Look up missing source or save locations in the runbook (`./references/workflow/runbook.md`). Without sources, ask for them and any goals. Ask where to save if neither runbook nor sources show it.
+Look up missing source or save locations in the runbook (`./references/workflow/runbook.md`). Without sources, ask for them and any goals.
 
-Show dates, kind, reader and sources. On model invocation, confirm the search and proposed note before reading sources.
+Show dates, kind, reader and sources. On model invocation, confirm the search and proposed note before reading sources. Ask where to save if runbook and sources leave it unclear.
 
 ## Read
 
@@ -34,7 +34,7 @@ Skip unavailable sources, flagging partial ones. Start large sources with the us
 
 Read the previous note of this kind and reader, and any existing one for this period. Before drafting, ask about factual gaps or doubts only the user can settle, such as unproven meetings, blank entries or an earlier plan's outcome. Group similar ones in one question. Ask only what would change this note within its limits.
 
-Use dialogs under `./references/workflow/asking-questions.md`, offering answers the sources suggest, none recommended, and a way to skip. All answers enter the note with only spelling corrected.
+Use dialogs under `./references/workflow/asking-questions.md`, offering answers the sources suggest, none recommended, and a way to skip. Use all answers within the limits above, correcting only spelling.
 
 ## Draft
 
@@ -56,7 +56,7 @@ For existing notes, draft only additions.
 
 ## Show and save
 
-Show up to two pages and the path in chat. Below, list unsettled gaps, unused or partial sources and outdated existing lines. Then letter your suggested judgements.
+Show up to two pages and the path in chat. Below, list unsettled gaps and doubts, unused or partial sources and outdated existing lines. Then letter your suggested judgements.
 
 In chat, ask up to three optional questions about judgements, ending with one change for next time. Add: “Answering any of these questions saves the whole draft with your answers. ‘Save’ saves without answers. Picking an idea shows the draft again first.”
 
