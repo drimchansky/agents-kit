@@ -32,9 +32,9 @@ Skip unavailable sources, flagging partial ones. Start large sources with the us
 
 ## Ask about gaps
 
-Read the previous note of this kind and reader, and any existing one for this period. Before drafting, ask about factual gaps or doubts only the user can settle, such as unproven meetings, blank entries or an earlier plan's outcome. Group similar ones in one question. Ask only what would change this note and its limits allow.
+Read the previous note of this kind and reader, and any existing one for this period. Before drafting, ask about factual gaps or doubts only the user can settle, such as unproven meetings, blank entries or an earlier plan's outcome. Group similar ones in one question. Ask only what would change this note within its limits.
 
-Use dialogs under `./references/workflow/asking-questions.md`, offering answers the sources suggest, none recommended, and a way to skip. Answers enter the draft in the user's words.
+Use dialogs under `./references/workflow/asking-questions.md`, offering answers the sources suggest, none recommended, and a way to skip. All answers enter the note with only spelling corrected.
 
 ## Draft
 
@@ -58,9 +58,9 @@ For existing notes, draft only additions.
 
 Show up to two pages and the path in chat. Below, list unsettled gaps, unused or partial sources and outdated existing lines. Then letter your suggested judgements.
 
-Ask up to three optional questions about judgements, ending with one change for next time. Add: “Answering any of these questions saves the whole draft with your answers. ‘Save’ saves without answers. Picking an idea shows the draft again first.”
+In chat, ask up to three optional questions about judgements, ending with one change for next time. Add: “Answering any of these questions saves the whole draft with your answers. ‘Save’ saves without answers. Picking an idea shows the draft again first.”
 
-Save only after showing the draft, on an answer to these questions or “save”. Revisions, picks and requests to wait override saving. Show changed drafts again. Correct only spelling in answers. Omit unanswered questions.
+Save only after showing the draft, on an answer to these questions or “save”. Revisions, picks and requests to wait override saving. Show changed drafts again. Omit unanswered questions.
 
 Create only the shown note, separate from sources. If it exists, reread it and append only missing additions, preserving every line. Stop if the path now points elsewhere.
 
