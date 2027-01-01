@@ -16,7 +16,7 @@ Default to the last full week, with the user as reader. Use the user's timezone.
 
 A retrospective is personal or work, never both. The user's own projects are personal by default. Infer an unstated kind only when all named sources share it, otherwise ask. From mixed sources take only what fits. Never ask about the other kind or list it as missing.
 
-Look up missing source or save locations in the runbook (`./references/workflow/runbook.md`). Without sources, ask for them and any goals.
+Look up missing source or save locations in the runbook (`./references/workflow/runbook.md`). Without sources, ask for them and any goals. Ask where to save if neither runbook nor sources show it.
 
 Show dates, kind, reader and sources. On model invocation, confirm the search and proposed note before reading sources.
 
@@ -28,17 +28,17 @@ Work retrospectives exclude personal notes and appointments, even when named. Fo
 
 Credit only the user's contribution. Distinguish review, default-branch merge and deployment by period end. Invitations, assignments and edit dates prove no work. A meeting needs notes, a transcript, a message or the user's answer showing they attended.
 
-Skip unavailable sources and blank template entries, flagging partial ones. Start large sources with the user's records.
+Skip unavailable sources, flagging partial ones. Start large sources with the user's records.
 
 ## Ask about gaps
 
-Read the previous note of this kind and reader, and any existing one for this period. Before drafting, ask about each factual gap or doubt only the user can settle, such as an unproven meeting, a blank entry or an earlier plan's outcome. Ask only what would change this note and its limits allow.
+Read the previous note of this kind and reader, and any existing one for this period. Before drafting, ask about factual gaps or doubts only the user can settle, such as unproven meetings, blank entries or an earlier plan's outcome. Group similar ones in one question. Ask only what would change this note and its limits allow.
 
-Use dialogs under `./references/workflow/asking-questions.md`, offering answers the sources suggest and a way to skip. Answers enter the draft in the user's words.
+Use dialogs under `./references/workflow/asking-questions.md`, offering answers the sources suggest, none recommended, and a way to skip. Answers enter the draft in the user's words.
 
 ## Draft
 
-Follow the language, folder, title and file name pattern of the previous note, updating dates and duration. Otherwise use a name like “Work retrospective – November 2026”. Ask where to save if unclear. Keep readers' notes separate.
+Follow the language, folder, title and file name pattern of the previous note, updating dates and duration. Otherwise use a name like “Work retrospective – November 2026”. Keep readers' notes separate.
 
 Use these sections in order, in the note's language. Omit empty ones. Give numbers no section of their own. Put each useful one beside the fact it measures, as a complete total with its scope. Never estimate.
 
@@ -56,7 +56,7 @@ For existing notes, draft only additions.
 
 ## Show and save
 
-Show up to two pages and the path in chat. Below, list skipped gaps, unused or partial sources, missing or blank daily notes, unproven meetings, doubtful entries and outdated existing lines. Then letter your suggested judgements.
+Show up to two pages and the path in chat. Below, list unsettled gaps, unused or partial sources and outdated existing lines. Then letter your suggested judgements.
 
 Ask up to three optional questions about judgements, ending with one change for next time. Add: “Answering any of these questions saves the whole draft with your answers. ‘Save’ saves without answers. Picking an idea shows the draft again first.”
 
