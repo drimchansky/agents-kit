@@ -1,3 +1,3 @@
-# Decisions — Account Management
+# Decisions — Ripe Plums
 
 Synthetic store-level log the spaced-path citation fixture resolves against.

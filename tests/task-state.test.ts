@@ -80,7 +80,7 @@ async function checkout(name: string): Promise<string> {
 
 async function historicalRepairFolder(name: string, nested = false): Promise<string> {
   const root = await checkout(name);
-  const dir = nested ? join(root, "Tasks", "Hub", "feature") : root;
+  const dir = nested ? join(root, "Tasks", "Fruit", "feature") : root;
   if (nested) mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "goals.md"), "## Goals\n- G1 — first\n- G9 — retired\n");
   await git(dir, ["add", "goals.md"]);
@@ -1357,7 +1357,7 @@ test("a normalization that would open a scope-partition gap writes nothing", asy
 test("repair uses the retired historical maximum and updates all proven task references", async () => {
   const dir = await historicalRepairFolder("repair-historical", true);
   assert.match(await git(dir, ["ls-files", "--error-unmatch", "--", "goals.md"]), /goals\.md/);
-  assert.match(await git(resolve(dir, "../../.."), ["log", "--all", "--follow", "--format=", "--patch", "--", "Tasks/Hub/feature/goals.md"]), /^new file mode /m);
+  assert.match(await git(resolve(dir, "../../.."), ["log", "--all", "--follow", "--format=", "--patch", "--", "Tasks/Fruit/feature/goals.md"]), /^new file mode /m);
   const before = await report(dir);
   assert.strictEqual(before.structure.reliable, false);
   const result = await run(["--repair", dir]);
@@ -2350,7 +2350,7 @@ test("dependsOn keeps the plan's own steps and drops a cited sibling task and th
     ["02-history-upload-api (PR #509)", []],
     ["`02-history-upload-api` (merged 2026-11-13)", []],
     ["2, 01-schema (PR #509)", ["2"]],
-    ["01-schema Step 2, LAM-5414", []],
+    ["01-schema Step 2, ABC-1234", []],
     ["01-schema's Step 3", ["3"]],
     ["Step 1; `04-sync-group-sources` Step 2", ["1"]],
     ["3, after 02-history-upload-api lands", ["3"]],

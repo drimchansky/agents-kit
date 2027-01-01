@@ -1553,7 +1553,7 @@ describe("the citation fixtures, scanned once", () => {
           "the target lies outside the store root",
         "citations/cross-root — CONTEXT.md: cross-folder link ../../citations-second/Area/deep-task/adr.md — " +
           "the target lies outside the store root",
-        "citations/cross-root — CONTEXT.md: cross-folder link ../../citations-second/Hub/DECISIONS.md — " +
+        "citations/cross-root — CONTEXT.md: cross-folder link ../../citations-second/Fruit/DECISIONS.md — " +
           "the target lies outside the store root",
         "citations/dead-link — CONTEXT.md: cross-folder link ../gone/adr.md — cite the folder path gone/adr.md",
         "citations/root-absolute — CONTEXT.md: store-level doc link /Area/DECISIONS.md — " +
@@ -1667,12 +1667,12 @@ describe("the citation fixtures, scanned once", () => {
     const { report } = citationsRun;
     const details = findingDetails(report, "dead-citation", "citations/store-level").join("\n");
     assert.ok(
-      !details.includes("Management"),
+      !details.includes("Plums"),
       "the run widens across a space whenever the wider candidate resolves, so the live " +
         `spaced path is read whole and resolves: ${details}`,
     );
     assert.ok(
-      !details.includes("Platform"),
+      !details.includes("Cherries"),
       "a group name carrying two spaces widens as far as it resolves, rather than stopping at the " +
         `first word whose predecessor carries no slash: ${details}`,
     );
@@ -1778,12 +1778,12 @@ test("a plain-text path whose spaces widen it to an absolute, home, or file-rela
       "- The home copy is ~/My Notes/Spaced Group/GROUP_CONTEXT.md\n" +
       "- From this folder it is ../../Spaced Group/GROUP_CONTEXT.md\n" +
       "- A local copy is ./Old Notes/GROUP_CONTEXT.md\n" +
-      "- The old home was Old Hub/GROUP_CONTEXT.md\n",
+      "- The old home was Old Fruit/GROUP_CONTEXT.md\n",
   );
   const { report } = runCheck([root]);
   assert.deepStrictEqual(
     findingDetails(report, "dead-citation", "My Store/Spaced Group/t1"),
-    ["CONTEXT.md: store-level citation Hub/GROUP_CONTEXT.md resolves to nothing from the root"],
+    ["CONTEXT.md: store-level citation Fruit/GROUP_CONTEXT.md resolves to nothing from the root"],
     "a space inside an absolute, ~, ./, or ../ path widens into a candidate the root cannot hold, so " +
       "the citation is skipped as its narrow token would be, while a root-relative path still reports",
   );
@@ -1797,11 +1797,11 @@ test("an unrelated earlier word with an absolute, home, or file-relative start a
   writeFileSync(
     join(task, "CONTEXT.md"),
     "# Context\n\n" +
-      "- Copied ~/Downloads/spec.pdf into Old Hub/GROUP_CONTEXT.md\n" +
-      "- Took ~2 days to fill Old Hub/GROUP_CONTEXT.md\n" +
-      "- Moved /tmp/spec.pdf into Old Hub/GROUP_CONTEXT.md\n" +
-      "- Ran ./sync.sh against Old Hub/GROUP_CONTEXT.md\n" +
-      "- Linked ../notes.md from Old Hub/GROUP_CONTEXT.md\n" +
+      "- Copied ~/Downloads/spec.pdf into Old Fruit/GROUP_CONTEXT.md\n" +
+      "- Took ~2 days to fill Old Fruit/GROUP_CONTEXT.md\n" +
+      "- Moved /tmp/spec.pdf into Old Fruit/GROUP_CONTEXT.md\n" +
+      "- Ran ./sync.sh against Old Fruit/GROUP_CONTEXT.md\n" +
+      "- Linked ../notes.md from Old Fruit/GROUP_CONTEXT.md\n" +
       "- The old home was Gone Area/DECISIONS.md\n",
   );
   const { report } = runCheck([root]);
@@ -1809,7 +1809,7 @@ test("an unrelated earlier word with an absolute, home, or file-relative start a
     findingDetails(report, "dead-citation", "Store/t1"),
     ["CONTEXT.md: store-level citation Area/DECISIONS.md resolves to nothing from the root"],
     "widening reaches every earlier word made of path characters, so a /, ~, ./, or ../ word that is " +
-      "not part of the citation still skips the dead Hub/GROUP_CONTEXT.md, while a dead root-relative " +
+      "not part of the citation still skips the dead Fruit/GROUP_CONTEXT.md, while a dead root-relative " +
       "citation with no such word before it on its line still reports",
   );
 });
@@ -1823,8 +1823,8 @@ test("a slug citation across two walked roots is named from the root that holds 
         "`target-task` by its bare slug (adr.md)",
       "CONTEXT.md: cross-folder link ../../citations-second/Area/deep-task/adr.md — cite the " +
         `folder path Area/deep-task/adr.md in the root ${CITATIONS_SECOND}`,
-      "CONTEXT.md: cross-folder link ../../citations-second/Hub/DECISIONS.md — cite " +
-        `Hub/DECISIONS.md as plain text in the root ${CITATIONS_SECOND}`,
+      "CONTEXT.md: cross-folder link ../../citations-second/Fruit/DECISIONS.md — cite " +
+        `Fruit/DECISIONS.md as plain text in the root ${CITATIONS_SECOND}`,
     ],
     "the depth test belongs to the holder's own root, so a uniquely-slugged task in the second " +
       "root is citable by slug rather than reported as outside the store root, and a target no " +

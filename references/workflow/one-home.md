@@ -22,7 +22,7 @@ Timestamp observed state and refresh Current state after confirmed delivery chan
 
 - Within the folder, use `./` links naming the section, such as `[CONTEXT § Recommended Direction](./CONTEXT.md)`.
 - For another task, prefer its bare slug where discovery resolves it (`./task-layout.md` § *Discovery rules for skills*). Otherwise use the folder path, including unregistered locations and groups under an unregistered canonical root. Paths may break on relocation; registration enables durable slug citations.
-- For a store-level document, use its plain path from the holding root, such as Hub/Account Management/DECISIONS.md. It has no task slug (`./task-store.md` § *Store-level artifacts*).
+- For a store-level document, use its plain path from the holding root, such as Fruit/Ripe Plums/DECISIONS.md. It has no task slug (`./task-store.md` § *Store-level artifacts*).
 
 `review-task` flags duplicated grounding, verbatim or reworded. Keep its home and replace the sibling copy with a citation.
 
