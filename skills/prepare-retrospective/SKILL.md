@@ -14,7 +14,7 @@ argument-hint: '[period] [personal | work] [sources] [for <reader>]'
 
 Default to the last full week, with the user as reader. Use the user's timezone.
 
-A retrospective is personal or work, never both. The user's own projects default to personal. Infer an unstated kind only when all named sources share it, otherwise ask. From mixed sources take only what fits. Never ask about the other kind or list it as missing. A personal note for the user keeps their chat answers, even about work.
+A retrospective is personal or work, never both. The user's own projects default to personal. Infer an unstated kind only when all named sources share it, otherwise ask. From mixed sources take only what fits. Never ask about the other kind or list it as missing. A personal note for the user keeps answers they give you, even about work.
 
 Check the runbook (`./references/workflow/runbook.md`) for missing source or save locations. Without sources, ask for them and any goals.
 
