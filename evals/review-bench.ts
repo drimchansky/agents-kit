@@ -40,8 +40,7 @@ const CALL_TRIES = 3;
 const CALL_RETRY_MS = 1000;
 const SEVERITIES = { Critical: "critical", Major: "major", Minor: "minor", FYI: "improvement", Improvement: "improvement", Suggestion: "improvement", Nit: "improvement" } as const;
 const REVIEW_PASS = /^\W*Review pass:\W*(.+)$/m;
-const HIDDEN_LIST = /^(?:\W*Improvements\W*\n)?.*?(\d+) optional improvements? not shown\b.*\.md\b.*$/m;
-const UNREAD_LIST = /\bimprovements?\b(?:\W*\d+ )?.*\bnot shown\b/i;
+const HIDDEN_LIST = /^(?:\W*Improvements\W*\n)?.*?(\d+)\W+optional improvements? not shown\b.*$/gm;
 
 export interface Bench {
   readonly commit: string;
@@ -598,18 +597,14 @@ function markdownFiles(folder: string, skipped: string): string[] {
 }
 
 function withImprovements(reply: string, place: Place): string {
-  const [line, count] = HIDDEN_LIST.exec(reply) ?? [];
-  if (line === undefined) {
-    if (UNREAD_LIST.test(reply)) throw new Error("the review says that improvements are not shown, but not in the form that names their file");
-    return reply;
-  }
-  const files = markdownFiles(place.work, place.repository).filter(path => line.includes(`/${path.split("/").at(-1)}`));
-  if (files.length !== 1) throw new Error(`${files.length} files in the work folder match the improvements file that the review names`);
-  const text = readFileSync(files[0], "utf8").replace(/^\s*#.*\n/, "").trim();
-  const list = `###### Improvements\n\n${text}\n`;
+  const count = [...reply.matchAll(HIDDEN_LIST)].at(-1)?.[1];
+  const lists = markdownFiles(place.work, place.repository).map(path => readFileSync(path, "utf8")).filter(text => /🔵\W*FYI\b/.test(text));
+  if (count === undefined && lists.length === 0) return reply;
+  if (lists.length !== 1) throw new Error(`the work folder holds ${lists.length} lists of hidden improvements, not one`);
+  const list = `###### Improvements\n\n${lists[0].replace(/^\s*#.*\n/, "").trim()}\n`;
   const entries = reviewItems(list).length;
-  if (entries !== Number(count)) throw new Error(`the review names ${count} improvements, but their file lists ${entries}`);
-  return `${reply.replace(line, "").trimEnd()}\n\n${list}`;
+  if (Number(count) !== entries) throw new Error(`the review names ${count ?? "no"} hidden improvements, but their file lists ${entries}`);
+  return `${reply.replace(HIDDEN_LIST, "").trimEnd()}\n\n${list}`;
 }
 
 function readRecord(dir: string): ReviewRecord | null {
