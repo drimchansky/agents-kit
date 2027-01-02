@@ -71,7 +71,7 @@ It redraws the 25 pull requests 10,000 times, and the runs too when a side has s
 - **Reviews:** one per pull request, in a fresh copy of the repository without a remote or a description. The prompt is `/review-code main...change` on Claude Code and `$review-code main...change` on Codex, with `-n 3` added for such a run.
 - **Isolation:** no network, no web tools and no MCP servers. The answer key, earlier results, this log with the kit's Git history, other sessions, task notes and credentials are blocked. Claude Code loads user settings only, and Codex ignores the user's config.
 - **Limits:** four reviews at once and 60 minutes per review.
-- **A review counts** when its `Review pass:` line reports every requested reviewer as complete, all of them ran on the run's model and effort, and the installed kit did not change.
+- **A review counts** when its `Review pass:` line reports every requested reviewer as complete, all of them ran on the run's model and effort, any improvements file holds as many entries as the reply says, and the installed kit did not change.
 - **Judging:** Claude Sonnet 5 at low effort splits each review into findings. ReviewBench's own `scripts/eval/eval.ts` then judges them with Sonnet 5.
 
 ## Scripts and saved results

@@ -40,6 +40,7 @@ const CALL_TRIES = 3;
 const CALL_RETRY_MS = 1000;
 const SEVERITIES = { Critical: "critical", Major: "major", Minor: "minor", FYI: "improvement", Improvement: "improvement", Suggestion: "improvement", Nit: "improvement" } as const;
 const REVIEW_PASS = /^\W*Review pass:\W*(.+)$/m;
+const HIDDEN_LIST = /^(?:\W*Improvements\W*\n)?.*?(\d+) optional improvements? not shown\b.*$/m;
 
 export interface Bench {
   readonly commit: string;
@@ -269,6 +270,7 @@ function parseEvents(text: string): Record<string, unknown>[] {
 
 const readEvents = (path: string) => existsSync(path) ? parseEvents(readFileSync(path, "utf8")) : [];
 const streamOf = (place: Place) => readEvents(join(place.dir, "session.stdout"));
+const codexTemp = (place: Place) => join(place.work, "tmp");
 const noResult = (place: Place) => `no result; its last error output is: ${readFileSync(join(place.dir, "session.stderr"), "utf8").trim().split("\n").at(-1) || "empty"}`.slice(0, 400);
 const finalReply = (replies: readonly string[]) => replies.findLast(text => REVIEW_PASS.test(text)) ?? replies.at(-1) ?? null;
 
@@ -420,7 +422,7 @@ export function codexLaunch(bench: Bench, place: Place, pins: Pins, prompt: stri
   return {
     args: ["exec", "--json", "--color", "never", "--ignore-user-config", "--subagents", "-C", place.repository, "--model", pins.model,
       ...CODEX_FEATURES_OFF.flatMap(name => ["--disable", name]), ...settings.flatMap(setting => ["-c", setting]), "-"],
-    env: passedEnv(bench),
+    env: { ...passedEnv(bench), TMPDIR: codexTemp(place) },
     input: prompt,
   };
 }
@@ -586,6 +588,19 @@ function failure(result: ProcessResult, isLate: boolean, outcome: Outcome, pins:
   return null;
 }
 
+function withImprovements(reply: string, place: Place): string {
+  const [line, count] = HIDDEN_LIST.exec(reply) ?? [];
+  if (line === undefined) return reply;
+  const files = readdirSync(place.work, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith(".md") && line.includes(`/${entry.name}`) && !entry.parentPath.startsWith(place.repository));
+  if (files.length !== 1) throw new Error(`${files.length} files in the work folder match the improvements file that the review names`);
+  const text = readFileSync(join(files[0].parentPath, files[0].name), "utf8").replace(/^\s*#.*\n/, "").trim();
+  const list = `###### Improvements\n\n${text}\n`;
+  const entries = reviewItems(list).length;
+  if (entries !== Number(count)) throw new Error(`the review names ${count} improvements, but their file lists ${entries}`);
+  return `${reply.replace(line, "").trimEnd()}\n\n${list}`;
+}
+
 function readRecord(dir: string): ReviewRecord | null {
   const path = join(dir, "run.json");
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
@@ -696,7 +711,7 @@ export async function review(bench: Bench, options: ReviewOptions, log: Log, sig
     };
     writeJson(join(place.dir, "run.json"), record);
     try {
-      mkdirSync(place.work);
+      mkdirSync(codexTemp(place), { recursive: true });
       await cp(repositoryDir(bench, pull), place.repository, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
       const { args, env, input } = host.launch(bench, place, pins, PASSES > 1 ? `${host.prompt} -n ${PASSES}` : host.prompt);
       running.add(place);
@@ -709,10 +724,17 @@ export async function review(bench: Bench, options: ReviewOptions, log: Log, sig
       for (const path of host.transcripts(bench, place)) await cp(path, join(place.dir, "transcripts", path.split("/").at(-1)!), { recursive: true });
       const last = busiest(weekly);
       const reviewers = outcome.logs.filter(entry => entry.isReviewer);
-      if (outcome.reply !== null) writeFileSync(join(place.dir, "reply.md"), outcome.reply);
+      let reply = outcome.reply;
+      let listProblem: string | null = null;
+      try {
+        if (reply !== null) reply = withImprovements(reply, place);
+      } catch (error) {
+        listProblem = messageOf(error);
+      }
+      if (reply !== null) writeFileSync(join(place.dir, "reply.md"), reply);
       if (outcome.refusal !== null) stop(outcome.refusal);
       const kitProblem = await kitChange();
-      record.reason = signal?.aborted ? "interrupted" : failure(result, isLate, outcome, pins, options.minutes) ?? kitProblem;
+      record.reason = signal?.aborted ? "interrupted" : failure(result, isLate, outcome, pins, options.minutes) ?? listProblem ?? kitProblem;
       record.counted = record.reason === null;
       record.model = unique(reviewers.flatMap(entry => entry.models)).join(", ") || null;
       record.effort = unique(reviewers.flatMap(entry => entry.efforts)).join(", ") || null;

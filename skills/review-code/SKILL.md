@@ -110,7 +110,7 @@ A packet with a missing or ambiguous item is completed by reading or asking, nev
 
 **Settle.** The return is evidence, not a verdict; this skill assigns the verdicts per `./references/workflow/reviewer-session.md` § *The settle*. Run its safety classification and its two intake checks first, in that order. A mismatched `Identity`, any delta base included, means the reviewer resolved a different object: stop and report, settle nothing, launch nothing.
 When no usable pass stands, a safety block takes `./references/workflow/review-fallbacks.md` § *Blocked output*, never an inline retry. A failed reviewer or a malformed return takes its § *Inline fallback* with reason `reviewer failed`. <!-- cold -->
-After intake and any pooling, settle any `earlier findings:` list the packet carried per `./references/workflow/review-delta.md` §§ *Outside reports* and *Earlier findings*. Each one still present joins the findings the pass holds. Then take **Read the PR's checks** on the PR form, then **Assess risk** and **Prepare finding wording** below. Then adopt, spot-check, and assign the final verdicts as that settle orders; `Summary` and `Improvements` pass through uncited.
+After intake and any pooling, settle any `earlier findings:` in the packet per `./references/workflow/review-delta.md` §§ *Outside reports* and *Earlier findings*. Add those still present. Then take **Read the PR's checks** on the PR form, then **Assess risk** and **Prepare finding wording**. Then finish *The settle*; `Summary` passes through uncited.
 With `-x`, merge the probes and render the `Cross-check:` line per `./references/workflow/probe-cross-check.md`. <!-- cold -->
 
 **Read the PR's checks** (PR form only) per `./references/engineering/review.md` § *Verification Scripts*, after intake and any pooling on a delegated pass, and after **Review Focus** on the inline pass.
@@ -153,7 +153,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
   Both endings replace a fleet's script-run name even if reviewer 1 drops (`./references/workflow/reviewer-fleet.md` § *Intake and verification*). <!-- cold -->
 - **Divergence:** combine the reviewers' and session's records per `./references/engineering/review.md` § *Verification Scripts*, including any uncertainty. Include Setup's index-versus-head record on a `paths` object. On the PR form it is `None` under `./references/workflow/pr-checkout.md` § *PR checkout*.
 - **Cross-check** (only with `-x`): the `Cross-check:` outcome line per `./references/workflow/probe-cross-check.md`. <!-- cold -->
-- **Improvements** (optional): non-blocking suggestions; on a delegated pass the return's `Improvements`, passed through.
+- **Improvements** (if any): save the merged list to a new `.md` file in the shared scratch root, one `- 🔵 FYI` bullet each, in the command that removes the reviewers' scratch. Print only `<n> optional improvements not shown: <path>`.
 - **Inaccessible context** (only if any): what `./references/workflow/reviewer-contract.md` § *The return* defines, Setup's own reads included, and which findings, **Still open** ones too, might shift in a new `/review-code` run that names the source. Include any failed read that left outside reports and your earlier findings unchecked.
 
 End with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
