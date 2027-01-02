@@ -98,7 +98,7 @@ Keep steps that document, register or verify the whole plan together at the end.
 
 **Chains.** Within a phase or `## Steps`, steps that `Depends on:` connects form a chain and run in plan order. A step depends on each earlier one there that edits the same file, unless `## Shared files` lists it. It also depends on each one that creates a file it links to or imports. An edit that only adds such a link may move behind the checkpoint.
 
-**Chain phases.** Group at least two independent chains of one to three steps into a chain phase only when the user asks for parallel execution. Tell them `/implement-task` runs the phase serially. Each chain has one theme: its steps share a surface or build on one another.
+**Chain phases.** Group at least two independent chains of one to three steps into a chain phase only when the user asks for parallel execution. Tell them `/implement-task` runs all steps serially. Each chain has one theme: its steps share a surface or build on one another.
 
 Every step of a chain phase, and no other step, declares `Touches:`. It lists every path the step edits and every file its generators write. Different chains may share a path only when both must edit it. List that path under `## Shared files` as `hand-edited` or with the command that regenerates it. Mark the command `per key` if one run writes one key. For code, see `./references/engineering/planning.md` § *Declaring edit surfaces (`Touches:`)*.
 
