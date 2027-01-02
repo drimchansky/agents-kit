@@ -40,7 +40,8 @@ const CALL_TRIES = 3;
 const CALL_RETRY_MS = 1000;
 const SEVERITIES = { Critical: "critical", Major: "major", Minor: "minor", FYI: "improvement", Improvement: "improvement", Suggestion: "improvement", Nit: "improvement" } as const;
 const REVIEW_PASS = /^\W*Review pass:\W*(.+)$/m;
-const HIDDEN_LIST = /^(?:\W*Improvements\W*\n)?.*?(\d+) optional improvements? not shown\b.*$/m;
+const HIDDEN_LIST = /^(?:\W*Improvements\W*\n)?.*?(\d+) optional improvements? not shown\b.*\.md\b.*$/m;
+const UNREAD_LIST = /\bimprovements?\b(?:\W*\d+ )?.*\bnot shown\b/i;
 
 export interface Bench {
   readonly commit: string;
@@ -588,13 +589,23 @@ function failure(result: ProcessResult, isLate: boolean, outcome: Outcome, pins:
   return null;
 }
 
+function markdownFiles(folder: string, skipped: string): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) return path === skipped ? [] : markdownFiles(path, skipped);
+    return entry.isFile() && entry.name.endsWith(".md") ? [path] : [];
+  });
+}
+
 function withImprovements(reply: string, place: Place): string {
   const [line, count] = HIDDEN_LIST.exec(reply) ?? [];
-  if (line === undefined) return reply;
-  const files = readdirSync(place.work, { recursive: true, withFileTypes: true })
-    .filter(entry => entry.isFile() && entry.name.endsWith(".md") && line.includes(`/${entry.name}`) && !entry.parentPath.startsWith(place.repository));
+  if (line === undefined) {
+    if (UNREAD_LIST.test(reply)) throw new Error("the review says that improvements are not shown, but not in the form that names their file");
+    return reply;
+  }
+  const files = markdownFiles(place.work, place.repository).filter(path => line.includes(`/${path.split("/").at(-1)}`));
   if (files.length !== 1) throw new Error(`${files.length} files in the work folder match the improvements file that the review names`);
-  const text = readFileSync(join(files[0].parentPath, files[0].name), "utf8").replace(/^\s*#.*\n/, "").trim();
+  const text = readFileSync(files[0], "utf8").replace(/^\s*#.*\n/, "").trim();
   const list = `###### Improvements\n\n${text}\n`;
   const entries = reviewItems(list).length;
   if (entries !== Number(count)) throw new Error(`the review names ${count} improvements, but their file lists ${entries}`);
