@@ -27,7 +27,7 @@ Break a step down further when its title contains "and", it touches two or more 
 
 ## Declaring edit surfaces (`Touches:`)
 
-A step's optional `**Touches:**` line declares the files or directories it edits, so `implement-task`'s parallel batch can test disjointness mechanically. "Different files" often still means a shared artifact; check for these before declaring two steps disjoint:
+A step's optional `**Touches:**` line declares the files or directories it edits and limits its edits to them. "Different files" often still means a shared artifact; check for these before declaring two steps disjoint:
 
 - A shared barrel/index or re-export file both steps must edit to register their work.
 - Generated artifacts a change rewrites as a side effect: lockfiles, snapshots, generated types, migration sequence numbers.

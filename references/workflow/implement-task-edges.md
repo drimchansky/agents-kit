@@ -149,7 +149,7 @@ When only handed-off steps remain unchecked, settle outstanding checkpoints unde
 
 Re-read the matching `pending batch preparation` pointer. Verify the original private store and ownership as in § *Private evidence cleanup*. Require no evidence of execution. On conflict or uncertainty preserve Next and stop.
 
-If both record and capture directory are absent, clear the unused reservation. Otherwise require the matching record and take **Start cleanup** under § *Automatic parallel batch*. Verify all published entries, even for a partial baseline. The inventory may be empty and unused reservations absent. Reassess eligibility from scratch without granting progress.
+If both record and capture directory are absent, clear the unused reservation. Otherwise require the matching record and take **Start cleanup** under § *Automatic parallel batch*. Verify all published entries, even for a partial baseline. The inventory may be empty and unused reservations absent. Treat the members as unstarted serial steps.
 
 ## Private evidence cleanup
 
