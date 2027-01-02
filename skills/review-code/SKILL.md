@@ -153,7 +153,7 @@ Apply the full review process from `./references/engineering/review.md`; its len
   Both endings replace a fleet's script-run name even if reviewer 1 drops (`./references/workflow/reviewer-fleet.md` § *Intake and verification*). <!-- cold -->
 - **Divergence:** combine the reviewers' and session's records per `./references/engineering/review.md` § *Verification Scripts*, including any uncertainty. Include Setup's index-versus-head record on a `paths` object. On the PR form it is `None` under `./references/workflow/pr-checkout.md` § *PR checkout*.
 - **Cross-check** (only with `-x`): the `Cross-check:` outcome line per `./references/workflow/probe-cross-check.md`. <!-- cold -->
-- **Improvements** (if any): save the merged list to a new `.md` file in the shared scratch root, one `- 🔵 FYI` bullet each, in the command that removes the reviewers' scratch. Print only `<n> optional improvements not shown: <path>`.
+- **Improvements** (if any): save the list to a new `.md` file in the shared scratch root, one `- 🔵 FYI` bullet each, in the command that removes the reviewers' scratch. Print only `<n> optional improvements not shown: <path | error>`.
 - **Inaccessible context** (only if any): what `./references/workflow/reviewer-contract.md` § *The return* defines, Setup's own reads included, and which findings, **Still open** ones too, might shift in a new `/review-code` run that names the source. Include any failed read that left outside reports and your earlier findings unchecked.
 
 End with the Handoff block (`./references/workflow/user-facing-messages.md` § *Blocks*):
