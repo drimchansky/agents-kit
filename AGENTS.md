@@ -8,7 +8,7 @@ This guide applies to the agents-kit source repository. Without agents-kit's alw
 - Omit Don't Rationalize, Red flags, CRITICAL and bare Verification sections.
 - Cut or reword before adding. Give each rule one short reason. Remove design history and repeated ownership or loading notes.
 - Keep invariants and direct owner pointers beside their actions. Replace defensive lists with their invariant unless omission risks a wrong write, Git mutation, deletion or false report.
-- In kit-prose reviews, a missed case without a cited run it broke (transcript, task record, PR thread) is Minor, overriding `references/engineering/review.md` § *Calibrate Severity*. Fix it with a reason or invariant, keeping the exception above. Dropped cases keep their severity. Lengthen `plan-task` only to fix a failure in a cited run.
+- In kit-prose reviews, a missed case without a cited run it broke (transcript, task record, PR thread) is Minor, overriding `references/engineering/review.md` § *Calibrate Severity*. Fix it with a reason or invariant, keeping the exception above. Dropped cases keep their severity. Lengthen `plan-task` or `implement-task` only to fix a failure in a cited run.
 - Follow `references/workflow/skill-conventions.md` § *Cold citations*. Keep helper, suite and installer rationale in maintenance references.
 - Write one idea per sentence, aiming for 20 words. Avoid em-dash chains and “X is what Y”. Reserve `never` and `MUST` for invariants. No size script or ratchet.
 

@@ -13,7 +13,7 @@ Execute `plan.md`, record state in `result.md` and step evidence in `history.md`
 
 Apply `./references/workflow/task-writes.md` to task edits and `./references/workflow/task-progress.md` to every progress marker, including downward repairs. Correct grounding (`CONTEXT.md`, `goals.md`, `ticket.md`, an inherited `GROUP_CONTEXT.md`) under § *Correcting Grounding Where It's Wrong*. The sole exception is the loader's proven identifier repair in `CONTEXT.md` and `goals.md`, which changes no meaning (`./references/workflow/task-authorship.md` § *Files*). The skill authors a doc task's deliverable as the plan directs and never writes a deliverable's `**Published:**` line. Its Git writes are the task's own branches and worktree, the branch-scoped `git fetch origin <default-branch>` the **merged** predicate runs, checkpoint and final commits under the sanction §2 establishes, and the transient coordinator-managed Git worktrees below. Nothing is pushed or amended.
 
-- Executor worktrees for parallel batches (`./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*). <!-- cold -->
+- Executor worktrees for a parallel batch from an earlier run (`./references/workflow/parallel-batch.md` § *Coordinator-side parallel batch*). <!-- cold -->
 - The detached comparison worktree for engineering diagnostics (`./references/workflow/executor-coordinator.md` § *Write-mode routing* → **Engineering diagnostics**).
 - The Prove-It throwaway worktree (`./references/engineering/verification.md` § *Stop-the-Line (when either tier fails)*).
 
@@ -94,7 +94,7 @@ State the mode before the first step:
 
 Mode and step words, such as `step by step`, `full plan`, or `steps 3-4`, are request text, not a slug. The mode applies from §1 on, including at its stops. In a step-by-step run, every Current state write for an `executing` or `blocked` plan ends **Next** with `/implement-task step by step`, after any other action it names. After §3 and before the first step, correct Next if it does not match the run's mode. A step-by-step run adds that command and a full-plan run removes it, so a resumed run keeps the mode even after an interruption. A stop that writes no Current state leaves the mode to the Handoff.
 
-Step-by-step follows §4's **Pause or continue** after each unit outcome. In either mode, a step or range the request names limits the run. After its last step, follow §4's **Pause or continue** as step-by-step mode does. A pause there counts as a step-by-step pause but leaves the run's mode unchanged. Automatic parallel batches remain full-plan only. Establish authorization for checkpoint and final commits under `./references/workflow/task-delivery.md` § *Checkpoint and final commits*, independently of execution mode or requested step range. Propose any missing commit grant here, before §3's capture, or leave those commits off.
+Step-by-step follows §4's **Pause or continue** after each unit outcome. In either mode, a step or range the request names limits the run. After its last step, follow §4's **Pause or continue** as step-by-step mode does. A pause there counts as a step-by-step pause but leaves the run's mode unchanged. Establish authorization for checkpoint and final commits under `./references/workflow/task-delivery.md` § *Checkpoint and final commits*, independently of execution mode or requested step range. Propose any missing commit grant here, before §3's capture, or leave those commits off.
 
 ### 3. Initialize Execution State
 
@@ -161,13 +161,9 @@ Run each delegated step through the selected engine in `./references/workflow/ex
 
 A failed or hung executor is reported and takes the binding's **Fallback**; on a segment, `./references/workflow/executor-coordinator.md` § *Segment launches* governs what stands and what relaunches.
 
-#### Automatic parallel batch (full-plan mode)
+#### Parallel batches
 
-Check host launch-recovery support before considering a parallel batch. Require evidence that the host settles commands, agents, and their descendants by a pre-dispatch key after a lost first response and restart. No documented host route demonstrates this capability yet. If host support is missing or uncertain, run serially without preparing a batch or reading `./references/workflow/implement-task-edges.md` § *Automatic parallel batch*. <!-- cold -->
-
-Once host support is confirmed, eligible independent chains run concurrently in separate worktrees, with or without checkpoints, through the same contract and binding. When steps also declare `**Touches:**` surfaces in full-plan mode, read `./references/workflow/implement-task-edges.md` § *Automatic parallel batch* for chain formation, eligibility, launch, and merge. No `**Touches:**` line, or `**Touches:** none`, means the step runs serially. <!-- cold -->
-
-When a batch blocks, preserve its progress through the original health boundary under `./references/workflow/implement-task-edges.md` § *Blocked batch verification*. <!-- cold -->
+Run new steps serially, with or without `**Touches:**` lines. When a batch from an earlier run blocks, preserve its progress through the original health boundary under `./references/workflow/implement-task-edges.md` § *Blocked batch verification*. <!-- cold -->
 
 ### 5. Result File: Sections
 
@@ -177,13 +173,13 @@ Each time the run records a step or checkpoint, append one evidence entry to `hi
 
 The step entry summarizes the accepted evidence: required checks and statuses, material deviation or failure, and a stable evidence path, anchor, or short diagnostic. Its Verified field names `tester` / `executor` / `coordinator` per check, distinguishing assigned coordinator checks from re-proofs and retaining pending/open checks. Keep command results, not output tails or request/response transcripts; check definitions and proof follow `./references/workflow/executor-contract.md` § *Evidence report* and `./references/workflow/executor-coordinator.md` § *Write-mode routing*.
 
-Record boundary outcomes in Health using the domain's format (`./references/engineering/verification.md` § *What a boundary records* for code). Use `pending` between boundaries. Omit step Health when a checkpoint owns the boundary.
+Record boundary outcomes in Health using the domain's format (`./references/engineering/verification.md` § *What a boundary records* for code). Use `pending` between boundaries.
 
 The entry's Executed field is always written, in the shape of `./references/templates/history.md`. It also records the execution-record items of `./references/workflow/executor-routing.md` § *External launches and recovery*. For a relaunched segment, name its step range and engine in each affected step's entry.
 
-Record shared health evidence once, in the entry of its owning step or checkpoint. At a natural batch bound without a checkpoint, the last merged step's entry holds it, and the other steps' entries name that step. Use the reference, delta, command outcomes, and manifest evidence required by `./references/engineering/verification.md`. For a failed step or checkpoint, the entry records the decisive failure, what was tried, and the action needed to unblock it.
+Use the reference, delta, command outcomes, and manifest evidence required by `./references/engineering/verification.md`. For a failed step or checkpoint, the entry records the decisive failure, what was tried, and the action needed to unblock it.
 
-Put each live fact a recording leaves where the Step and Checkpoint keys of `./references/workflow/task-result.md` place it. Each choice settled without asking, including an executor report's `Settled choices` entries, goes to `## Settled choices` under `./references/workflow/task-writes.md` § *Result and open findings*. A follow-up goes to `## Open findings`.
+Each choice settled without asking, including an executor report's `Settled choices` entries, goes to `## Settled choices` under `./references/workflow/task-writes.md` § *Result and open findings*. A follow-up goes to `## Open findings`.
 
 Update the applicable `## Live verification` entry under `./references/engineering/acceptance-gate.md`. Record unresolved downstream checks in `## In review` while parked.
 
@@ -244,7 +240,7 @@ Close each completed run with the Handoff block (`./references/workflow/user-fac
 ## Correcting Grounding Where It's Wrong
 
 When execution disproves a factual claim, correct its owning surface: `CONTEXT.md`, `goals.md`, `ticket.md`, or an applicable `GROUP_CONTEXT.md`.
-Apply the grounding, ticket, and group correction rules of `./references/workflow/task-writes.md`. Keep the current rule and reason at the owning surface. When the correction settles a question, place them under that file's § *Write at the owning surface*. Append the decision under `./references/workflow/task-history.md`.
+Apply the grounding, ticket, and group correction rules of `./references/workflow/task-writes.md`. Keep the current rule and reason at the owning surface.
 
 After a semantic goal edit, finish authorized steps and leave the edited goal for a subsequent run under `./references/workflow/task-progress.md`. At executing, name the goal and its pending verification in Open findings. At in-review, include it in the active wait. A goal that fails §7 stays unmet. Route a newly uncovered requirement or a changed ask requiring redesign to `plan-task`.
 
