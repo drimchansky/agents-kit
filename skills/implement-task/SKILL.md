@@ -167,7 +167,7 @@ Run new steps serially, with or without `**Touches:**` lines. When a batch from 
 
 ### 5. Result File: Sections
 
-Use the keyed sections of `./references/workflow/task-result.md` and the lines in `./references/templates/result.md`. In both modes, write each step under its own stable heading in plan order. On retry or verification-only updates, change the keyed Commit and Outcome lines in place as required and preserve every other line.
+Use the keyed sections of `./references/workflow/task-result.md` and the lines in `./references/templates/result.md`. In both modes, write each step under its own stable heading in plan order. In Step and Checkpoint sections, retry and verification-only updates change only the Commit and Outcome lines, in place as required.
 
 Each time the run records a step or checkpoint, append one evidence entry to `history.md` under `./references/workflow/task-history.md`, in the shape of `./references/templates/history.md`. Apply that file's held-append rule when `history.md` cannot take the entry.
 
