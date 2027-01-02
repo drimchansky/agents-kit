@@ -599,7 +599,7 @@ function markdownFiles(folder: string, skipped: string): string[] {
 function withImprovements(reply: string, place: Place): string {
   const count = [...reply.matchAll(HIDDEN_LIST)].at(-1)?.[1];
   const lists = markdownFiles(place.work, place.repository).map(path => readFileSync(path, "utf8")).filter(text => /🔵\W*FYI\b/.test(text));
-  if (count === undefined && lists.length === 0) return reply;
+  if (!Number(count) && lists.length === 0) return reply.replace(HIDDEN_LIST, "");
   if (lists.length !== 1) throw new Error(`the work folder holds ${lists.length} lists of hidden improvements, not one`);
   const list = `###### Improvements\n\n${lists[0].replace(/^\s*#.*\n/, "").trim()}\n`;
   const entries = reviewItems(list).length;
